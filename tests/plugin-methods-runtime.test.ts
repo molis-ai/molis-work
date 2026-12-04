@@ -474,21 +474,22 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
 test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 600_000 }, async t => {
   // DIAGNOSTIC ONLY (not for merge): observe every supervisor and each enable/revoke of the package, without changing what they do.
   const started = Date.now(), supervisors: PluginSupervisor[] = [], calls: unknown[] = [];
+  const stackLimit = Error.stackTraceLimit; Error.stackTraceLimit = 60; t.after(() => { Error.stackTraceLimit = stackLimit; });
   const startSupervisor = PluginSupervisor.prototype.start, enableOf = PluginSupervisor.prototype.enable, revokeOf = PluginSupervisor.prototype.revoke;
   t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
     if (!supervisors.includes(this)) supervisors.push(this);
     return startSupervisor.apply(this, args);
   });
   t.mock.method(PluginSupervisor.prototype, "enable", async function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["enable"]>) {
-    const at = Date.now() - started, which = supervisors.indexOf(this);
+    const at = Date.now() - started, which = supervisors.indexOf(this), stack = (new Error().stack ?? "").split("\n").slice(2).map(line => line.trim()).filter(line => !line.includes("node:internal") && !line.includes("node_modules")).slice(0, 40);
     try {
       const state = await enableOf.apply(this, args);
-      if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, took: Date.now() - started - at, status: state.status, message: state.message });
+      if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, took: Date.now() - started - at, status: state.status, message: state.message, stack });
       return state;
-    } catch (error) { if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, threw: String(error) }); throw error; }
+    } catch (error) { if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "enable", supervisor: which, at, threw: String(error), stack }); throw error; }
   });
   t.mock.method(PluginSupervisor.prototype, "revoke", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["revoke"]>) {
-    if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "revoke", supervisor: supervisors.indexOf(this), at: Date.now() - started });
+    if (args[0] === PACKAGE_PLUGIN_ID) calls.push({ call: "revoke", supervisor: supervisors.indexOf(this), at: Date.now() - started, stack: (new Error().stack ?? "").split("\n").slice(2).map(line => line.trim()).filter(line => !line.includes("node:internal") && !line.includes("node_modules")).slice(0, 40) });
     return revokeOf.apply(this, args);
   });
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
@@ -527,7 +528,9 @@ test("P1-10 a signed package taken out of a project stops offering its role ther
   const misses: unknown[] = [];
   const addBack = async (round: number, revision: VersionedProjectPluginMembership["revision"]) => {
     calls.length = 0;
+    const setStarted = Date.now() - started;
     const saved = await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: revision }) as VersionedProjectPluginMembership;
+    const setReturned = Date.now() - started;
     if (await offered(a)) return;
     const first = await snapshot(a), since = Date.now();
     let arrived: number | null = null;
@@ -535,7 +538,7 @@ test("P1-10 a signed package taken out of a project stops offering its role ther
       await new Promise(resolve => setTimeout(resolve, 100));
       if (await offered(a)) { arrived = Date.now() - since; break; }
     }
-    const miss = { round, saved_has_it: saved.plugins?.includes(PACKAGE_PLUGIN_ID), calls: [...calls], first, arrived_after_ms: arrived, last: arrived === null ? await snapshot(a) : undefined };
+    const miss = { round, set_started: setStarted, set_returned: setReturned, saved_has_it: saved.plugins?.includes(PACKAGE_PLUGIN_ID), calls: [...calls], first, arrived_after_ms: arrived, last: arrived === null ? await snapshot(a) : undefined };
     console.error(`P1-10 DIAGNOSTIC ${JSON.stringify(miss)}`);
     misses.push(miss);
   };

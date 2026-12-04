@@ -23,7 +23,8 @@ const judgment: ActionDefinition = { capability_id: "judgments.scene-client", ve
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "system-judgments" };
 
-interface StepInput { readonly step: string; readonly scene?: string; readonly version?: number; readonly binding?: string; readonly project?: string }
+/** `provider` makes the plugin name another provider of the scene itself, the way a plugin trying to reach someone else's copy would. */
+interface StepInput { readonly step: string; readonly scene?: string; readonly version?: number; readonly binding?: string; readonly project?: string; readonly provider?: string }
 interface ProbeOptions { readonly grants?: readonly string[]; readonly scene?: boolean; readonly sceneId?: string }
 
 const bindingOf = (scene: string, id: string, project: string | null = DEMO_PROJECT_ID, version = 1): ActionSceneBinding => ({ binding_id: id, scene_id: scene, scene_version: version,
@@ -41,7 +42,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   const define = (name: string, operation: "command" | "query", scheduling?: "concurrent"): ActionDefinition<StepInput, boolean> => ({ capability_id: `${id}.${name}`, version: 1, operation,
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: name, description: name, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
       ...(scheduling ? { scheduling } : {}),
-      input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" } } },
+      input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" }, provider: { type: "string" } } },
       output_schema: { type: "boolean" } } });
   const wait = define("wait", "command", "concurrent"), serial = define("serial", "command"), look = define("look", "query");
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
@@ -56,10 +57,15 @@ function probe(short: string, options: ProbeOptions = {}) {
       case "discover-batch": return scenes.discoverScenesFor(state.refs);
       case "usages": return scenes.usages();
       case "targets": return scenes.targets();
-      case "targets-scene": return scenes.targets(undefined, { scene_id: sceneId, scene_version: version, provider_id: id });
-      case "bind": return scenes.bind(bindingOf(sceneId, input.binding ?? "own-binding", input.project === undefined ? DEMO_PROJECT_ID : input.project, version));
+      case "targets-scene": return scenes.targets(undefined, { scene_id: sceneId, scene_version: version, provider_id: input.provider ?? id });
+      case "bind": {
+        const binding = bindingOf(sceneId, input.binding ?? "own-binding", input.project === undefined ? DEMO_PROJECT_ID : input.project, version);
+        return scenes.bind(input.provider ? { ...binding, scene_provider_id: input.provider } : binding);
+      }
+      case "configure": return scenes.bind({ ...bindingOf(sceneId, input.binding ?? "own-binding"), enabled: false }, { provider_id: input.provider ?? id, expected_revision: null });
       case "bind-unknown": return scenes.bind({ ...bindingOf(sceneId, "unknown-function"), function: { capability_id: "judgments.nope", version: 1 } });
-      case "run": return scenes.runScene({ scene_id: sceneId, version }, input.binding ?? "own-binding", { text: "hello" });
+      // The plugin face takes no provider; a plugin can still put one on the object at run time.
+      case "run": return scenes.runScene({ scene_id: sceneId, version, ...(input.provider ? { provider_id: input.provider } : {}) }, input.binding ?? "own-binding", { text: "hello" });
       case "revoked": state.hook(); return scenes.usages();
       case "borrow": return state.services!.scenes!.usages();
       default: throw new Error(`unknown step ${input.step}`);
@@ -244,10 +250,30 @@ test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugi
   const crossed = await inAction(env, twin, { step: "run", binding: "main-binding" });
   assert.ok(crossed.error, "a plugin cannot run another plugin's binding by naming the shared id");
   assert.equal(env.main.state.consumed.length, 1);
+  // A plugin that names the other provider itself still reaches only its own copy: the service puts its own provider over
+  // `scene_provider_id`, `options.provider_id`, a run's `provider_id` and a targets selection.
+  assert.equal((await inAction(env, twin, { step: "bind", binding: "forged-binding", provider: env.main.id })).error, undefined);
+  assert.deepEqual([...env.main.state.bindings.keys()], ["main-binding"], "a bind naming the other provider never lands in its scene");
+  assert.deepEqual([...twin.state.bindings.keys()], ["twin-binding", "forged-binding"], "it lands in the plugin's own");
+  const configured = await inAction(env, twin, { step: "configure", binding: "twin-binding", provider: env.main.id });
+  assert.ok(refused(configured.error, "actions.provider_changed", /提供方/), `${configured.error?.code} ${configured.error?.message}`);
+  assert.equal(twin.state.bindings.get("twin-binding")?.enabled, true, "a configure naming the other provider in its options is refused and writes nothing");
+  const forgedRun = await inAction(env, twin, { step: "run", binding: "main-binding", provider: env.main.id });
+  assert.ok(forgedRun.error, "a run naming the other provider cannot reach that provider's binding");
+  assert.equal(env.main.state.consumed.length, 1, "nothing ran in the other plugin");
+  assert.equal((await inAction(env, twin, { step: "run", binding: "twin-binding", provider: env.main.id })).error, undefined);
+  assert.equal(twin.state.consumed.length, 1, "the plugin's own binding runs in its own scene");
+  const before = structuredClone({ main: [...env.main.state.bindings.values()], twin: [...twin.state.bindings.values()] });
   for (const step of ["usages", "targets"] as const) {
     assert.deepEqual(((await inAction(env, env.main, { step }, "look")).value as readonly { binding_id: string }[]).map(row => row.binding_id), ["main-binding"], `${step} of main`);
-    assert.deepEqual(((await inAction(env, twin, { step }, "look")).value as readonly { binding_id: string }[]).map(row => row.binding_id), ["twin-binding"], `${step} of twin`);
+    assert.deepEqual(((await inAction(env, twin, { step }, "look")).value as readonly { binding_id: string }[]).map(row => row.binding_id), ["twin-binding", "forged-binding"], `${step} of twin`);
   }
+  const own = await inAction(env, twin, { step: "targets-scene" }, "look");
+  assert.deepEqual((own.value as readonly { binding_id: string }[]).map(row => row.binding_id), ["twin-binding", "forged-binding"], "an explicit targets choice of its own scene");
+  const chosen = await inAction(env, twin, { step: "targets-scene", provider: env.main.id }, "look");
+  assert.equal(chosen.error, undefined, chosen.error?.message);
+  assert.deepEqual(chosen.value, [], "an explicit targets choice of the other provider's scene lists none of its places");
+  assert.deepEqual({ main: [...env.main.state.bindings.values()], twin: [...twin.state.bindings.values()] }, before, "listing never edits either provider's bindings");
   const unnamed = await env.client.bind(caller().context, bindingOf(env.main.scene.scene_id, "unnamed")).then(() => undefined, (error: ActionError) => error);
   assert.equal(unnamed?.code, "actions.provider_ambiguous", "a reference naming no provider picks neither");
   const candidates = (unnamed?.details as { candidates?: readonly { plugin_id?: string }[] } | undefined)?.candidates ?? [];

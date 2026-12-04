@@ -116,9 +116,9 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
   } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
-// Batch 113 W1-f (B): the Home's own platform providers that register after the Host is built (the Agent Host's actions, memory, the
-// Assistant's rules and threads) hold their identities from the Host's start too, so a Home plugin, which any page request may start
-// first, cannot take one in the gap. Guard: start everything a Home starts, read every system registration off the Host's own registry
+// Batch 113 W1-f (B): the Home's own platform providers that register after the Host is built (the Assistant's rules, follow-ups, runs
+// and threads, and the computer operation records its provider carries; the Agent Host and memory register while the Host is built)
+// hold their identities from the Host's start too, so a Home plugin, which any page request may start first, cannot take one in the gap. Guard: start everything a Home starts, read every system registration off the Host's own registry
 // (`status().capabilities`, not through an audience), and check each is refused to a plugin on a fresh Host that has started nothing.
 // Dynamic identities (external MCP tools, published judgment functions) carry ids made at run time and stay outside the list, as
 // S-platform-identities records; this test Home has none.
@@ -138,6 +138,7 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
       provider?.kind === "system" ? [{ capability_id, version }] : []);
     const later = platform.filter(identity => !atStart.has(`${identity.capability_id}@${identity.version}`));
     assert.ok(later.some(row => row.capability_id.startsWith("assistant.")), "the guard reads what the Assistant registers after the Host starts");
+    assert.ok(later.some(row => row.capability_id.startsWith("computer.records.")), "the guard reads the computer operation records the Assistant's provider registers after the Host starts");
     assert.ok(platform.some(row => row.capability_id.startsWith("memory.")), "the guard reads the memory host's registrations");
     const platformScenes = host.status().scenes.filter(scene => scene.provider.kind === "system");
     closeAssistantService(host);

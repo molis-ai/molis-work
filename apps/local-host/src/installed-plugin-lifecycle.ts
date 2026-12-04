@@ -142,13 +142,28 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     await platform.start([{ definition, grants: record.grants, enabled: false }], { assertCurrent: enable ? check : grants.assertCurrent });
   }
   grants.assertCurrent?.();
+  // The Runtime registers a code package's actions as it starts it. An enable refused after that start committed (the caller's authority ended
+  // while it ran) takes the start back as a refusal at the last checks below does (user decision 2026-11-28): the installation is off here
+  // again and offers no action. A start a newer change already replaced or stopped is that change's, and is left as it is.
   const state = await withPendingPluginEnable(enable ? record.installation_generation : undefined,
-    () => platform.supervisor.enable(pluginId, enable && { ...enable, assertCurrent: check }));
+    () => platform.supervisor.enable(pluginId, enable && { ...enable, assertCurrent: check })).catch(async (error: unknown) => {
+    const started = enable && platform.runtime.get(record.install_id);
+    if (started && started.state === 'running' && started.installation_generation === record.installation_generation
+      && !(error instanceof ActionError && error.code === 'actions.provider_replaced')) {
+      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
+      c.registerPrompts(installed, 'disabled');
+    }
+    throw error;
+  });
   if (state.status !== 'running') {
-    // The Runtime exposes a code package's actions while it starts it: what refused them is this installation's error in the settings too,
-    // and the installation is off again (not crashed), so the person can switch it on once more.
+    // The Runtime exposes a code package's actions while it starts it: what refused them is this installation's error in the settings too.
+    // A start the platform refused (a structured refusal, such as the registry refusing the actions) leaves the installation off again, not
+    // crashed, so the person can switch it on once more; a start the plugin's own entrypoint failed stays crashed, and its recovery budget
+    // and quarantine decide from there.
     if (state.message && !c.recoveryErrors.has(pluginId)) c.recoveryErrors.set(pluginId, state.message);
-    if (c.recordFor(pluginId)) {
+    const entrypointCrashed = platform.runtime.get(record.install_id)?.last_error_code === 'plugin.executor_failed';
+    if (!entrypointCrashed && c.recordFor(pluginId)) {
       c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
       await platform.runtime.stop(record.install_id).catch((error: unknown) => {
         if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;

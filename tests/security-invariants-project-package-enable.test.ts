@@ -305,14 +305,17 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         gate.release.resolve();
         if (change === "disable") await assert.rejects(pending, /启用没有完成/u);
         else await assert.rejects(pending, { code: "actions.forbidden" });
-        assert.equal(runtime.get(row.install_id).state, change === "disable" ? "disabled" : "running");
-        assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no legacy action");
+        // The Runtime registers the package's actions as it starts it: a refused enable takes its committed start back (user decision
+        // 2026-11-28), so the installation is off again and the rejected request leaves no action published.
+        assert.equal(runtime.get(row.install_id).state, "disabled");
+        assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no action");
         assert.equal(notifications, 0);
       } finally { gate.release.resolve(); }
     }
-    assert.deepEqual(stop.mock.calls.map(call => call.arguments[1].install_id), [row.install_id], "the newer disable stopped only its own target");
+    assert.deepEqual(stop.mock.calls.map(call => call.arguments[1].install_id), [row.install_id, row.install_id],
+      "each committed start is released once: the newer disable's own, then the withdrawn enable's");
     await h.close();
-    assert.equal(stop.mock.calls.filter(call => call.arguments[1].install_id === row.install_id).length, 2, "closing the Host releases the remaining start of this installation");
+    assert.equal(stop.mock.calls.filter(call => call.arguments[1].install_id === row.install_id).length, 2, "and closing the Host finds no start of this installation left to release");
   } finally { await h.close(); }
 });
 
@@ -321,11 +324,7 @@ const projectedNotes = () => signedPackage(newPublisher());
 
 test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", mac, async t => {
   const probe = { capability_id: "fixture.catalog_probe", version: 1 };
-  let waiting: ReturnType<typeof hold> | undefined;
-  const f = await serveHomeRuntime(t, { actionAvailability: async (_caller, view) => {
-    if (view.capability_id === probe.capability_id && waiting) { waiting.entered.resolve(); await waiting.release.promise; }
-    return view.availability;
-  } });
+  const f = await serveHomeRuntime(t);
   const project = await f.project("Exposure after enable"), observe = observeSignedPackageLifecycle(t), owned = projectPackage(f, project);
   t.after(f.host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "75b4893a-5c29-4c9c-aaac-ed6dc7652b5e", title: "Independent query", kind: "system" },
@@ -339,17 +338,19 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
   // What the catalog offers of this installation while it is switched off here: a refused enable leaves exactly this (user decision 2026-11-28).
   const offered = async () => (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
     .filter(view => view.provider.plugin_install_id === row.install_id).map(view => [view.capability_id, view.availability.available]);
-  const row = await owned.row(), { runtime, supervisor } = observe(), gate = hold();
+  const row = await owned.row(), { runtime } = observe(), gate = hold();
   const neverEnabled = await offered();
-  t.after(supervisor.observeActivation(pluginId => { if (pluginId === PACKAGE_PLUGIN_ID) waiting = gate; }));
-  let allowed = true;
-  const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) },
-    { validate_authority: async () => { if (!allowed) throw denied(); } });
+  // The real wait: the caller's authority check once the Runtime has committed the start (and registered the package's actions with it).
+  let allowed = true, waiting: ReturnType<typeof hold> | undefined = gate;
+  const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) }, { validate_authority: async () => {
+    if (waiting && runtime.get(row.install_id).state === "running") { const held = waiting; waiting = undefined; held.entered.resolve(); await held.release.promise; }
+    if (!allowed) throw denied();
+  } });
   try {
     await enteredBefore(pending, gate.entered.promise);
-    assert.equal(runtime.get(row.install_id).state, "running", "the real catalog wait is after the Runtime commit");
+    assert.equal(runtime.get(row.install_id).state, "running", "the real wait is after the Runtime commit");
     const unrelated = owned.client.discover(owned.caller);
-    allowed = false; waiting = undefined; gate.release.resolve();
+    allowed = false; gate.release.resolve();
     await assert.rejects(pending, { code: "actions.forbidden" });
     assert.ok((await unrelated).find(view => view.capability_id === probe.capability_id)?.availability.available);
     const views = await offered();

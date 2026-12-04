@@ -171,7 +171,7 @@
     "schedule.actions.reminders-recover.title": "古いリマインダーを確認して復元",
     "schedule.actions.reminders-recover.description": "内容と現在のプラグインを確認したうえで古いリマインダーを今の予定に戻します。期限を過ぎている場合は 1 回分を補って通知します。",
     "schedule.actions.operations-recover.title": "定期操作を確認して復旧",
-    "schedule.actions.operations-recover.description": "元の操作、入力、実行履歴を確認したうえで、予定の再開、結果不明だった回の再実行、またはスキップを選べます。履歴はそのまま残ります。",
+    "schedule.actions.operations-recover.description": "元の操作、入力、実行履歴を確認したうえで、予定の再開、結果不明だった回の再実行、またはスキップを選べます。選んだ内容は確認したその回にだけ適用され、後から結果不明になった回は別に確認します。履歴はそのまま残ります。",
     "schedule.actions.search-entries.title": "検索対象の定期タスクを一覧表示",
     "schedule.actions.search-entries.description": "検索インデックスの作成・更新のためにプロジェクトの定期タスクを分割して一覧表示します。読み取り専用です。",
     "schedule.actions.subject-read.title": "定期タスクの本文と関連を読み取る",

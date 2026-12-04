@@ -61,7 +61,7 @@ test("BRC-04 · one background search directory refreshes the two changed source
     return invoke.apply(this, args);
   });
 
-  await call(pagesActions.update, { id: page.id, expected_version: page.version, body: document("vermillion") });
+  await call(pagesActions.update, { id: page.id, body: document("vermillion") });
   await call(formActions.update, { id: form.id, expected_version: editedForm.version, description: "vermillion" });
   measuring = true;
   try {

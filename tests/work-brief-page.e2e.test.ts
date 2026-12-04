@@ -199,7 +199,7 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   // An older page still offers "later" after a second entry executed the same card.
   const current = (await call<BriefSaved>(workBriefActions.get, {})).version!;
   const fresh = await call<BriefSaved>(workBriefActions.save, { request_id: `conflict-${width}`, brief_id: first.brief.brief_id,
-    base_version: current.version, draft: { ...draft(""), claims: current.claims.map(claim => ({ claim_id: claim.claim_id, text: claim.text,
+    draft: { ...draft(""), claims: current.claims.map(claim => ({ claim_id: claim.claim_id, text: claim.text,
       supplied_by: claim.supplied_by, cites: claim.cites.map(cite => cite.subject) })) } });
   const freshStep = fresh.version!.next[0]!.option_id, step = { brief_id: first.brief.brief_id, option_id: freshStep };
   await evaluate(`window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { capability_id: "work-brief.briefs.save" } }))`);

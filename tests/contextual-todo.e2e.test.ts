@@ -96,7 +96,7 @@ test("S1 W4-1 RAC-136 contextual Todo: real selection → made at once from what
 
   // Edited elsewhere since: 撤销 is refused by Todo, and the todo stays as edited.
   const owner = openTodoStore(homeDirectory, undefined, projectId!);
-  try { owner.update(item!.id, { title: "改过的待办" }, item!.revision, access); } finally { owner.close(); }
+  try { owner.update(item!.id, { title: "改过的待办" }, access); } finally { owner.close(); }
   await evaluate(`[...${CARD("已记成待办")}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
   await waitFor(`Boolean(${CARD("没能撤销")})`, 10_000);
   assert.deepEqual(todos().map(todo => todo.title), ["改过的待办"], "not removed, not changed");

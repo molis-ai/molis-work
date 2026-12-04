@@ -45,7 +45,7 @@ test("standard MCP clients share Jelly rows, keep their permissions and can undo
     assert.equal((await reader.callTool({ name: tool("note.save"), arguments: { expected_revision: 0, title: "Denied" } })).isError, true);
     const { item } = await call(a, "item.create", { item: { title: "外部日程", start_date: "2026-10-20" } });
     assert.deepEqual((await call(reader, "calendar.list", { start: "2026-10-01", end: "2026-10-31" })).items.map((row: { id: string }) => row.id), [item.id]);
-    const { restore } = await call(a, "note.delete", { id: note.id, expected_revision: 1 });
+    const { restore } = await call(a, "note.delete", { id: note.id });
     await a.close();
     // Undo still works from a client started after the delete: the restore rows travel with the answer, not the session.
     const restarted = await connect(homes[0]!);

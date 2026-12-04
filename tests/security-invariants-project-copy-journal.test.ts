@@ -81,7 +81,7 @@ test('copy journal refuses old format, wrong target account and stale CAS withou
 test('copy restart cannot recreate a partial target that the person subsequently deleted',async t=>{
  const f=fixture(t),targetPort=f.input.target;let interrupted=true;
  const input={...f.input,target(ownerId:string,check:()=>void){const port=targetPort(ownerId,check);return {...port,owner:{...port.owner,apply(asset:Parameters<typeof port.owner.apply>[0]){port.owner.apply(asset);if(interrupted){interrupted=false;throw new Error('INTERRUPTED');}}}};}};
- await assert.rejects(executeProjectCopy(input),/INTERRUPTED/);{const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,row=holder.list()[0]!;holder.delete(row.id,row.version);}finally{for(const store of target)store.close();}}
+ await assert.rejects(executeProjectCopy(input),/INTERRUPTED/);{const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,row=holder.list()[0]!;holder.delete(row.id);}finally{for(const store of target)store.close();}}
  await assert.rejects(executeProjectCopy({...f.input,journal:f.journal()}),/删除或替换历史/);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 

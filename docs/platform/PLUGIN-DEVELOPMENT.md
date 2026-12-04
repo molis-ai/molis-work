@@ -405,7 +405,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 对象读取器与页面的 `data-assistant-context`（见上节）：选中文字就有通用的下一步；
 - 选区动作 `defineFragmentOffersAction` / 对象动作 `defineSubjectOffersAction`，选项可用 `places`（`main`、`side`、`assistant`）收窄出现的位置；
 - 创建入口 `intake`：写在你的创建 command 的 `action` 上，名称、动词、说明、一到三条示例、接收选中文字的顶层字段 `material_field`；撤销沿用该动作的 `undo`，不写第二份；`effect: "proposes"` 只提交提案；
-- 追加 `attach`：写在往已有对象里添加的 command 上，`item_kind` 只能是你自己有读取器的种类，`positions` 取 `cursor`、`selection`、`end`（落在光标或选区的写入入参必须有 `expected_version`）；
+- 追加 `attach`：写在往已有对象里添加的 command 上，`item_kind` 只能是你自己有读取器的种类，`positions` 取 `cursor`、`selection`、`end`（落在光标或选区的写入入参必须有 `expected_version`，指明落点所属的版本；文档之后被改过时不按旧位置写，由插件决定改放到哪里，Pages 放到文末、两边都保留）；
 - 侧栏视图的 `objects`：这一格里能拿起的对象种类，每个都要有读取器。
 
 这些声明在登记与 Manifest 解析时由插件开发包检查（`plugin-context-declarations` 用例写明每条报错原文）；不可撤回的动作不能声明为去处。仅本人可见的对象（个人范围）内容不进判断。写法、字段表与判例见 [选区与去处](../../skills/molis-plugin-dev/contextual.md)。

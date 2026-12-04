@@ -147,11 +147,8 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(undone.status, 200, JSON.stringify(undone.body));
   assert.equal(((await call("project", "GET", `/items/${ours.item.id}`)).body as { item: { status: string } }).item.status, "open");
 
-  const current = await call("personal", "POST", `/items/${mine.item.id}`, { title: "改过一次", expected_revision: 1 });
-  assert.equal(current.status, 200, "a write from the revision it read goes through");
-  const conflict = await call("personal", "POST", `/items/${mine.item.id}`, { title: "更旧的版本", expected_revision: 1 });
-  assert.equal(conflict.status, 409);
-  assert.equal((conflict.body as { code: string }).code, "todo.conflict");
+  const current = await call("personal", "POST", `/items/${mine.item.id}`, { title: "改过一次" });
+  assert.equal(current.status, 200, "a write lands on the todo as it is now");
   const invalid = await call("personal", "POST", "/items", { title: "" });
   assert.equal(invalid.status, 400);
   const gone = await call("personal", "POST", `/items/${mine.item.id}/delete`, {});

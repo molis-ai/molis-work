@@ -5438,7 +5438,7 @@ test("B2 P2: pages.ai keeps its paid candidate when the person edits the documen
       store.update(page.id, { title: "本人中途改了标题" });
       return "先写目标，再写范围。";
     } });
-    const ai = await actions.invoke(pagesActions.ai, { id: page.id, command: "outline", text: "先写目标再写范围", expected_version: page.version });
+    const ai = await actions.invoke(pagesActions.ai, { id: page.id, command: "outline", text: "先写目标再写范围" });
     assert.equal(ai.text, "先写目标，再写范围。", "the candidate comes back; the editor offers it beside the person's edit");
     assert.equal(store.get(page.id).title, "本人中途改了标题", "the person's edit stays");
     store.close();

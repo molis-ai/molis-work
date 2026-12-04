@@ -62,7 +62,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
       else stale = true;
     };
     const action = stage === "pinned" ? owner.actions.promote : owner.actions.artifactPin;
-    const input = stage === "pinned" ? { id, expected_version: original.version } : { subject_id: id };
+    const input = stage === "pinned" ? { id } : { subject_id: id };
     await assert.rejects(client.invoke(caller, action, input),
       change === "cancel" ? { name: "AbortError" } : { code: change === "replace" ? "actions.provider_changed" : "actions.forbidden" });
     assert.equal(afterWrite, undefined, label + " hit the real SQLite write");
@@ -72,13 +72,11 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
   }
   const artifact = await client.invoke(person, owner.actions.artifactPin, { subject_id: id });
   assert.deepEqual(artifact, { artifact: { artifact_id: artifactId, version: 1 }, recovered: false });
-  const competing = { id, expected_version: original.version + 1 };
-  const results = await Promise.allSettled([
-    client.invoke(person, owner.actions.promote, competing), client.invoke(person, owner.actions.promote, competing),
+  // Two pins at once both land, one after the other on the same line: each keeps its own version and neither is lost.
+  const results = await Promise.all([
+    client.invoke(person, owner.actions.promote, { id }), client.invoke(person, owner.actions.promote, { id }),
   ]);
-  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
-  const refusal = results.find(result => result.status === "rejected");
-  assert.equal((refusal?.reason as { code?: string } | undefined)?.code, owner.slug + ".conflict");
+  assert.deepEqual(results.map(result => (result as { artifact: { version: number } }).artifact.version).sort(), [2, 3]);
   const versions = await h.host.withProject(project.reference, ({ artifacts }) => artifacts.query.listArtifactVersions(project.project_id, artifactId));
-  assert.deepEqual(versions.map(version => version.version), [1, 2]);
+  assert.deepEqual(versions.map(version => version.version), [1, 2, 3]);
 }

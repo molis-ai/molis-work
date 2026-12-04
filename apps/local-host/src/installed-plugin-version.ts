@@ -13,7 +13,6 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   record: PluginInstanceRecord, nextApproval: SandboxEffects, inputs: Array<{ name: string; header: string; value: string }>, control?: InstalledPackageControl): Promise<void> {
   const assertStanding = () => {
     if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
-    if (record.publisher_trust === 'pinned' && !c.trusted(record)) throw pluginErrors.publisher_revoked('插件发布者已经被撤销');
   };
   const assertAuthority = () => { control?.assertCurrent?.(); assertStanding(); };
   assertAuthority();
@@ -113,16 +112,16 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
       try {
         const original = c.definition(earlier, earlierApproval ?? earlier.permissions);
         const state = await withSurfaceRestoration(original.manifest, record, c.project_id, c.platform.runtime, {
-          ownsMoved: () => same(adopted, false) && c.trusted(adopted),
-          ownsRestored: () => same(record, false) && c.trusted(record),
+          ownsMoved: () => same(adopted, false),
+          ownsRestored: () => same(record, false),
         }, () => c.platform.rollback(pluginId, original));
         const restored = c.recordFor(pluginId);
-        if (!restored || !same(restored) || !c.trusted(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
+        if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
           || restored.version !== record.version || restored.manifest_digest !== record.manifest_digest || restored.state !== (off ? 'disabled' : 'running')
           || (!off && state?.status !== 'running')) throw new Error('原插件版本尚未恢复，请核对当前安装');
         if (approval === null) c.storage.delete(APPROVED_KEY + pluginId); else c.storage.set(APPROVED_KEY + pluginId, approval);
         if (!off) await c.expose(earlier, 'caller');
-        if (!same(restored) || !c.trusted(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');
+        if (!same(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');
         c.registerPrompts(earlier, off ? 'disabled' : 'enabled');
       } catch (failure) { failures.push(failure); }
     } else failures.push(new Error('原发行物当前不可读，不能自动恢复原版本'));

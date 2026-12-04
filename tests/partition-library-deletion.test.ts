@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
@@ -62,7 +62,7 @@ test("RAC-562 an existing catalog project plugin with a declared deletion owner 
   // Forms keeps a library in each partition (batch 107): its deletion step is declared on that library and runs for the partition.
   const schema = t.mock.method(DatabaseSync.prototype, "exec"), library = definition.manifest.databases!.partition!;
   assert.ok(catalog.some(entry => entry.manifest === definition.manifest), "the deletion owner reads this same Manifest object");
-  assert.deepEqual((await platform.start([{ definition, trust: { level: "host" } }])).running, [definition.manifest.plugin_uuid]);
+  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
   assert.ok(schema.mock.calls.some(call => call.arguments[0] === library.schema), "a supported real startup exercises the observed schema exec");
   assert.ok(existsSync(partitionLibraryFile(home, DEMO_PROJECT_ID, library.store_name)));
   await platform.runtime.stop(platform.runtime.list()[0]!.install_id);
@@ -74,7 +74,7 @@ test("RAC-562 a copied catalog Manifest of a partition library keeps it in the p
   const home = withHome(t), original = createFormPlugin(), calls: string[] = [], platform = partitionPlatform(t, home, original.manifest);
   const definition: PluginDefinition = { ...original, manifest: { ...original.manifest }, async start(context) { calls.push("start"); return original.start(context); } };
   const library = definition.manifest.databases!.partition!, file = partitionLibraryFile(home, DEMO_PROJECT_ID, library.store_name);
-  assert.deepEqual((await platform.start([{ definition, trust: { level: "host" } }])).running, [definition.manifest.plugin_uuid]);
+  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
   assert.deepEqual(calls, ["start"]);
   assert.equal(existsSync(file), true, "its library is the partition's");
   assert.equal(existsSync(join(home, library.store_name)), false, "and none in the Home");

@@ -181,9 +181,7 @@ async function discoverDynamicSettingsPlugins(
       await localHost.homePlugins.ready();
       for (const record of localHost.homePlugins.installations(false, true)) {
         if (record.state !== "running") continue;
-        const localePacks = record.publisher_trust === "host"
-          ? registeredInstallationText(record)
-          : null;
+        const localePacks = registeredInstallationText(record);
         register(localHost.homePlugins.manifest(record.plugin_id), "home", record, () => localHost.homePlugins?.installation(record.install_id) ?? null, localePacks);
       }
     } catch { /* Home plugin host unavailable or preview-only */ }
@@ -201,9 +199,9 @@ async function discoverDynamicSettingsPlugins(
             if (record.state !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
             registered.add(record.install_id);
             const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
-            const localePacks = record.publisher_trust === "host"
-              ? registeredInstallationText(record)
-              : installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null;
+            const localePacks = record.execution === "sandbox"
+              ? installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null
+              : registeredInstallationText(record);
             register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);
           }
         }

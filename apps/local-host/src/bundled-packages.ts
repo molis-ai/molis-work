@@ -3,7 +3,7 @@
  * — the official Skill packs, later batch 20's scene sets — lying in one folder of the release's own build output, beside the Host's code.
  * Where they lie gives them nothing: each is verified as any package is (the same `verifyPluginPackageSignature` and `readKeptPackage`),
  * installing one is the same preview and confirmation, its publisher is not pinned in advance, and none goes through a built-in
- * `registration` or gets the build's trust. Reading them installs nothing, registers no Skill and keeps no setting.
+ * `registration` or is owned as the Host's code. Reading them installs nothing, registers no Skill and keeps no setting.
  */
 import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
@@ -32,7 +32,7 @@ export function bundledPackagesDirectory(): string {
 /**
  * The plugin UUIDs a release folder carries, read from its file names (`<plugin_uuid>.json`, `<plugin_uuid>.draft.json`)
  * without opening them (S-reserved-host-prefix). A package is still verified in full when it is listed or previewed; this only says which
- * ids the release may install without the build's trust. A folder that is not there carries none.
+ * ids only the folder's own package may install. A folder that is not there carries none.
  */
 export function releasePackageIds(directory: string): ReadonlySet<string> {
   let names: string[];

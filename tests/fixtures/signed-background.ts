@@ -115,7 +115,7 @@ export async function backgroundRig(t: TestContext, options: { dependencies?: Pl
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:main.project_id,audience:'user', principal: { kind: "human", entry: "workbench" },permissions:BACKGROUND_PERMISSIONS,...extra});
   const install = async (bundle: PluginPackageBundle, project: TestProject = main) => {
     const preview = await client(project).invoke(person(project.project_id),ref(pluginInstallActions.preview),{bundle}) as {preview_id:string;runtime_scope:string};
-    const installed = await client(project).invoke(person(project.project_id),ref(pluginInstallActions.confirm),{preview_id:preview.preview_id,consent:true,pin_label:'Background publisher'});
+    const installed = await client(project).invoke(person(project.project_id),ref(pluginInstallActions.confirm),{preview_id:preview.preview_id,consent:true});
     return {preview,installed};
   };
   /** The installation as the project's 插件 list shows it. */

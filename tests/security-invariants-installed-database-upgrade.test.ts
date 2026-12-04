@@ -63,7 +63,7 @@ async function install(home: TestHome, project: TestProject, bundle: PluginPacka
   const client = home.host.actionClient(project.reference);
   const caller = person(project);
   const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-  return client.invoke({ ...caller, ...control }, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  return client.invoke({ ...caller, ...control }, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
 }
 
 /** The file the package's tables are in: the project library, or the package's own library in this project's partition. */

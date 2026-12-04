@@ -4,6 +4,9 @@ import { CONVERSATION_ATTACHMENT_LIMITS, type ConversationAttachmentContent, typ
 import type { MaterialRef } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { SandboxError } from './schema.js';
 
+/** How many pictures one read keeps in memory while a page reads them in parts: a cache size, not a limit on what a round carries. */
+const HELD_PICTURES = 6;
+
 // The Host's readers of files the plugin already holds (`sdk.materials`, PG-017 P2). The reader is the activation's `services.materials`, the
 // one the Host's own plugins get; it checks the Manifest's permission, the grant, the running action and the original caller again. This
 // side bounds what crosses and takes out of the request what is not the plugin's to choose: the Host's limits.
@@ -162,7 +165,7 @@ export function attachmentCall(method: string, args: readonly SandboxJson[], mat
     }
     if (held) {
       held.delete(key);
-      if (held.size >= CONVERSATION_ATTACHMENT_LIMITS.round_images) held.delete(held.keys().next().value!);
+      if (held.size >= HELD_PICTURES) held.delete(held.keys().next().value!);
       held.set(key, image);
     }
     const part = image.bytes.subarray(offset, offset + length);

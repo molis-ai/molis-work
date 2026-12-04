@@ -97,7 +97,7 @@ export function finishInstalledHomeUpgrade(unit: UpgradeSnapshotUnit): void {
 function recoveredEdition(db: PluginRuntimeDatabase, pending: PendingUpgrade): "from" | "to" {
   const id = pending.install, row = new SqlitePluginRuntimeRepository(db).get(id.install_id);
   if (row?.install_id !== id.install_id || row.installation_generation !== id.installation_generation || row.plugin_id !== id.plugin_id
-    || row.publisher_signature !== id.publisher_signature || row.publisher_trust !== "pinned" || row.execution !== "sandbox"
+    || row.publisher_signature !== id.publisher_signature || row.execution !== "sandbox"
     || row.state === "uninstalled") throw refused();
   for (const edition of ["from", "to"] as const) {
     if (row.manifest_digest === pending[edition].manifest_digest && sandboxEditionKey(id.plugin_id, id.publisher_signature, row.version) === pending[edition].package_key) return edition;

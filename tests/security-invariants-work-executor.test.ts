@@ -19,7 +19,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 // person's client anew when it acts. A follow-up scheduled while the executor plugin ran is refused once it is revoked or stopped.
 // Batch 109-3: the executor runs in its project's partition, as every plugin does (a Host fixture runs in each partition), and install means
 // grant, so there is no product path that takes one permission from its installation: what is withdrawn before the follow-up comes due is the
-// installation itself (the Supervisor's revoke, as a publisher taken back does, S-87), then, given back, the running plugin is stopped.
+// installation itself (the Supervisor's revoke, as uninstalling does), then, given back, the running plugin is stopped.
 
 function reply(): Response {
   const events: string[] = [];

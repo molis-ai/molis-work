@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 
-const { HomeConsentLedger, MolisWorkLocalHost, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
 const { createDesktopWebCore } = await import("@molis-ai/molis-work-app-desktop");
 const runFile = promisify(execFile);
 
@@ -50,7 +50,7 @@ export function expectAnswer(action, result) {
 }
 
 /** The installed plugin as the project sees it. `currentHost` is a function because the Host is replaced across a restart. */
-export function installedPluginSession(currentHost, { home, ref, projectId, pluginId, publisher }) {
+export function installedPluginSession(currentHost, { ref, projectId, pluginId, publisher }) {
   const discovered = async () => {
     const host = currentHost(), owner = await host.localPersonContext(ref);
     await host.inspectActions(owner, ref);
@@ -61,14 +61,12 @@ export function installedPluginSession(currentHost, { home, ref, projectId, plug
     if (!platform) throw new Error("the project's plugin platform did not start");
     return platform.runtime.list().filter(record => record.plugin_id === pluginId);
   };
-  const pins = () => new HomeConsentLedger(home).publishers();
   const installed = async (version, installId) => {
     await discovered();
     const [record, ...extra] = await records();
-    if (!record || extra.length || record.version !== version || record.state !== "running" || record.publisher_trust !== "pinned"
-      || record.publisher_signature !== publisher || (installId !== undefined && record.install_id !== installId)
-      || !pins().some(pin => pin.key_id === publisher && !pin.revoked_at)) throw new Error(`expected the same pinned running ${pluginId}@${version}, got ${JSON.stringify(record)}`);
-    return { install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, state: record.state, trust: record.publisher_trust, publisher: record.publisher_signature };
+    if (!record || extra.length || record.version !== version || record.state !== "running" || record.execution !== "sandbox"
+      || record.publisher_signature !== publisher || (installId !== undefined && record.install_id !== installId)) throw new Error(`expected the same sandboxed running ${pluginId}@${version}, got ${JSON.stringify(record)}`);
+    return { install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, state: record.state, execution: record.execution, publisher: record.publisher_signature };
   };
   const invoke = async action => {
     const offered = (await discovered()).filter(view => view.action.local_id === action.operation_id && view.version === action.version);
@@ -76,5 +74,5 @@ export function installedPluginSession(currentHost, { home, ref, projectId, plug
     const view = offered[0], host = currentHost(), owner = await host.localPersonContext(ref);
     return host.actionClient(ref).invoke(owner, { capability_id: view.capability_id, version: view.version, provider_id: view.provider_id }, action.input);
   };
-  return { discovered, records, pins, installed, invoke };
+  return { discovered, records, installed, invoke };
 }

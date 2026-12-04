@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -113,7 +113,7 @@ function eventPlugin(input: {
 }
 
 function harness(definitions: PluginDefinition[]) {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const repository = new MemoryPluginEventsRepository();
   const bus = new PluginEventBus({ projectId: BOARD, lifecycle: supervisor, repository });
@@ -475,7 +475,7 @@ test("reinstall binds a new cursor and cannot inherit pending work or late ackno
   const old = rig.supervisor.installation(FILES)!;
   rig.publish(CODING, CHANGED, 1, 'old'); await entered.promise;
   rig.supervisor.revoke(FILES); await rig.runtime.uninstall(old.install_id);
-  rig.runtime.install({ trust: { level: "unsigned" }, definition: files.definition, deployment: 'local', grants: [] });
+  rig.runtime.install({ definition: files.definition, deployment: 'local', grants: [] });
   await rig.start(); await rig.supervisor.enable(FILES);
   const current = rig.supervisor.installation(FILES)!;
   assert.notEqual(current.installation_generation, old.installation_generation);
@@ -524,7 +524,7 @@ test('a real process killed after subscriber commit leaves an uncertain delivery
   child.once('exit', () => { if (!output.includes('committed\n')) committed.reject(new Error(errors || 'child exited before commit')); ended.resolve(); });
   t.after(async () => { child.kill('SIGKILL'); await ended.promise; rmSync(directory, { recursive: true, force: true }); });
   await committed.promise; child.kill('SIGKILL'); await ended.promise;
-  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS }), supervisor = new PluginSupervisor(runtime);
+  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(installRecordsOf(db), undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: EVENT_BOARD, lifecycle: supervisor, repository });
   try {
     assert.equal(repository.listCursors(EVENT_BOARD, EVENT_SUBSCRIBER)[0]!.state, 'delivering');

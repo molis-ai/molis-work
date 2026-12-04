@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
 import { createGitPlugin } from "@molis-ai/molis-work-plugin-git";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
@@ -31,7 +31,7 @@ async function fixture() {
     return definition.start(context);
   } });
   const report = await platform.start([snapshotSourcePlugin(), createGitPlugin(), createDiffPlugin(), snapshotReaderPlugin()]
-    .map(definition => ({ definition: capture(definition), trust: { level: "host" as const } })));
+    .map(definition => ({ definition: registerHostCode(capture(definition)) })));
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
   const id = (name: string) => isPluginUuid(name) ? name : builtinPluginUuid(name);
   const bind = (target: string, targetPort: string, source: string, sourcePort: string) => platform.wiring.bind({

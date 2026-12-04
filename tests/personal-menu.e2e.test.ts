@@ -359,6 +359,7 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   await evaluate("window.pageConfirmAnswer=()=>new Promise(()=>{})");
   await click('[data-personal-action=switch]');
   await waitFor("Boolean(document.querySelector('dialog[data-page-dialog=confirm][open]'))");
+  assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,'while the page asks, the please-wait notice and its second Cancel are not shown');
   await evaluate("window.preparationProbe.preparation=null;window.preparationProbe.events.onmessage({data:JSON.stringify({type:'cancelled',reason:'timeout',preparation:null})})");
   await waitFor("!document.querySelector('dialog[data-page-dialog]') && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=switch]').disabled");
   assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.logins]"),[0,0],'a dialog closed by the cancellation acknowledges nothing');

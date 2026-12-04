@@ -63,7 +63,13 @@ async function prepareAccountChange(notice: HTMLElement, signal?: AbortSignal): 
   const ask = unsaved || drafts || tasks ? 'workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save'
     : late ? 'workbench.personal-account.some-text-not-saved-yet-lost-leave' : null;
   // In the page, the dialog does not stop this page's timers: a preparation cancelled meanwhile closes it unanswered (account-cohort.ts).
-  if (ask && !await pageConfirm({ title: uiText.text(ask) }, signal)) { signal?.throwIfAborted(); transition.resume(); return false; }
+  if (!ask) return true;
+  // While this page asks, it is not waiting: the "please wait" notice and its Cancel step aside for the dialog's own two answers.
+  const waiting = [...document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')].filter(node => !node.hidden);
+  for (const node of waiting) node.hidden = true;
+  const confirmed = await pageConfirm({ title: uiText.text(ask) }, signal);
+  if (transition.preparing) for (const node of waiting) node.hidden = !confirmed;
+  if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }
   return true;
 }
 

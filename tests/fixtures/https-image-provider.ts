@@ -107,9 +107,14 @@ export async function holdImageCardStill(browser: Page, images: Page): Promise<v
   await browser.waitFor(still);
 }
 
-/** Picks `account` on the connection card once it asks to choose (`holdImageCardStill` first), and waits for Images to put the card away. */
+/**
+ * Picks `account` on the connection card once it asks to choose, and waits for Images to put the card away. On a low window the card's
+ * body scrolls (framed-area §3.1), so the account's row is scrolled into the body's view first, then the card held still (`holdImageCardStill`).
+ */
 export async function pickImageAccountOnCard(browser: Page & { click: (selector: string) => Promise<unknown> }, images: Page, account: string): Promise<void> {
+  const control = JSON.stringify(`[data-connection-need-area] [data-framed-control="use:${account}"]`);
   await browser.waitFor(`document.querySelector(${JSON.stringify("[data-connection-need-area]")})?.dataset.stage === "choose"`);
+  await browser.evaluate(`document.querySelector(${control})?.scrollIntoView({ block: "nearest", inline: "nearest" })`);
   await holdImageCardStill(browser, images);
   await browser.click(`[data-connection-need-area] [data-framed-control="use:${account}"]`);
   await images.waitFor("document.querySelector('[data-images-connection-need]').hidden");

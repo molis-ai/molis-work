@@ -3,7 +3,7 @@ import { ITEM_ROW_STYLES } from "@molis-ai/molis-work-design-system";
 /**
  * The platform's area on a plugin page (src/browser/plugin-frame/framed-area.ts; specs/proactive-assistant/task-grants-platform-area.md
  * §3): a quiet card on its own ground with the platform's header, so it reads apart from the page's own content. Its height is the
- * shell's (two steps by width), so the parts are fixed: header and foot hold their place and only the middle scrolls. The narrow
+ * shell's (two steps by width, no taller than the room the frame and the page show), so the parts are fixed: header and foot hold their place and only the middle scrolls. The narrow
  * step (under 480px, a container query on the area itself) lets the lead and the change line take two lines. The area's own parts
  * are generic (`mw-platform-area__*`); what the reads area adds is `task-grants-area__*`. Controls not ready yet (§3.3, carrying
  * `aria-disabled` from the shell) are faded. The change line stays put (D2): a persistent status line, not a passing toast, so it is

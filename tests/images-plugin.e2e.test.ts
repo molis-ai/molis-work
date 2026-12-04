@@ -96,6 +96,43 @@ test("图片完整HTTPS链路：配置、本地生成、刷新、下载、失败
 });
 
 
+test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it", { timeout: 90_000 }, async t => {
+  const provider = await httpsImageProvider(t, async (request, response) => {
+    for await (const _chunk of request) { /* not called: only the account is picked */ }
+    response.writeHead(500); response.end();
+  });
+  const browser = await openGoalBrowser(t, true);
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
+  const account = imageAccount(homeDirectory);
+  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
+  // apps/desktop/src-tauri/tauri.conf.json: minWidth 460, minHeight 560. The pane under the shell's bars is lower than the card's narrow step.
+  await command("Emulation.setDeviceMetricsOverride", { width: 460, height: 560, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
+  await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await waitFor("document.querySelector('[data-images-new]')");
+  await click('[data-images-new]');
+  await click(SERVICES);
+  await click('[data-images-preset="custom"]');
+  await evaluate(`(() => {
+    document.querySelector('[data-images-connection-name]').value = '小窗口验证';
+    document.querySelector('[data-images-connection-url]').value = '${provider.origin}/v1';
+    document.querySelector('[data-images-connection-model]').value = 'fixture-image';
+  })()`);
+  await click('[data-images-save-connection]');
+  await waitFor("!document.querySelector('[data-images-dialog]').open");
+  await browser.waitFor("document.querySelector('[data-connection-need-area]')?.dataset.stage === 'choose'");
+  // The host gives the page's element its height by message; the card is then drawn over that element at the same height.
+  await waitFor("(document.querySelector('[data-images-connection-need]:not([hidden])')?.getBoundingClientRect().height ?? 0) > 0");
+  const place = await evaluate<number>("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height");
+  await browser.waitFor(`document.querySelector('[data-connection-need-area]')?.getBoundingClientRect().height === ${place}`);
+  const frame = await browser.evaluate<number>("document.querySelector('[data-connection-need-area]').parentElement.parentElement.querySelector('iframe').getBoundingClientRect().height");
+  assert.ok(frame < 432, `the window is low enough that the narrow step would not fit (frame ${frame})`);
+  assert.ok(place <= frame, `the card fits in the frame (card ${place}, frame ${frame})`);
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, account);
+});
+
 test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", { timeout: 90_000 }, async t => {
   let calls = 0;
   const provider = await httpsImageProvider(t, async (request, response) => {

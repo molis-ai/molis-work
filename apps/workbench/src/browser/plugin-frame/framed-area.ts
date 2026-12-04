@@ -26,7 +26,13 @@ export const FRAMED_AREA_STEADY_MS = 500;
 export type FramedAreaRefusal = { reason: "silent" } | { reason: "moved" } | { reason: "partial"; reveal: boolean } | { reason: "covered" };
 
 export interface FramedAreaOptions {
-  /** The area's height for each step: it follows the width alone, never what the area shows (§3.1). */
+  /**
+   * The area's height for each step: it follows the width alone, never what the area shows (§3.1). Where the frame, the window or
+   * a clipping box of the shell around it is lower than the step, or the room the page reports it can scroll its element into
+   * (`FrameBox.room`), the area takes that lower height instead and its scrolling part scrolls, so it can always be brought wholly
+   * into view (a press needs that, §3.3). The plugin knows those heights already, so this tells it nothing new; a page that
+   * reports less room only makes its own area lower, and a control the area no longer shows wholly still does not act.
+   */
   readonly heights: { readonly narrow: number; readonly wide: number };
   /** Says when the height the page should give its element changes: a step, or 0 while the frame is too narrow for the area. */
   onHeight(height: number): void;
@@ -76,13 +82,24 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect | null } | null;
     reported: boolean; options: FramedAreaOptions; place(): void }
 
+  /**
+   * The tallest an area can be and still lie wholly in view once scrolled there: no taller than the frame, the window or any
+   * clipping box of the trusted document it is drawn in (the same boxes `wholeInView` checks). Sizes, not where they are now, so
+   * scrolling the shell does not change it.
+   */
+  const room = (owner: DOMRect) => {
+    let tallest = Math.min(owner.height, view.innerHeight);
+    for (let node: HTMLElement | null = root; node && node !== root.ownerDocument.documentElement; node = node.parentElement)
+      if (clips(node)) tallest = Math.min(tallest, node.clientHeight);
+    return Math.max(0, Math.floor(tallest));
+  };
   /** Where the frame shows on screen, for one entry: its box clamped to the frame, and whether the frame is wide enough at all. */
   const place = (entry: Entry) => {
     const { holder, surface } = entry.area, box = entry.box, owner = frame.getBoundingClientRect();
     const fits = owner.width >= FRAMED_AREA_MIN_WIDTH;
     const width = box ? Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width)) : 0;
-    // The step follows the width the area is drawn at; without a box the element keeps the height it has.
-    const height = !fits ? 0 : box ? (width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow) : entry.height;
+    // The step follows the width the area is drawn at, lowered to the room there is here and in the page; without a box the element keeps the height it has.
+    const height = !fits ? 0 : box ? Math.min(width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow, room(owner), box.room ?? Infinity) : entry.height;
     if (height !== entry.height) { entry.height = height; entry.options.onHeight(height); }
     if (!box || !fits || !visible() || !scope.visible) { hide(entry); return; }
     if (overFrame(root, owner, holder, surface, { x: Math.min(box.x, owner.width - width), y: box.y, width, height })) holder.hidden = false;
@@ -161,7 +178,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
           holder, surface,
           get height() { return entry.height; },
           layout(box) {
-            entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+            entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
+              ? { x: box.x, y: box.y, width: box.width, height: box.height, ...typeof box.room === "number" && box.room >= 0 ? { room: Math.floor(box.room) } : {} } : null;
             entry.place(); run();
           },
           redraw(html, rearm) {

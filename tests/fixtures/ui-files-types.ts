@@ -178,7 +178,7 @@ export const provider: UiTextProvider = {
   message: (_owner, key) => key === "notes.files" ? PLURAL : null,
   defaultLocale: () => "zh",
 };
-export const fullProvider: UiTextProvider = { ...provider, problem: problem => void problem.code, produced: (output, ref) => void [output, ref] };
+export const fullProvider: UiTextProvider = { ...provider, problem: problem => void problem.code };
 
 export function afterParse(result: UiFileResult<UiSkinFile>): string {
   return result.ok ? result.value.id : result.problems.map(problem => `${problem.file} ${problem.path} ${problem.code} ${problem.reason} ${problem.fix} ${problem.line ?? ""} ${problem.column ?? ""}`).join("\n");

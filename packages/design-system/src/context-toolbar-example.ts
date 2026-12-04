@@ -58,33 +58,7 @@ export function renderContextToolbarExample(say: CatalogSay = resolveCatalogSay(
   const factory = ${CONTEXT_TOOLBAR_CLIENT_SCRIPT};
   const text = document.querySelector("[data-ctx-demo-text]"), log = document.querySelector("[data-ctx-demo-log]");
   if (!text || !log) return;
-  const readLive = () => ({
-    bold: globalThis.t.text("workbench.catalog-board.ex.ctx-bold"),
-    italic: globalThis.t.text("workbench.catalog-board.ex.ctx-italic"),
-    underline: globalThis.t.text("workbench.catalog-board.ex.ctx-underline"),
-    strike: globalThis.t.text("workbench.catalog-board.ex.ctx-strike"),
-    h2: globalThis.t.text("workbench.catalog-board.ex.ctx-h2"),
-    list: globalThis.t.text("workbench.catalog-board.ex.ctx-list"),
-    link: globalThis.t.text("workbench.catalog-board.ex.ctx-link"),
-    linkUrl: globalThis.t.text("workbench.catalog-board.ex.ctx-link-url"),
-    apply: globalThis.t.text("workbench.catalog-board.ex.ctx-apply"),
-    evidence: globalThis.t.text("workbench.catalog-board.ex.ctx-act-evidence"),
-    counter: globalThis.t.text("workbench.catalog-board.ex.ctx-act-counter"),
-    steps: globalThis.t.text("workbench.catalog-board.ex.ctx-act-steps"),
-    summary: globalThis.t.text("workbench.catalog-board.ex.ctx-act-summary"),
-    groupUnderstand: globalThis.t.text("workbench.catalog-board.ex.ctx-group-understand"),
-    explain: globalThis.t.text("workbench.catalog-board.ex.ctx-act-explain"),
-    translate: globalThis.t.text("workbench.catalog-board.ex.ctx-act-translate"),
-    needModel: globalThis.t.text("workbench.catalog-board.ex.ctx-need-model"),
-    basisText: globalThis.t.text("workbench.catalog-board.ex.ctx-basis-text"),
-    basisTitle: globalThis.t.text("workbench.catalog-board.ex.ctx-basis-title"),
-    logAssistant: globalThis.t.text("workbench.catalog-board.ex.ctx-log-assistant"),
-    logDismiss: globalThis.t.text("workbench.catalog-board.ex.ctx-log-dismiss"),
-    logLinkApply: globalThis.t.text("workbench.catalog-board.ex.ctx-log-link-apply"),
-    logLinkClose: globalThis.t.text("workbench.catalog-board.ex.ctx-log-link-close"),
-  });
-  let copy = ${JSON.stringify(initialCopy).replaceAll('<', '\\u003c')};
-  document.addEventListener("molis-work:language-changed", () => { if (globalThis.t?.text) copy = readLive(); });
+  const copy = ${JSON.stringify(initialCopy).replaceAll('<', '\\u003c')};
   const report = (message) => { log.textContent = message; };
   const bar = factory({
     choose: (key) => report(globalThis.t?.text ? globalThis.t.text("workbench.catalog-board.ex.ctx-log-choose", { key }) : key),

@@ -18,6 +18,7 @@ import { TAB_WORKSPACE_PLUGINS_PART } from "./tab-workspace-plugins.js";
 import { TAB_WORKSPACE_MENUS_PART } from "./tab-workspace-menus.js";
 import { TAB_WORKSPACE_DRAG_PART } from "./tab-workspace-drag.js";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
+import { RELOAD_IN_PLACE_KEY } from "../../reload-in-place.js";
 
 export { placeLayoutMenu } from "./tab-workspace-menus.js";
 
@@ -68,10 +69,6 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const ops = (${withLayout.toString()})((${withSidePane.toString()})((${withPluginGroups.toString()})((${createTabWorkspaceOps.toString()})(PLUGIN_TAB_TITLES, SURFACE_ALIASES), ${settlePluginTabs.toString()}, ${isLoosePluginTab.toString()})));
 ${TAB_WORKSPACE_PANES_PART}
 ${TAB_WORKSPACE_STRIP_PART}
-  document.addEventListener("molis-work:language-changed", () => {
-    refreshPluginTitles();
-    document.querySelectorAll(".tab-item[data-tab-kind=plugin]").forEach(node => retitlePluginTab(node, ops.pluginTitle(node.dataset.plugin)));
-  });
 ${TAB_WORKSPACE_PLACES_PART}
 ${TAB_WORKSPACE_PLUGINS_PART}
 ${TAB_WORKSPACE_MENUS_PART}
@@ -90,6 +87,7 @@ ${TAB_WORKSPACE_DRAG_PART}
   const storageKey = "molis-work-tab-workspace:" + (getProjectId() || "board");
   const itemsStorageKey = storageKey + ":by-item";
   const activeItemStorageKey = storageKey + ":active-item";
+  const windowStorageKey = storageKey + ":window";
   const readItemLayouts = () => {
     try {
       const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
@@ -102,7 +100,16 @@ ${TAB_WORKSPACE_DRAG_PART}
   const embedded = window.parent !== window && paneParams.has("workbenchPane");
   if (embedded) document.body.dataset.paneEmbedded = "true";
   let openingSource = false, sourceReadPending = false;
-  let currentWorkItemId = embedded ? null : (() => { try { return localStorage.getItem(activeItemStorageKey) || null; } catch { return null; } })();
+  /** What this window last showed, read instead of the layout every window shares only after a language switch reloaded it. */
+  const windowLayout = embedded ? null : (() => {
+    try {
+      if (!sessionStorage.getItem(${JSON.stringify(RELOAD_IN_PLACE_KEY)})) return null;
+      sessionStorage.removeItem(${JSON.stringify(RELOAD_IN_PLACE_KEY)});
+      const saved = JSON.parse(sessionStorage.getItem(windowStorageKey) || "null");
+      return saved && typeof saved === "object" ? saved : null;
+    } catch { return null; }
+  })();
+  let currentWorkItemId = embedded ? null : windowLayout ? (typeof windowLayout.item === "string" ? windowLayout.item : null) : (() => { try { return localStorage.getItem(activeItemStorageKey) || null; } catch { return null; } })();
   const panes = host.paneMessages;
   if (embedded) {
     document.addEventListener("pointerdown", () => notifyParent("workbench-pane-focus"), true);
@@ -191,7 +198,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     }
     try {
       openingSource = Boolean(currentWorkItemId && readItemLayouts()[currentWorkItemId]?.openingSource);
-      const stored = currentWorkItemId ? (readItemLayouts()[currentWorkItemId]?.state ?? null) : JSON.parse(localStorage.getItem(storageKey) || "null");
+      const stored = windowLayout?.state ?? (currentWorkItemId ? (readItemLayouts()[currentWorkItemId]?.state ?? null) : JSON.parse(localStorage.getItem(storageKey) || "null"));
       // Only a layout of another shape starts fresh (口径 4). One naming a plugin this project no longer offers, or one Home no
       // longer has at all, is read as it is: that plugin's tabs stay, marked removed (removedPlugin), until added back or closed.
       if (!resetLayout && isCurrent(stored)) {

@@ -463,9 +463,4 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     if(now&&event.detail?.target?.url){if(ready)sendRaw({type:'navigate',input:event.detail.target.url});else queuedAddress=event.detail.target.url;}
     syncVisible();
   });
-  document.addEventListener('molis-work:language-changed',()=>{
-    if(state)render();
-    if(reviewRow){reviewMode=null;renderApproval(reviewRow);}
-    if(!sitesBox.hidden)void renderSites();
-  });
 })();`.replace(/^[ \t]*\/\/.*\n/gm, "");

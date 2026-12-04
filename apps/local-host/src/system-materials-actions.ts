@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { ActionError, bindActionHandler, fileContentOf, fileEntriesPage, retainActionAuthority, subjectContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
-  type FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+  type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
@@ -347,6 +347,9 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
   ];
 }
 
+/** What this project platform provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+export const SYSTEM_MATERIALS_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(materialsActions), ...Object.values(materialsFileSource)];
+
 export function systemMaterialsActionProvider(projectId: string, ports: SystemMaterialsPorts): ActionProviderRegistration {
   const core = materialsCore(projectId, ports), capture = materialsCapture(core), { readRef, pinned } = materialsReader(core);
   const { values, nested, folders, folderOf, read, handOn, switchFolder, commit } = core;
@@ -354,7 +357,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
   const opens = new Map<string, number>();
   let openSequence = 0;
   return { provider: { provider_id: MATERIALS_PROVIDER_ID, kind: "system", title: SYSTEM_MATERIALS_SOURCE.name, project_id: projectId },
-    definitions: [...Object.values(materialsActions), ...Object.values(materialsFileSource)], handlers: [...materialsFiles(core),
+    definitions: SYSTEM_MATERIALS_DEFINITIONS, handlers: [...materialsFiles(core),
       bindActionHandler(materialsActions.open, async (input, caller) => {
         const call = nested(caller, materialsActions.open), path = parseFilePath(input.path);
         const sequence = ++openSequence;

@@ -325,7 +325,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const other = integrationDriverDirectory([{ cli: { "service-a": cli } }, { cli: { "service-b": cli } }]);
   assert.deepEqual(Object.keys(other.cli()), ["service-a", "service-b"], "different services stand side by side");
   assert.throws(() => other.mailbox(), /no integration declares a mailbox driver/u);
-  // Disjoint document_source drivers coexist and resolve by source; duplicate document_source or managed_environment keys throw.
+  // Disjoint document_source drivers coexist and resolve by source; a duplicate document_source throws.
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
       plugin_uuid: pluginId,
@@ -366,10 +366,6 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   assert.equal(multiMail.mailboxDriver("mail-a"), mailbox);
   assert.equal(multiMail.mailboxDriver("mail-b"), mailB);
   assert.equal(multiMail.mailboxDriver("mail-c"), undefined);
-  assert.throws(() => integrationDriverDirectory([
-    { cli: { "service-a": { ...cli, managed_environment: { SHARED_VAR: "1" } } } },
-    { cli: { "service-b": { ...cli, managed_environment: { SHARED_VAR: "2" } } } },
-  ]), /two integrations declare the managed CLI environment variable SHARED_VAR/u);
 });
 
 test("44C-2 PSD-08 retries only the failed built-in driver and releases its failed start", async t => {

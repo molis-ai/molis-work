@@ -24,7 +24,6 @@ import { RUN_HOME_STORE } from "./host-presence.js";
 import { UPGRADE_DIRECTORY } from "./home-upgrade-ledger.js";
 import { ASSISTANT_HOME_STORE } from "./assistant/assistant-store.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/molis-work-service-automation-recommender";
-import { CONNECTOR_TOOLS_HOME_STORE } from "./connector-tool-download.js";
 import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
 import { WEB_SEARCH_HOME_STORE } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
@@ -77,7 +76,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/sync-replication", SYNC_HOME_STORE),
     ...owned("apps/local-host/src/installer", ...at("backups")),
     ...owned("apps/local-host", HOME_PLUGIN_RUNTIME_HOME_STORE, INSTALLED_LIBRARIES_HOME_STORE, ASSISTANT_HOME_STORE, PLACEMENT_HOME_STORE, AGENT_DEFINITIONS_HOME_STORE, AGENT_DECLARATIONS_HOME_STORE,
-      CONNECTORS_HOME_STORE, WEB_SEARCH_HOME_STORE, CONNECTOR_TOOLS_HOME_STORE, CONTEXT_ONBOARDING_HOME_STORE,
+      CONNECTORS_HOME_STORE, WEB_SEARCH_HOME_STORE, CONTEXT_ONBOARDING_HOME_STORE,
       ORIGINAL_FILES_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE, DIRECTORY_GRANTS_HOME_STORE),
     ...owned("modules/functions", FUNCTIONS_HOME_STORE),
     ...owned("horizontal/scheduler", DUE_REGISTRY_HOME_STORE),

@@ -65,10 +65,6 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/characters/task-picker.ts"],
     state: "The task's role picker and its default and editor modes.",
   },
-  "document-language": {
-    files: ["apps/workbench/src/browser/language-entry.ts", "apps/workbench/src/browser/plugin-frame/language-child.ts", "packages/im-ui/src/browser/locale.ts"],
-    state: "The displayed words and language of one document.",
-  },
   "side-panel": {
     files: ["apps/workbench/src/side-panel-context.ts", "apps/workbench/src/side-panel.ts", "apps/workbench/src/side-panel-browser.ts", "apps/workbench/src/side-panel-files.ts", "apps/workbench/src/side-panel-help.ts"],
     state: "The right side's views, their documents and what each was asked to show (a file, a web page, help text, the browser held by the person or by a Work). Whether it is open, its tabs, the current one and its width are the tab workspace's state, not this owner's.",
@@ -277,11 +273,6 @@ export const DOM_EVENTS = [
     name: "molis-work:knowledge-picked", kind: "announcement", owner: "knowledge-picker", on: "document",
     detail: "{ request_id, outcome: 'confirmed' | 'cancelled' | 'unavailable', items: Array<{ ref: MaterialRef, title, hint? }> }",
     summary: "The picker's one answer to request_id. confirmed: items is the person's whole choice, replacing what was chosen before (an empty one clears it); cancelled: they closed it, or another request took its place, and the asking input keeps what it had; unavailable: there is no project here to pick from. Each item is an exact reference: a 成果 version, a piece as its owner indexed it, a folder file as read when ticked, or a quote or snapshot the materials service fixed.",
-  },
-  {
-    name: "molis-work:language-changed", kind: "announcement", owner: "document-language", on: "document",
-    detail: "{ tag: UiLanguageTag }",
-    summary: "This document has applied a new language in place; its existing views can refresh compound words.",
   },
   {
     name: "molis-work:layout-holds", kind: "request", owner: "tab-workspace", on: "document",

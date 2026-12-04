@@ -69,14 +69,15 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   await navigate(() => command("Page.navigate", { url: `${b.origin}${version}` }, sessionId));
   await waitFor("document.querySelector('[data-artifact-works-status] button') && document.querySelector('[data-artifact-works]')?.hidden === false", 15_000);
   assert.equal(await evaluate("document.querySelector('[data-artifact-no-references]')?.hidden"), true);
-  // QRF-06: another window changes the language while a partial reference result is still visible.
-  await evaluate(`(async () => {
+  // QRF-06: another window changes the language while a partial reference result is visible; this page loads again
+  // in Japanese (rule 93) and reads the references again, the first related read failing once more.
+  await navigate(() => evaluate(`(async () => {
     await molisWorkRequest("/api/ui/locale", { control: true, body: { preference: "ja" } });
     const changes = new BroadcastChannel("molis-work-ui-language");
-    changes.postMessage(null);
+    changes.postMessage({ tag: "ja" });
     changes.close();
-  })()`);
-  await waitFor("document.documentElement.lang === 'ja' && document.querySelector('[data-artifact-works-status]')?.textContent.includes('一部を読み込めませんでした')", 20_000);
+  })()`));
+  await waitFor("document.readyState === 'complete' && document.documentElement.lang === 'ja' && document.querySelector('[data-artifact-works-status]')?.textContent.includes('一部を読み込めませんでした')", 20_000);
   assert.match(await evaluate<string>("document.querySelector('[data-artifact-source-error]').textContent"), /Pagesからの参照を読み込めませんでした/);
   assert.match(await evaluate<string>("document.querySelector('[data-artifact-works]').textContent"), /把需求说明整理成清单[\s\S]*このバージョンから開始/);
   await b.click("[data-artifact-works-status] button");

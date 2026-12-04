@@ -204,7 +204,6 @@ export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared,
       if (id !== asked) { asked = id; choice = first(); label(); }
       chip.hidden = !ask;
     },
-    retitle: label,
     /** What the next Send does while the chip shows; nothing otherwise (the words go to the round as a supplement). */
     target: () => chip.hidden || choice === "draft" ? undefined : choice,
     /** The question whose draft the next Send fills instead. */

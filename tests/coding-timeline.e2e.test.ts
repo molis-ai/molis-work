@@ -215,24 +215,17 @@ test("时间线在等审查时只让要审批的操作显示“等你批准”�
     assert.match(english.quiet, /^Working\s*\d+m \d+s\s*The model has had no new output for 3\d seconds/);
     assert.deepEqual(english.han, [], "no Chinese in the timeline's text or attributes");
 
-    await page.evaluate(`(()=>{
-      const detail=document.createElement('details');document.body.append(detail);detail.dataset.codingActivity='wait:0';
-      const items=['2026-11-08T21:04:02Z','2026-11-08T21:04:37Z'].map((target,index)=>({call_id:'wait'+index,name:'sleep-wait',target,state:'started'}));
-      globalThis.codingTranscript.timeline.renderGroup(detail,items,{ref:{run_id:'wait'},phase:'running',activity:items},true);
-      detail.open=true;const summary=detail.querySelector('summary');summary.focus();
-      globalThis.waitTimeline={detail,summary,labels:[...detail.querySelectorAll('[data-coding-wait-until]')]};
-    })()`);
-    const waitingTimes = (locale: string, prefix: string) => page.evaluate<{ actual: string[]; expected: string[]; kept: boolean }>(`(()=>{
-      const {detail,summary,labels}=globalThis.waitTimeline;
-      return {actual:labels.map(node=>node.textContent),expected:labels.map(node=>${JSON.stringify(prefix)}+new Date(node.dataset.codingWaitUntil).toLocaleTimeString(${JSON.stringify(locale)})),
-        kept:detail.open&&summary===document.activeElement&&labels.every((node,index)=>node===detail.querySelectorAll('[data-coding-wait-until]')[index])};
-    })()`);
-    for (const [tag, locale, prefix] of [["en", "en-US", "Until "], ["zh", "zh-CN", "到 "], ["en", "en-US", "Until "]] as const) {
-      await page.evaluate(`(()=>{${pageTextScript(tag, "coding")}document.dispatchEvent(new CustomEvent('molis-work:language-changed',{detail:{tag:${JSON.stringify(tag)}}}));})()`);
-      const result = await waitingTimes(locale, prefix);
+    // A wait's time is drawn in the page's language; a language switch reloads the page, so each language draws it anew.
+    for (const [tag, locale, prefix] of [["en", "en-US", "Until "], ["zh", "zh-CN", "到 "]] as const) {
+      const result = await page.evaluate<{ actual: string[]; expected: string[] }>(`(()=>{${pageTextScript(tag, "coding")}
+        const detail=document.createElement('details');document.body.append(detail);detail.dataset.codingActivity='wait:${tag}';
+        const items=['2026-11-08T21:04:02Z','2026-11-08T21:04:37Z'].map((target,index)=>({call_id:'wait'+index,name:'sleep-wait',target,state:'started'}));
+        globalThis.codingTranscript.timeline.renderGroup(detail,items,{ref:{run_id:'wait'},phase:'running',activity:items},true);
+        const labels=[...detail.querySelectorAll('[data-coding-wait-until]')];
+        return {actual:labels.map(node=>node.textContent),expected:labels.map(node=>${JSON.stringify(prefix)}+new Date(node.dataset.codingWaitUntil).toLocaleTimeString(${JSON.stringify(locale)}))};
+      })()`);
       assert.deepEqual(result.actual, result.expected);
       assert.notEqual(result.actual[0], result.actual[1], "two waits in the same minute show different seconds");
-      assert.equal(result.kept, true, "the existing open timeline and focus survive the switch");
     }
   } finally { await browser.close(); rmSync(directory, { recursive: true, force: true }); }
 });

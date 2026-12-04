@@ -645,7 +645,6 @@
     "tests/security-invariants-knowledge.test.ts": 1,
     "tests/security-invariants-local-mcp.test.ts": 1,
     "tests/security-invariants-material-origins.test.ts": 1,
-    "tests/security-invariants-native-cli.test.ts": 1,
     "tests/security-invariants-oauth-non-protocol.test.ts": 1,
     "tests/security-invariants-oauth-shared-refresh.test.ts": 2,
     "tests/security-invariants-object-references.test.ts": 1,

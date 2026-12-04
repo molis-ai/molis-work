@@ -12,7 +12,6 @@ import { recordGrantChanges, type GrantChangedBy } from "./observation-grants.js
 import { directoryGrant, forgetInstallationDirectoryGrants, forgetProjectDirectoryGrants, listDirectoryGrants, matchingDirectoryGrant, recordDirectoryRead,
   revokeDirectoryGrant, revokePluginDirectoryGrants, saveDirectoryGrant, type RemovedDirectoryGrant, type StoredDirectoryGrant } from "./plugin-directory-store.js";
 
-export const DIRECTORY_READ_PERMISSION = "directory:read";
 type Selection = { plugin_id: string; project_id: string | null; actor_id: string };
 /**
  * `person_level`: a plugin that runs once in each partition (`databases.partition`, batch 108). Its grants are the person's, like its person

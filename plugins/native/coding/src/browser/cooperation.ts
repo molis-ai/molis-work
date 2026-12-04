@@ -1,4 +1,4 @@
-import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "./session-title.js";
 import { drawBackground, drawBanner, drawSection } from "./cooperation-draw.js";
 import type { BackgroundTask, Coop, CooperationClient, CooperationPorts, Delegations, Mail } from "./cooperation-types.js";
@@ -39,7 +39,7 @@ async function refresh(coop: Coop, reading: Reading, force = false) {
     reading.owner = id;
     reading.readAt = Date.now();
     coop.mail = messages.messages;
-    const key = JSON.stringify([activeUiLocale(), id, value, coop.mail, coop.commands, coop.backgroundUnknown, ports.rounds().map(round => [round.run_id, round.phase, round.number])]);
+    const key = JSON.stringify([id, value, coop.mail, coop.commands, coop.backgroundUnknown, ports.rounds().map(round => [round.run_id, round.phase, round.number])]);
     if (force || key !== reading.drawnKey) {
       reading.drawnKey = key;
       drawBanner(coop, value.incoming);

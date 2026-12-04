@@ -101,9 +101,7 @@ export function sayText(provider: UiTextProvider, ref: OwnedTextRef, options: Ui
   const keyed = merged as Extract<OwnedTextRef, { key: string }>;
   return guarded(provider, () => {
     const locale = options.locale === undefined ? languageFor(provider, keyed.owner, `say("${keyed.key}")`) : options.locale ?? provider.defaultLocale(keyed.owner);
-    const text = wordText(provider, keyed, locale);
-    provider.produced?.(text, keyed);
-    return text;
+    return wordText(provider, keyed, locale);
   }, keyed.fallback ?? UI_TEXT_UNAVAILABLE);
 }
 

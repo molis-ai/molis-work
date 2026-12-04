@@ -328,16 +328,6 @@ export function bindMcp(scope: ParentNode) {
   });
   field("transport").addEventListener("change", () => transport(state));
   q("[data-mcp-reset]").addEventListener("click", () => reset(state));
-  const onLanguageChanged = () => {
-    if (!state.root.isConnected) {
-      document.removeEventListener("molis-work:language-changed", onLanguageChanged);
-      return;
-    }
-    state.q("[data-mcp-form-title]").textContent = state.editing ? uiText.text("coding.mcp-config.edit-title", { name: state.field("label").value }) : uiText.text("coding.mcp-config.add");
-    drawConnections(state);
-    render(state);
-  };
-  document.addEventListener("molis-work:language-changed", onLanguageChanged);
   const onVisibilityChanged = () => {
     if (!state.root.isConnected) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);

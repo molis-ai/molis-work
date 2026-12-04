@@ -14,6 +14,9 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
   const paneById = (id) => state.panes.find((pane) => pane.id === id);
   const persist = () => {
     if (embedded) return;
+    // This window's own place, for a language switch's reload (RELOAD_IN_PLACE_KEY): another window of the project writing the
+    // shared layout (a settings window, a fresh window starting at home) does not move this one (总规范第 93 条).
+    try { sessionStorage.setItem(windowStorageKey, JSON.stringify({ item: currentWorkItemId, state })); } catch { /* Ignore sessionStorage write failure. */ }
     try {
       if (currentWorkItemId) {
         const all = readItemLayouts();

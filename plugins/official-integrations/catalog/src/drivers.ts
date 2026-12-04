@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountDriver, IntegrationDrivers, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { CATALOG_CONNECTORS } from "./catalog.js";
-import { CATALOG_CLI_DRIVERS, CLI_RELEASE_FILE_HOSTS, CLI_RELEASE_HOSTS } from "./cli-drivers.js";
+import { CATALOG_CLI_DRIVERS } from "./cli-drivers.js";
 import { externalDocumentErrors, readExternalDocument, type ExternalDocumentSource } from "./document-import.js";
 import { CatalogLiveError } from "./http.js";
 import { createCatalogIntegrationPlugin } from "./index.js";
@@ -67,8 +67,6 @@ export const drivers: IntegrationDrivers = Object.freeze({
   marks: { ...githubDrivers.marks, ...gmailDrivers.marks, ...CATALOG_MARKS, lark: CATALOG_MARKS.feishu! },
   web_search: byService(webSearch),
   cli: CATALOG_CLI_DRIVERS,
-  cli_release_hosts: CLI_RELEASE_HOSTS,
-  cli_release_file_hosts: CLI_RELEASE_FILE_HOSTS,
   local_mcp_servers: CATALOG_LOCAL_MCP_SERVERS,
   oauth_callback_aliases: [...gmailDrivers.oauth_callback_aliases, ...CATALOG_OAUTH_CALLBACK_ALIASES],
   public_feed: rssDrivers.public_feed,

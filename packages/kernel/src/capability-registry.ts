@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inDirectoryPass } from "./directory-pass.js";
 import { freezeActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
@@ -55,8 +55,9 @@ export class CapabilityRegistry<Context> {
   /** The registrations of one identity and version, of every provider and scope: what `resolveAction` chooses among. */
   private readonly byIdentity = new Map<string, HostCapabilityDescriptor[]>();
   /**
-   * Identities a system provider has registered, kept after it stops: the platform's actions are never shared with a plugin, so a
-   * plugin cannot take one over while the platform's provider is briefly gone (a reload) and receive the platform's calls.
+   * Identities a system provider has registered or the Host reserved for one (`reserve`), kept after it stops: the platform's actions are
+   * never shared with a plugin, so a plugin cannot take one over before the platform's provider first registers it or while it is briefly
+   * gone (a reload), and receive the platform's calls.
    */
   private readonly systemIdentities = new Set<string>();
   /** Plugin registrations withdrawn when a system provider took their identity, until their own provider stops (`withdrawn`). */
@@ -64,6 +65,16 @@ export class CapabilityRegistry<Context> {
   /** Registration order sorted once per change: every capability call looks something up here. */
   private ordered: HostCapabilityDescriptor[] | null = null;
   private registryGeneration = 0;
+
+  /**
+   * Identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f ①b). A project's platform
+   * providers register only when the project opens; until then a plugin could take one of their identities and receive the calls that
+   * name no provider. Reserved identities are refused to plugins (`SYSTEM_IDENTITY_REASON`), and until the platform registers one a
+   * call to it is `actions.missing`, answered by nobody. The Host reserves them before any provider registers.
+   */
+  reserve(identities: Iterable<{ readonly capability_id: string; readonly version: number }>): void {
+    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim(), version: identity.version }));
+  }
 
   /** Monotonic counter bumped whenever any capability is registered or withdrawn. */
   generation(): number {
@@ -205,7 +216,7 @@ export class CapabilityRegistry<Context> {
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
     }
-    const availability = requireSynchronous(inDirectoryPass(() => registered.availability?.(context)));
+    const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
     if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
     return registered;
   }

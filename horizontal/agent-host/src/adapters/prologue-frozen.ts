@@ -108,7 +108,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     }),
     ...(imageMaterials.length ? { image_materials: imageMaterials.map(({ material_id, title, media_type, attachment }) => ({ material_id, title, media_type, attachment: structuredClone(attachment) })) } : {}),
     ...(request.execution_plan ? { execution_plan: request.execution_plan } : {}),
-    ...(request.continue_step_board_of ? { continues_step_board_of: request.continue_step_board_of } : {}),
+    ...(request.continue_plan_of ? { continues_plan_of: request.continue_plan_of } : {}),
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(model.thinking ? { thinking: model.thinking } : {}),
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),

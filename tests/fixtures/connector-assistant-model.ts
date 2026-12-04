@@ -9,8 +9,20 @@ import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 
 export type ScriptedCall = { name: string; input: unknown };
+/**
+ * A wait belongs to a step the round holds, and a round binds only its conversation's board: `steps` are board-open calls the model makes
+ * right before the reply turn each is keyed by. `reply` keeps counting as if they were not there.
+ */
+export function takingUpSteps<T>(reply: (body: Record<string, unknown>, turn: number) => T, steps: ReadonlyArray<readonly [before: number, call: ScriptedCall]>) {
+  const ordered = steps.toSorted((a, b) => a[0] - b[0]);
+  return (body: Record<string, unknown>, request: number): T | ScriptedCall => {
+    let turn = request;
+    for (const [before, call] of ordered) { if (turn === before) return call; if (turn > before) turn -= 1; }
+    return reply(body, turn);
+  };
+}
 /** A real loopback model transport with deterministic replies; no external account or model is used. */
-export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string, review: (given: string) => string[] = () => []) {
+export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => []) {
   const requests: Record<string, unknown>[] = [], allRequests: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -20,7 +32,7 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
     if (card === undefined) allRequests.push(body);
     const reviewed = card ?? endingReviewAnswer(body, review);
     if (reviewed === undefined) requests.push(body);
-    const next = reviewed ?? script(body, requests.length);
+    const next = reviewed ?? await script(body, requests.length);
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(await cogniaScriptedResponse(typeof next === "string" ? undefined : next, typeof next === "string" ? next : "").text());
   });
@@ -31,7 +43,7 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
   return { requests, allRequests, base };
 }
 
-export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
+export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
   const { requests, allRequests, base } = await scriptedModelServer(t, script, review);
   await runWithMolisWorkHome(home, () => withCatalog({ homeDirectory: home }, catalog => {
     const connection = withConnectorConnections(home, store => {

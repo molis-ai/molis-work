@@ -95,7 +95,7 @@ test("RAC-2176 the model stand-in fixture still answers an ending-review request
 });
 
 test("TFLH-01 Coding records the full request after both a Chinese character and an emoji are split across HTTP chunks", { timeout: 60_000 }, async t => {
-  const fixture = await codingProductHost(t, () => new Response("收到"), { loopbackProvider: true });
+  const fixture = await codingProductHost(t, () => new Response("收到"));
   const payload = { messages: [{ role: "user", content: "开头\n请核对猫🐱的原文\n尾句" }] };
   const body = JSON.stringify(payload);
   const reply = await postCut(fixture.providerEndpoint, body, ["猫", "🐱"]);

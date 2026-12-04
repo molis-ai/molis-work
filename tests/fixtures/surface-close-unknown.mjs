@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./cognia-model-response.ts";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // A separate process is necessary: an unknown final close deliberately retains the original storage borrow until restart.
 const root = process.argv[2], phase = process.argv[3], requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
@@ -27,7 +28,7 @@ const surface = {
   masked: () => false, release: async () => {}, close: async () => {},
   assess: async () => { if (phase === "prepare") armed = true; return { irreversible: false }; },
 };
-globalThis.fetch = async (_url, init) => {
+const modelEndpoint = await loopbackModel({ after() {} }, async (_url, init) => {
   const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body));
   const result = JSON.stringify(body.messages.filter(message => message.role === "user").flatMap(message => message.content ?? []).filter(part => part.type === "tool_result").at(-1)?.content);
   if (turn++ === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
@@ -40,10 +41,10 @@ globalThis.fetch = async (_url, init) => {
     return cogniaScriptedResponse({ name: "surface-act", input: { observation, do: "key", keys: ["Enter"] } });
   }
   return cogniaScriptedResponse();
-};
+});
 const app = { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, queue = new AgentReviewQueue();
 const adapter = await createPrologueNodeAdapter({ app, storageRoot: root, reviewQueue: queue,
-  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "test-only", subscribeMcpConnections: () => () => { unsubscribed++; },
   surfaces: { driverFor: () => null, desktop: () => surface, siteDecisions: () => [] },
 });

@@ -113,7 +113,6 @@ test("RT-2 each guard stop flushes the final reply, records the guard and ends i
   for (const [event, stage, outcome] of [
     [{ type: "tripped", stage: "input", rail: "prompt", why: "blocked" }, "input", "refused"],
     [{ type: "tripped", stage: "output", rail: "source", why: "failed", railFailed: true }, "output", "failed"],
-    [{ type: "circuit-tripped", reason: "repeated-calls", count: 3 }, "circuit", "refused"],
   ] as const) {
     const facts: ObservationFactInput[] = [];
     const observer = observeRun({ record: fact => { facts.push(fact); } }, ref, frozen, start, model);
@@ -123,4 +122,12 @@ test("RT-2 each guard stop flushes the final reply, records the guard and ends i
     assert.equal(facts.filter(f => f.fact === "agent.reply").length, 1);
     assert.deepEqual(facts.filter(f => f.stage === "ended").map(f => [f.fact, f.outcome, f.detail]), [["agent.run", "cancelled", { reason: event.type }]]);
   }
+});
+
+test("RT-2 a noticed repeat is recorded as a guard note and does not end the round", () => {
+  const facts: ObservationFactInput[] = [];
+  const observer = observeRun({ record: fact => { facts.push(fact); } }, ref, frozen, start, model);
+  observer.event({ type: "repeat-noticed", kind: "repeated-calls", count: 3, tool: "read" } as never);
+  assert.deepEqual(facts.filter(f => f.fact === "agent.guard").map(f => [f.stage, f.outcome, f.detail]), [["repeat", "succeeded", { kind: "repeated-calls", count: 3, tool: "read" }]]);
+  assert.equal(facts.filter(f => f.stage === "ended").length, 0, "the runtime only tells the model; the round goes on");
 });

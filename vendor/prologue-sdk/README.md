@@ -1,6 +1,27 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main 8c80bab3（2026-11-27，0.1.0-rc.4 网络/会话回收、流截断、缓存语义与子任务分叉加固）
+## 当前包：official main 73e69c1e（2026-12-03，第 113 批换包：113-7 上游各刀、任务板重构、全仓审计修复、单条不可信内容上限由 App 声明）
+
+运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,795,562 字节**，SHA-256 `0e5ec2135fbe61bba38af2fa2c87cd0a2fd292b6aef461adc131969c39347058`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `73e69c1e91a35aa1970d8dc0503355910887c884`（[Prologue #237](https://github.com/molis-ai/molis-prologue/pull/237)，树 `b02231094691567140c544e43f7d1f93d914b82f`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-03 确认换包提交为 `73e69c1e`，取代原定的 `c6a51f74`。
+
+本包含上一份来源 `8c80bab3` 之后 main 上的 91 个首父提交（#147–#237）：
+- 113-7 上游各刀（#147–#218）：按决定 70 放宽 Agent 循环、工具、工作区、资源与编排，Host 合同 3.0，错误码与导出清扫 #199。
+- 换包前补做的两刀：[#219](https://github.com/molis-ai/molis-prologue/pull/219)（不带角色的子任务继承父亲的记忆读）、[#220](https://github.com/molis-ai/molis-prologue/pull/220)（子任务续跑落在原来那一步）。
+- 任务板重构 T1–T6（#221–#224、#226、#228、#229）；#225（RR-11）；#227（`hitsHardSensitive`）；#230（纯文档）。
+- [#231](https://github.com/molis-ai/molis-prologue/pull/231)：记忆配方 namespace 范围单 `AgentStartInput.memory.filter`；任务板修改由引擎盖章（`BoardRunStamp` / `addedIn` / `revisedIn` / `madeIn`）。`madeIn` 是公开输入，Work 接线不传模型或插件给的值。
+- [#232](https://github.com/molis-ai/molis-prologue/pull/232)：读限制可按空间圈（`scopes`）。
+- [#233](https://github.com/molis-ai/molis-prologue/pull/233)：MCP 工具快照原样转出对方的 annotations 三个提示，重新发现补上 `trustReadOnlyHint`。
+- [#234](https://github.com/molis-ai/molis-prologue/pull/234)：App 的可达判定 `sessionsReach`。
+- [#235](https://github.com/molis-ai/molis-prologue/pull/235)：全仓审计修复（29 个 SDK 模块与两个 Rust crate）。二进制检查点改存 base64，回退到旧包只能单向（旧包读不了新写的检查点）。
+- [#236](https://github.com/molis-ai/molis-prologue/pull/236)：纯文档。
+- [#237](https://github.com/molis-ai/molis-prologue/pull/237)：单条不可信内容的字数上限不再写死，由 App 经 `config.context.maxUntrustedChars` 声明（不传即不截断），截断时发 `context-truncated` 事件；等待盯着的已结束步骤不再被任务板裁掉。Work 在 `createNodeRuntime` 传入合同里的 `AGENT_TEXT_MATERIAL_CHARS`。
+
+核验：
+- 两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，`cmp -s` 逐字节一致。
+- [上游 Quality 运行 47136013797](https://github.com/molis-ai/molis-prologue/actions/runs/47136013797) 在 `73e69c1e` 上成功。
+- 现核查 170 个 Prologue 提交。上一份同名 `0.1.0-rc.4`（`8c80bab3`）包可按 `patch-history.json` 的 Git blob 找回。
+
+## 上一份：official main 8c80bab3（2026-11-27，0.1.0-rc.4 网络/会话回收、流截断、缓存语义与子任务分叉加固）
 
 运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,514,408 字节**，SHA-256 `6cfa39ce90e2c38f15fce3b90988bbe203778a618986f6162ecf3f97a03d5039`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `8c80bab37a8c63c3a4bd461c7e67b413322b3179`（[Prologue #146](https://github.com/molis-ai/molis-prologue/pull/146)，树 `4fd58be62d4fa6979e8e08243dc7a11f13592548`，基于 [Prologue #142](https://github.com/molis-ai/molis-prologue/pull/142) `96d2ee91`、[Prologue #143](https://github.com/molis-ai/molis-prologue/pull/143) `18838190`、[Prologue #144](https://github.com/molis-ai/molis-prologue/pull/144) `9859b93f` 与 [Prologue #145](https://github.com/molis-ai/molis-prologue/pull/145) `69f05e12`），无 vendor 补丁。
 

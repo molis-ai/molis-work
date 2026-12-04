@@ -5,12 +5,12 @@ import type { AgentStepAmendment, AgentStepBoard } from "./agent-host-session.js
 
 /**
  * What a session waits for and how it goes on, as Molis shows it (specs/prologue-adoption §4.6.9, §4.6.10). The SDK's
- * task graph owns the wait, its observations and the one continuation of the step it hangs on; this file describes them
- * to Molis in Molis's words. Nothing here is a second record: every view is read from the graph when asked.
+ * task board owns the wait, its observations and the one continuation of the cell it hangs on; this file describes them
+ * to Molis in Molis's words. Nothing here is a second record: every view is read from the board when asked.
  *
- * A wait hangs on a step of a task graph: the round bound to that step registered it (the model, with `board-wait` or
- * the `wait` / `park` shorthands), or the Host did on the person's behalf (a round queued behind another session's
- * work). Once the wait is over the step's continuation is eligible, and the session's next round, started under the
+ * A wait hangs on a cell of a conversation's board: the round bound to that cell registered it (the model, with `board-wait`
+ * or the `wait` / `park` shorthands), or the Host did on the person's behalf (a round queued behind another
+ * conversation). Once the wait is over the step's continuation is eligible, and the session's next round, started under the
  * continuation's request key, takes it up.
  */
 export const servicesAgentCollaborationContract = {
@@ -40,8 +40,8 @@ export interface AgentCollaborationWait {
   session_id: string;
   /** The round that registered it; none when the Host did, for the person. */
   run_id?: string;
-  /** The task graph the waiting step is on (for Coding, the project's work board), and the step. */
-  graph_id: string;
+  /** The conversation board the waiting cell is on, and the cell. */
+  taskboard_id: string;
   node_id: string;
   /** "agent": the model waits; "app": the Host waits for the person (a round queued behind another). */
   by: "agent" | "app";
@@ -64,7 +64,7 @@ export type AgentContinuationState = "armed" | "eligible" | "claimed" | "started
 
 /** How the step goes on after its wait: ready to (eligible), taken up (claimed, started), or held for a person. */
 export interface AgentContinuationView {
-  graph_id: string;
+  taskboard_id: string;
   node_id: string;
   /** The session that goes on. */
   session_id: string;
@@ -108,7 +108,7 @@ export interface AgentContinuationStartRequest {
   owner: { plugin_id: string; install_id: string };
   request_key: string;
   wait_id: string;
-  graph_id: string;
+  taskboard_id: string;
   node_id: string;
 }
 
@@ -135,14 +135,14 @@ export interface AgentCollaborationPort {
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
-  /** A person changes a round's plan on the graph; `expectedVersion` is the board version they saw. */
+  /** A person changes a round's plan on the board; `expectedVersion` is the board version they saw. */
   revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number, actorId: string): Promise<AgentStepBoard>;
-  /** The Host's own works on their own graphs (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
-  works?: AgentWorkGraphPort;
+  /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
+  boards?: AgentConversationBoardPort;
 }
 
-/** A step of a work's own graph as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
-export interface AgentWorkNode {
+/** A cell of a work's conversation board as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
+export interface AgentBoardCell {
   node_id: string;
   /** The step it hangs under; the work's root has none. */
   parent?: string;
@@ -178,11 +178,11 @@ export interface AgentWorkJobQuery {
 }
 
 /**
- * One standing graph per work (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
- * work hands to other sessions, each a step under the root (or under another part) held by that session. A round of a
- * session that holds an unfinished step on its work's graph stands on that step. A part's step ends with the round that
- * stands on it, as that round ended; the root stays open while the work goes on. The graph owns states, holders and
- * generations; the work keeps only the graph's id, and a part only its step.
+ * A work's cells on its session's conversation board (specs/prologue-adoption §6.0k): its root, held by the work's session, and the parts the
+ * work hands to other sessions, each a cell under the root held by that session. A round of a
+ * session that holds an unfinished cell on its work's board stands on that cell. A part's cell ends with the round that
+ * stands on it, as that round ended; the root stays open while the work goes on. The board owns states, holders and
+ * generations; the work keeps only the board's id, and a part only its cell.
  *
  * Hand-back (§6.0n, specs/work-line/contract-design.md §9): the root waits, by the Host, for every unfinished part under it:
  * a part is a step a session holds, so a job the work follows (§6.0o) is not one. Each time one of them ends the root's
@@ -190,30 +190,30 @@ export interface AgentWorkJobQuery {
  * round is started under the continuation's request key, which takes it up. One step has one continuation: the Host
  * changes only the waits it armed, and hands nothing out while the root waits on one its round armed.
  */
-export interface AgentWorkGraphPort {
-  /** The work's graph and its root, held by `session_id`; the same key gives the same graph. */
-  open(input: { key: string; session_id: string; title: string }): Promise<{ graph_id: string }>;
+export interface AgentConversationBoardPort {
+  /** The work's conversation board and its root cell, held by `session_id`; the same session gives the same board. */
+  open(input: { session_id: string; title: string }): Promise<{ taskboard_id: string }>;
   /**
-   * A part handed to `session_id`: a step under `under`, or under the root when absent. Adding it again changes nothing.
+   * A part handed to `session_id`: a step under the root. Adding it again changes nothing.
    * With `wait_reason` the work waits for it: the root's wait is armed again on every unfinished part under it. Refused
    * (`agent.collaboration_conflict`, with nothing added) while no round of the work runs, while that round is taking up
    * the last wait's result, or while the root waits on a wait its round armed. When the wait cannot be armed after the
    * step was added, the step is ended again (`cancelled`), the root waits again for what it waited for, and the error is thrown.
    */
-  add(input: { graph_id: string; node_id: string; under?: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
-  read(graph_id: string): Promise<AgentWorkNode[]>;
-  /** Every graph change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
-  watch(graph_id: string, listener: (nodes?: readonly AgentWorkNode[]) => void): () => void;
+  add(input: { taskboard_id: string; node_id: string; session_id: string; title: string; wait_reason?: string }): Promise<void>;
+  read(taskboard_id: string): Promise<AgentBoardCell[]>;
+  /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
+  watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**
    * End a step that is not done: as the person `actor_id` did, or (without one) as its holder gave it up. With `if_ready`,
    * only while no round has started on it (`ready`): the state is checked and the step ended against the same read of
-   * the graph, so a step a round took up in between is left to that round, and a change in between fails the end.
+   * the board, so a step a round took up in between is left to that round, and a change in between fails the end.
    */
-  end(input: { graph_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
+  end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
-  hold(input: { graph_id: string; note: string }): Promise<void>;
+  hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /** Each time a work's root may go on (the wait on it is over), and at once for each that may go on now. */
-  onReady(listener: (ready: { graph_id: string; request_key: string }) => void): () => void;
+  onReady(listener: (ready: { taskboard_id: string; request_key: string }) => void): () => void;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within
@@ -221,9 +221,9 @@ export interface AgentWorkGraphPort {
    * then twice as long each time, at most every `every.max_ms` (within the runtime's bounds). Nothing goes on from it,
    * and neither the work's wait for its parts nor its rounds take it. Following the same key again changes nothing.
    */
-  follow(input: { graph_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
+  follow(input: { taskboard_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
   /** Each time a followed job's step ends, and at once for each that has ended. */
-  onJobEnded(listener: (ended: { graph_id: string; node_id: string }) => void): () => void;
+  onJobEnded(listener: (ended: { taskboard_id: string; node_id: string }) => void): () => void;
 }
 
 const SESSION_VIEWS_OUTPUT = {
@@ -277,7 +277,7 @@ export const agentCollaborationActions = {
         note: { type: "string", maxLength: 400 } } },
       output_schema: { type: "object", required: ["session"], properties: { session: { type: "object", required: ["session_id"] } } } },
   } as ActionDefinition<AgentCollaborationControlInput, { session: AgentCollaborationSessionView }>,
-  /** The person changes a round's plan: the change is a report on the graph itself; the confirmed plan is never rewritten. */
+  /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", version: 1, operation: "command",
     action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；按看到的版本提交，别人先改了就拒绝。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",

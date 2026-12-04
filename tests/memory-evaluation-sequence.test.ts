@@ -89,7 +89,8 @@ test("MEM-36: continuous sequences use real formation, candidate promotion, emit
     const calls = observation.contextCalls as AgentMemoryRecallFact["contexts"];
     assert.equal(calls?.length, 1);
     assert.equal(calls[0]!.status, "response-observed");
-    assert.deepEqual(calls[0]!.references.map(ref => ({ id: ref.memory_id, version: ref.version })), [{ id: promoted.memory_id, version: 1 }]);
+    // A candidate and the memory it becomes are one record (SDK memory shape 2): written as a candidate at 1, promoted in place to 2.
+    assert.deepEqual(calls[0]!.references.map(ref => ({ id: ref.memory_id, version: ref.version })), [{ id: promoted.memory_id, version: 2 }]);
     assert.ok(calls[0]!.parts.length > 0);
     const observed = observeEmittedMemory(report.requests.slice(task.attemptRange.startInclusive), calls);
     assert.equal(observed.messageAssociation.state, "unknown", "separate facts do not invent a message-to-reference mapping");
@@ -153,6 +154,23 @@ test("MEM-36: partial SDK formation remains failed while preserving committed it
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const endpoint = `http://127.0.0.1:${address.port}/v1/messages`;
+  // The SDK prepares its records statements once, when it opens its store: the write is watched from before the environment opens,
+  // and counted only on the runtime's own records file. A candidate is a memory record with status `candidate` (SDK memory shape 2).
+  const prepare = DatabaseSync.prototype.prepare, exec = DatabaseSync.prototype.exec, candidateWrites = new WeakSet<DatabaseSync>();
+  let recordsFile: string | undefined;
+  const write = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql), database = this;
+    if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope") {
+      const run = statement.run;
+      t.mock.method(statement, "run", function(this: typeof statement, ...values: Parameters<typeof run>) {
+        const result = run.apply(this, values);
+        if (values[0] === "io.molis.work~memories" && recordsFile
+          && prepare.call(database, "PRAGMA database_list").all().find(row => row.name === "main")?.file === recordsFile) candidateWrites.add(database);
+        return result;
+      });
+    }
+    return statement;
+  });
   const env = await memoryEvaluationEnvironment({ modelConfiguration: async () => ({ endpoint, protocol: "anthropic-compatible", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-key" }, { seeds: [] });
   try {
     const sample = MEMORY_EVALUATION_SEQUENCES[0]!;
@@ -162,21 +180,8 @@ test("MEM-36: partial SDK formation remains failed while preserving committed it
     const read = env.adapter.readOriginalInput!.bind(env.adapter);
     // Observe the real candidate transaction; reading candidates here would recursively re-enter source authorization.
     const records = join(realpathSync(join(env.home, "agent-runtime")), "records.sqlite");
-    const prepare = DatabaseSync.prototype.prepare, exec = DatabaseSync.prototype.exec, candidateWrites = new WeakSet<DatabaseSync>();
+    recordsFile = records;
     let committedCandidates = 0, sourceFailures = 0;
-    const write = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
-      const statement = prepare.call(this, sql), database = this;
-      if (sql === "INSERT INTO records(kind,id,envelope) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET envelope=excluded.envelope"
-        && prepare.call(this, "PRAGMA database_list").all().find(row => row.name === "main")?.file === records) {
-        const run = statement.run;
-        t.mock.method(statement, "run", function(this: typeof statement, ...values: Parameters<typeof run>) {
-          const result = run.apply(this, values);
-          if (values[0] === "io.molis.work~memory-candidates") candidateWrites.add(database);
-          return result;
-        });
-      }
-      return statement;
-    });
     const commit = t.mock.method(DatabaseSync.prototype, "exec", function(this: DatabaseSync, sql: string) {
       const result = exec.call(this, sql);
       if (sql === "COMMIT" && candidateWrites.has(this)) { committedCandidates++; candidateWrites.delete(this); }

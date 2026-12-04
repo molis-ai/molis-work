@@ -10,9 +10,11 @@ import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-ag
 // inputs must get the same verdicts from both, or a question would pass in one surface and fail in the other.
 
 type Sdk = Parameters<typeof projectQuestion>[0];
+// The questions as the runtime holds them once frozen: a choice question states `allowOther` (the runtime freezes a missing one
+// to true, and refuses an answer of their own only where it is false).
 const questions: Sdk[] = [
   { index: 0, id: "format", prompt: "方式", options: [{ index: 0, label: "一起" }, { index: 1, label: "异步" }], allowOther: true },
-  { index: 1, prompt: "渠道", options: [{ index: 0, label: "邮件" }, { index: 1, label: "群聊" }, { index: 2, label: "电话" }], multiple: true, required: false },
+  { index: 1, prompt: "渠道", options: [{ index: 0, label: "邮件" }, { index: 1, label: "群聊" }, { index: 2, label: "电话" }], multiple: true, required: false, allowOther: false },
   { index: 2, id: "notes", prompt: "要求", options: [], type: "text", maxLength: 10 },
   { index: 3, prompt: "人数", options: [], type: "number", min: 1, max: 10, integer: true, unit: "人" },
   { index: 4, prompt: "截止", options: [], type: "date", min: "2026-01-01", max: "2026-12-31" },
@@ -56,6 +58,8 @@ const cases: Array<[string, AgentQuestionAnswer[]]> = [
   ["a date too early", swap(4, { value: "2025-12-31" })],
   ["a date too late", swap(4, { value: "2027-01-01" })],
   ["a moment without a zone", swap(5, { value: "2026-10-20T09:30:00" })],
+  // A local moment compares with the bound by wall clock: 20:00 on the 30th is before a midnight minimum, whatever the zone.
+  ["a local moment before the minimum by its wall clock", swap(5, { value: "2026-09-30T20:00" })],
   ["a moment before the minimum, in another zone", swap(5, { value: "2026-09-30T15:59:00Z" })],
   ["a moment at the minimum, in another zone", swap(5, { value: "2026-09-30T16:00:00Z" })],
   ["a reference of a kind not asked for", swap(6, { value: [goal("p1", "page")] })],

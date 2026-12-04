@@ -13,6 +13,8 @@ import { installHostUiText, AssistantService, AssistantStore, LocalHost, assista
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", PREFIX = "fixture.agent";
 
@@ -41,11 +43,11 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
     const project = { project_id: "project", storage_key: "memory:followup-project" };
     let requests = 0;
     // Each round ends on "Done." having changed nothing, so its ending is reviewed; only the rounds are counted.
-    t.mock.method(globalThis, "fetch", answeringEndingReviews(() => reply(), async () => { requests++; return reply(); }));
+    const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => { requests++; return reply(); }));
     const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), schedule = adapter.schedule!;
@@ -114,10 +116,10 @@ for (const stage of ["session.read", "run.start"] as const) {
     const db = new DatabaseSync(":memory:"), executor = new DatabaseSync(":memory:");
     executor.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY); CREATE TABLE runs (task TEXT)");
     const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
-    t.mock.method(globalThis, "fetch", async () => reply());
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "1672db44-97e6-4048-8a07-1ff99e08daf7", appVersion: "1.0.0" },
+    const modelEndpoint = await loopbackModel(t, async () => reply());
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1672db44-97e6-4048-8a07-1ff99e08daf7", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     const schedule = adapter.schedule!, entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -161,11 +163,11 @@ for (const stage of ["session.read", "run.start"] as const) {
 test("D0199 a second beforeStart refusal after Host acceptance adds no assistant round", { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-post-start-refusal-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(() => reply(), async () => reply()));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue(), host = new AgentHost({ reviews });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
     storageRoot: join(directory, "sdk"), reviewQueue: reviews,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,

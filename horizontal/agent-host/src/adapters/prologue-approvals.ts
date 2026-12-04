@@ -39,8 +39,8 @@ export interface ProloguePending {
   why: string;
   effectRef?: { kind: "effect"; id: string; revision: number };
   origin?: { session?: string; run?: string; character?: string };
-  /** Wall-clock deadline projected using the SDK clock, never its monotonic timestamp. */
-  expiresAtWallMs: number;
+  /** Wall-clock deadline projected using the SDK clock, never its monotonic timestamp; none when the pending waits until answered. */
+  expiresAtWallMs?: number;
 }
 
 export interface ProloguePendingPort {
@@ -141,7 +141,8 @@ export class PrologueApprovalBridge {
    */
   mirror(input: MirrorPendingInput): AgentReviewRequest {
     this.#assertOpen();
-    if (input.pending.state !== "open" || !Number.isFinite(input.pending.expiresAtWallMs) || input.pending.expiresAtWallMs <= this.#now().getTime()) {
+    const deadline = input.pending.expiresAtWallMs;
+    if (input.pending.state !== "open" || (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= this.#now().getTime()))) {
       throw agentErrors.pending_not_open("这笔待批已经结束，不能再放到审查面上");
     }
     if (input.pending.kind !== "effect-approval" || input.pending.origin?.session !== input.run.session_id
@@ -162,7 +163,7 @@ export class PrologueApprovalBridge {
       kind: input.kind,
       document: input.document,
       requested_at: this.#queue.get(reviewId)?.requested_at ?? this.#now().toISOString(),
-      expires_at: new Date(input.pending.expiresAtWallMs).toISOString(),
+      expires_at: deadline === undefined ? null : new Date(deadline).toISOString(),
     });
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };

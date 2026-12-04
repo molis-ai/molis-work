@@ -242,6 +242,54 @@ test("BL-missed-runs-never-expire skipped reminders count toward an installation
   assert.deepEqual([...ringing, first, second].filter(id => !getScheduleReminder(h.db, id)), [], "no reminder still set to ring was removed");
 });
 
+test("BL-missed-runs-never-expire reminders one round skips together make room by the time each was due, then by id", async t => {
+  const h = harness(t), half = new Date(Date.parse(at) + 30 * MINUTE).toISOString();
+  const twins = [h.remind("同时到点"), h.remind("同时到点")].sort(), dueLater = h.remind("晚半小时到点", "none", half);
+  h.clock.now = Date.parse(half) + 3 * 3_600_000;
+  await h.schedule.tick();
+  h.clock.now = Date.parse(half) + RUN_MISSED_KEPT_MS;
+  h.reconcile();
+  const skipped = [...twins, dueLater].map(id => getScheduleReminder(h.db, id)?.skippedAt);
+  assert.ok(skipped[0] && skipped.every(value => value === skipped[0]), "the seventh-day round skips all three at the same moment");
+  const later = new Date(h.clock.now + DAY).toISOString();
+  Array.from({ length: REMINDERS_PER_INSTALLATION - 3 }, (_, index) => h.remind(`还会响的 ${index}`, "none", later));
+
+  const left = () => [...twins, dueLater].filter(id => getScheduleReminder(h.db, id));
+  h.remind("满了以后的第一条", "none", later);
+  assert.deepEqual(left(), [twins[1], dueLater], "of the two due at the same time, the one with the smaller id goes first");
+  h.remind("满了以后的第二条", "none", later);
+  assert.deepEqual(left(), [dueLater], "then the other one due earlier");
+  h.remind("满了以后的第三条", "none", later);
+  assert.deepEqual(left(), [], "the one due later goes last");
+});
+
+test("BL-missed-runs-never-expire 恢复 hands a skipped reminder over without counting it; a full installation makes room from its own oldest skipped, never the one handed over", async t => {
+  const h = harness(t), handed = h.remind("旧安装的提醒");
+  await skipInOrder(h, ["旧安装的提醒"]);
+  const handedSkippedAt = getScheduleReminder(h.db, handed)!.skippedAt!;
+  h.installed.generation = "second";
+  const reinstalled = createScheduleReminders({ db: h.db, projectId, schedule: h.schedule, now: () => h.clock.now,
+    describe: () => ({ title: "笔记", link: "/n", generation: "second" }) });
+  const later = new Date(h.clock.now + DAY).toISOString(), add = (text: string) => reinstalled.add(identity, { at: later, text }).reminderId;
+  /** Turned off and marked skipped as the seventh-day round leaves one, after the reminder handed over was skipped. */
+  const skip = (id: string, minutes: number) => {
+    const record = getScheduleReminder(h.db, id)!;
+    h.ports.setEnabled(record.jobId, false);
+    h.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?")
+      .run(JSON.stringify({ ...record, skippedAt: new Date(Date.parse(handedSkippedAt) + minutes * MINUTE).toISOString() }), id);
+  };
+  const older = add("新安装里先跳过的"), newer = add("新安装里后跳过的");
+  skip(older, 1); skip(newer, 2);
+  const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => add(`还会响的 ${index}`));
+
+  const view = h.management.recover({ job_id: getScheduleReminder(h.db, handed)!.jobId, expected_installation_id: identity.installationId, expected_generation: "second" });
+  assert.deepEqual([view.enabled, view.reminder?.skipped, view.reminder?.needs_confirmation], [false, true, false], "handed over, it stays skipped");
+  assert.equal(getScheduleReminder(h.db, handed)?.installationGeneration, "second");
+  assert.equal(getScheduleReminder(h.db, older), null, "the installation's own oldest skipped one made room");
+  assert.ok(getScheduleReminder(h.db, newer), "only that one");
+  assert.deepEqual(ringing.filter(id => !getScheduleReminder(h.db, id)), [], "no reminder still set to ring was removed");
+});
+
 test("BL-missed-runs-never-expire a skipped reminder is not turned back on: set_enabled refuses and points to 重新定时, changing nothing; the person can delete it", async t => {
   const h = harness(t), once = h.remind("错过的"), ringing = h.remind("还会响的", "none", new Date(Date.parse(at) + 300 * DAY).toISOString());
   await skipInOrder(h, ["错过的"]);

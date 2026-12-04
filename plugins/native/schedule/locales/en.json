@@ -182,7 +182,7 @@
     "schedule.actions.reminders-recover.title": "Confirm and restore reminder",
     "schedule.actions.reminders-recover.description": "After you review the reminder and current plugin install, restores it to the current schedule and delivers once if overdue.",
     "schedule.actions.reminders-reschedule.title": "Reschedule a skipped reminder",
-    "schedule.actions.reminders-reschedule.description": "Sets a new time for a one-time reminder that was missed and skipped, so it reminds again then. The time needs a time zone, can’t be in the past, and must be within a year.",
+    "schedule.actions.reminders-reschedule.description": "Sets a new time for a one-time reminder that was missed and skipped, so it reminds again then. The time needs a time zone, can’t have passed (a minute’s leeway is allowed), and must be within a year.",
     "schedule.actions.reminders-delete.title": "Delete a skipped reminder",
     "schedule.actions.reminders-delete.description": "Removes a one-time reminder that was missed and skipped from the list. It won’t remind again. Reminders that are still set to go off aren’t deleted here.",
     "schedule.actions.operations-recover.title": "Review and recover scheduled operation",

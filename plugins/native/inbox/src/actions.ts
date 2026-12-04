@@ -134,13 +134,13 @@ export const inboxActions = {
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.
     [{ capability_id: "feed.items.material", version: 1, provider_id: FEED_PLUGIN_ID }], { cost: "metered" },
     Object.values(DOCUMENT_GENERATION_PROTOCOL)),
-  readJudgment: action<Record<string, never>, InboxJudgmentState>("inbox.judgment.read", 1, "下一步判断规则", "读取绑定的判断规则及适用的已发布规则", "query", empty, {
+  readJudgment: action<Record<string, never>, InboxJudgmentState>("inbox.judgment.read", 1, "下一步判断规则", "查看当前绑定的判断规则，以及其他可以绑定的判断规则", "query", empty, {
     type: "object", properties: { summary: { type: "object", properties: { name: nullableText, enabled: { type: "boolean" }, available: { type: "boolean" }, reason: nullableText }, required: ["name", "enabled", "available", "reason"] }, function_key: functionKey, functions: { type: "array", items: { type: "object",
       properties: { function_key: { type: "string" }, name: { type: "string" } }, required: ["function_key", "name"] } } }, required: ["function_key", "functions"],
   }, ["inbox:read"]),
   recommendations: action<Record<string, never>, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.recommendations", 1, "当前下一步建议", "读取仍对应当前事项、绑定及授权的判断；旧记录保留在历史中", "query", empty,
     { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "feed:read"]),
-  writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一个已发布规则；传空值解除绑定", "local_write", {
+  writeJudgment: action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一条判断规则；传空值解除绑定", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
   }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]),
   evaluateJudgment: action<{ entry_ids: string[] }, { judgments: readonly JudgmentRecord[] }>("inbox.judgment.evaluate", 1, "判断下一步", "对选择的事项执行已绑定规则并保存判断结果", "local_write", {

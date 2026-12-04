@@ -116,6 +116,11 @@ export class FunctionsService {
     return this.store.createChoice(input);
   }
 
+  /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene is refused (`declared_fixed`). */
+  requireOwn(id: string): JudgmentRuleRecord {
+    return this.store.requireOwn(id);
+  }
+
   /** The rule as a save of `patch` would leave it, without writing (`next` is `current` when nothing changes). */
   planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
     return this.store.planUpdate(id, patch);

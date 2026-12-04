@@ -47,13 +47,19 @@ test("a rule changed while its save was being checked does not save the unchecke
 });
 
 // M0 (coordinator ruling 2026-12-04): changing or deleting a saved rule asks the Host's one permission service for
-// `asset:edit:judgment-rule:<id>`. The person passes; any other caller, holding `functions:manage` or not, needs the person's grant for that
-// rule, and a grant the person revokes is heard at the very next save (C-09). Creating a rule and trying one out are not asked.
-test("D-16 M0 a saved rule is changed or deleted by the person, or by a caller the person allowed; a revoked grant refuses the next save", async t => {
+// `asset:edit:judgment-rule:<id>`. The person passes; an enabled plugin whose installation holds `functions:manage` passes on any rule (user
+// decision 103); any other caller needs the person's grant for that rule. Disabling the plugin or revoking the grant is heard at the very
+// next save (C-09). A rule a plugin declared stays fixed for everyone (M3), decided before. Creating a rule and trying one out are not asked.
+test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted functions:manage, or a caller the person allowed; disabling or revoking refuses the next save", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-edit-permission-"));
-  const plugin = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11", enabled = [plugin];
+  const plugin = "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11", manager = "5d2e8f14-7b3c-4a9e-8f21-6c0d9e3b4a57", enabled = [plugin, manager];
+  // What each installation was granted: `plugin` only runs rules, `manager` manages them (both declared in the Manifest).
+  const grants: Record<string, readonly string[]> = { [plugin]: ["functions:invoke"], [manager]: ["functions:manage", "functions:invoke"] };
+  const supervisor = { enabledPluginIds: () => enabled,
+    manifest: (id: string) => enabled.includes(id) ? { permissions: [{ permission: "functions:manage", reason: "" }, { permission: "functions:invoke", reason: "" }] } : undefined,
+    installation: (id: string) => enabled.includes(id) ? { grants: grants[id] ?? [] } : undefined };
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor: { enabledPluginIds: () => enabled } }) }) as never }));
+    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -94,12 +100,26 @@ test("D-16 M0 a saved rule is changed or deleted by the person, or by a caller t
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: theirs.id, patch: { name: "Not this one" } }), { code: "functions.edit_not_allowed" });
   await assert.rejects(as(others.assistant!).invoke(authoring.update, { id: rule.id, patch: { name: "Not the assistant" } }), { code: "functions.edit_not_allowed" });
   // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09).
-  enabled.length = 0;
+  enabled.splice(enabled.indexOf(plugin), 1);
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "functions.edit_not_allowed" });
   enabled.push(plugin);
   await permissions.revoke(me, grant.grantId);
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Revoked" } }), { code: "functions.edit_not_allowed" });
   assert.equal(rules.get(rule.id).name, "Allowed");
+  // User decision 103: a plugin granted `functions:manage` changes any rule, the person's included, with no grant for it
+  // (deleting is not open to plugin callers at all, so only the save is asked here).
+  const managing = as({ ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } });
+  assert.equal((await managing.invoke(authoring.update, { id: rule.id, patch: { name: "Managed" } })).function.name, "Managed");
+  // A rule a plugin declared stays fixed for it too (M3, decided before the permission service is asked).
+  rules.seedDeclaredRules([{ declarer: manager, scene_id: "declared-scene", rule: { function_key: "declared.rule", name: "Declared", instructions: "Declared",
+    options: [{ key: "yes", description: "Yes" }], subject_kinds: ["note"] } }], () => ({}));
+  const declared = rules.getByKey("declared.rule")!;
+  await assert.rejects(managing.invoke(authoring.update, { id: declared.id, patch: { name: "Mine" } }), { code: "functions.declared_fixed" });
+  await assert.rejects(person.invoke(authoring.delete, { id: declared.id }), { code: "functions.declared_fixed" });
+  // User decision 107: there is no per-permission switch; disabling the plugin refuses its next save, with nothing written.
+  enabled.splice(enabled.indexOf(manager), 1);
+  await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "functions.edit_not_allowed" });
+  assert.equal(rules.get(rule.id).name, "Managed");
   // A Host without a permission service refuses everyone, the person included.
   assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
   assert.equal((await person.invoke(authoring.delete, { id: rule.id })).function.id, rule.id);

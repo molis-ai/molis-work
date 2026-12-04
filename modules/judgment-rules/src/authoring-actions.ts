@@ -100,6 +100,11 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
   const mayEdit = (id: string, caller: ActionExecutionContext) => {
     if (!ports.mayEdit(id, caller)) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动");
   };
+  // A rule a plugin declared stays as declared for everyone (M3), so that is answered before who may change it.
+  const mayChange = (id: string, caller: ActionExecutionContext) => {
+    ports.read(service => service.requireOwn(id));
+    mayEdit(id, caller);
+  };
   return [
     bind(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bind(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
@@ -115,7 +120,7 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
       return ports.read(service => ({ function: service.createFrom({ definition: { ...definition, ...pinned(checked) }, samples }) }));
     }),
     bind(functionAuthoringActions.update, async (args, caller) => {
-      mayEdit(args.id, caller);
+      mayChange(args.id, caller);
       const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
       if (next === current) return { function: current };
       const checked = await ports.checkSave?.(current, next, caller);
@@ -124,7 +129,7 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
     }),
     bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
       () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),
-    bind(functionAuthoringActions.delete, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
+    bind(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bind(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
       return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) })); }),
     bind(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) })); }),

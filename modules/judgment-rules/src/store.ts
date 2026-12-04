@@ -255,7 +255,7 @@ export class FunctionsStore {
   }
 
   /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene stays as declared. */
-  private requireOwn(id: string): JudgmentRuleRecord {
+  requireOwn(id: string): JudgmentRuleRecord {
     const record = this.require(id);
     if (record.declared_by !== null) throw functionsErrors.declared_fixed("插件提供的规则不能直接改，可以另存一条自己的");
     return record;

@@ -11,7 +11,8 @@ type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; s
 
 /**
  * Who may change or delete a saved judgment rule, answered by the Host's one permission service and nothing else: the person acting
- * directly, and whoever the person allowed this rule (`asset:edit:judgment-rule:<id>`). The question is "may it change this rule",
+ * directly, whoever the person allowed this rule (`asset:edit:judgment-rule:<id>`), and an enabled plugin holding `functions:manage`
+ * (user decision 103, decided in the service by `ASSET_MANAGE_PERMISSIONS`, not here). The question is "may it change this rule",
  * so a delete asks `local_write` too; the delete itself stays destructive where the action is dispatched. Only an `allow` lets it
  * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
  */

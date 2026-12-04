@@ -1,6 +1,6 @@
 import {
   AGENT_PROMPT_LAYERS, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
-  type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
+  type AgentManifest, type AgentPromptDeclaration, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { validToken, validVersion } from "./declaration-problems.js";
@@ -34,6 +34,7 @@ export function inspectAgentDeclaration(
   const prompts = reviewPrompts(agent);
   const roles = reviewRoles(agent, prompts.ids);
   return [
+    ...agentFieldProblems(agent),
     ...agentPortProblems(agent, declaredInputPorts),
     ...agentRolePromptProblems(agent),
     ...prompts.problems,
@@ -44,6 +45,34 @@ export function inspectAgentDeclaration(
     ...agentSkillProblems(agent),
     ...agentSkillMethodProblems(agent, methods),
     ...agentSubagentProblems(agent, roles.ids, prompts.ids, roles.workspaceParents),
+  ];
+}
+
+/** The fields the block, its role and prompt entries may have: one the contracts do not know is refused, for every plugin alike (S-105). */
+const AGENT_FIELDS: readonly (keyof AgentManifest)[] = ["directory_input_port", "text_sources", "roles", "prompts", "compaction",
+  "ending_review", "skills", "mcp", "characters", "subagents"];
+const ROLE_FIELDS: readonly (keyof AgentRoleDeclaration)[] = ["role_id", "version", "name", "execution", "workspace", "prompts",
+  "host_tools", "subagent_workspaces"];
+const PROMPT_FIELDS: readonly (keyof AgentPromptDeclaration)[] = ["prompt_id", "version", "layer", "override_policy"];
+const SUBAGENT_FIELDS: readonly (keyof AgentSubagentsDeclaration)[] = ["parent_role_ids", "roles"];
+const SUBAGENT_ROLE_FIELDS: readonly (keyof AgentSubagentRoleDeclaration)[] = ["role_id", "version", "name", "execution", "host_tools",
+  "parent_role_ids"];
+
+function strayFields(value: unknown, allowed: readonly string[], path: string): PluginDeclarationProblem[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.keys(value).filter(key => !allowed.includes(key))
+    .map(key => ({ path: `${path}.${key.slice(0, 40)}`, reason: `不认识字段 ${JSON.stringify(key.slice(0, 40))}` }));
+}
+
+function agentFieldProblems(agent: AgentManifest): PluginDeclarationProblem[] {
+  const entries = (list: unknown, allowed: readonly string[], path: string) =>
+    Array.isArray(list) ? list.flatMap((item, index) => strayFields(item, allowed, `${path}[${index}]`)) : [];
+  return [
+    ...strayFields(agent, AGENT_FIELDS, "agent"),
+    ...entries(agent.roles, ROLE_FIELDS, "agent.roles"),
+    ...entries(agent.prompts, PROMPT_FIELDS, "agent.prompts"),
+    ...strayFields(agent.subagents, SUBAGENT_FIELDS, "agent.subagents"),
+    ...entries(agent.subagents?.roles, SUBAGENT_ROLE_FIELDS, "agent.subagents.roles"),
   ];
 }
 

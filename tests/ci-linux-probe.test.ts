@@ -88,8 +88,8 @@ before(() => {
   // A live file that fails with the opt-ins off (here: it asserts something its live run would have had): its failure is read as
   // "the platform or the missing opt-in", so the summary keeps it with the marked failures and not with the unexplained ones.
   put("tests/broken-live.test.ts", spec(`test("answers only with a real model", () => assert.equal("no model here", "a real answer"));`));
-  // A live file that also has tests which are not live (the real tests/plugin-sandbox-network.test.ts is one): the live test
-  // skips, the rest runs, so the file is a pass with a skip and not "skipped".
+  // A live file that also has tests which are not live: the live test skips, the rest runs, so the file is a pass with a skip and not
+  // "skipped".
   put("tests/mixed-optin.test.ts", spec(`test("an ordinary test", () => assert.equal(1, 1));\ntest("the live one", { skip: process.env.${NETWORK_E2E} !== "1" }, () => {});`));
   // A process the test leaves running must not outlive the file.
   put("tests/leftover.test.ts", spec(`import { spawn } from "node:child_process";\ntest("starts a process and does not stop it", () => {\n  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });\n  child.unref();\n  writeFileSync(\`\${process.env.PROBE_STATE}/leftover-pid\`, String(child.pid));\n});`));
@@ -470,7 +470,7 @@ test("on this repository: no browser file is run, known darwin and live files ar
   assert.ok(all.length > 100, "the real tests/ directory is read");
   assert.ok(all.filter((entry) => /\.e2e\.test\./.test(entry.file)).every((entry) => !entry.run), "an e2e file is a browser file");
   assert.deepEqual(marks("tests/ci-linux-probe.test.ts"), [], "the probe's own test is run by the probe");
-  assert.ok(marks("tests/plugin-sandbox.test.ts")?.includes(DARWIN), "the macOS sandbox test is a darwin file");
+  assert.ok(marks("tests/security-invariants-extension-host.test.ts")?.includes(DARWIN), "the ExtensionHost's confinement test is marked for macOS");
   assert.ok(marks("tests/prologue-node-live.test.ts")?.includes("live"), "the live Prologue test is a live file");
   // Fixtures are imported with a .js name for the .ts file (295 of the 297 imports of tests/fixtures when this was written). The files
   // below reach Chrome only through such an import, and so does every other file that calls the fixture which launches it.

@@ -1,6 +1,20 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main 73e69c1e（2026-12-03，第 113 批换包：113-7 上游各刀、任务板重构、全仓审计修复、单条不可信内容上限由 App 声明）
+## 当前包：official main 16d157178c（2026-12-04，第 113 批第二次换包：存盘内容不占资源共用上限、清会话撤掉自己名下的回执和审阅、池满单独一个错误码）
+
+运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,802,391 字节**，SHA-256 `a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `16d157178c312e2604506bbea6e2b3b1a5689de6`（[Prologue #238](https://github.com/molis-ai/molis-prologue/pull/238)，树 `6f80954a725a364027f5515ad9f044456f588d9d`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-04 确认第二次换包提交为 `16d157178c`。
+
+本包相对上一份来源 `73e69c1e` 只多 main 上的一个首父提交 [#238](https://github.com/molis-ai/molis-prologue/pull/238)：
+- 存盘的资源不再占内存池上限：`publishedBytes` 只记内存里的，持久发布另记 `storedBytes`（重启后读回也算），可选 `maxStoredBytes` 默认不设（Work 不设）。
+- 清会话（`Session.purge` / `Runtime.sessions.purge`）先撤这个会话 Run 记录里的资源（命令回执、卸到资源里的工具结果）和来源是它的审阅，再删 Run 记录；分叉共用的那一跑留到最后一个持有者清掉。清父会话不连带子任务会话。清到一半停下，会话停在 `purged` / `cleaning`，用同一份预览再调一次清完。新增 `previewPurgeMany` / `purgeMany`。
+- 共用容量满了（内存池 `maxTotalBytes` 或存盘 `maxStoredBytes`）报单独的 `RESOURCE_CAPACITY_FULL`；单份太大、一批超限、打开数与声明长度超限照旧是 `RESOURCE_LIMIT_EXCEEDED`。Work 按码认池满，不再按原话。
+
+核验：
+- 两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，`cmp -s` 逐字节一致。
+- [上游 Quality 运行 47330589443](https://github.com/molis-ai/molis-prologue/actions/runs/47330589443) 在 `16d157178c` 上成功。
+- 现核查 171 个 Prologue 提交。上一份同名 `0.1.0-rc.4`（`73e69c1e`）包可按 `patch-history.json` 的 Git blob 找回。
+
+## 上一份：official main 73e69c1e（2026-12-03，第 113 批换包：113-7 上游各刀、任务板重构、全仓审计修复、单条不可信内容上限由 App 声明）
 
 运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,795,562 字节**，SHA-256 `0e5ec2135fbe61bba38af2fa2c87cd0a2fd292b6aef461adc131969c39347058`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `73e69c1e91a35aa1970d8dc0503355910887c884`（[Prologue #237](https://github.com/molis-ai/molis-prologue/pull/237)，树 `b02231094691567140c544e43f7d1f93d914b82f`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-03 确认换包提交为 `73e69c1e`，取代原定的 `c6a51f74`。
 

@@ -32,7 +32,7 @@
 | `packages/contracts` | 公开类型与 schema | 无（只有类型） | C | 新增 `platform/plugin-identity`、`platform/permissions`、`platform/refresh` 子路径；删签名、信任、插件版本、安装号、`consumes`、授权委托碎片合同（设计稿第 3 节）；收进 `109-2` 的 `plugin-vcs`、`plugin-reviews` |
 | `packages/plugin-sdk` | 插件作者唯一稳定 API 与共享运行时（Manifest 校验、`/ui`、`/browser`、`host.onRefresh`、`services.ui.invalidate`） | 无 | C | 加 `mintPluginUuid`/`isPluginUuid`/`mintAssetUuid`；`109-3` 新加的 `partition-library-declarations.ts` 归合同台（其中 `pinnedRowsProblems` 随资产 UUID 第 ⑤ 步删）；删 Manifest 30 多处长度条数硬拒、`sandbox-schema`、`schema-paths`、`PLUGIN_ID` |
 | `packages/kernel` | `CapabilityRegistry` 与 `ActionService` | 无（授权事实在统一权限服务） | X | 主键改 `[provider_id, capability_id, project_id]`，同名动作全返回；删 `version-precondition`、`actionSchemaAccepts`、运行时 `output_schema` 校验 |
-| `packages/plugin-runtime` | 插件安装、启停、卸载记录与唯一 `ExtensionHost` 扩展进程（及其 RPC） | `plugin-runtime.db` 安装表与私有 KV（按 `plugin_uuid`） | X | 去签名身份、发布者、版本与升级；收进单扩展进程；卸载重装不清授权 |
+| `packages/plugin-runtime` | 插件安装、启停、卸载记录（唯一 `ExtensionHost` 扩展进程与它的 RPC 在 `apps/local-host/src/extension-host/`，X-2a） | `plugin-runtime.db` 安装表与私有 KV（按 `plugin_uuid`） | X | 去签名身份、发布者、版本与升级；收进单扩展进程；卸载重装不清授权 |
 | `packages/plugin-sandbox` | — | — | X | **删除**：macOS 专用 Seatbelt 逐插件子进程（单扩展进程取代） |
 | `packages/storage` | SQLite、文件系统、单库事务、唯一 Home CAS、游标分页与流式原语、分库打开与连接池、按 UUID 存取的文件存放处（`BlobHandle`） | 空间元数据与 Store 绑定；Home CAS | S | Home 存储收 4 块（`D3-02`）；吸收 `horizontal/evidence` 与 Shelf 的文件池（`D2-02`、`D2-07`、`D2-08`）；删休眠升级引擎，只留 `C-12` 最小护栏；删跨库事务原语 `sqlite-library-transaction.ts`（`ATTACH`），全员 `WAL` 不留例外 |
 | `packages/design-system` | 令牌、基础组件、图标、无障碍基线 | 外观令牌基线 | U | 删已退场设置区样式（如插件信任设置样式） |
@@ -109,7 +109,7 @@
 
 | 现在 | 去向 | 何时（波 / 子项） | 谁 |
 | --- | --- | --- | --- |
-| `packages/plugin-sandbox` | 删；单扩展进程在 `packages/plugin-runtime` | 波 3 · `113-5` ② | X |
+| `packages/plugin-sandbox` | 删；单扩展进程在 `apps/local-host/src/extension-host/` | 波 3 · `113-5` ② | X |
 | `packages/im-ui` | 并入 `apps/workbench` 聊天底座 | 波 3～4 · `113-6` ①（收尾在 `113-8`） | U |
 | `apps/server`、`server/src/continuity` | 删 | 波 5 · `113-8` | Z |
 | `horizontal/evidence` | 删；`packages/storage` Home CAS | 波 2 · `113-4` ② | S |
@@ -130,7 +130,7 @@
 | 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
 | --- | --- | --- | --- |
 | **权限** | `UnifiedPermissionService.check` / `recordGrant` / `onRevoked` | 实现：`horizontal/permissions`（由 `horizontal/project-approvals` 在 P 线核心 PR 改名）；类型：`packages/contracts` 的 `platform/permissions`；装配与「权限与放行」页的 HTTP：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`/`*-policy`/`*-grants`、私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
-| **插件** | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts` | `packages/plugin-sandbox`、`installed-*` 重复宿主、`HomePluginHost`、`ProjectPluginPlatform`、`pageClient` 同源 DOM、按来源或官方标签分叉 |
+| **插件** | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配与扩展进程：`apps/local-host`（`src/extension-host/`）；安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts` | `packages/plugin-sandbox`、`installed-*` 重复宿主、`HomePluginHost`、`ProjectPluginPlatform`、`pageClient` 同源 DOM、按来源或官方标签分叉 |
 | **模型** | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；`image-api` 独立供应商孤岛（并入统一 `ModelProviderRecord`） |
 | **动作** | `ActionService` + `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外 5 条 `/api/internal/*` 网关、MCP 3 路分流、160 条哈希动作 |
 | **刷新** | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端 leader 选举与分发：`apps/workbench`；插件接口：`packages/plugin-sdk`（`host.onRefresh`、`services.ui.invalidate`）；类型：`packages/contracts` 的 `platform/refresh` | 3 条分裂 SSE、`/view-revision` 轮询、全页 `location.reload()`、野生 `setInterval`、无参全局失效广播 |

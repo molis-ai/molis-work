@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
-import { fileURLToPath } from "node:url";
-import { buildSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { CRAFT_FINISH_STYLES, PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { CRAFT_FINISH_STYLES, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
 
 // W5-10 R4a (specs/archive/repository-anti-corruption/slices/w5-10-design-system-giants.md): the design system's giant units were
 // cut into pieces without changing what they produce. The pieces are checked here by what they must still add up to.
@@ -48,18 +46,3 @@ test("RAC-371 the finish layer's rules are one cascade cut between rules, not in
   assert.ok(CRAFT_FINISH_STYLES.indexOf("Bottom bar: the Dock") < CRAFT_FINISH_STYLES.indexOf("Directory: rows on the desk"), "the sections changed order");
 });
 
-test("RAC-372 the generated-plugin renderer is sent to the page as one factory made of its layers", () => {
-  const factory = (0, eval)(PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT) as unknown;
-  assert.equal(typeof factory, "function");
-  const { outputFiles, metafile } = buildSync({ absWorkingDir: fileURLToPath(new URL("../packages/design-system/", import.meta.url)),
-    entryPoints: ["src/plugin-component-client.ts"], bundle: true, format: "iife", platform: "browser", minify: true, charset: "utf8", globalName: "client",
-    banner: { js: "(options) => {" }, footer: { js: "return client.createPluginComponentClient(options);}" }, write: false, metafile: true });
-  assert.equal(outputFiles[0]!.text.trim(), PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT, "the served factory is the built entry");
-  const [output] = Object.values(metafile.outputs);
-  for (const layer of ["kit", "records", "controls", "output", "part", "client"]) {
-    assert.ok(output?.inputs[`src/plugin-component-${layer}.ts`]?.bytesInOutput, `${layer} contributes to the same factory`);
-  }
-  // The shipped factory is self-contained; no module-level import survives in the text.
-  assert.doesNotMatch(PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT, /\bimport\b|\brequire\(/);
-  assert.equal(PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT.startsWith("(options) => {"), true);
-});

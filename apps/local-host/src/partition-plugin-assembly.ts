@@ -1,8 +1,8 @@
-import { chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, ownerFilesBase } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
@@ -325,6 +325,19 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
 export function partitionLibraryPath(root: string, storeName: string): string {
   if (!/^[a-z][a-z0-9-]*$/u.test(storeName)) throw new ActionError("actions.plugin_unavailable", "插件库名称必须是可信的单个目录名");
   return path.join(root, "libraries", `${storeName}.db`);
+}
+
+/**
+ * An uninstalled plugin's library in every partition it ran in (`databases.partition`), when the person chose not to keep its data: the file and
+ * its WAL/SHM. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
+ */
+export function discardPartitionLibraries(home: string, storeName: string): void {
+  for (const root of partitionRootsOnDisk(realpathSync(home))) {
+    const libraries = path.join(root, "libraries");
+    try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) continue; } catch { continue; }
+    const file = partitionLibraryPath(root, storeName);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  }
 }
 
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */

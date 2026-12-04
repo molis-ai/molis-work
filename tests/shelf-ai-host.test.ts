@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -25,7 +25,7 @@ type Request = { model: string; messages: any[] };
 async function fixture(run: (f: {
   home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
   host: MolisWorkLocalHost; actions: ReturnType<typeof bindActionClient>;
-  setPreference(key: string, value: SandboxJson): Promise<void>;
+  setPreference(key: string, value: JsonValue): Promise<void>;
   requests: Request[]; answer(handler: (request: Request) => string | Promise<string>): void;
 }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "shelf-ai-host-")), old = process.env.MOLIS_WORK_SECRET_BACKEND;
@@ -59,7 +59,7 @@ async function fixture(run: (f: {
     const client = host.homeActionClient();
     const caller = { actor_id: "owner", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SHELF_ACTION_PERMISSIONS };
     const actions = bindActionClient(client, () => caller);
-    async function setPreference(key: string, value: SandboxJson) {
+    async function setPreference(key: string, value: JsonValue) {
       const settings = shelfManifest.settings_entries!;
       const { values } = await client.invoke(caller, settings.read, { keys: [key] }) as SettingsValues;
       assert.equal(values[0]?.key, key);

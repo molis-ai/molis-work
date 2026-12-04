@@ -47,30 +47,6 @@ export interface PluginProjectRowTransaction {
   compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
 }
 
-/** A statement as a plugin the Host does not run in its own process sends it: text and parameters, nothing a channel cannot carry. */
-export interface PluginProjectStatement {
-  readonly sql: string;
-  readonly parameters: readonly (null | number | string)[];
-  /** A statement returning a different change count aborts the entire transaction. */
-  readonly expected_changes?: number;
-}
-export type PluginProjectRow = Record<string, null | number | string>;
-
-/**
- * SQL over a plugin's own tables in the project's library for a plugin whose code the Host does not run in its own process
- * (`execution: "sandbox"`; `services.project_statements`, in place of `services.project_database`). The statements run in a process
- * whose controller kills it when one runs too long or takes too much memory (`plugin.project_database.statement_timeout`, `.statement_memory`),
- * never on the Host's thread, and each call makes the checks `PluginDatabase` makes. `get` and `all` give at most `limits.bytes`
- * bytes, and `all` at most `limits.rows` rows (more is `plugin.project_database.result_too_large`). A transaction is all of its statements or none:
- * `beforeEffect` runs before it begins; signal and authority are checked before each statement and before COMMIT.
- * An interruption before COMMIT rolls back; interruption while COMMIT is in flight has an unknown outcome and must not be retried automatically.
- */
-export interface PluginProjectStatements {
-  get(sql: string, parameters: readonly (null | number | string)[], limits: { readonly bytes: number }, signal: AbortSignal): Promise<PluginProjectRow | null>;
-  all(sql: string, parameters: readonly (null | number | string)[], limits: { readonly rows: number; readonly bytes: number }, signal: AbortSignal): Promise<PluginProjectRow[]>;
-  transaction(beforeEffect: () => Promise<void>, statements: readonly PluginProjectStatement[], signal: AbortSignal): Promise<Array<{ changes: number }>>;
-}
-
 /**
  * The permission under which a plugin reaches the project's domain journal (`services.project_database.journal`, PG-094 S9-0): the
  * project's event log and the idempotency records of its actions. The two tables belong to the storage package, not to a plugin's

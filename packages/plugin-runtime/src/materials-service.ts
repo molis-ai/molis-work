@@ -81,7 +81,7 @@ function originalRecordKey(value: unknown): string {
 }
 
 /** Bind authority from the actual running action, never a caller-shaped business argument. */
-export function createPluginMaterialsClient(manifest: PluginManifest, port: PluginMaterialsPort, gate: PluginMaterialsGate): PluginMaterialsClient {
+export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plugin_uuid" | "permissions">, port: PluginMaterialsPort, gate: PluginMaterialsGate): PluginMaterialsClient {
   const declared = (permission: string) => manifest.permissions.some(item => item.permission === permission);
   async function run<T>(permission: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains">, invoke: (options: PluginMaterialsDispatch, caller: ActionExecutionContext) => Promise<T>, writes = false): Promise<T> {
     const scope = currentPluginAction();

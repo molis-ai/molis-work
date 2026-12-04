@@ -14,7 +14,6 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
   - **确实要原样带过一层不逐个列名的字段**（例如交给路由或下一跳自己校验）：在那层对象上写 `additionalProperties: true`，平台把这一层整个交给处理器，不丢字段。身份、项目、会话仍只从调用上下文取，不从这层读。
   - `oneOf` / `anyOf` 的几个分支只差「有没有某个字段」也没问题：一个分支不能出现只有别的分支声明的字段，平台会替你补上这条。
   - 输出只查已声明字段，多出的字段原样交给调用方。
-  - 沙箱插件也一样：运行器交给你代码的输入只留声明过的字段（`examples` 的输入也这样核对）；沙箱操作的结果仍按 schema 逐项核对。
   - 不必再写 `additionalProperties: false`。
 - `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。常用 `./index.js`。
 - `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。

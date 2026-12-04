@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+/// <reference lib="dom.iterable" />
 import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues, InteractionPicked, InteractionClientHost, InteractionClient } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 

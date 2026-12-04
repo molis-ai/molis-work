@@ -4,7 +4,7 @@ import { stateMachineActionProvider } from "@molis-ai/molis-work-plugin-runtime"
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { loadVerifiedManifest, type PluginDataExportPorts } from "./plugin-data-export.js";
 import { shippedParts } from "./plugin-registry.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 
 /**
  * `system.state-machines` for this host. The registry reads the built-in Manifests and, read-only, the Home's one install table (batch 109):
@@ -13,7 +13,7 @@ import { SandboxPackageStore } from "./sandbox-package-store.js";
  */
 export function stateMachineRegistryProvider(ports?: PluginDataExportPorts): ActionProviderRegistration {
   if (!ports) return stateMachineActionProvider();
-  const packages = new SandboxPackageStore(ports.homeDirectory);
+  const packages = new PluginPackageStore(ports.homeDirectory);
   const homeScoped = () => new Set(shippedParts().filter(entry => entry.manifest.runtime?.scope === "home").map(entry => entry.manifest.plugin_uuid));
   return stateMachineActionProvider({
     builtin: () => shippedParts().map(entry => entry.manifest),

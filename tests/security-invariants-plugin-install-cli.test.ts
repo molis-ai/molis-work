@@ -13,7 +13,7 @@ import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
 import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { runPluginCli, type PluginCliHost } from "@molis-ai/molis-work-plugin-cli";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { installedAccountAuth } from "./fixtures/installed-account.js";
 import { isolatedMcpResident } from "./fixtures/isolated-mcp-resident.js";
 import { residentManagement } from "./fixtures/resident-management.js";

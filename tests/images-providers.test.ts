@@ -35,11 +35,9 @@ test("images: Gemini selection and aspect ratio pass through without text emulat
   });
 });
 
-test("images: accepted endpoint schemes exclude credentials and secret-bearing query parameters", () => {
+test("images: only HTTPS endpoints are accepted, with no credentials or secret-bearing query parameters; plain-HTTP loopback is refused too (decision 98)", () => {
   assert.equal(normalizeImageBaseUrl("https://example.com/v1/"), "https://example.com/v1");
-  assert.equal(normalizeImageBaseUrl("http://localhost:8787/v1"), "http://localhost:8787/v1");
-  assert.equal(normalizeImageBaseUrl("http://[::1]:8787/v1"), "http://[::1]:8787/v1");
-  for (const url of ["http://example.com/v1", "https://user:pass@example.com/v1", "https://example.com?key=secret", "https://example.com/#fragment", "file:///tmp/image.png"]) assert.throws(() => normalizeImageBaseUrl(url));
+  for (const url of ["http://localhost:8787/v1", "http://127.0.0.1:8787/v1", "http://[::1]:8787/v1", "http://example.com/v1", "https://user:pass@example.com/v1", "https://example.com?key=secret", "https://example.com/#fragment", "file:///tmp/image.png"]) assert.throws(() => normalizeImageBaseUrl(url));
 });
 
 test("images: empty output, unsupported signatures and MIME mismatches never become saved assets", async () => {

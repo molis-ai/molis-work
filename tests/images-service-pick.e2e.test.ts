@@ -110,6 +110,17 @@ test("ASC-70 Images: generating with a service that has no key shows the connect
   await waitFor("document.querySelector('[data-images-dialog]').open");
   await click("[data-images-save-connection]");
   await waitFor("!document.querySelector('[data-images-dialog]').open");
+  // Saved without a key, the card asks for one at once, in the generate area: Images binds no account itself, only the person's
+  // choice on the card pins one (#2574 ①). Left open, the person comes back later to generate with the service still keyless.
+  await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "paste"`);
+  assert.equal(await evaluate("document.querySelector('[data-images-connection-need]').hidden"), false, "saving a keyless service asks for its key in the generate area");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
+  await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await browser.waitFor("document.body.dataset.desktopSurface === 'images'");
+  await waitFor("document.querySelector('[data-images-prompt]') || document.querySelector('[data-images-new]')");
+  if (!await evaluate("!!document.querySelector('[data-images-prompt]')?.checkVisibility()")) await click("[data-images-new]");
+  await waitFor("document.querySelector('[data-images-connection-need]').hidden");
   // What the outer document sends from here: the card's route and the settings routes it could write through.
   await browser.evaluate(`(() => { window.ascSent = []; const fetch = window.fetch;
     window.fetch = function (input, init) { const url = String(input instanceof Request ? input.url : input);

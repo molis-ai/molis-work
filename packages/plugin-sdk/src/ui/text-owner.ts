@@ -43,10 +43,6 @@ export function pluginTextOwner(manifest: TextOwnerManifest): TextOwner {
   return made(manifest.plugin_uuid, typeof declared === "string" && textPrefixProblem(declared) === null ? declared : manifest.plugin_uuid);
 }
 
-/** A sandbox package's words: its contract stands for its Manifest, `pluginId` for `plugin_uuid` and the same `ui.locales`. */
-export const contractTextOwner = (contract: { readonly pluginId: string; readonly ui?: unknown }): TextOwner =>
-  pluginTextOwner({ plugin_uuid: contract.pluginId, ui: contract.ui });
-
 /** `pluginTextOwner` of a Manifest still being read: `null` while it has no `plugin_uuid` to own words by. */
 export const draftTextOwner = (manifest: { readonly plugin_uuid?: unknown; readonly ui?: unknown }): TextOwner | null =>
   typeof manifest.plugin_uuid === "string" && isOwnerName(manifest.plugin_uuid) ? pluginTextOwner(manifest as TextOwnerManifest) : null;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
@@ -60,7 +60,7 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   const shown = preview.body;
-  assert.deepEqual(shown.preview.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [["storage:private", "保存这个插件自己的数据", false]]);
+  assert.deepEqual(shown.preview.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [["storage:private", "Keep the notes", false]]);
   assert.deepEqual((await env.overview()).plugins.length, before.plugins.length, "a preview installs nothing");
   assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: false } })).body.code, "plugin.consent_required");
   assert.deepEqual(await env.overview(), before, "a confirmation without consent installs nothing");
@@ -74,7 +74,7 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   assert.equal(after.plugins.some(item => item.trust === "host"), true, "the plugins that ship with Molis Work are listed too, as such");
 });
 
-test("BL910-03 S-103 the person's install preview explains the sandbox terminal refusal and changes nothing", { timeout: 240_000 }, async t => {
+test("BL910-03 S-103 the person's install preview explains why an installed package cannot open a terminal and changes nothing", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const before = await env.overview();
   const bundle = signedPackage(newPublisher(), (_files, manifest) => {
@@ -83,7 +83,7 @@ test("BL910-03 S-103 the person's install preview explains the sandbox terminal 
   const rejected = await env.send<{ code: string; error: string; preview_id?: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(rejected.status, 400);
   assert.equal(rejected.body.code, "plugin.declaration_invalid");
-  assert.match(rejected.body.error, /不能打开终端.*沙箱外.*系统权限/);
+  assert.match(rejected.body.error, /不能打开终端.*系统权限.*插件进程之外/);
   assert.equal(rejected.body.preview_id, undefined);
   assert.deepEqual(await env.overview(), before, "no installed plugin");
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");

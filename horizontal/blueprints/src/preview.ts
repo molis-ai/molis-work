@@ -4,7 +4,7 @@ import type { AdoptsDeclaration, BlueprintPart, ContentAdoptionInput, ContentAdo
 import type { EffectiveSetting, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewInput, type BlueprintAdoptionPreviewResult,
   type BlueprintCurrentValue, type BlueprintDraftResult, type BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { assertSandboxMatches, canonicalJsonText, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, canonicalJsonText, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AdoptionStore, DiscoveredSetting, ObservedSetting, SettingBinding, SettingPlan } from "./store.js";
 
@@ -129,7 +129,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     if (proposal.kind === "content" && access.homePage?.declaration.type === proposal.type) {
       if (layer !== "project" || input.target.kind === "personal") return { ...result, decision: "skip", reason: "scope_mismatch" };
       const { declaration, owner: provider_id } = access.homePage;
-      try { assertSandboxMatches(declaration.schema, proposal.body, (_kind, message) => { throw blueprintsErrors.part_unsupported(message); }); }
+      try { assertJsonMatches(declaration.schema, proposal.body, (_kind, message) => { throw blueprintsErrors.part_unsupported(message); }); }
       catch { return { ...result, decision: "skip", reason: "invalid_proposal" }; }
       return { ...result, decision: "create", candidates: [{ kind: "owner", action: { ...declaration.adopt, provider_id }, current: { state: "missing" } }] };
     }
@@ -144,7 +144,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     const previous = previousValue(current, layer);
     if (!previous) return { ...details, decision: "skip", reason: "owner_unavailable" };
     try {
-      assertSandboxMatches(entry.schema, proposal.value, (_kind, message) => { throw blueprintsErrors.part_unsupported(message); });
+      assertJsonMatches(entry.schema, proposal.value, (_kind, message) => { throw blueprintsErrors.part_unsupported(message); });
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "blueprints.part_unsupported") {
         const type = entry.schema.type;

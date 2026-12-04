@@ -73,10 +73,6 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__result p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;max-width:440px;margin:0;overflow:hidden;color:var(--ink-soft);line-height:20px;overflow-wrap:anywhere;text-wrap:pretty}
 .install-sheet__result p.install-sheet__note{color:var(--ink);font-size:12px}.install-sheet__note:empty{display:none}
 .install-sheet__result .install-sheet__acts{flex-wrap:wrap;justify-content:center;margin-top:8px}
-.install-sheet__keys{display:flex;flex-direction:column;gap:10px;padding:4px 20px 16px}
-.install-key{display:grid;gap:8px}
-.install-key__fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,184px);gap:12px}
-.install-key .mw-field{display:grid;gap:4px;min-width:0;margin:0}.install-key .mw-field__label{font-size:12px;line-height:18px}.install-key .mw-input{box-sizing:border-box;height:36px;min-height:0}
 .install-sheet[data-stage=line]{grid-template-rows:1fr;padding:0 14px;animation:none}
 .install-sheet__line{display:flex;align-items:center;min-width:0}
 .install-sheet__line p{flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.install-sheet__line p:focus{outline:none}
@@ -93,7 +89,6 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet .mw-btn{height:44px}
 .install-steps li{gap:4px}
 .install-steps li+li::before{width:8px;margin:0 2px}
-.install-sheet__keys{padding:4px 12px 8px}.install-key__fields{grid-template-columns:minmax(0,1fr);gap:8px}
 .install-sheet__result{padding:12px 16px 16px}
 }
 @media (prefers-reduced-motion:reduce){.install-tile,.install-steps li{transition:none}}

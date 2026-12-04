@@ -1,4 +1,3 @@
-import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -11,7 +10,6 @@ const errors = defineErrorCodes("plugin", {
   connections_call_required: "forbidden", connections_permission_undeclared: "forbidden", connections_action_not_concurrent: "forbidden",
   connections_slot_undeclared: "invalid", connections_request_invalid: "invalid", connections_read_only: "forbidden",
   connections_record_key_invalid: "invalid", connections_project_required: "forbidden", connections_release_unsupported: "invalid",
-  connections_call_ended: "forbidden",
 });
 
 const METHODS: readonly PluginConnectionMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
@@ -143,67 +141,6 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
       if ("definition" in scope) await scope.caller.beforeEffect();
       current();
       port.release(target);
-    },
-  });
-}
-
-/**
- * The account one call of the Host's own gives a sandboxed integration (S-95): the connection the person chose for the source it pulls,
- * the service its plugin declared for it, and that service's origins when the platform's table has none (the package's, kept with the
- * publisher the person trusted). `connection_id` is `null` for a source without an account: its requests then go out without one.
- * `install_id` is the installation the call runs as, from its run context: a connection pinned to another package's installation is
- * refused for it (T-134).
- */
-export interface CallConnection {
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly service_id: string;
-  readonly connection_id: string | null;
-  readonly origins?: readonly string[];
-}
-
-/** The Host's side of a call's connection: the connection, its credential, the origins and the transport. */
-export interface CallConnectionsPort {
-  request(connection: CallConnection, request: PluginConnectionDispatch): Promise<PluginConnectionResponse>;
-  describe(connection: CallConnection): PluginConnectionDescription;
-}
-
-/**
- * The connections a sandboxed integration's pull has for that one call (S-95). The only slot is `slot_id`, the platform's reserved one; it
- * takes no record key, reads only (GET and HEAD: a pull changes nothing at the service), never releases, and stops answering when the call
- * ends (`call.signal`). The plugin learns whether the source has an account, its name and how it stands, never which connection.
- */
-export function createCallConnectionsClient(port: CallConnectionsPort, connection: CallConnection, slot_id: string,
-  call: ConnectorCallControl): PluginConnectionsClient {
-  const enter = (slot: unknown, record_key: unknown) => {
-    if (call.signal.aborted) throw errors.connections_call_ended("这次拉取已经结束，它的账号不能再用");
-    call.current();
-    if (slot !== slot_id) throw errors.connections_slot_undeclared(`集成拉取只能经连接槽 ${slot_id} 用来源的账号，不认 ${String(slot)}`);
-    if (record_key !== undefined) throw errors.connections_record_key_invalid(`连接槽 ${slot_id} 是这次拉取的来源的账号，不带记录键`);
-  };
-  const currentFor = (signal: AbortSignal) => () => { signal.throwIfAborted(); call.current(); signal.throwIfAborted(); };
-  return Object.freeze({
-    async request(slot: string, request: PluginConnectionRequest): Promise<PluginConnectionResponse> {
-      enter(slot, request?.record_key);
-      const checked = connectionRequest(request);
-      if (checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("集成拉取只能发 GET 或 HEAD 请求");
-      // Not the plugin's own signal: a sandboxed plugin cannot hand one in, and the one here is the broker's lifetime of the call. Its
-      // reason (`sandbox.stopped` when the integration is switched off or removed) is the platform's, passed on as it is (T-218 M1).
-      const signal = AbortSignal.any([call.signal, request?.signal].filter(item => item !== undefined));
-      const current = currentFor(signal);
-      const beforeEffect = async () => { current(); await call.beforeEffect(); current(); };
-      await beforeEffect(); current();
-      const response = await port.request(connection, { ...checked, signal, beforeEffect, current });
-      await beforeEffect();
-      return response;
-    },
-    async describe(slot: string, record_key?: string): Promise<PluginConnectionDescription> {
-      enter(slot, record_key);
-      const { bound, display_name, state } = port.describe(connection);
-      return bound ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }) } : { bound };
-    },
-    async release(): Promise<void> {
-      throw errors.connections_release_unsupported(`连接槽 ${slot_id} 是来源的账号，只能由本人在来源上换或解除`);
     },
   });
 }

@@ -8,7 +8,7 @@ export type EffectiveSetting = {
 } & ({
     state: "ok";
     value_unavailable?: string;
-    value: SandboxJson;
+    value: JsonValue;
     source: SettingSource;
     layers?: SettingLayers;
     layer_revisions?: SettingLayerRevisions;
@@ -134,7 +134,7 @@ export interface SettingEntryDeclaration {
     title: TextRef;
     summary?: TextRef;
     layers: SettingLayer[];
-    schema: SandboxSchema;
+    schema: JsonSchema;
     consequence?: SettingConsequence[];
     device_only?: true;
 }
@@ -143,7 +143,7 @@ export type SettingLayer = (typeof SETTINGS_LAYERS)[number];
 
 export type SettingLayerRevisions = Partial<Record<SettingLayer, string>>;
 
-export type SettingLayers = Partial<Record<SettingSource, SandboxJson>>;
+export type SettingLayers = Partial<Record<SettingSource, JsonValue>>;
 
 export type SettingSource = (typeof SETTINGS_SOURCES)[number];
 
@@ -164,8 +164,8 @@ export interface SettingsValues {
 export interface SettingsWriteInput {
     key: string;
     layer: SettingLayer;
-    change: LayerChange<SandboxJson>;
-    recovery?: SettingRecovery<SandboxJson>;
+    change: LayerChange<JsonValue>;
+    recovery?: SettingRecovery<JsonValue>;
     expected_revision: string;
     request_id: string;
 }

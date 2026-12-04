@@ -43,7 +43,7 @@
     "schedule.form.reads": "Once it’s created, choose here what it can read. Without a choice, it reads project files only.",
     "schedule.form.save": "Save",
     "schedule.form.saving": "Saving…",
-    "schedule.form.time-hint": "Uses this computer’s local time. Nothing runs on time while Molis Work is closed.",
+    "schedule.form.time-hint": "Uses this computer’s local time. Scheduled tasks won’t run while Molis Work is closed.",
     "schedule.form.title": "Title",
     "schedule.form.title-placeholder": "e.g. Morning unread summary",
     "schedule.hint.model": "No AI model is set up yet, so this task can’t run automatically when due. You can save it now and add a model in Settings › Models later.",

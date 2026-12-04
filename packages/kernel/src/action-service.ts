@@ -12,7 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
-import { actionCandidate, ambiguityError, providerReplaced, referenceError, resolutionAvailability, resolveAction, sortedCandidates, type ActionResolution } from "./action-resolution.js";
+import { providerReplaced, referenceError, resolutionAvailability, resolveAction, type ActionResolution } from "./action-resolution.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
@@ -171,12 +171,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       const frozenProvider = freezeActionDeclaration(provider);
       for (const original of registration.scenes ?? []) {
         const definition = freezeActionDeclaration(structuredClone(original));
-        const key = scopedSceneKey(definition, provider);
+        const key = scopedSceneKey(definition, provider.project_id);
         const handler = protectSceneReads(sceneHandlers.get(sceneKey(definition))!, () => {
           if (this.scenes.get(key) !== scene) throw new ActionError("actions.provider_changed", "原消费场景已停止或重新加载");
         });
-        // Only the same provider's same scene version may not overlap; two providers' same-named scenes are told apart by provider.
-        if ([...this.scenes.values()].some(s => sceneKey(s.definition) === sceneKey(definition) && s.provider.provider_id === provider.provider_id
+        if ([...this.scenes.values()].some(s => sceneKey(s.definition) === sceneKey(definition)
           && (!s.provider.project_id || !provider.project_id || s.provider.project_id === provider.project_id))) {
           throw new ActionError("actions.scene_duplicate", `消费场景重复：${sceneKey(definition)}`);
         }
@@ -306,7 +305,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   private sceneDeclarations(context: ActionCallContext, selection?: ActionSceneSelection, reference?: SceneReference) {
     if (reference && !selection) {
-      return this.scopedScenes(context, reference).filter(scene => sceneVisible(scene, context))
+      const scene = this.sceneFor(context, reference);
+      return (scene && sceneVisible(scene, context) ? [scene] : [])
         .map(scene => ({ scene, metadata: { definition: scene.definition, provider: scene.provider } }));
     }
     const declared = selection ? new Set(selection.scenes.map(sceneKey)) : undefined;
@@ -427,7 +427,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const reference = { ...binding.function, provider_id: target.action_provider!.provider_id };
     const check = () => {
       context.signal?.throwIfAborted();
-      if (this.scenes.get(scopedSceneKey(scene.definition, scene.provider)) !== scene
+      if (this.scenes.get(scopedSceneKey(scene.definition, scene.provider.project_id)) !== scene
         || !entryToken || this.registry.registrationToken(entry) !== entryToken
         || !targetToken || this.registry.registrationToken(target) !== targetToken) throw new ActionError("actions.provider_changed", "原舞台、场景或判断能力已停止或重新加载");
       requireSynchronous(context.assert_authority_current?.(authority.entry, entry.action?.permissions));
@@ -461,11 +461,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const result: ActionSceneTarget[] = []; let fnLoaded = false, knownFn: ActionView | undefined;
     for (const view of this.discoverScenes(context, judgment)) {
       if (selection && (view.definition.scene_id !== selection.scene_id || view.definition.version !== selection.scene_version || view.provider.provider_id !== selection.provider_id)) continue;
-      const scene = this.scenes.get(scopedSceneKey(view.definition, view.provider))!;
+      const scene = this.scenes.get(scopedSceneKey(view.definition, view.provider.project_id))!;
       if (!scene.handler.targets) continue;
       const targets = await scene.handler.targets(context);
       const bindings = await scene.handler.bindings(context);
-      if (this.scenes.get(scopedSceneKey(view.definition, view.provider)) !== scene) throw new ActionError("actions.provider_changed", "读取配置位置时场景已重新加载");
+      if (this.scenes.get(scopedSceneKey(view.definition, view.provider.project_id)) !== scene) throw new ActionError("actions.provider_changed", "读取配置位置时场景已重新加载");
       const fn = judgment ? (fnLoaded ? knownFn : (() => {
         fnLoaded = true;
         const matched = this.discoverOne(context, judgment);
@@ -602,19 +602,12 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   /**
-   * The scenes in the caller's scope with this identity and version: one per provider (a provider's Home scene and its project
-   * scene never coexist). Scene references carry no provider yet, so a caller that needs one scene takes `sceneFor`.
+   * The one scene a reference means in the caller's scope, in O(1): its project registration, else its Home one. Registration refuses
+   * a second provider for the same `scene_id@version` in any scope that meets (S-89), so there is never a second to choose between.
    */
-  private scopedScenes(context: ActionCallContext, reference: SceneReference): RegisteredScene[] {
-    return [...this.scenes.values()].filter(scene => scene.definition.scene_id === reference.scene_id && scene.definition.version === reference.version
-      && (!scene.provider.project_id || scene.provider.project_id === context.project_id));
-  }
-
-  /** The one scene a reference means in the caller's scope; two providers' same-named scenes name neither (`actions.provider_ambiguous`). */
   private sceneFor(context: ActionCallContext, reference: SceneReference): RegisteredScene | undefined {
-    const scenes = this.scopedScenes(context, reference);
-    if (scenes.length > 1) throw ambiguityError(sortedCandidates(scenes.map(scene => actionCandidate(scene.provider, scene.definition.description))));
-    return scenes[0];
+    return (context.project_id ? this.scenes.get(scopedSceneKey(reference, context.project_id)) : undefined)
+      ?? this.scenes.get(scopedSceneKey(reference));
   }
 
   /**
@@ -776,9 +769,7 @@ function rowCaller(context: ActionCallContext): ActionCallContext {
 function assertAvailable(value: ActionAvailability): void { if (!value.available) throw new ActionError(value.code, value.reason, { kind: value.kind }); }
 function unavailable(code: string, reason: string): ActionAvailability { return { available: false, code, reason }; }
 function sceneKey(v: { scene_id: string; version: number }): string { return `${v.scene_id}@${v.version}`; }
-function scopedSceneKey(v: { scene_id: string; version: number }, provider: Pick<ActionProvider, "provider_id" | "project_id">): string {
-  return JSON.stringify([provider.provider_id, v.scene_id, v.version, provider.project_id ?? null]);
-}
+function scopedSceneKey(v: { scene_id: string; version: number }, projectId?: string): string { return JSON.stringify([v.scene_id, v.version, projectId ?? null]); }
 function exactBindings<D, H>(definitions: readonly D[], handlers: readonly H[], key: (v: D | H) => string, label: string): Map<string, H> {
   const expected = new Set(definitions.map(key)), result = new Map<string, H>();
   for (const handler of handlers) {

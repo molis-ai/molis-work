@@ -238,13 +238,9 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
     await assert.rejects(client.invoke({ ...DEPENDENCY, provider_id: "forged-provider" }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, version: 2 }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.forbidden" });
-    // W1-f: another provider may register the same identity; it is a different action, and a call never lands on it unasked.
-    const second = host.actions.registry.registerProvider({ provider: { provider_id: "second-owner", title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
-      definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] });
-    assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "the pinned owner still answers");
-    await assert.rejects(client.invoke(DEPENDENCY, {}), { code: "actions.provider_ambiguous" }, "an unpinned call is not given to either provider");
-    second();
-    assert.equal(await client.invoke(DEPENDENCY, {}), "dependency");
+    // W1-f: plugins may share a name with one another, but a system provider's identity is the platform's alone in its scope.
+    assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: "second-owner", title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
+      definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "a real overlapping provider cannot be registered");
     assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "the same provider cannot register it twice");
     host.platform.supervisor.revoke(BUILT_IN);

@@ -319,7 +319,8 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     action: { capability_id: plugin.writeAction.capability_id, version: 1, provider_id: "original-provider" } };
   const expected = structuredClone(original);
   const context = { ...call.context, original_input: original, allowed_capability_ids: [plugin.writeAction.capability_id],
-    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1 }] };
+    // W1-f: a grant without a provider admits only platform providers, so it names the probe plugin.
+    allowed_actions: [{ capability_id: plugin.writeAction.capability_id, version: 1, provider_id: ID }] };
   plugin.gate.corrupt = true;
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {

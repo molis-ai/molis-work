@@ -168,7 +168,8 @@ test("BCC-07 dependency projection preserves binding order, recurses per branch 
   denied.add(second.capability_id);
   assert.deepEqual(await state(), refusal(first.capability_id), "the first enabled refusal wins in owner order");
   denied.clear();
-  const narrow = { ...caller, allowed_actions: [entry] };
+  // W1-f: an allow-list entry without a provider admits only platform providers, so the narrow caller names the entry's plugin.
+  const narrow = { ...caller, allowed_actions: [{ ...entry, provider_id: provider.provider_id }] };
   const inspected = await host.inspectActions(narrow, project);
   assert.ok(inspected.some(row => row.capability_id === first.capability_id), "the wide inspection exposes metadata");
   const inspectedState = inspected.find(row => row.capability_id === entry.capability_id)!.availability;

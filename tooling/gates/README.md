@@ -67,10 +67,10 @@
 
 ## 界面翻译（`scripts/gates/translations.mjs`）
 
-随 `pnpm health:check` 检查源码与声明的词包，无须先构建（也可单跑 `node scripts/gates/translations.mjs --missing`）。覆盖平台词包（`apps/workbench/resources/locales/`、`packages/im-ui/resources/locales/`）、工作台嵌套子包（`apps/workbench/resources/locales/scene/` 及按需加载的 `apps/workbench/resources/locales/catalog/`）、内置插件（`plugins/native/*`）、平台部件与框内页面（`modules/shelf`、`horizontal/plugin-studio`）、官方集成（`plugins/official-integrations/*` 及 `catalog/providers/*`）与系统技能/内容包（`packages/system-skills/*/pack-content.json`、`plugins/content/*/pack-content.json`）。
+随 `pnpm health:check` 检查源码与声明的词包，无须先构建（也可单跑 `node scripts/gates/translations.mjs --missing`）。覆盖平台词包（`apps/workbench/resources/locales/`、`packages/im-ui/resources/locales/`）、工作台嵌套子包（`apps/workbench/resources/locales/scene/` 及按需加载的 `apps/workbench/resources/locales/catalog/`）、内置插件（`plugins/native/*`）、平台部件与框内页面（`modules/shelf`、`horizontal/plugin-studio`）、官方集成（一个包 `plugins/official-integrations/catalog`：自己的词由 `src/fallback-text.ts` 的 `CATALOG_TEXT` 声明、放在 `locales/`；并入的服务各在 `src/services/<id>/index.ts` 写 Manifest 的 `ui.locales`、词放在 `providers/<id>/locales/`；目录表里的每个连接器词放在 `providers/<id>/locales/`。D5-07，用户第 100 条：Manifest 只在代码里）与系统技能/内容包（`packages/system-skills/*/pack-content.json`、`plugins/content/*/pack-content.json`）。
 
 - **全声明语言零缺键与参数一致：** 每个主人声明的 `ui.locales.available`（或平台 `languages.json`）中的全部语言（含 `ja`，不再只限 `en`）都必须 0 缺键（`ui.locale_missing_key`）且占位符 `{arg}` 集合与默认语言完全一致（`ui.locale_args`）。只检查各包自己声明的语言，未声明 `ja` 的包不会误报。
-- **结构与边界：** 可静态识别的键必须在对应主人的默认语言中存在；主包与嵌套子包之间不允许重键；未声明词包文件（含嵌套子目录里的孤立 `.json`）、主人或语言标记不符、重复键、原始 `<>&"'`（内容包除外）、已撤掉的翻译入口都失败。跨主人只能读平台公开的 `common.*`，平台代画则沿已验证的生产者来源。动态计算的键及未找到字面量的词条报告，不把静态扫描当运行证明。见 [工作台界面文字](../../apps/workbench/README.md#界面文字稳定键和翻译检查)。
+- **结构与边界：** 可静态识别的键必须在对应主人的默认语言中存在；主包与嵌套子包之间不允许重键；未声明词包文件（含嵌套子目录里的孤立 `.json`）、主人或语言标记不符、重复键、原始 `<>&"'`（内容包除外）、已撤掉的翻译入口都失败；同一个目录有两个主人、声明缺 `text_prefix`、声明了的词包文件不在，同样失败（集成包的这三条见 `tests/translation-check.test.ts` 的 D5-07 用例）。跨主人只能读平台公开的 `common.*`，平台代画则沿已验证的生产者来源。动态计算的键及未找到字面量的词条报告，不把静态扫描当运行证明。见 [工作台界面文字](../../apps/workbench/README.md#界面文字稳定键和翻译检查)。
 
 ## 界面文案与多语言卫生审计（`scripts/audit-ui-copy.mjs`）
 

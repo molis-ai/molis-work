@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -82,10 +82,7 @@ export function createGmailIntegrationPlugin(input: {
     presentSource: gmailSourcePresentation,
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale(path: string) {
-    const url = new URL("../" + path, import.meta.url);
-    return existsSync(url) ? readFileSync(url, "utf8") : null;
-  }, guides: { gmail: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path), guides: { gmail: connectionGuide } } };
 }
 
 /** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */

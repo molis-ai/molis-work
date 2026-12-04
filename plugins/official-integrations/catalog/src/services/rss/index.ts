@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { providerLocale } from "../../provider-locale.js";
 import type {
   IntegrationProviderPort,
   PluginDefinition,
@@ -54,10 +54,7 @@ export function createRssIntegrationPlugin(input: {
   return {
     ...definition,
     connectionText: {
-      readLocale(path: string) {
-        const url = new URL("../" + path, import.meta.url);
-        return existsSync(url) ? readFileSync(url, "utf8") : null;
-      },
+      readLocale: (path: string) => providerLocale("rss", path),
       guides: {},
     },
   };

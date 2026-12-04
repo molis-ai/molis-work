@@ -3,8 +3,8 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createTextReader, ownedTextRef, pluginLocaleReader, type PluginLocaleRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createCatalogIntegrationPlugin, type officialMethodsFor } from "@molis-ai/molis-work-integration-catalog";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-github";
-import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-gmail";
+import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { shippedPagePack } from "./page-text-packs.js";
 
 export function connectorDefinition(connectorId: string): PluginDefinition & {

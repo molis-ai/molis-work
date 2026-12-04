@@ -103,6 +103,8 @@ W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块�
 | 查什么 | `manifest.json` 能解析；`plugin_uuid` 是 UUID；`entrypoints` 非空；`package.json` 的 `files` 含 `manifest.json`；`src/index.ts` 若写了 `plugin_uuid: "…"` 字面值，须与 Manifest 一致 |
 | 怎么办 | 照报错补 Manifest 或 `files`；两处 UUID 以 Manifest 为准 |
 
+D5-07（第 113 批，用户第 100 条「只留代码里那份」）：官方集成合成一个包 `plugins/official-integrations/catalog`，它和 GitHub、Gmail、RSS 的 Manifest 只写在 TS 里，不再带 `manifest.json`。原先「`plugins/official-integrations` 下每个包都必须带 `kind: "integration"` 的 `manifest.json`」的目录规则（`KIND_BY_FOLDER`）随之删除；外装插件与 `examples/` 的检查不变。
+
 验证：`node scripts/run-tests.mjs tests/package-boundary-must-contain.test.mjs`（QEA-67：真实的树通过；临时目录里的样例插件通过；每一项各违反一次都必须报）。
 
 ## 报告模式：spec 验收编号（还不是门禁）

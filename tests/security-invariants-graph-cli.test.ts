@@ -60,7 +60,7 @@ else process.exit(4);`);
 });
 
 test("S-36 a PowerShell module that is not a plain module name is refused when its driver registers", () => {
-  const driver = (powershell_module: string) => integrationDriverDirectory([{ order: 1, cli: { "service-a": { binary: "pwsh", install: "https://example.com/install", powershell_module,
+  const driver = (powershell_module: string) => integrationDriverDirectory([{ cli: { "service-a": { binary: "pwsh", install: "https://example.com/install", powershell_module,
     connect: { identity: ["-Command", "x"], records: () => ({ args: ["-Command", "x"], parse: () => [] }) } } as never } }]);
   for (const name of ["X; Remove-Item ~", "X' ; exit 0 #", "$(whoami)", "Mod`ule", "-Force", "", "a b", "x".repeat(129)])
     assert.throws(() => driver(name), /declares a PowerShell module that is not a plain module name/u, JSON.stringify(name));

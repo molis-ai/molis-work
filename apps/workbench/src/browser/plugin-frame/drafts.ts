@@ -3,37 +3,109 @@ import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-syst
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
+/** Resolves in a later task, after every microtask queued before it: what a settled draft call makes its page do next has run. */
+const nextTask = () => new Promise<void>(resolve => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+  channel.port2.postMessage(null);
+});
+
+type Pending = { key: string; write: boolean; cas: boolean; value?: string | null;
+  resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void };
+
 export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts {
   watchTypedInputs();
-  let sequence = 0;
-  const pending = new Map<number, { key: string; write: boolean; resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void }>();
-  const saved = new Set<() => void>(), failures = new Set<string>();
+  let sequence = 0, issued = 0;
+  const pending = new Map<number, Pending>();
+  const emptied = new Set<() => void>(), failures = new Set<string>();
+  // What this view last wrote and saw land, by key: the flush reads each back, so a view that sits idle while another view of the same
+  // page writes over its draft is not reported as kept. A key whose last landed write took the draft away is not this view's to check.
+  const written = new Map<string, string>();
   // Typed text that a draft keeps is marked `data-draft-kept` by its owner; every other typed field is reported, whatever drafts the view wrote.
-  let preparing = false, wasInert = false, handed: Promise<void> = Promise.resolve();
-  scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); saved.clear(); });
+  // `preparing`: the page asked for a flush and has not resumed. `closed`: this view answered it, and host.drafts takes nothing more.
+  let preparing = false, closed = false, draining = false, wasInert = false, handed: Promise<void> = Promise.resolve();
+  // A wait of an earlier round (a save handed then that never settled) gives way when the page resumes or asks again.
+  let rounds = 0, wake = () => {};
+  const restart = () => { rounds++; wake(); };
+  const until = <T>(promise: Promise<T>) => new Promise<T | undefined>(resolve => { wake = () => resolve(undefined); void promise.then(resolve, () => resolve(undefined)); });
+  let answer: { error?: string; edited?: boolean } = {};
+  const waiting = new Set<number>();
+  const idle = () => new Promise<void>(resolve => { if (pending.size) emptied.add(resolve); else resolve(); });
+  scope.own(() => {
+    for (const entry of pending.values()) entry.reject(new Error("View closed"));
+    pending.clear(); waiting.clear(); for (const resolve of emptied) resolve(); emptied.clear(); wake();
+  });
+  const call = (key: string, value?: string | null, expected?: string | null, internal = false) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
+    if (!scope.alive || closed) {
+      // A write refused because the view already answered did not save what the page meant to keep (an image an update undoes
+      // included): it fails the next flush like a write that errs, until a later write of the key lands.
+      if (scope.alive && value !== undefined) failures.add(key);
+      reject(new Error("View closed or account is switching")); return;
+    }
+    const id = ++sequence; if (!internal) issued++;
+    pending.set(id, { key, write: value !== undefined, cas: expected !== undefined, value, resolve, reject });
+    port.postMessage({ type: "draft", id, key, ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
+  });
+  /** Whether a key this view wrote now holds something else, read back before the view answers; a read that fails counts as changed. */
+  const overwritten = async (): Promise<boolean> => {
+    const reads = [...written].map(([key, value]) => call(key, undefined, undefined, true).then(read => read.value !== value, () => true));
+    return (await Promise.all(reads)).includes(true);
+  };
+  /**
+   * Answer every flush waiting, once nothing this view handed is still on its way. Settled draft calls let the page go on in a later
+   * task (a read it writes back after, a write it redoes over another view's), so emptiness is checked again a task later, and once
+   * more after the keys are read back; only then does the view close. No timer: the top page's one deadline ends a wait that never does.
+   */
+  const drain = async () => {
+    if (draining) return;
+    draining = true;
+    try {
+      for (;;) {
+        const round = rounds;
+        await until(handed.then(() => idle()));
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds) continue;
+        await nextTask();
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds || pending.size) continue;
+        const mark = issued, edited = await until(overwritten());
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds) continue;
+        await nextTask();
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds || pending.size || issued !== mark) continue;
+        closed = true;
+        answer = { ...(failures.size ? { error: "Draft save failed" } : {}), ...(edited || editedInputs(document) ? { edited: true } : {}) };
+        for (const id of waiting) port.postMessage({ type: "draft-flushed", id, ...answer } satisfies FrameUp);
+        waiting.clear();
+        return;
+      }
+    } finally { draining = false; }
+  };
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-    if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; return; }
+    if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; closed = false; waiting.clear(); restart(); return; }
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
-      // Inputs write what was typed within the last pause now; their `host.drafts` writes join `pending` before drafts close to the
-      // view, and their own saves are handed back. What is not kept is reported only after both have settled; a second flush while
-      // still prepared waits for the saves the first one handed.
-      if (!preparing) { handed = flushTypedDrafts(document); wasInert = document.body.inert; }
+      // A flush after this view answered gets the same answer: nothing was written since, though a write refused since fails it.
+      if (closed) { port.postMessage({ type: "draft-flushed", id, ...answer, ...(failures.size ? { error: "Draft save failed" } : {}) } satisfies FrameUp); return; }
+      // Inputs write what was typed within the last pause now and hand their saves back; host.drafts stays open until the view answers,
+      // so the writes those saves start, and the writes the page makes once a read or a conflict settles, are all waited for.
+      if (!preparing) { handed = flushTypedDrafts(document); wasInert = document.body.inert; restart(); }
       preparing = true; document.body.inert = true;
-      const finish = () => { void handed.then(() => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); }); };
-      if (pending.size) saved.add(finish); else finish();
+      waiting.add(id); void drain();
       return;
     }
     if (event.data.type !== "draft-result") return;
     const entry = pending.get(event.data.id); pending.delete(event.data.id);
-    if (entry?.write) { if (event.data.error) failures.add(entry.key); else failures.delete(entry.key); }
+    if (entry?.write) {
+      const error = event.data.error !== undefined, swapped = event.data.swapped === true;
+      // A write over another view's text was not made: it fails like a write that errs, until a later write of the key lands.
+      if (error || entry.cas && !swapped && entry.value !== null) failures.add(entry.key); else failures.delete(entry.key);
+      if (!error && (!entry.cas || swapped) && entry.value) written.set(entry.key, entry.value);
+      else if (!error && (entry.value === null || entry.value === "")) written.delete(entry.key);
+    }
     if (event.data.error) entry?.reject(new Error(event.data.error)); else entry?.resolve({ value: event.data.value ?? null, swapped: event.data.swapped });
-    if (!pending.size) { for (const finish of saved) finish(); saved.clear(); }
-  });
-  const call = (key: string, value?: string | null, expected?: string | null) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
-    if (!scope.alive || preparing) { reject(new Error("View closed or account is switching")); return; }
-    const id = ++sequence; pending.set(id, { key, write: value !== undefined, resolve, reject });
-    port.postMessage({ type: "draft", id, key, ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
+    if (!pending.size) { for (const resolve of emptied) resolve(); emptied.clear(); }
   });
   return { read: async key => (await call(key)).value, write: async (key, value) => { await call(key, value); },
     compareAndSwap: async (key, expected, value) => (await call(key, value, expected)).swapped === true };

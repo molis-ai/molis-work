@@ -634,3 +634,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **删掉的合同字段：** `IntegrationDrivers.order`（`packages/contracts/src/platform/integration-drivers.ts`）。Host 按登记顺序、再按每个包自己列出的顺序启动集成，不再排序；catalog 列的顺序是 RSS、GitHub、Gmail，然后是目录里的连接器。
   - **门禁读法（用户授权只此两处）：** `plugin-package-integrity.mjs` 删 `KIND_BY_FOLDER`；`translations.mjs` 的官方连接器文案主人改读 catalog 的 `CATALOG_TEXT` 与每个服务 Manifest 的 `ui.locales.text_prefix`，三种拒绝（缺文案包、主人重复、缺前缀）不变。
   - **对调用方：** 仓内只有 Host 的 `builtin-drivers.ts` 与测试读这些包；外部插件作者不受影响。快照 `tooling/gates/api/contracts/platform/integration-drivers.txt` 重生成。
+- **第 113 批 B1：Risk 从项目主库搬进自己的分区库 `risk.db`**（2026-12-04；[统一分区插件](../../specs/unified-partition-plugins/spec.md)；开发前阶段原地改，零迁移、无兼容读）。
+  - **库结构：** `RISK_PROJECT_DATABASE`（`databases.project`，项目主库 `molis-work.db` 里的四张 `risk_*` 表）改为 `RISK_DATABASE`（`databases.partition`，`<partition>/libraries/risk.db`，第 1 版 `user_version`）；表与列不变。主库不再为 Risk 建表，`plugin_project_databases` 不再有 Risk 的行；旧开发 Home 里留下的表不读不清，旧 Home 直接删掉重建。
+  - **删项目：** 平台整删分区库文件；`RISK_DATABASE.deletion` 标签 `risk.project-deletion.data`（顺序 70，三语随包）。
+  - **同步：** 绑定改由 `PluginDefinition.partitionSync` 给出（收 `PartitionSyncContext`），不再由 `start()` 返回；集合、跟踪键（仍带 `{ scope: "projectId" }`，与 Todo 同形）与同步记录第 1 版都不变。
+  - **对调用方：** Risk 的动作、输入输出与错误码不变；插件经 `services.database` 读写，不再经 `services.project_database`。仓内直接读主库 `risk_*` 表的测试改读分区库（`openRiskDatabase` / `openPartitionLibraryDatabase(home, partition, "risk")`）；`tests/fixtures/goal-event-history/*.sql` 四份金样去掉 Risk 的表、索引、触发器与绑定行。
+  - **快照：** 无公开 API 变化。

@@ -5,6 +5,7 @@ import { RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReview
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
@@ -84,7 +85,13 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   assert.equal(b.withReplica(replica => replica.counts()).pending, 0, "the rolled-back write never queues a change");
   assert.equal(await code(call(target, riskActions.get, { risk_id: made.risk_id }, 1)), "risk.not_found");
 
-  const db = openSqliteConnection(source.project().database_path);
+  // Risk keeps its own library in each project's partition: the project library has no risk table, and the other project's
+  // library does not see this one's rows.
+  const main = openSqliteConnection(source.project().database_path);
+  try { assert.equal(main.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'risk_items'").get()?.n, 0, "the project library keeps no risk table"); } finally { main.close(); }
+  const other = openPartitionLibraryDatabase(source.home, source.project(1).project_id, "risk");
+  try { assert.equal(other.prepare("SELECT COUNT(*) n FROM risk_items").get()?.n, 0, "another project's risk.db holds none of this project's risks"); } finally { other.close(); }
+  const db = openPartitionLibraryDatabase(source.home, projectId, "risk");
   try { db.prepare("DELETE FROM risk_items WHERE risk_id = ?").run(made.risk_id); } finally { db.close(); }
   const deletion = next();
   assert.equal(deletion.value, null);

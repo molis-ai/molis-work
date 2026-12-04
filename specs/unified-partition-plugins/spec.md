@@ -316,7 +316,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | Diff | 项目一份，无存储 | — | 不变（2） | 无 | 不声明 | 声明对 Git 插件的可选依赖；Git 未启用时降级为文件系统对比或如实提示不可用 | S |
 | Feed | 双实例：项目主库 13 张表 + Home 库 `feed-content` | 主库 | Home 半 3 个动作删除，改平台证据服务 | 13 张表 `project_id`（全插件约 354 处引用）；`companions:["inbox"]` 改 Manifest 依赖声明 | 来源、外发规则 · `credential_ref`、`connection_ref`（per_record 绑定，绝不带）、`signal_id`、判断规则引用 | 证据正文引用账本收归平台（`horizontal/evidence`）；对接 `#2257` 精准唤醒槽位；推过去的来源默认「已暂停」 | L |
 | Inbox | 项目一份，主库 1 张表 + 平台 Attention | 主库 | 不变（18） | `inbox_scene_bindings.project_id` | 不声明（条目归 Attention） | 作为 Feed 的依赖在同一分区；`44B` 修复 `#2231` `platform-sync-catalog.ts` 借用 Inbox 的缺陷 | S |
-| Risk | 项目一份，主库 | 主库 | 不变（16） | `risk_items.project_id` | 风险 · `risk_links` 指向的分区内对象、Schedule 里的复查任务 | — | M |
+| Risk | 项目一份，分区库 `risk.db`（第 113 批搬出主库） | 分区库 | 不变（16） | `risk_items.project_id` | 风险 · `risk_links` 指向的分区内对象、Schedule 里的复查任务 | — | M |
 | Schedule | 项目一份，主库（`scheduler.join`、`notifications.deliver`） | 主库 | 不变（约 22） | 4 张表 `project_id` | 不声明（任务绑安装与调度作业，属执行态） | 唯一 `default_enabled`：空白分区初值开，随时可移除 | M |
 | **Shelf（非插件，已收归平台）** | 原常开 + 双实例插件 | **纯平台 `modules/shelf`（`44B` 完成）** | `system.shelf`（`kind:"system"`，`/api/platform/shelf`） | 删除 `plugins/native/shelf`、`always_on`、`dual_instance`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` | 不声明（全局中转平台部件） | 终审覆写 D1/U9：零插件身份、免重写 ~3,150 行 Rust M5 协议 | `44B` 已收口 |
 | Work Brief | 双实例，Home 共用库，`scope` 枚举 `home\|topic\|personal` | 独立库 | Home 半 `personal.get/refresh` 删除，个人空间里的简报改读总览索引 | `briefs.project_id`、`scope` 枚举、`brief_requests`/`brief_editor_versions` 的 `project_id`、`project_rows` | 简报 · `brief_versions.brief_id`、固定版本的 `artifact_id` | 每个分区的「首页简报」各一份；个人简报 = 个人空间的简报 + 总览索引 | M |

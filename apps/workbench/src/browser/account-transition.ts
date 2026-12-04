@@ -27,6 +27,13 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const listeners = new Set<() => void>();
   const changed = () => { for (const listener of listeners) listener(); };
   const inert = new Map<HTMLElement, boolean>();
+  // A locked node's own owner may change its inert while the page is prepared (a side view's root is inert until its plugin is
+  // ready, side-view-document.ts): the node stays locked, and resume gives back what the owner set last, not what it was at lock.
+  const owned = (records: MutationRecord[]) => {
+    for (const node of new Set(records.map(record => record.target))) if (node instanceof HTMLElement && inert.has(node)) { inert.set(node, node.inert); node.inert = true; }
+    owners.takeRecords();
+  };
+  const owners = new MutationObserver(owned);
   const scope = options && 'scope' in options ? options.scope ?? null
     : pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
   const accountCache = accountCacheOwner(scope, installAccountCache);
@@ -36,9 +43,11 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     preparing = true;
     if (document.body.hasAttribute('data-account-entry')) return;
     if (purpose === 'account') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
+    owned(owners.takeRecords());
     for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')) {
-      if (!inert.has(node)) inert.set(node, node.inert); node.inert = true;
+      if (!inert.has(node)) { inert.set(node, node.inert); owners.observe(node, {attributeFilter: ['inert']}); } node.inert = true;
     }
+    owners.takeRecords();
   };
   return globalThis.molisWorkAccountTransition = {
     get preparing() { return preparing; },
@@ -51,7 +60,9 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       lock(purpose);
       return (await Promise.all([...pages.values()].map(page => page.flush(purpose)))).some(edited => edited === true);
     },
-    resume() { if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },
+    resume() {
+      if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();
+      owned(owners.takeRecords()); owners.disconnect(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },
     invalidate(clearCache = true) {
       if (!scope) {
         // The page cannot prove which account data to clear; do not pretend the account left or changed.

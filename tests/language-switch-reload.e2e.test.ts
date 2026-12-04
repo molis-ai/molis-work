@@ -20,7 +20,7 @@ const choose = (tag: string) => `(() => {
   const link = document.createElement('a'); link.dataset.uiLanguage = ${JSON.stringify(tag)}; link.href = '/locale?lang=${tag}';
   document.body.append(link); link.click(); link.remove();
 })()`;
-const reloadedIn = (lang: string) => `document.documentElement.lang === ${JSON.stringify(lang)} && !window.beforeLanguageSwitch && document.readyState === 'complete'`;
+const reloadedIn = (lang: string) => `document.documentElement?.lang === ${JSON.stringify(lang)} && !window.beforeLanguageSwitch && document.readyState === 'complete'`;
 /** Counts every moment the "switching accounts" notice shows in that window's document: a language change never shows it. */
 const watchAccountNotice = (target = "window") => `(win => {
   win.accountNoticeShown = 0;
@@ -39,7 +39,7 @@ test("FSS-35 FSS-38 switching language reloads the project at the same address, 
   const v = await issueView(t, b, "language-switch-reload");
   const address = `/projects/${project.project_id}/?desktop=1`;
   await v.go(address);
-  await b.waitFor("document.body.dataset.projectId && document.documentElement.lang === 'zh-CN'");
+  await b.waitFor("document.body?.dataset.projectId && document.documentElement?.lang === 'zh-CN'");
   await v.chord(); await v.composerFocused();
   await v.type("问题描述：删除按钮没反应");
   await v.until("$('[data-issue-composer] [name=description]').value === '问题描述：删除按钮没反应'");
@@ -50,7 +50,7 @@ test("FSS-35 FSS-38 switching language reloads the project at the same address, 
   assert.equal(await b.evaluate<string>("document.body.dataset.projectTitle"), "删除");
   await b.waitFor(`${exactly("删除")} > 0`);
   await v.chord(); await v.composerFocused();
-  await v.until("d.documentElement.lang === 'en' && $('[data-issue-composer] [name=description]').value === '问题描述：删除按钮没反应'");
+  await v.until("d.documentElement?.lang === 'en' && $('[data-issue-composer] [name=description]').value === '问题描述：删除按钮没反应'");
   assert.equal(await v.ask<boolean>("/[\\u4e00-\\u9fff]/u.test($('[data-issue-submit]').textContent + ($('[data-issue-submit]').getAttribute('aria-label') ?? ''))"), false,
     "the Issue view is drawn in English");
 
@@ -234,7 +234,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   await waitFor(reloadedIn("ja"), 30_000);
   assert.equal(await evaluate<string>("location.pathname + location.search"), address, "QEA-168: the deep link reloads at the same address");
   await waitFor(twoPanes, 25_000);
-  await pane.waitFor("document.documentElement.lang.startsWith('ja') && document.querySelector('[data-issue-composer] [name=description]')?.value === '分屏里的草稿'", 25_000);
+  await pane.waitFor("document.documentElement?.lang.startsWith('ja') && document.querySelector('[data-issue-composer] [name=description]')?.value === '分屏里的草稿'", 25_000);
 
   // Discussion and Shelf, opened after the reload, are drawn in Japanese.
   await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' }, cancelable: true }))");
@@ -242,7 +242,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   await waitFor(`${im}?.readyState === 'complete' && Boolean(${im}.documentElement?.lang.startsWith('ja'))`, 25_000);
   await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'plugin', view: 'shelf/side' }, cancelable: true }))");
   await waitFor(`document.querySelector('[data-side-body="plugin:shelf/side"] iframe') && !document.querySelector('[data-side-body="plugin:shelf/side"] [data-ui-client-state=failed]')`, 25_000);
-  await shelf.waitFor("document.documentElement.lang.startsWith('ja') && document.readyState === 'complete'", 25_000);
+  await shelf.waitFor("document.documentElement?.lang.startsWith('ja') && document.readyState === 'complete'", 25_000);
 });
 
 test("FSS-35 typed text in a signed-in side view asks once in the language's words, shows no account notice, and declining keeps the text", { timeout: 120_000 }, async () => {
@@ -271,7 +271,7 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
     const equals = cookie.indexOf("=");
     await page.command("Network.setCookie", { name: cookie.slice(0, equals), value: cookie.slice(equals + 1), url: origin, httpOnly: true, sameSite: "Lax" });
     await page.command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent("/projects/personal/") });
-    await page.wait("document.documentElement.lang === 'zh-CN' && Boolean(document.querySelector('#mw-account-menu')) && document.readyState === 'complete' && Boolean(globalThis.molisWorkAccountTransition)", { timeoutMs: 25_000 });
+    await page.wait("document.documentElement?.lang === 'zh-CN' && Boolean(document.querySelector('#mw-account-menu')) && document.readyState === 'complete' && Boolean(globalThis.molisWorkAccountTransition)", { timeoutMs: 25_000 });
     // Count the same-origin pages that join the top window's preparation; plugin frames are opaque and never do.
     await page.evaluate(`(() => { const transition = globalThis.molisWorkAccountTransition, join = transition.page; window.carrierJoined = 0;
       transition.page = (root, ...rest) => { try { if (root.tagName === 'IFRAME' && root.contentDocument) carrierJoined++; } catch {} return join(root, ...rest); }; })()`);
@@ -356,8 +356,13 @@ test("FSS-35 typed text in a signed-out side view, in the side page or in its pl
   await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
     const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
     loose.value = '登录前没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
+    doc.querySelector('[data-side-view-root]').inert = true;
     win.accountNoticeShown = 0; window.signingIn = globalThis.molisWorkAccountTransition.prepare('account'); })()`);
   await waitFor(`(${carrier}).contentWindow.molisWorkAccountTransition.preparing && (${carrier}).contentWindow.accountNoticeShown > 0`, 20_000);
+  // The side view's root is inert until its plugin is ready (side-view-document.ts); on a slow machine that lands while the page is
+  // prepared. Locked meanwhile, it is given back as the plugin left it, not as it was when the lock began.
+  await evaluate(`(${carrier}).contentDocument.querySelector('[data-side-view-root]').inert = false`);
+  assert.equal(await evaluate(`(${carrier}).contentDocument.querySelector('[data-side-view-root]').inert`), true, "still locked while prepared");
   await evaluate("window.signingIn.then(() => globalThis.molisWorkAccountTransition.resume())");
   await waitFor(`!globalThis.molisWorkAccountTransition.preparing && !(${carrier}).contentWindow.molisWorkAccountTransition.preparing`, 20_000);
   assert.deepEqual(await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
@@ -377,7 +382,7 @@ test("FSS-35 a standalone discussion window stays put for its own language, asks
   const im = await evaluate<string>("document.querySelector('[data-side-body=\"discussion\"] iframe').src");
   // The discussion page opened on its own is a window of its own: it follows a language chosen elsewhere by itself.
   await b.navigate(() => command("Page.navigate", { url: im }, sessionId));
-  await waitFor("window.parent === window && document.documentElement.lang === 'zh-CN' && document.readyState === 'complete' && document.body.childElementCount > 0", 25_000);
+  await waitFor("window.parent === window && document.documentElement?.lang === 'zh-CN' && document.readyState === 'complete' && document.body.childElementCount > 0", 25_000);
   await evaluate(`(() => {
     window.beforeLanguageSwitch = true; window.asked = []; window.confirm = message => { asked.push(message); return false; };
     // Another window's notice, and a probe after it: one sender's messages arrive in order, so once the probe is here the notice was handled.

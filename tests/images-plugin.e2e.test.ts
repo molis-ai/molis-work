@@ -170,11 +170,23 @@ async function smallestWindowCard(t: TestContext, forge = false) {
   return { browser, images, account, frame, settled, pressAccount };
 }
 
-test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it", { timeout: 90_000 }, async t => {
+test("ASC-71 at the Desktop's smallest window (460×560) the connection card is no taller than the room the frame and the page's own scrolling box show, so an account can be picked on it, with where the key goes in sight however its middle scrolls", { timeout: 90_000 }, async t => {
   const card = await smallestWindowCard(t);
   if (!card) return;
   const place = await card.settled();
   assert.ok(place <= card.frame, `the card fits in the frame (card ${place}, frame ${card.frame})`);
+  // Where the key goes is in the card's fixed header, not its scrolling middle: scrolled to the end, it still shows whole (and were it
+  // cut, the card would be under its floor and take no press, ASC-71 below).
+  const origin = await card.browser.evaluate<{ fixed: boolean; inside: boolean; text: string; sizes: string }>(`(() => {
+    const area = document.querySelector('[data-connection-need-area]'), line = area.querySelector('.connection-need-area__scope'), body = area.querySelector('[data-framed-scroll]');
+    body.scrollTop = body.scrollHeight;
+    const own = area.getBoundingClientRect(), box = line.getBoundingClientRect();
+    const sizes = [area, area.querySelector('[data-framed-area-head]'), body, area.querySelector('[data-framed-area-foot]')].map(part => Math.round(part.getBoundingClientRect().height) + (part === body ? "/" + body.scrollHeight : "")).join(" ");
+    return { fixed: Boolean(line.closest('[data-framed-area-head]')) && !line.closest('[data-framed-scroll]'), inside: box.top >= own.top - .5 && box.bottom <= own.bottom + .5 && box.height > 0, text: line.textContent, sizes };
+  })()`);
+  assert.equal(origin.fixed, true, "where the key goes is in the fixed header");
+  assert.equal(origin.inside, true, `scrolled to the end, it still shows whole (${origin.sizes})`);
+  assert.match(origin.text, /https:\/\/images\.fixture\.example:\d+/u, "it names where the key goes: " + origin.text);
   await pickImageAccountOnCard(card.browser, card.images, card.account);
 });
 
@@ -195,14 +207,14 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   // Zero: no card at all, so nothing to press.
   await forge("0");
   await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
-  // Flapping every frame: the card never stands still for a press.
-  await forge("frame => frame % 2 ? 272 : 276");
-  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 272");
+  // Flapping every frame, above the card's floor and with room to spare in the frame: the card never stands still for a press.
+  await forge("frame => frame % 2 ? 264 : 268");
+  await images.waitFor("document.querySelector('[data-images-connection-need]').getBoundingClientRect().height >= 264");
   await images.evaluate("document.querySelector('[data-images-connection-need]').scrollIntoView({ block: 'center' })");
   // Wholly inside the frame first, so the press is judged on the card moving, not on it being partly out of view.
   await browser.waitFor(`(() => { const area = document.querySelector('[data-connection-need-area]'), box = area.getBoundingClientRect();
     const frame = area.parentElement.parentElement.querySelector('iframe').getBoundingClientRect();
-    return !area.parentElement.hidden && box.height >= 272 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
+    return !area.parentElement.hidden && box.height >= 264 && box.top >= frame.top && box.bottom <= frame.bottom; })()`);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await card.pressAccount();
   await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");

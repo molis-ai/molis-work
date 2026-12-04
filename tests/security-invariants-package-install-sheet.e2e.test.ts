@@ -141,14 +141,45 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   assert.equal(/network:|preview|publisher|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
 });
 
-test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version", mac, async t => {
+test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; a room the page reports too low for the whole sheet installs nothing", mac, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher();
+  // What a hostile page can do: rewrite the room of every layout it reports, and report again each frame (`undefined` stops).
+  await child.evaluate(`(() => {
+    const send = MessagePort.prototype.postMessage, forge = window.__forge = { room: undefined, port: null, last: null };
+    const rewrite = message => forge.room === undefined || !message.box ? message : { ...message, box: { ...message.box, room: forge.room } };
+    MessagePort.prototype.postMessage = function (message, ...rest) {
+      if (message?.type === "package-install-layout") { forge.port = this; forge.last = message; message = rewrite(message); }
+      return send.call(this, message, ...rest);
+    };
+    const each = () => { if (forge.port && forge.last) send.call(forge.port, rewrite(forge.last)); requestAnimationFrame(each); };
+    requestAnimationFrame(each);
+  })()`);
   await p.ask("sheet", "left:24px;top:24px;width:720px", sheetPackage(publisher));
   await p.staged("review");
   await p.ready();
-  // Three presses at once: one confirmation.
   const point = await p.centre(p.control("confirm"));
+  const whole = await browser.evaluate<number>(`document.querySelector(${JSON.stringify(SHEET)}).getBoundingClientRect().height`);
+
+  // The page reports a room lower than the sheet, though still enough for 80 px of its middle: the sheet does not show part of the
+  // permissions with 同意并安装 still pressable; it says the window is too small, and the person's press installs nothing.
+  const cramped = `document.querySelector(${JSON.stringify(SHEET)}).parentElement.querySelector("[data-framed-area-cramped]")`;
+  await child.evaluate(`(() => { window.__forge.room = ${whole - 40}; })()`);
+  await browser.waitFor(`${cramped}?.hidden === false`);
+  assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(SHEET)}).inert`), true, "the sheet takes no press");
+  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
+  await p.settle(700);
+  await p.press("", point);
+  await p.settle(300);
+  assert.equal(await p.stage(), "review");
+  assert.deepEqual(await p.confirms(), [], "a sheet lower than all it shows confirms nothing");
+  assert.equal(await p.installed(), undefined, "nothing is installed");
+
+  // Back to the page's honest room: the whole sheet shows again and the person's press installs.
+  await child.evaluate("(() => { const forge = window.__forge; forge.room = undefined; forge.port.postMessage(forge.last); })()");
+  await browser.waitFor(`${cramped}?.hidden === true`);
+  await p.ready();
+  // Three presses at once: one confirmation.
   await Promise.all([p.press("", point), p.press("", point), p.press("", point)]);
   await p.staged("done");
   assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID, version: "1.0.0" }));

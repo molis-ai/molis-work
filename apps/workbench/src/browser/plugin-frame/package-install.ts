@@ -226,7 +226,9 @@ export function pagePackageInstall(
       close();
     }
     const held: { entry: Entry | null } = { entry: null };
-    // The height follows the width and what the package asks, never what a page says (`packageInstallHeight`).
+    // The height follows the width and what the package asks (`packageInstallHeight`), and the sheet is never drawn lower: where
+    // the window or the room a page reports cannot hold all of it, it is cramped (`whole`), so a page's room can only turn it off,
+    // never leave part of the permissions out of sight while 同意并安装 still acts.
     const heights = {
       get narrow() {
         return held.entry ? packageInstallHeight(held.entry, 320) : PACKAGE_INSTALL_HEIGHTS.loading;
@@ -237,7 +239,7 @@ export function pagePackageInstall(
           : PACKAGE_INSTALL_HEIGHTS.loading;
       },
     };
-    const area = areas.open({ heights, onHeight: (height) => send("size", message.id, { height }) });
+    const area = areas.open({ heights, whole: true, onHeight: (height) => send("size", message.id, { height }) });
     if (!area) {
       fail();
       return;

@@ -47,7 +47,7 @@ const PART = "connection-need-area__";
 
 /**
  * The card's markup: the platform's header, what the person can do now, and its buttons (§13.5 三第 3 条), one row a stage. The foot
- * holds at most the cancel and the step's own button, so the narrow step's two stacked 44px targets always fit (ASC-71); the other
+ * holds at most the cancel and the step's own button, two 44px targets in the narrow step, stacked only where they do not fit side by side (ASC-71); the other
  * way (换一个) is a button in the body, under what the card says, or beside the key it is the other way to. Where a key is asked for,
  * what the card answers (a refused key in red) stands right under the field, above the hint, so the wide step shows it unscrolled.
  */
@@ -65,20 +65,20 @@ export function connectionNeedHtml(say: Say, owner: string, entry: ConnectionNee
   if (entry.stage === "line") return `<div class="${PART}line" data-framed-area-head data-framed-area-foot>${p("said", entry.line ?? "", ' role="status" tabindex="-1"')}${entry.answered ? "" : buttons("retry")}</div>`;
   const scope = !entry.target || entry.target.kind === "image" ? t("workbench.connection-need-card.once-connected-key-goes-only-origin", { origin: read.origin ?? "" })
     : entry.target.record_key === undefined ? t("workbench.connection-need-card.owner-uses-every-project", { owner }) : t("workbench.connection-need-card.only-source-uses");
-  // [what the card says, the foot's step, a second line, another way in the body]
-  const rows: Record<Exclude<ConnectionNeedStage, "line">, [string, string, string?, string?]> = {
+  // [what the card says, the foot's step, another way in the body]
+  const rows: Record<Exclude<ConnectionNeedStage, "line">, [string, string, string?]> = {
     ask: [t("workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here", name), "connect*"],
     paste: [t("workbench.connection-need-card.just-one-key-once-s-ll-pick-up"), "save*"],
     key: [t("workbench.connection-need-card.enter-name-api-key-s-saved-only-after", name), "save=check*"],
-    choose: [t("workbench.connection-need-card.which-name-account-should-use", name), image ? "fill" : "connect=add", scope],
-    expired: [t("workbench.connection-need-card.account-was-signed-out-sign-again-pick-up", { account }), "relogin*", "", "other"],
-    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses"), "enable*", "", "other"],
-    refused: [t("workbench.connection-need-card.key-here-no-longer-works-enter-new-one"), "save*", "", entry.accounts.length ? "other" : ""],
+    choose: [t("workbench.connection-need-card.which-name-account-should-use", name), image ? "fill" : "connect=add"],
+    expired: [t("workbench.connection-need-card.account-was-signed-out-sign-again-pick-up", { account }), "relogin*", "other"],
+    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses"), "enable*", "other"],
+    refused: [t("workbench.connection-need-card.key-here-no-longer-works-enter-new-one"), "save*", entry.accounts.length ? "other" : ""],
     running: ["", entry.auth?.url ? "reopen" : ""],
     unsupported: [t("workbench.connection-need-card.name-can-t-be-connected-here-one-step", name), "settings"],
     other: [t("workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes", { account: entry.other?.label ?? "" }), "switch*"],
   };
-  const [text, acts, second = "", more = ""] = rows[entry.stage], keyed = ["paste", "key", "refused"].includes(entry.stage);
+  const [text, acts, more = ""] = rows[entry.stage], keyed = ["paste", "key", "refused"].includes(entry.stage);
   const note = p("note" + (entry.danger ? " is-error" : ""), entry.note, ' role="status"');
   // One form for every key the card asks for: an image's says where it goes (only that origin), where to find one and how it is kept
   // (the model settings' words, #1881); a service's that it is checked first.
@@ -88,9 +88,11 @@ export function connectionNeedHtml(say: Say, owner: string, entry: ConnectionNee
   const list = entry.stage === "choose" ? `<div class="mw-choice-group ${PART}accounts" role="group" aria-label="${escape(t("workbench.connection-need-card.accounts"))}">${entry.accounts.map(row =>
     `<button type="button" class="mw-choice" data-slot="choice" data-framed-control="${escape("use:" + row.connection_id)}"><span class="mw-choice__label">${escape(row.account_label || row.display_name)}</span></button>`).join("")}</div>` : "";
   return `<header class="mw-platform-area__head" data-framed-area-head><span class="mw-platform-area__kicker"><svg aria-hidden="true"><use href="#icon-link"></use></svg>${escape(t("workbench.connection-need-card.molis-work-connection"))}</span><span class="mw-platform-area__owner" title="${escape(owner)}">${escape(owner)}</span>`
-    + `${p("title", t("workbench.connection-need-card.connect-name", name))}</header><div class="mw-platform-area__body" data-framed-scroll${entry.busy ? ' aria-busy="true"' : ""}>`
+    // Where the key goes, or who may use the account, sits in the fixed header while accounts are picked: it never scrolls out of
+    // sight while an account can still be pressed (the header showing whole is part of the area's floor, `framed-area.ts`).
+    + `${p("title", t("workbench.connection-need-card.connect-name", name))}${entry.stage === "choose" ? p("scope", scope) : ""}</header><div class="mw-platform-area__body" data-framed-scroll${entry.busy ? ' aria-busy="true"' : ""}>`
     + (read.reason ? p("quote", t("workbench.connection-need-card.owner-says-reason", { owner, reason: read.reason })) : "")
-    + (entry.stage === "running" ? p("wait", t("workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come", name), ' tabindex="-1"') : "") + some("text", text) + some("scope", second) + field + list
+    + (entry.stage === "running" ? p("wait", t("workbench.connection-need-card.waiting-sign-name-browser-once-approve-ll-come", name), ' tabindex="-1"') : "") + some("text", text) + field + list
     + (more && !keyed ? `<div class="${PART}more">${buttons(more)}</div>` : "")
     + `${keyed ? "" : note}</div><footer class="${PART}foot" data-framed-area-foot>${buttons("cancel " + acts)}</footer>`;
 }

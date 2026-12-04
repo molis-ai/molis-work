@@ -33,7 +33,7 @@ export { runLibraryTransaction, type AfterCommit, type LibraryCommitConnection, 
 export {
   createLibraryPool,
   openPartitionLibrary,
-  partitionLibraryFile,
+  pluginLibraryFile,
   type LibraryLease,
   type LibraryPool,
   type LibraryPoolOptions,

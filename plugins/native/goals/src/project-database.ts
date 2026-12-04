@@ -8,7 +8,6 @@ import { GOALS_GOVERNANCE_SQL, GOALS_TREE_EFFECTS_SQL } from "./project-database
  * Private library for Goals; project guidance, project approvals, and requirements/acceptance live in the platform project library.
  */
 export const GOALS_PROJECT_DATABASE: PluginDatabaseDeclaration = {
-  store_name: "goals",
   version: 1,
   upgrades: [],
   schema: [

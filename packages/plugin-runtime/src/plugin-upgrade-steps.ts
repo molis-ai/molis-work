@@ -115,21 +115,21 @@ const outOfScope = (message: string) => pluginProjectDatabaseErrors.upgrade_out_
 export function pluginUpgradeSteps(declaration: PluginDatabaseDeclaration): readonly PluginUpgradeStepStatements[] {
   return (declaration.upgrades ?? []).map(step => {
     if (!Number.isSafeInteger(step.from) || step.from < 1 || step.from >= declaration.version || typeof step.sql !== "string") {
-      throw pluginProjectDatabaseErrors.declaration_invalid(`库 ${declaration.store_name} 有一段升级的 from 或 sql 不对`);
+      throw pluginProjectDatabaseErrors.declaration_invalid(`这个插件的库有一段升级的 from 或 sql 不对`);
     }
     // The whole step is read first, word by word: `statements()` trims each statement as JavaScript does, and JavaScript takes U+00A0 for
     // white space where SQLite takes it for part of a name, so a statement must not end on one. Outside quotes and comments a step is ASCII.
     let parts: ReturnType<typeof statements> | undefined;
     try { parts = words(step.sql) ? statements(step.sql) : undefined; }
     catch { parts = undefined; }
-    if (!parts) throw outOfScope(`库 ${declaration.store_name} 从第 ${step.from} 版起的升级段读不出来：有没闭合的引号或注释，或引号外有不是 ASCII 的字符（名字里有这种字符要加引号）`);
-    if (parts.length === 0) throw outOfScope(`库 ${declaration.store_name} 从第 ${step.from} 版起的升级段没有语句`);
+    if (!parts) throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段读不出来：有没闭合的引号或注释，或引号外有不是 ASCII 的字符（名字里有这种字符要加引号）`);
+    if (parts.length === 0) throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段没有语句`);
     return {
       from: step.from, reduces_rows: step.reduces_rows ?? [],
       statements: parts.map(({ text }, index) => {
         const kind = shapeOf(text);
         if (!kind) {
-          throw outOfScope(`库 ${declaration.store_name} 从第 ${step.from} 版起的升级段第 ${index + 1} 句不是升级段能写的语句：只能改、建、删这个插件自己的表和索引（不带库名、不写 IF [NOT] EXISTS），或增删改它们的行`);
+          throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段第 ${index + 1} 句不是升级段能写的语句：只能改、建、删这个插件自己的表和索引（不带库名、不写 IF [NOT] EXISTS），或增删改它们的行`);
         }
         return { kind, text };
       }),

@@ -6,7 +6,6 @@ import { CODING_SCHEMA_SQL } from "./store.js";
  * opens with Coding and refuses to open them again if their version or shape has changed, stopping only Coding.
  */
 export const CODING_PROJECT_DATABASE: PluginDatabaseDeclaration = {
-  store_name: "coding",
   version: 1,
   schema: CODING_SCHEMA_SQL,
   read_permission: "storage:private",

@@ -2,7 +2,7 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 
 /** One partition's issue records (`<partition>/libraries/issues.db`): deleting a project takes its whole library. */
 export const ISSUES_DATABASE: PartitionPluginDatabaseDeclaration = {
-  store_name: "issues", version: 1, read_permission: "issues:read", write_permission: "issues:write",
+  version: 1, read_permission: "issues:read", write_permission: "issues:write",
   schema: `CREATE TABLE issues (
     id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK(length(trim(title)) BETWEEN 1 AND 200),
     type TEXT NOT NULL CHECK(type IN ('bug','experience','feature')), description TEXT NOT NULL CHECK(length(description) <= 100000),

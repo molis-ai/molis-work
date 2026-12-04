@@ -8,5 +8,5 @@ export const IMAGES_FILES_READ = "images:read";
 export const IMAGES_ASSETS = "assets";
 
 export const IMAGES_OWNER_FILES: PluginOwnerFilesDeclaration = {
-  store_name: "images", entries: [{ name: IMAGES_ASSETS, kind: "directory" }], read_permission: IMAGES_FILES_READ, write_permission: IMAGES_FILES_WRITE,
+  entries: [{ name: IMAGES_ASSETS, kind: "directory" }], read_permission: IMAGES_FILES_READ, write_permission: IMAGES_FILES_WRITE,
 };

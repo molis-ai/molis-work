@@ -8,7 +8,6 @@ const RISK_EDITOR_VERSIONS = "CREATE TABLE risk_editor_versions (risk_id TEXT PR
  * are about (specs/risk-plugin/implementation.md §4.5), so no second copy of their time or state is kept.
  */
 export const RISK_PROJECT_DATABASE: PluginDatabaseDeclaration = {
-  store_name: "risk",
   version: 1,
   schema: `
     CREATE TABLE IF NOT EXISTS risk_items (

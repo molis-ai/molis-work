@@ -9,7 +9,7 @@ const BRIEF_EDITOR_VERSIONS = "CREATE TABLE brief_editor_versions (id TEXT PRIMA
  * (the pin's compare-and-set). A fixed version is pinned to the partition's 成果库 in the same transaction as the row (`pinned_rows`). The
  * partition's own brief keeps a `brief` row in the platform's overview table, which the personal space's overview reads across partitions.
  */
-export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "work-brief", deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
+export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
   version: 1,
   read_permission: "work-brief:read", write_permission: "work-brief:write",
   pinned_rows: { table: "briefs", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",

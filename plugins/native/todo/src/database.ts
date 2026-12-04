@@ -7,7 +7,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
  * "where does it belong" to keep: deleting a project takes its whole library. The platform's overview table sits beside the todos and is
  * written in the same transaction (`overview.ts`); its reminder column is what makes a reminder ring.
  */
-export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "todo", deletion: { label: { key: "todo.project-deletion.data" }, order: 60 },
+export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "todo.project-deletion.data" }, order: 60 },
   version: 1, read_permission: "todo:read", write_permission: "todo:write", schema: `
   CREATE TABLE todo_items (
     id TEXT PRIMARY KEY,

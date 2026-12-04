@@ -13,7 +13,7 @@ interface VerifiedActionNode {
 }
 
 interface VerifiedSceneNode {
-  readonly reference: { readonly scene_id: string; readonly version: number };
+  readonly reference: { readonly scene_id: string; readonly version: number; readonly provider_id: string };
   readonly bindingId: string;
   readonly revision: string | undefined;
   readonly fn: ExactActionReference;
@@ -149,9 +149,15 @@ export class HostAvailability {
       if (!satisfied) return firstFailure ?? { available: false, code: "actions.dependency_missing", reason: "所需能力协议不存在或不可访问" };
     }
     if (!view.action.required_scene) return state;
-    const required = view.action.required_scene;
-    const scene = dependencies.scene(required);
+    // The requiring provider's own scene when it registers one of this identity; else the only one in scope, or an ambiguity said as one.
+    const named = this.actionService.requiredScene(caller, view.provider.provider_id, view.action.required_scene);
+    let scene: ActionSceneView | undefined;
+    try { scene = dependencies.scene(named); } catch (error) {
+      if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+      throw error;
+    }
     if (!scene) return { available: false, code: "actions.scene_missing", reason: "所选用途不存在或不可访问" };
+    const required = { scene_id: scene.definition.scene_id, version: scene.definition.version, provider_id: scene.provider.provider_id };
     const sceneState = scene.availability.available ? await this.options.sceneAvailability?.(caller, scene) ?? scene.availability : scene.availability;
     if (!sceneState.available) return sceneState;
     const bindings = await dependencies.bindings(required);
@@ -178,7 +184,7 @@ export class HostAvailability {
         }
       }
       subCollector?.scenes.push({
-        reference: { scene_id: required.scene_id, version: required.version },
+        reference: required,
         bindingId: binding.binding_id,
         revision: binding.revision,
         fn: { capability_id: fn.capability_id, version: fn.version, provider_id: fn.provider.provider_id },
@@ -304,14 +310,12 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
     },
     all: () => directory(),
     scene: reference => {
-      const key = sceneKey(reference.scene_id, reference.version);
-      if (!sceneMatches.has(key)) {
-        sceneMatches.set(key, service.discoverScenes(caller, undefined, reference)[0]);
-      }
+      const key = sceneKey(reference);
+      if (!sceneMatches.has(key)) sceneMatches.set(key, service.sceneViewOne(caller, reference));
       return sceneMatches.get(key);
     },
     bindings: reference => {
-      const key = sceneKey(reference.scene_id, reference.version);
+      const key = sceneKey(reference);
       let rows = bindings.get(key);
       if (!rows) { rows = service.usages(caller, undefined, reference).then(usages => usages.filter(binding => binding.enabled)); bindings.set(key, rows); }
       return rows;
@@ -320,4 +324,7 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
   };
 }
 
-function sceneKey(id: string, version: number): string { return `${id}@${version}`; }
+/** A scene reference's identity and the provider it names, if any: two plugins' scenes of one id are two keys. */
+function sceneKey(reference: { readonly scene_id: string; readonly version: number; readonly provider_id?: string }): string {
+  return JSON.stringify([reference.scene_id, reference.version, reference.provider_id ?? null]);
+}

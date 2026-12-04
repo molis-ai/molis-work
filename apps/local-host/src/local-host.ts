@@ -58,6 +58,7 @@ export class LocalHost<Runtime> {
   constructor(private readonly options: LocalHostOptions<Runtime>) {
     this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
     this.capabilities.reserve(options.reservedSystemActions ?? []);
+    this.actionService.reserveScenes(options.reservedSystemScenes ?? []);
     this.line = new ProjectLine(options.runtimeFactory, {
       assertRunning: () => this.assertRunning(),
       assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),
@@ -208,8 +209,10 @@ export class LocalHost<Runtime> {
     return this.actionService.inspectSceneMetadata(this.metadataCaller(caller, reference));
   }
 
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, reference?: LocalHostProjectReference) {
-    return this.actionService.holdRequiredScene(this.metadataCaller(caller, reference), scene);
+  /** Pin the scene an action of `providerId` requires: that provider's own scene when it registers one of this identity, else the only one in scope. */
+  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
+    const metadata = this.metadataCaller(caller, reference);
+    return this.actionService.holdRequiredScene(metadata, this.actionService.requiredScene(metadata, providerId, scene));
   }
 
   async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference, prepareRuntime = true): Promise<ActionView[]> {

@@ -99,9 +99,9 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
     }
     const scene = view.action.required_scene;
     if (!scene) continue;
-    const key = JSON.stringify([scene.scene_id, scene.version]);
+    const key = JSON.stringify([scene.scene_id, scene.version, view.provider.provider_id]);
     if (scenes.has(key)) continue;
-    const held = host.holdRequiredScene(context, scene, reference);
+    const held = host.holdRequiredScene(context, scene, view.provider.provider_id, reference);
     scenes.set(key, held);
     for (const binding of held.bindings) {
       const fn = addDependency(binding.function);

@@ -12,7 +12,7 @@ export interface HostSceneClient extends ActionSceneClient {
   discoverScenes(
     context: ActionCallContext,
     judgment?: ActionReference,
-    reference?: { readonly scene_id: string; readonly version: number },
+    reference?: { readonly scene_id: string; readonly version: number; readonly provider_id?: string },
   ): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
 }
 
@@ -43,11 +43,13 @@ export type ActionAvailabilityCheck = (context: ActionCallContext, action: Actio
 /** What an action the Host registers runs: its project's runtime, the input, and the call's own fences. */
 export type HostCapabilityHandler<Runtime, Input, Output> = (runtime: Runtime, input: Input, invocation: HostCapabilityInvocation) => Output | Promise<Output>;
 /** What one discovery reads once and shares across its actions' dependency checks. */
+type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { readonly provider_id?: string };
 export interface DiscoveryPass {
   actions(): (reference: ActionReference) => ActionView | undefined;
   all(): readonly ActionView[];
-  scene(reference: Pick<ActionSceneDefinition, "scene_id" | "version">): ActionSceneView | undefined;
-  bindings(reference: Pick<ActionSceneDefinition, "scene_id" | "version">): Promise<readonly ActionSceneUsage[]>;
+  /** The one scene a reference means, or none; a reference several providers answer throws `actions.provider_ambiguous`. */
+  scene(reference: SceneReference): ActionSceneView | undefined;
+  bindings(reference: SceneReference): Promise<readonly ActionSceneUsage[]>;
   choices(): readonly SubjectOfferChoiceView[];
 }
 export type ActionAvailabilityPolicy = ActionAvailabilityCheck & {
@@ -62,6 +64,8 @@ export interface LocalHostOptions<Runtime> {
   instanceId?: string;
   /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
   reservedSystemActions?: Iterable<{ readonly capability_id: string; readonly version: number }>;
+  /** Scene identities the platform's own providers register later: a plugin is refused a scene of one of them from the start (`ActionService.reserveScenes`). */
+  reservedSystemScenes?: Iterable<{ readonly scene_id: string; readonly version: number }>;
   sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
   actionAvailability?: ActionAvailabilityPolicy;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */

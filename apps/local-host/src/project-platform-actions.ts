@@ -1,7 +1,7 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
-import { HOME_PROVIDER_DEFINITIONS } from "./home-actions.js";
+import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS } from "./project-runtime-setting-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
@@ -18,3 +18,10 @@ export const PROJECT_PLATFORM_ACTIONS: readonly Pick<ActionDefinition, "capabili
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
 ];
+
+/**
+ * Every scene the platform's own providers register when a project opens, reserved the same way (`ActionService.reserveScenes`): plugins'
+ * scenes of one id coexist, each its own, but a plugin cannot register a scene of one of these identities, and the platform's scene,
+ * once registered, withdraws any plugin's of the same identity.
+ */
+export const PROJECT_PLATFORM_SCENES: readonly Pick<ActionSceneDefinition, "scene_id" | "version">[] = HOME_SCENES;

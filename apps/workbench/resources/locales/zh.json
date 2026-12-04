@@ -9387,7 +9387,7 @@
     "workbench.cli.home-og-removed": "已清掉换下来的原内容：{path}（约 {size} MB）。",
     "workbench.cli.home-og-item": "{path}（约 {size} MB）——清掉：molis-work home originals --remove {name}",
     "workbench.cli.home-og-none": "Home 里没有恢复时换下来的原内容。",
-    "workbench.cli.home-rs-notice": "恢复会把 Home 换回快照时的样子：快照之后新增、修改、删除或撤销的都回到那时：备份之后撤销的授权、删除的内容会回来，之后新给的授权和新加的内容会消失。服务连接和其中保存的登录凭据也随快照回来。不受恢复影响的：输出文件夹和同步进度，以及浏览器和已装工具现在的登录状态。快照之后才接入的外部 AI 工具要重新接入，之后才装的工具要重新安装。",
+    "workbench.cli.home-rs-notice": "恢复会把 Home 换回快照时的样子：快照之后新增、修改、删除或撤销的都回到那时：备份之后撤销的授权、删除的内容会回来，之后新给的授权和新加的内容会消失。服务连接和其中保存的登录凭据也随快照回来。不受恢复影响的：输出文件夹和同步进度，以及浏览器现在的登录状态。快照之后才接入的外部 AI 工具要重新接入。",
     "workbench.cli.home-rs-originals": "换下来的原内容留在：{path}（约 {size} MB），不会自动删除。确认不再需要后，运行 molis-work home originals --remove {name} 清掉。",
     "workbench.cli.install-help": "默认只把 Molis Work 写入 ~/.molis-work，不建项目，不改外部配置。",
     "workbench.cli.service-help": "写操作默认只预览；传 --confirm 才会修改 macOS 用户级 LaunchAgent。",

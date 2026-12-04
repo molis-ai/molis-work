@@ -36,26 +36,34 @@ test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired
   await assert.rejects(run.write(writer => { escaped.push(writer); throw expected; }), error => error === expected);
   assert.throws(() => escaped[1]!.removeTree("catalog.json"), { code: "actions.expired" });
   // A code package's callback answers across the ExtensionHost, so it may be async (X-2a ③): the writer lives until the callback settles
-  // and every call in it checks the original caller again. Written after its await while the caller stands, refused once the caller is cancelled
-  // during it (what it wrote before stays: nothing claims to roll that back), and gone once the callback has settled.
+  // and every call in it checks the original caller again. Written after its await while the caller stands; gone once the callback has
+  // resolved or rejected. The endings during the await are the loop below.
   await run.write(async writer => {
     escaped.push(writer); await Promise.resolve();
     writer.writeFile("documents/after-await", Buffer.from("caller still stands"), "create");
   });
   assert.throws(() => escaped[2]!.removeTree("catalog.json"), { code: "actions.expired" });
-  const actions = f.host.actionClient(space.reference), paused = deferred(), release = deferred(), abort = new AbortController();
-  let late: unknown;
-  probe.behavior.write = client => client.write(async writer => {
-    escaped.push(writer);
-    writer.writeFile("documents/legal", Buffer.from("before promise"), "create");
-    paused.resolve(); await release.promise;
-    try { writer.removeTree("catalog.json"); } catch (error) { late = error; throw error; }
-  });
-  const refused = assert.rejects(actions.invoke({ ...probe.caller(space.project_id), signal: abort.signal }, probe.writeAction, {}));
-  try { await paused.promise; abort.abort(); } finally { release.resolve(); }
-  await refused; await new Promise<void>(resolve => setImmediate(resolve));
-  assert.ok(late !== undefined, "the call after the await was refused");
+  await assert.rejects(run.write(async writer => { escaped.push(writer); await Promise.resolve(); throw expected; }), error => error === expected);
   assert.throws(() => escaped[3]!.removeTree("catalog.json"), { code: "actions.expired" });
+  // A callback that never settles, from a write the action does not wait for: nothing ends the writer, but the action is over. What the
+  // callback left waiting runs in that call, whose original caller refuses it (the call has ended: actions.expired); another valid action,
+  // or code outside every action, is not that writer's call (actions.forbidden).
+  const actions = f.host.actionClient(space.reference), begun = deferred(), release = deferred(), leftDone = deferred();
+  let fromLeft: unknown;
+  probe.behavior.write = async client => {
+    void client.write(async writer => {
+      escaped.push(writer);
+      void release.promise.then(() => { try { writer.removeTree("catalog.json"); } catch (error) { fromLeft = error; } finally { leftDone.resolve(); } });
+      begun.resolve(); await new Promise<never>(() => {});
+    });
+    await begun.promise; return "returned";
+  };
+  assert.equal(await actions.invoke(probe.caller(space.project_id), probe.writeAction, {}), "returned");
+  release.resolve(); await leftDone.promise;
+  assert.ok(fromLeft instanceof ActionError); assert.equal(fromLeft.code, "actions.expired");
+  assert.throws(() => escaped[4]!.removeTree("catalog.json"), { code: "actions.forbidden" });
+  probe.behavior.write = () => { escaped[4]!.removeTree("catalog.json"); return "removed"; };
+  await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}), { code: "actions.forbidden" });
   assert.deepEqual(unhandled, []);
   const fire = deferred(), timerFinished = deferred(); let afterAction: unknown;
   probe.behavior.read = client => {
@@ -66,9 +74,46 @@ test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired
   fire.resolve(); await timerFinished.promise;
   assert.ok(afterAction instanceof ActionError); assert.equal(afterAction.code, "actions.expired");
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
-  assert.equal(readFileSync(join(root, "documents/legal"), "utf8"), "before promise");
   assert.equal(readFileSync(join(root, "documents/after-await"), "utf8"), "caller still stands");
 });
+
+// Each way the original call can end while an async writer callback awaits (X-2a ③): the call after the await is refused, nothing it would
+// change changes, and the writer is gone once the callback has settled. What the callback wrote before the await stays where it was written,
+// as a sync callback's earlier writes stay when it throws: each writer call is its own effect, and nothing claims to roll them back.
+for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] as const) {
+  test(`SHF-IO-S05 ${ending} while an async writer callback awaits refuses the calls after it; what it wrote before stays`, { timeout: 30_000 }, async t => {
+    const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+    const { platform, install, run, root, space } = await partitionOwnerFiles(f, probe), unhandled: unknown[] = [];
+    const observe = (error: unknown) => unhandled.push(error); process.on("unhandledRejection", observe); t.after(() => { process.off("unhandledRejection", observe); });
+    await run.write(writer => writer.writeFile("catalog.json", Buffer.from("original"), "create"));
+    const paused = deferred(), release = deferred(), abort = new AbortController();
+    let allowed = true, late: unknown, escaped: PluginOwnerFilesWriter | undefined;
+    probe.behavior.write = client => client.write(async writer => {
+      escaped = writer;
+      writer.writeFile("documents/legal", Buffer.from("before await"), "create");
+      paused.resolve(); await release.promise;
+      try { writer.writeFile("catalog.json", Buffer.from("after the ending"), "replace"); } catch (error) { late = error; throw error; }
+    });
+    const refused = assert.rejects(f.host.actionClient(space.reference).invoke({ ...probe.caller(space.project_id), signal: abort.signal,
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}));
+    try {
+      await paused.promise;
+      if (ending === "cancel") abort.abort();
+      else if (ending === "caller-revoke") allowed = false;
+      else {
+        await platform.runtime.stop(install.install_id);
+        if (ending === "revoke") platform.runtime.grant(install.install_id, ["storage:private", probe.read]);
+        if (ending === "uninstall") await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
+      }
+    } finally { release.resolve(); }
+    await refused; await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(late instanceof Error, "the call after the await was refused");
+    assert.throws(() => escaped!.removeTree("catalog.json"), { code: "actions.expired" });
+    assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
+    assert.equal(readFileSync(join(root, "documents/legal"), "utf8"), "before await");
+    assert.deepEqual(unhandled, []);
+  });
+}
 
 test("SHF-IO-S04 every writer primitive rechecks the original signal inside a synchronous callback", async t => {
   const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });

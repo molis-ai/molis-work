@@ -57,7 +57,8 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
       setAccess(relative, access) { current(); port.setAccess(relative, access); },
     });
     // A code package's callback answers across the ExtensionHost, so it may be async: the writer lives until it settles, and every
-    // writer call checks the installation, grants, cancellation and final authority again, so nothing is written after any of them ends (C-09).
+    // writer call checks the installation, grants, cancellation and that the original call is still running, so nothing is written after
+    // any of them ends (C-09). Each call is its own effect: what the callback wrote before stays, as when a synchronous callback throws.
     try { authorize(); return await run(writer); }
     finally { active = false; }
   };

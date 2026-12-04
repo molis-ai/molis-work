@@ -57,6 +57,7 @@ export class LocalHost<Runtime> {
 
   constructor(private readonly options: LocalHostOptions<Runtime>) {
     this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
+    this.capabilities.reserve(options.reservedSystemActions ?? []);
     this.line = new ProjectLine(options.runtimeFactory, {
       assertRunning: () => this.assertRunning(),
       assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),

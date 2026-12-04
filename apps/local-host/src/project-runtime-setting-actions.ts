@@ -1,4 +1,4 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindSettingsHandlers, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
@@ -36,6 +36,9 @@ export function runtimeSettingSnapshot(key: string, pick: ReturnType<ProjectRunt
     ...(selected === null ? {} : { project: selected }), ...(fallback ? { provider_default: fallback } : {}),
   } };
 }
+
+/** What this project platform provider registers, reserved from the Host's start (`PROJECT_PLATFORM_ACTIONS`). */
+export const RUNTIME_SETTING_DEFINITIONS: readonly ActionDefinition[] = [runtimeSettingsActions.read, runtimeSettingsActions.write];
 
 export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatabase,
   directory: () => readonly AgentRuntimeDescriptor[], ready: () => Promise<unknown> | undefined): ActionProviderRegistration {
@@ -77,6 +80,6 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
     },
   });
   return { provider: { provider_id: ownerId, title: "项目运行时", kind: "system", project_id: projectId },
-    definitions: [runtimeSettingsActions.read, runtimeSettingsActions.write],
+    definitions: RUNTIME_SETTING_DEFINITIONS,
     handlers: [afterDirectoryReady(handlers.read), afterDirectoryReady(handlers.write)] };
 }

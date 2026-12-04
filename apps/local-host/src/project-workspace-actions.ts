@@ -65,6 +65,9 @@ function touched(before: ProjectDirectories, after: ProjectDirectories): string[
  * settings, not a Plugin's: they stay whichever Plugins the project enables, and change only the catalog's rows, never a folder. Each change
  * is committed from the revision the person read, after the call's authority is checked again (`beforeEffect`, inside the catalog commit).
  */
+/** What this project platform provider registers, reserved from the Host's start (`PROJECT_PLATFORM_ACTIONS`). */
+export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)];
+
 export function projectWorkspaceActionProvider(projectId: string, catalogOwner: ProjectCatalogOwner, announce: WorkspaceSettingsAnnouncer,
   materials: ProjectMaterialPorts,
   readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>): ActionProviderRegistration {
@@ -106,7 +109,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     ...materialHandlers(projectId, materials, withCatalog).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
   return { provider: { ...workspaceProvider, project_id: projectId },
-    definitions: [...Object.values(a), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)], handlers,
+    definitions: PROJECT_WORKSPACE_DEFINITIONS, handlers,
     availability: () => catalogOwner() || readOnly ? { available: true } : catalogUnavailable };
 }
 

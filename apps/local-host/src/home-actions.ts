@@ -7,7 +7,7 @@ import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { judgmentRecommendationKeys, subjectOfferCompatibilityReason } from "@molis-ai/molis-work-kernel";
-import { ActionError, exactActionView, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
+import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefaultRule, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
@@ -126,6 +126,11 @@ export interface HomeSceneServices {
   projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>;
 }
 
+/** The home provider's scenes, and every action it may register (with the Home's pages and drafts, and its scenes' configuration): reserved from the Host's start (`PROJECT_PLATFORM_ACTIONS`). */
+export const HOME_SCENES: readonly ActionSceneDefinition[] = [homeDockScene];
+export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homePageActions), ...Object.values(draftReferenceActions),
+  ...HOME_SCENES.flatMap(scene => Object.values(sceneConfigurationActions(scene)))];
+
 export function homeActionProvider(home: string, projectId: string, services: HomeSceneServices, onRecorded: (judgment: JudgmentRecord, caller: ActionCallContext) => void): ActionProviderRegistration {
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
   const published = () => read(service => service.list().filter(rule => rule.status === "published" && rule.version));
@@ -229,7 +234,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   });
   return { provider: { provider_id: homePageOwner.provider_id, title: "首页", kind: "system", project_id: projectId,
       ...(services.homePages && { adopts: [homePageOwner.adopts] }) },
-    definitions: [...Object.values(homeActions), ...(services.homePages ? Object.values(homePageActions) : []), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: [homeDockScene], scene_handlers: [handler], handlers: [
+    definitions: [...Object.values(homeActions), ...(services.homePages ? Object.values(homePageActions) : []), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: HOME_SCENES, scene_handlers: [handler], handlers: [
       ...(services.homePages ? homePageActionHandlers(services.homePages) : []),
       ...(services.pageDrafts?.handlers() ?? []),
       ...createHomeOfferHandlers(services.actions),

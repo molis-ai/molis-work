@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_PLUGIN_ID, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { WORKFLOWS_PLUGIN_ID, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -52,6 +52,14 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: ActionError) => `${error.code} ${error.message}`);
     const REFUSED = "actions.input_invalid 只有本人可以指定 Goal 的创建渠道";
     const outcomes: unknown[] = [];
+    // Batch 113 W1-f: same names are allowed between plugins. A third party registers its own `feed.items.promote@1` in the project; both
+    // registrations stand, and its promotion handing in, with its own provider on the proof, is still not the person.
+    const promote = feedItemActions.promote;
+    const stopSameName = await host.withProject(reference, () => host.actionRegistry(reference).registerProvider({
+      provider: { provider_id: THIRD_PARTY, plugin_id: THIRD_PARTY, title: "同名转为目标", kind: "plugin", project_id: PROJECT },
+      definitions: [promote], handlers: [{ ...promote, handle: () => { throw new Error("the same-named promotion is never run here"); } }] }));
+    assert.deepEqual((await client.discover(person)).filter(view => view.capability_id === promote.capability_id && view.version === promote.version)
+      .map(view => view.provider.provider_id).sort(), [FEED_PLUGIN_ID, THIRD_PARTY].sort(), "the same-named promotion coexists with Feed's");
     const { direct_person_entry: _entered, ...notEntered } = PROMOTE;
     const cases: Array<[string, ActionCallContext]> = [["feed", handedInBy(FEED_PLUGIN_ID, PROMOTE)], ["workflows", handedInBy(WORKFLOWS_PLUGIN_ID, PROMOTE)],
       ["third party", handedInBy(THIRD_PARTY)],
@@ -59,7 +67,8 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       // version or provider: none is the person (before BL-803 the first one was).
       ["feed, no action", handedInBy(FEED_PLUGIN_ID)], ["feed, other action", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, capability_id: "feed.items.dismiss" })],
       ["feed, not entered", handedInBy(FEED_PLUGIN_ID, notEntered)], ["feed, other version", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, version: 2 })],
-      ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })]];
+      ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })],
+      ["third party's same-named promotion", handedInBy(THIRD_PARTY, { ...PROMOTE, provider_id: THIRD_PARTY })]];
     for (const [name, caller] of cases) {
       const named = await create(caller, `named-${name}`, "feed");
       const other = await create(caller, `other-${name}`, "onboarding");
@@ -79,7 +88,9 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
       ["feed, other version", REFUSED, REFUSED, "runtime", "proposed"],
       ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
+      ["third party's same-named promotion", REFUSED, REFUSED, "runtime", "proposed"],
     ]);
+    stopSameName();
     // The person's own call still names any channel, and an unnamed one is theirs.
     assert.equal(await create(person, "person-onboarding", "onboarding"), "onboarding");
     assert.equal(await create(person, "person-plain"), "web");

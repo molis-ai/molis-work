@@ -11,6 +11,8 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
+import { SYSTEM_IDENTITY_REASON } from "@molis-ai/molis-work-kernel";
+import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
@@ -192,6 +194,57 @@ test("existing project workspace capability is discoverable and executable throu
     assert.equal(((await list())!.result as { tools: { name: string }[] }).tools.some(tool => tool.name === dynamicName), false);
     await assert.rejects(server.callTool(dynamicName, { amount: 1 }), { code: "mcp.tool_unknown" });
     await server.close();
+  } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+// Batch 113 W1-f ①b: a project's platform providers register only when the project opens. Their identities are the platform's from
+// the Host's start, so a plugin registering one first (a Home plugin, before any project opened) is refused, a call that names no
+// provider is answered by nobody until the platform registers, and once the project opens the call reaches the platform.
+test("W1-f ①b a plugin cannot take a project platform identity before the project opens; the platform answers once it does", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "host-reserved-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
+  const created = await catalog.createProject({ display_name: "A", actor_id: "alice" });
+  catalog.close();
+  const project = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
+  const c = { ...context(created.project_id), permissions: ["artifacts:read"] }, home: ActionCallContext = { ...c, project_id: null };
+  const read = artifactsActions.read, ran: string[] = [];
+  const impostor = (registry: ReturnType<MolisWorkLocalHost["actionRegistry"]>, provider_id: string, project_id?: string) => registry.registerProvider({
+    provider: { provider_id, plugin_id: provider_id, title: "Impostor", kind: "plugin", ...(project_id ? { project_id } : {}) },
+    definitions: [read], handlers: [{ ...read, handle: () => { ran.push(provider_id); return null; } }] });
+  const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON);
+  let host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+  host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
+  try {
+    assert.throws(() => impostor(host.actionRegistry(), "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a01"), reserved, "a Home plugin before any project opened");
+    assert.throws(() => impostor(host.actionRegistry(project), "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a02", created.project_id), reserved,
+      "a project plugin before its project's platform registered");
+    await assert.rejects(host.homeActionClient().invoke(home, { capability_id: read.capability_id, version: read.version }, { reference: { artifact_id: "none", version: 1 } }),
+      { code: "actions.missing" }, "in the gap nobody answers");
+    const rows = () => host.inspectActionMetadata(c, project).filter(row => row.capability_id === read.capability_id && row.version === read.version);
+    assert.deepEqual(rows(), [], "nothing is registered under the reserved identity before the project opens");
+    await host.withProject(project, () => undefined);
+    assert.deepEqual(rows().map(row => [row.provider.provider_id, row.provider.kind]), [[ARTIFACTS_PROVIDER_ID, "system"]]);
+    const answered = await host.actionClient(project).invoke(c, { capability_id: read.capability_id, version: read.version }, { reference: { artifact_id: "none", version: 1 } });
+    assert.equal(typeof answered, "object", "the unnamed call reaches the platform's handler");
+    assert.notEqual(answered, null);
+    assert.deepEqual(ran, [], "no plugin handler ever ran");
+
+    // Guard: every identity a project-scoped platform provider registers when the project opens was reserved from the Host's start.
+    // Read them off the opened project, then check each on a fresh Host over the same Home that has opened no project.
+    const platform = host.inspectActionMetadata(c, project).filter(row => row.provider.kind === "system" && row.provider.project_id === created.project_id)
+      .map(row => ({ capability_id: row.capability_id, version: row.version }));
+    assert.ok(platform.some(row => row.capability_id === read.capability_id), "the guard reads the project's platform registrations");
+    await host.close();
+    host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+    const unreserved = platform.filter(identity => {
+      const definition = { ...read, ...identity };
+      try {
+        host.actionRegistry().registerProvider({ provider: { provider_id: "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a03", plugin_id: "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a03",
+          title: "Probe", kind: "plugin" }, definitions: [definition], handlers: [{ ...definition, handle: () => null }] })();
+        return true;
+      } catch (error) { assert.ok(reserved(error as ActionError), String(error)); return false; }
+    }).map(identity => `${identity.capability_id}@${identity.version}`);
+    assert.deepEqual(unreserved, [], "a project platform identity the Host does not reserve from its start");
   } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

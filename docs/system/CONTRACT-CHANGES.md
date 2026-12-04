@@ -565,6 +565,11 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **助理动作网关：** 本条不改。`version` 仍须是整数、本轮找过与调用过的身份照旧记账、停止前的内部编号检查照旧；不经查找按身份直接调用、`version` 可省与 `find-capabilities` 分页，留到 W3 去版本窗口，带 spec 依据另行登记。
   - **对调用方：** 平台自己的调用与自建的 allowlist 一律带提供方（#2563 PR 正文列表）；插件作者引用别的插件的动作时在 `required_actions` 或调用里写对方的 `plugin_uuid` 作 `provider_id`（不写只能到平台动作）；按 `provider_id: "plugin:<id>"` 写死的调用改为裸 UUID。
   - **快照：** `contracts/platform/actions`、`contracts/platform/plugin` 重生成（去掉 `actions.mcp_name_conflict`）；kernel、plugin-runtime、mcp 不在快照范围。
+- **2026-12-04 第 113 批 W1-f ①b：平台身份启动预置**（上一条「平台身份不与插件共用」的补口；开发前阶段，原地改、不留兼容）。
+  - **kernel：** `CapabilityRegistry` 新增 `reserve(identities)`：把一批 `capability_id@version` 记为平台身份，之后插件登记同名报 `kernel.capability_duplicate`（`SYSTEM_IDENTITY_REASON`），与平台提供方已经登记时同一口径；只预置、不登记，平台登记之前调用报 `actions.missing`，不落到任何插件上。
+  - **宿主：** `LocalHostOptions.reservedSystemActions` 由宿主在构造时交给 `reserve`；项目宿主传 `PROJECT_PLATFORM_ACTIONS`（`apps/local-host/src/project-platform-actions.ts`，由各平台提供方实际登记的定义常量拼成，不另写名单）。原来项目打开前（平台提供方还没懒登记）插件或 Home 实例可以先占同名身份、接走不点名的调用，现在拒绝。
+  - **对调用方：** 插件作者不受影响（本来就不该占平台身份）；平台新增项目级提供方时，把它登记用的定义常量加进 `PROJECT_PLATFORM_ACTIONS`，`tests/local-host-actions.test.ts`「W1-f ①b」核对每个项目打开时登记的平台身份都已预置。动态登记的平台身份（外部连接的 MCP 工具、判断规则发布的函数）不在静态预置里，仍按「平台后到时撤下插件那份」处理。
+  - **快照：** 无（kernel 与 local-host 不在快照范围）。
 - **第 113 批 U 线：每页一个读屏播报口 `window.molisAnnounce`**（#2524；`packages/plugin-sdk/src/page-globals.ts`，S-47）。
   - **新增类型与参数：** `AnnounceOptions = { urgent?: boolean }`；`molisAnnounce(text, options?)` 多一个可选参数，`urgent` 时立即读（assertive），否则礼貌地读一次。
   - **行为：** 页面的两块朗读区由共用反馈脚本建好，复制按钮、`molisToast` 等都经它读；提示条自身的字不再单独朗读。插件画面里的 `molisAnnounce` 转给宿主页读，只认已连接且可见的当前帧，空的不读。

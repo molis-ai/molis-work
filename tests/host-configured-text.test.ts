@@ -143,7 +143,8 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "usage-boundary" } };
     const actions = bindActionClient(f.host.actionClient(reference), () => caller);
-    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }));
+    // Prologue's own code (`assertSchemaSupported` checks nesting before anything is sent), so an earlier throw on the Work side cannot pass this.
+    await assert.rejects(actions.invoke(skillAuthoringActions.draft, { intent: "wire preflight" }), { name: "PrologueInferenceError", code: "MODEL_STRUCTURED_UNSUPPORTED" });
     assert.equal(f.requests.length, 0);
     assert.deepEqual(receipts, [], "a start Prologue refuses leaves no execution record, so there is no receipt and no usage");
 

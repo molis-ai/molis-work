@@ -1,6 +1,6 @@
 # Plugin 开发与打包命令
 
-给 Plugin 作者提供 validate、create、pack、pack-sandbox、pack-content、pack-bundled、identity、sign 和 verify 命令，并通过 Host 接入本地开发验证。
+给 Plugin 作者提供 validate、create、pack、pack-content、pack-bundled、identity、sign 和 verify 命令，并通过 Host 接入本地开发验证。
 
 包名：`@molis-ai/molis-work-plugin-cli`。工作区内部包，通过仓库构建和 Host 装配使用。
 
@@ -54,11 +54,9 @@ node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.js
 
 成功时退出码为 0，并返回通过校验的 Plugin 身份/版本；它不会启动该 Plugin。开发运行、打包与签名的完整步骤见下方指南。
 
-## 沙箱包
+## 代码包
 
-`pack-sandbox <directory> <output.json>` 从 `plugin.mjs`、`contract.json`、`interface.json`、`prompts.json` 生成未签名包。必填 `--name`、`--version`、`--publisher-id`、`--publisher-key-id`；包按分区运行（个人空间或启用它的项目各一份），没有 Home 范围；自己的表放分区主库用 `--project-database <JSON>`，放每个分区一份的独立库用 `--partition-database <JSON>`（`{ version, schema }`，二者只能选一，对应操作 effects 的 `projectDatabase` / `database`，代码里分别是 `sdk.projectDatabase` / `sdk.database`）；可选 `--icon`、逗号分隔的 `--compatible-from`，以及 JSON 列表 `--agent`（角色资料，每项 `{ name, purpose, body }`）与 `--methods`（完整的方法声明，`description`、`applies_to` 必填，`body` 是 `skills/<skill_id>/SKILL.md`，`tools` 为空）。目录名称、舞台标题和简介可用 `--name-text`、`--view-title-text`、`--summary-text` 传入 JSON `TextRef`，同时保留 `--name` 和已声明简介的 `--summary` 原文。例如 `--name-text '{"key":"notes.directory.name"}'`。词包在 `contract.json` 的 `ui.locales` 声明。清单、派生权限和 effects 由公开 SDK 的 `sandboxPluginManifest` / `effectsFromContract` 生成。
-
-命令只读取固定文件、角色资料引用的 `agent/` 文件和方法声明的正文与资源，不读取源目录的 BuildManifest，不递归打包，也不把 `package.json` 放进沙箱包。输出不能覆盖；路径跳转、symlink、文件/包超限会拒绝。随后用既有 `sign`、`verify` 命令签名与核验。打包只检查它消费的结构；完整合同、界面和正文语义仍由 Host 在安装预览时检查，打包成功不代表插件可运行。
+`pack` 打的是代码包（合同 `PLUGIN_PACKAGE_FILES`）：`manifest.json`、默认导出 `PluginDefinition` 的 `index.mjs`、可选的页面脚本 `client.mjs`，以及 `ui.locales.available` 声明的 `locales/<语言>.json`。自带插件与安装插件同一格式，都在 ExtensionHost 里跑，拿同一份 `PluginStartContext` 服务（`services.database`、`services.model` 等）。打包只检查它消费的结构；完整语义由 Host 在安装预览时检查。
 
 ## 内容包
 
@@ -69,8 +67,6 @@ node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.js
 ## 随安装包带上的包
 
 `pack-bundled <pack-directory> <output-directory> --publisher-key <private-key.pem>` 打随安装包带上的只有声明的插件（如 `plugins/content/design-accessibility/`）。包目录里是 `skills/` 与 `pack-content.json`（`pack-content` 的参数写成文件：`plugin_id`、`version`、`name`、`publisher_id`，可选 `name_text`、`summary`、`summary_text`、`compatible_from`、`locales`，多一个键就拒绝，`scope` 也是）。`locales` 与 Manifest 的 `ui.locales` 同形，打包时读同目录下声明的 `locales/<语言>.json` 并随包签名。它用与 `pack-content` 同一个打包函数，同一步签名并自验，写到 `<output-directory>/<plugin_uuid>.json`，不覆盖。没有 `--publisher-key` 就以 `plugin.publisher_key_missing` 拒绝，不建目录、不写文件：官方发布者密钥与在发版构建里跑这一步归第 26 批（26-1）。宿主从自己构建产物里的 `bundled-plugins/` 读这些包（`plugins.bundled.list@1`），装仍走 `plugins.install.preview`／`confirm`。
-
-`interface.json` 可选 `ui.slots` 为原舞台声明对象挂载位。打包用 SDK 核对声明形状，保留签名输入中的界面文件；安装仍会验证每个部件和读取绑定。不使用挂载位的包不需要加字段。
 
 ## 开发要求
 

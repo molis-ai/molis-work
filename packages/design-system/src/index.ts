@@ -90,12 +90,6 @@ export { renderLookCard, renderLookGroup, renderLookProof } from "./primitives/c
 export { APPEARANCE_PARTS_STYLES } from "./primitives/catalog-appearance-styles.js";
 export { LOOK_FADE_CLIENT_SCRIPT } from "./page-clients.js";
 export * from "./primitives/index.js";
-export * from './plugin-components.js';
-export * from './plugin-component-client.js';
-export { PLUGIN_COMPONENT_CLIENT_FACTORY_SCRIPT } from './plugin-component-program.js';
-export * from './plugin-presentation.js';
-export { literalPluginWord, pluginSurfaceWord, pluginTextSlot, pluginTextSlotKey, pluginFieldWords, usesPluginFieldWords, pluginTemplatePaths, pluginTemplateName, pluginTemplateBindings, pluginMessageNames, sandboxUiTextRefs } from "./plugin-surface-text.js";
-export { renderPluginPresentationExample } from './plugin-presentation-example.js';
 export * from './interaction.js';
 export * from './interaction-client.js';
 export { INTERACTION_CALENDAR_STYLES, INTERACTION_DATE_STYLES, INTERACTION_NUMBER_STYLES, INTERACTION_OPERATION_STYLES, INTERACTION_OPTION_STYLES, INTERACTION_QUESTION_STYLES, INTERACTION_REFERENCE_STYLES, INTERACTION_STEP_STYLES, INTERACTION_STYLES, INTERACTION_TRACE_STYLES } from './styles/interaction.js';

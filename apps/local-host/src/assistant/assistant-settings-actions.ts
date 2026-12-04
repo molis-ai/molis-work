@@ -5,7 +5,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { DAILY_CAP_KEY, LOOKBACK_KEY, OVERVIEW_GRANTS_KEY, OVERVIEW_GRANTS_LIMIT, overviewGrants } from "./assistant-setting-values.js";
 import type { OverviewGrant } from "@molis-ai/molis-work-service-search";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { OVERVIEW_SUMMARY_FIELDS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-preference.js";
 
@@ -64,6 +64,6 @@ export function assistantOverviewGrants(store: Pick<AssistantStore, "preferences
   try {
     const [snapshot] = store.preferences.read(LOCAL_PERSON_ACTOR_ID, [OVERVIEW_GRANTS_KEY]);
     if (!snapshot || snapshot.state !== "ok") return [];
-    return overviewGrants((snapshot.layers.personal ?? snapshot.layers.provider_default) as SandboxJson);
+    return overviewGrants((snapshot.layers.personal ?? snapshot.layers.provider_default) as JsonValue);
   } catch { return []; }
 }

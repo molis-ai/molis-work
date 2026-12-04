@@ -142,7 +142,6 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
     overview: (view, signal, assertCurrent) => read(view, {}, signal, assertCurrent),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
-    ...(sample ? { formOnly: sample.formOnly } : {}),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),
     retainCatalog: plugins => retainCatalog(catalog, plugins, sample),
   };

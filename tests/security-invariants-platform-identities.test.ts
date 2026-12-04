@@ -86,9 +86,8 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
     assert.notEqual(answered, null);
     assert.deepEqual(ran, [], "no plugin handler ever ran");
 
-    // Guard: every identity a project-scoped platform provider registers when the project opens, its installed plugins' platform
-    // included (that registers only when the plugins start), was reserved from the Host's start. Read every registration off the
-    // Host's own registry (`status().capabilities`), not through an audience, so an action no audience reaches (offered to plugins
+    // Guard: every identity a project-scoped platform provider registers when the project opens was reserved from the Host's
+    // start. Read every registration off the Host's own registry (`status().capabilities`), not through an audience, so an action no audience reaches (offered to plugins
     // only and irreversible, or offered to nobody) is not missed, then check each on a fresh Host over the same Home that has opened
     // no project. Names that carry an install id (`sdk.artifacts.<install>.*`) are dynamic and stay outside the reserved list, as
     // CONTRACT-CHANGES and S-platform-identities record.
@@ -98,7 +97,6 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
         && !(provider.provider_id.startsWith("sdk.artifacts.") && capability_id.startsWith(`${provider.provider_id}.`))
         ? [{ capability_id, version }] : []);
     assert.ok(platform.some(row => row.capability_id === read.capability_id), "the guard reads the project's platform registrations");
-    assert.ok(platform.some(row => row.capability_id === "model.generate"), "the guard reads what starting the installed plugins registers, offered to plugins only");
     const platformScenes = host.status().scenes.filter(scene => scene.provider.kind === "system");
     assert.ok(platformScenes.some(scene => scene.scene_id === "home.dock" && scene.provider.project_id === created.project_id), "the guard reads the project's platform scenes");
     await host.close();

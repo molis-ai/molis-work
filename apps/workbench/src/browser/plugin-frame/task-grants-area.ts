@@ -191,7 +191,7 @@ export function pageTaskGrants(port: MessagePort, scope: FrameScope, areas: Page
     event.preventDefault();
     const refusal: FramedAreaRefusal | null = entry.area.gate(event, control);
     // ①⑤⑥ are said nowhere: a scripted press, a press while a write is under way, a page that has moved on.
-    if (refusal?.reason === "silent" || entry.busy || !scope.alive || entries.get(entry.id) !== entry || !entry.reads) { draw(entry); return; }
+    if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !scope.alive || entries.get(entry.id) !== entry || !entry.reads) { draw(entry); return; }
     if (refusal) {
       entry.line = { key: refusal.reason === "moved" ? "workbench.task-grants-area.area-moved" : "workbench.task-grants-area.reveal" };
       if (refusal.reason === "partial") {

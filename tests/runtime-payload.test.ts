@@ -9,7 +9,7 @@ import test from "node:test";
 import { createMolisWorkRuntimePayload, exists } from "@molis-ai/molis-work-app-local-host";
 import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 const exec = promisify(execFile);
 

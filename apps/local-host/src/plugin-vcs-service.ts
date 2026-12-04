@@ -1096,21 +1096,17 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
 }
 
 /**
- * `services.vcs` for a plugin the Host runs itself (`openHostSession`): only for code the Host's build owns (`PluginOwners.owns`), with
- * Manifest `vcs` and the permission `vcs:run`. A sandboxed package never gets here (`refuseUngivenSandboxServices`); code the build does not
- * own is refused to start with `plugin.declaration_invalid`, as its install preview already refused it (`sandbox-package.ts`).
+ * `services.vcs` for a plugin (`openHostSession`): given by the Manifest's `vcs` with the permission `vcs:run` and what the person granted,
+ * never by where the plugin came from or where its code runs (§7.1).
  */
 export function pluginVcsFor(options: {
   readonly home: string; readonly manifest: PluginManifest; readonly context: PluginStartContext; readonly project_id: string | null;
-  readonly owned: boolean; readonly sandboxed: boolean; readonly assertActive: () => void;
+  readonly assertActive: () => void;
   readonly sourceRuns?: VcsSourceRunPort; readonly process?: VcsProcessPort;
 }): { client: PluginVcsClient; install: VcsInstall; dispose(): Promise<void> } | undefined {
   const { manifest, context } = options;
   const holds = manifest.permissions.some(item => item.permission === PLUGIN_VCS_PERMISSION);
   if (!holds && manifest.vcs === undefined) return undefined;
-  if (options.sandboxed || !options.owned) {
-    throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs：版本控制执行服务只给宿主自己构建的插件`);
-  }
   if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
   const assertInstall = () => {
     try {

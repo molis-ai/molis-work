@@ -200,7 +200,7 @@ async function discoverDynamicSettingsPlugins(
             registered.add(record.install_id);
             const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
             const localePacks = record.execution === "sandbox"
-              ? installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null
+              ? installedHost?.releaseFor(record.plugin_id)?.packaged.localePacks ?? null
               : registeredInstallationText(record);
             register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);
           }

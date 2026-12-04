@@ -6,8 +6,6 @@ import type { ActionSubject } from "./action-subject.js";
  * (specs/shared-sources-and-surfaces §2). A reference names a material and says nothing about who may read it: no owner, no project,
  * no installation. Those come from the call context and the action catalog, and what shows beside a reference is read at the moment
  * it shows (`MaterialOrigin`), so a revoked or deleted material cannot answer from an old copy.
- *
- * Kept in a file with no other imports than the ones named here: the declarations a sandboxed plugin is compiled against (`SANDBOX_SDK_CONTRACT_DECLARATIONS`) copy this file, not its owner's whole contract.
  */
 export type MaterialPin =
   /** The file as it is now; `read_revision` is the revision read, for telling the person it has moved on since. For a local file that is the sha256 of its bytes or `size:<bytes>`, which `assertMaterialRef` checks. */

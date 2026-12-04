@@ -140,7 +140,7 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
       if (block) { pending = response; response.on("close", () => { aborted++; }); return; }
       response.end(JSON.stringify({ jobs: [job] })); return;
     }
-    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections") { response.end(JSON.stringify({ connections: [], auth_connections: [] })); return; }
+    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections") { response.end(JSON.stringify({ connections: [] })); return; }
     response.end(`<!doctype html><section id="parent" hidden>${body}</section><script>
       ${pageTextScript("zh", "images")}
       ${UI_REQUEST_CLIENT_SCRIPT}

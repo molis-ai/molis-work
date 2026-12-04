@@ -15,7 +15,7 @@ import { connectorSetupAction } from "./connector-setup.js";
 import { checkCandidateKey, rememberCandidateCheck } from "./connector-candidate-check.js";
 import { connectionChoice, pageOwnerClient, scopedContextPage } from "./plugin-connection-slots-http.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews } from "./plugin-image-connections.js";
-import { createPluginImageGenerationPort } from "./plugin-image-generation-service.js";
+import { createPluginImageGenerationPort, pluginImageNamespace } from "./plugin-image-generation-service.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
@@ -80,7 +80,7 @@ function resolveTarget(page: ReturnType<typeof scopedContextPage>, target: UiCon
   if (!declaration) throw connectionNeedErrors.target_undeclared("这个插件没有图片生成服务");
   if (!installation.granted(declaration.write_permission)) throw connectionNeedErrors.not_granted("这个插件还没有获准设置图片连接");
   const base_url = imageBaseUrl(target.base_url);
-  return { ...own, kind: "image", namespace: declaration.store_name, image: { slot_id: target.slot_id, base_url }, origin: new URL(base_url).origin };
+  return { ...own, kind: "image", namespace: pluginImageNamespace(installation.plugin_id), image: { slot_id: target.slot_id, base_url }, origin: new URL(base_url).origin };
 }
 
 /** The connection the target uses now, as the person's own reads see it; an image target's is usable only when its key may go to this origin. */

@@ -89,7 +89,7 @@ test("Feed refuses a library whose declared synchronization baseline was removed
     const namespace = pluginSyncNamespace(feedManifest, 'capture_rules');
     owner.db.exec(`DROP TABLE "${namespace}_replica_changes"`);
     const before = owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();
-    assert.throws(()=>openPluginProjectLibrary({db:owner.db,path:owner.db.name},feedManifest,()=>{}, {install_id:'refused',installation_generation:'two'}, {},owner.home));
+    assert.throws(()=>openPluginProjectLibrary({db:owner.db,path:owner.db.name},feedManifest,()=>{}, {install_id:'refused',installation_generation:'two'},owner.home));
     assert.deepEqual(owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all(),before);
     assert.equal(owner.rules.get(projectId,rule.rule_id).name,'旧设备上的规则');
   } finally {owner.close();}

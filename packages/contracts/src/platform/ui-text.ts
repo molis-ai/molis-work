@@ -1,4 +1,4 @@
-import type { SandboxSchema } from "./plugin-sandbox.js";
+import type { JsonSchema } from "./json.js";
 
 // A piece of interface text as data (specs/font-and-skin-system/a-section-contract.md §2), published through the `platform/ui`
 // subpath. `plugin-manifest.ts` and the other contracts that only name the shape import these types from this file.
@@ -47,7 +47,7 @@ export interface PluginLocalesDeclaration {
   readonly text_prefix?: string;
 }
 
-const TEXT_ARG_SCHEMA: SandboxSchema = {
+const TEXT_ARG_SCHEMA: JsonSchema = {
   type: "object", required: ["name", "kind"],
   properties: {
     name: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.arg_name },
@@ -61,10 +61,10 @@ const TEXT_ARG_SCHEMA: SandboxSchema = {
 };
 
 /**
- * Flat fields, because `SandboxSchema` has no union, no map and no least property count: which fields go together is checked in code.
+ * Flat fields, because `JsonSchema` has no union, no map and no least property count: which fields go together is checked in code.
  * An output that names its own `owner` is refused where the platform binds it (`tryOwnedTextRef`). A sandboxed plugin's action output can use it too.
  */
-export const TEXT_REF_SCHEMA: SandboxSchema = {
+export const TEXT_REF_SCHEMA: JsonSchema = {
   type: "object", required: [],
   properties: {
     key: { type: "string", minLength: 3, maxLength: TEXT_REF_LIMITS.key },
@@ -75,7 +75,7 @@ export const TEXT_REF_SCHEMA: SandboxSchema = {
 };
 
 /** `owner` is optional because a bound `literal` has none. */
-export const OWNED_TEXT_REF_SCHEMA: SandboxSchema = {
+export const OWNED_TEXT_REF_SCHEMA: JsonSchema = {
   ...TEXT_REF_SCHEMA,
   properties: { ...TEXT_REF_SCHEMA.properties, owner: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.owner } },
 };

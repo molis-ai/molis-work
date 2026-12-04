@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // RAC-2424 (T-119 follow-up): a connection whose package was removed has no card and no detail panel, so its own row carries the controls.
 // The person replaces the token there, sees the new token after reopening the page, then removes the connection from the same row.

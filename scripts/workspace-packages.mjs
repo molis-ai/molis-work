@@ -127,13 +127,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("packages/plugin-sandbox", "@molis-ai/molis-work-contracts/platform/plugin-sandbox", {
-    maturity: "production",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-kernel",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
   entry("apps/desktop", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     capabilities: [
@@ -183,7 +176,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-module-local-collab",
       "@molis-ai/molis-work-im-ui",
-      "@molis-ai/molis-work-plugin-sandbox",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
       "@molis-ai/molis-work-plugin-studio",
       "@molis-ai/molis-work-app-cli",

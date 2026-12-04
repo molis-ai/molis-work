@@ -8,7 +8,7 @@
 
 - 一条不变量的测试必须断言**拒绝**（状态码、错误码、没有被写的记录），不能只证明正常路径能走通。
 - 表由门禁看住：`pnpm health:check` 的 `security invariants` 规则（`scripts/gates/security-invariants.mjs`）检查每一行严格保持五列（防止未转义 `|` 静默错列）、点名的测试文件存在、每一个「标题片段」（一个文件后面可以连写几个，一个都不漏）确在文件里、「CI 里跑」一列的文件确实被 CI 跑到（`test:security`、`test:security:macos`、`test:contracts`、`ci.yml`，或 Verify 产品子集里列着、不在隔离表里的用例；子集清单本身有错时一条都不算），且标有 `@requires-platform darwin` 或带 darwin-only `skip` 的用例若列在「CI 里跑」一列，必须真正由 `.github/workflows/ci.yml` 中的 `macos-latest` 作业（`security-invariants-macos`）运行，不允许 Linux-only 作业下 0 执行报绿；每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名；「代码位置」一列反引号里的每个 `.ts` 路径都是从仓库根写起的已跟踪文件（可带行号，行号不查），简称、越出根或别处同名文件都报记录与行。上游来源写成指向具体提交的 Markdown 链接，已删的文件用文字说明，不写成代码路径。改了测试名或搬了文件就改对应独立记录。
-- CI 里跑的集合是四处：根 `package.json` 的 `test:security`（Linux `security-invariants` 作业）、`test:security:macos`（macOS `security-invariants-macos` 作业，覆盖 `@requires-platform darwin` 及含 darwin-only 沙箱用例的安全不变量文件）、`test:contracts` 里已有的几条（动作网关、`beforeEffect`、MCP 授权），以及 `ci.yml` 其它作业/步骤单独跑的几条（例如 `gates-built` 作业的「Security invariant gate regressions」步骤跑 `tests/secret-scan.test.ts`）；门禁按这四处核对「CI 里跑」一列。尚未纳入 CI 的整机或浏览器用例列在「只在本机跑」一列。
+- CI 里跑的集合是四处：根 `package.json` 的 `test:security`（Linux `security-invariants` 作业）、`test:security:macos`（macOS `security-invariants-macos` 作业，覆盖 `@requires-platform darwin` 及含 darwin-only 用例的安全不变量文件）、`test:contracts` 里已有的几条（动作网关、`beforeEffect`、MCP 授权），以及 `ci.yml` 其它作业/步骤单独跑的几条（例如 `gates-built` 作业的「Security invariant gate regressions」步骤跑 `tests/secret-scan.test.ts`）；门禁按这四处核对「CI 里跑」一列。尚未纳入 CI 的整机或浏览器用例列在「只在本机跑」一列。
 - **这一步挡合并**（决定 #14，本次按只许变严合同落实）：`ci.yml` 的 `security-invariants` 与 `security-invariants-macos` 作业均在 `Verify` 的必过结果里。合并队列里跑完整安全不变量清单；PR 上 some 定向，whole、选择故障及不可信输出仍跑整套，只有选择成功且 `security_mode` 明确为 none 时才跳过。Verify 直接读取选择器结果和对应 mode，逐项核合法 skipped；失败或取消的作业不放行。选择器本身是辅助依赖，不替代实际测试结果。直推、每晚、手动整套跑，可信已验 push 按原队列证明复用。
 - Computer Use 已在 main：助理电脑 socket 在 S-04，桌面动作的拒绝在 S-25。
 
@@ -25,15 +25,15 @@
 
 ### S-15 插件权限
 
-详细规则、调用者、权限交集、内置信任与沙箱说明随该边界的独立记录维护：[S-15](security-invariants/S-15.md)。
+详细规则、调用者、权限交集、内置信任与代码包说明随该边界的独立记录维护：[S-15](security-invariants/S-15.md)。
 
 <a id="调用者"></a>
 <a id="权限交集"></a>
 <a id="内置与信任"></a>
-<a id="沙箱"></a>
+<a id="代码包"></a>
 <a id="s-15-代码位置"></a>
 
-S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[随宿主发布的代码](security-invariants/S-15.md#随宿主发布的代码)、[沙箱](security-invariants/S-15.md#沙箱)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
+S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[随宿主发布的代码](security-invariants/S-15.md#随宿主发布的代码)、[代码包](security-invariants/S-15.md#代码包)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
 
 ### 内容包签名与安装
 
@@ -67,15 +67,14 @@ node scripts/run-tests.mjs tests/security-invariants-local-entry.test.ts   # 单
 - **`/health` 等 GET 路由没有“只读”断言**：S-03 保证的是变更不绕过令牌，GET 路由是否真的只读靠评审；D0038 经用户选择 D 方案，HTML 只含 cookie 配对的随机 CSRF 证明，宿主控制令牌不进入页面；会话不赋予额外账号、空间、插件或 MCP 身份。同源脚本仍可能借会话请求允许的操作；未实现 E 方案的敏感操作独立确认。没有跨域读的头（宿主不发 `Access-Control-Allow-*`，见 S-03 的测试）。`/locale` 不是只读的：同源页面切语言时写 Home 记录 `config/ui-locale.json`，只认 `Sec-Fetch-Site: same-origin`（S-ui-locale-memory）。这个头挡的是别的网页直接改记录；看不到的部分是本机非浏览器进程能自带这个头，以及别的网页让浏览器顶层跳到 `/locale` 仍能改 Cookie（页面语言变了用户看得见，用户接着发送时回复语言和记录跟着页面走）。
 - **控制令牌文件已存在但权限过宽时不会收紧**：新文件是 0600（S-06），旧文件（别的版本或手工放的）原样沿用。处理需要用户定：沿用并收紧权限、或换新令牌（换新令牌会让常驻服务与 MCP 进程重连）。
 - **提示注入的标记中和随当前包验证**：SDK 对 pinned memory 伪标记的中和（Prologue `f40af26c`）在当前 vendored 包 `prologue-sdk-0.1.0-rc.4.tgz`（Prologue main `8c80bab3`）里，S-13 的 `tests/prologue-memory-boundary.test.ts` 对这份包断言拒绝（`pnpm test:security`）。换包时同一条用例必须在新包上再过一次。进度见 [采用 spec](../../specs/prologue-adoption/spec.md) §6。
-- **公网地址判断还剩两份**：2026-11-21 复核后，沙箱代理、宿主公网 HTTPS（插件创作台）、资料来源读取（Jelly）与 RSS 都用 `@molis-ai/molis-work-contracts/platform/public-address` 那一份（纯函数，不引 `node:net`；`198.18.0.0/15` 按用户 2026-09-27 的决定由调用方以 `fakeIpProxy` 声明）。AnySearch 仍用 `node:net` 的 `BlockList`，由 S-10 的同一张表钉住行为。
-- **Seatbelt 沙箱用例永远不会在 Linux 上跑**：S-15 里读写、起进程、直连网络被拒的断言只在 macOS 上有；Linux 上的沙箱继任者属于 C 端就绪方案的 D4。
+- **公网地址判断还剩两份**：2026-11-21 复核后，宿主公网 HTTPS（插件创作台）、资料来源读取（Jelly）与 RSS 都用 `@molis-ai/molis-work-contracts/platform/public-address` 那一份（纯函数，不引 `node:net`；`198.18.0.0/15` 按用户 2026-09-27 的决定由调用方以 `fakeIpProxy` 声明）。AnySearch 仍用 `node:net` 的 `BlockList`，由 S-10 的同一张表钉住行为。
 - **Computer Use 的拒绝没有真机记录**：S-25 的用例都用假驱动、不要 macOS，都在 CI 一列：`pnpm test:security` 跑 `tests/security-invariants-computer-*.test.ts`（选择器不编译正则、菜单路径指向 Molis 窗口）和 `tests/computer-use-gaps.test.ts`（四种拒绝、确认入口跟持有轮次；main 的夜间 Full suite 在 Linux 上跑过它并通过，`739e6cb29`，CI run 39157724720）。真机上终端打字、系统设置、被挡住的落点和自批四种拒绝还没有记录（`specs/computer-use/spec.md` 状态句与 CU-G04）。
 - **等外面的结果只证明「在」**：S-27 的 `molis.file-present@1` 看的是文件在、比登记它的那一轮新、带完成标记，不看内容；这一轮自己（或同一目录里别的进程）写下的文件也算。它放行的只是这一步接着做，接着做的那一轮照常过派出前复核与逐笔审查，所以不是越权，但「文件在」不等于「生成成功」，备注里也这样写给人看。
 - **本机页面只挡本进程知道的监听口**：S-44 拒的是本进程的 Web 入口和它起的浏览器的调试口；另一个 Home 的宿主、桌面壳自己的监听口、本机上不相干的程序开的端口，进程无从得知，不在内。这些端口上的页面能不能被读，由人授予 `materials:fetch_local` 时一并承担，申请理由要写给人看（平台权限的人话说明见 BL-353）。
 - **早先卸载留下的连接绑定**：BL-596 之前卸载的插件，按安装的槽和 Home 安装分在各项目名下的按记录绑定没有删；现在它们在下一次删项目时被一并清掉（见 S-71）。装在没有登记进 Home 目录的项目里的安装（独立库）`heldInstalls` 看不到，不算别处装着。账号本身不动。
 - **原始文件头没有网页之外的证明**：S-45 靠的是网页脚本设不了 `Sec-` 头、且网页发的请求一定带 `Sec-Fetch-*`。握着控制令牌、不是浏览器的本机客户端可以自己带这个头，信任级别和它今天凭令牌就能做的事相同，没有变宽。「没有 `Sec-Fetch-*`」不当作肯定的证据（旧的 WKWebView 可能不发），只当作必要条件；桌面壳（Rust，`apps/desktop/adapters/tauri/src/shelf_http.rs`）现已实际发送 `Sec-Molis-Work-Original-Path` 头向宿主传递原始路径，导入请求不再把路径放进请求体。
 - **Goals 私有表直接读取已于第 44 批清零（原 S-46 开放项已关闭）**：第 44 批已删除宿主 `web-goals-read.ts`、`goal-callers.ts` 及全部宿主直读 Goals 表的私路；Goals 现为普通项目插件，成果链接标题、页面、项目简介与收件箱均改走公开动作目录与插件自身声明，Goals 停用或被拒时其动作不进入目录，不再存在绕过拒绝的直读路径。
-- **沙箱项目库的内存按进程采样，写事务仍短暂占有共享库写锁（S-59）**：SQLite 内存不在 V8 堆内，Node 自带的 SQLite 编译时关了内存统计（`DEFAULT_MEMSTATUS=0`），`hard_heap_limit` 不生效（2026-11-08 在官方 24.15.0 上实测，切换驱动前也一样）。子进程控制器用 `process.memoryUsage.rss()` 仅在有活跃语句或事务时每 50 毫秒按需采样（零空闲唤醒），并在派发前与每句返回前立即复查所有 isolate 与原生分配，超过 256 MB 结束整个进程，不依赖 `ps`。两次采样之间可能超限；单个值可能先在 SQL Worker 内构造，结果字节检查保证它不会再送给 Host，不保证构造前拒绝。Host 同步写等锁时，子进程控制器仍能按 BEGIN 到 COMMIT 的 3 秒总时限结束它并释放锁（另有操作系统调度延迟），Host 自身的同步写仍会暂时阻塞。反复争锁的吞吐问题未由此解决，仍受 broker 操作频率限制；不宣称写锁等待为零。COMMIT 已发出但响应丢失时，只能报告结果未知，不保证回滚、不自动重试。
+- **插件的单句语句不设时长与内存上限（S-59）**：插件自己的库的语句在宿主进程里同步执行，第 113 批 X-2a 起不再有专属子进程按时限、内存整个杀掉。两步之间的沉默由 `EXTENSION_HOST_SILENCE_MS` 截止，但宿主正在执行的一句语句本身不会被打断：一句跑不完的语句会卡住应用，强制退出重开、不再打开那个插件（用户 2026-12-03 定）。Node 自带的 SQLite 编译时关了内存统计（`DEFAULT_MEMSTATUS=0`），`hard_heap_limit` 不生效，单句的内存同样不设上限。
 - **审查页没写会跑仓库配置的程序（S-53）**：提交和推送的「执行范围」写明会运行仓库的 hooks；合并、拉取、切分支、建分支并切换会跑 `post-checkout`、`post-merge` 一类 hooks 和检出时的过滤器，放弃合并检出时跑 smudge 过滤器，解决冲突跑这个文件的 clean 过滤器和 `post-index-change`，暂存写暂存区时也跑 `post-index-change`，这些审查页都没写。批准本身守住了（不批准什么也不跑），缺的是批准时看到的说明。补审查文案（连同英文）放在 Git 的审查改成插件动作的那一片做。
 - **列出过滤器和真正执行之间的窗口（S-53）**：读状态及准备、刷新冲突的临时索引前，先列出仓库已配置的过滤器再逐个关掉。后两个步骤即使检查了其他索引条目，也不需要执行这些文件的内容过滤器。`tests/git-operations.test.ts` 的 QEA-162 用实际索引和无关条目验证。建写入者工作树和整合前先查文件用没用过滤器、内容转换，再去执行，这两步是两个 Git 进程：中间有进程改了 `.git/config`（或整合时改了目标工作区的 `.gitattributes`），新加的过滤器仍可能执行。执行服务 `services.vcs` 自己的两项检查（真实顶层、列出并关掉过滤器）在同一次动作里同一位置只做一次，每条运行起进程前现核本动作有没有写入、配置文件指纹（Git 读过的每个文件和会读的仓库、工作树、全局、系统配置位置，加上会挪走共用配置的 `<gitdir>/commondir`，链接与目标都核）有没有变，变了就重做，配置里有 include 的每条都重做；Git 读过、但列配置之前不知道位置的文件（include 的目标）出现在列表里，或本机 Git 答不出系统与全局配置的位置（早于 2.42，`git var` 失败），就不复用、每条都重做。剩下的窗口：现核与起进程之间（一次 `lstat`/`stat` 到起进程）；现核发现变了而重做的那一次，与原来一样是从检查到起进程（中间等 `beforeEffect`）。以上前提都是有进程能在同一时刻写本机的 Git 配置、仓库的 `.git/` 或工作区。
 - **GitHub 的 secret scanning 与 push protection 在这个公开仓库上是关的**：要在仓库设置里开，属于用户的操作（`spec.md` §7）。

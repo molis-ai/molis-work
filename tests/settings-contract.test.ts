@@ -6,7 +6,6 @@ import {
   SETTINGS_WRITE_INPUT_SCHEMA, SETTINGS_WRITE_INPUT_TYPE, type SettingEntryDeclaration, type SettingsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/settings";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { assertJson, assertMatches, assertSchema, SandboxError } from "@molis-ai/molis-work-plugin-sandbox";
 import { defineSettingsActions, resolveEffectiveSetting, validateSettingsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 
 const action = (capability_id: string) => ({ capability_id, version: 1, title: "Fixture settings", description: "Fixture settings", permissions: [] });
@@ -106,21 +105,4 @@ test("SPC-C01: resolving a snapshot preserves each value and reports unavailabil
   assert.deepEqual(versioned.layer_revisions, layer_revisions);
   assert.throws(() => resolveEffectiveSetting({ ...observed, state: "ok", layers, layer_revisions: { personal: "" } }));
   assert.equal(resolveEffectiveSetting({ ...observed, state: "ok", layers: {} }).state, "unavailable");
-});
-
-test("the sandbox entry points still report their original errors and validation order", () => {
-  const invalidJson = { name: "SandboxError", code: "sandbox.invalid_json", message: "Only bounded JSON values are allowed" };
-  assert.throws(() => assertJson([undefined]), invalidJson);
-  assert.throws(() => assertSchema({ type: "wrong", value: undefined }), invalidJson);
-  assert.throws(() => assertSchema({ type: "string", pattern: ".*" }), { name: "SandboxError", code: "sandbox.invalid_schema", message: "Unsupported schema keyword: pattern" });
-  const schema: unknown = { type: "array", items: { type: "string", maxLength: 1 } };
-  assertSchema(schema);
-  assertMatches(schema, ["🧪"]);
-  assert.throws(() => assertMatches(schema, [undefined]), invalidJson);
-  assert.throws(() => assertMatches(schema, ["xx"], "value"), (error: unknown) => {
-    assert.ok(error instanceof SandboxError);
-    assert.equal(error.code, "sandbox.schema_mismatch");
-    assert.equal(error.message, "value[0]: string too long");
-    return true;
-  });
 });

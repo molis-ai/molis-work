@@ -5,7 +5,7 @@ import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/service
 import { pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 
 // 「导出这个包」 (specs/capability-pack/contract-design.md §4.9, CPK-06): a content package exactly as kept, installed again elsewhere with the
 // same version and signer; the person's prompt edits out to a file and back row by row.

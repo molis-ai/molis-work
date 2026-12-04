@@ -5,15 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { createServer, type ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { httpsImageProvider } from "./fixtures/https-image-provider.js";
+import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
@@ -39,7 +41,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
   const requests = new Map<string, ServerResponse>();
   const counts = new Map<string, number>();
   const aborted = new Set<string>();
-  const provider = createServer(async (req, res) => {
+  const provider = await httpsImageProvider(t, async (req, res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     const { prompt } = JSON.parse(raw);
@@ -48,9 +50,6 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
   });
   const clients: Client[] = [];
   try {
-    await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-    const providerAddress = provider.address();
-    assert.ok(providerAddress && typeof providerAddress === "object");
     const { origin, controlToken: token } = web;
     const http = async (method: string, path: string, body?: unknown, expected = 200) => {
       const result = await fetch(`${origin}/projects/${project.project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94${path}`, { method, headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -79,7 +78,9 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
       assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
     };
 
-    const { connection } = await http("POST", "/connections", { name: "Concurrent", api_format: "openai-images", base_url: `http://127.0.0.1:${providerAddress.port}/v1`, model: "fixture" });
+    const { connection } = await http("POST", "/connections", { name: "Concurrent", api_format: "openai-images", base_url: `${provider.origin}/v1`, model: "fixture" });
+    // Images uses only keyed services (decision 98): the person pins an image-api account to this service on the connection card.
+    pinImageAccountByCard(home, connection, withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "fixture", token: "fixture-image-key" })).connection_id);
     // The job actions are project-scoped; Home-wide connection actions would need a separate global grant. The Host saves a grant only for
     // an action that can then be used, so the person adds the image service first and grants after.
     await web.grant(caller.actor_id, project.project_id, (await host.inspectActions(caller, ref)).filter(view => view.action.scope === "project" && Object.values(imagesActions).some(action => action.capability_id === view.capability_id)));
@@ -137,7 +138,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
     await Promise.all(clients.map(client => client.close().catch(() => undefined)));
     await web.close();
     await host.close();
-    provider.closeAllConnections(); if (provider.listening) await new Promise<void>(resolve => provider.close(() => resolve()));
+    await provider.close();
     await rm(home, { recursive: true, force: true });
   }
 });

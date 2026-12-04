@@ -1,10 +1,7 @@
-import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import type { AgentStartAuthority } from "./index.js";
-
-/** The most pictures one Run carries: every model call of the Run sends them all again. */
-export const RUN_IMAGES_MAX = CONVERSATION_ATTACHMENT_LIMITS.round_images;
 
 /**
  * Told to a model the settings do not mark as seeing images, when pictures go with its round or call (decision 51 ③): the pictures
@@ -20,7 +17,7 @@ export const UNMARKED_IMAGES_NOTE = "这一轮带了图片。模型设置里没�
 export async function attachedImages(request: Pick<AgentStartRequest, "image_materials">, authority: Pick<AgentStartAuthority, "attachmentImage">): Promise<Array<{ material_id: string; bytes: Uint8Array }>> {
   const wanted = request.image_materials ?? [];
   if (!wanted.length) return [];
-  if (wanted.length > RUN_IMAGES_MAX || new Set(wanted.map(item => item.material_id)).size !== wanted.length) throw agentErrors.capability_unavailable(`一轮最多带 ${RUN_IMAGES_MAX} 张不同的图片`);
+  if (new Set(wanted.map(item => item.material_id)).size !== wanted.length) throw agentErrors.capability_unavailable("一轮里有重复的图片");
   const read = authority.attachmentImage;
   if (!read) throw agentErrors.capability_unavailable("这个调用方还不能把图片交给模型");
   return Promise.all(wanted.map(async item => {

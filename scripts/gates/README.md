@@ -1,6 +1,6 @@
 # 文档引用与仓库形状门禁
 
-`pnpm health:check`（入口 `scripts/check-health-gates.mjs`，CI 里对照 merge-base 跑）里，和数字门禁并列的一组规则：文档指向的东西必须存在，仓库根目录和 `.impeccable/` 只许变少，`contracts` 不许有占位子路径，`docs/` 下不放原始采集和开发机路径，页面里的 DOM 事件都在合同里登记。现行实现口径归本文；历史设计来源：[specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §4.12–§4.14（W1-06）。
+`pnpm health:check`（入口 `scripts/check-health-gates.mjs`，CI 里对照 merge-base 跑）里，和数字门禁并列的一组规则：仓库根目录和 `.impeccable/` 只许变少，`contracts` 不许有占位子路径，`docs/` 下不放原始采集和开发机路径，页面里的 DOM 事件都在合同里登记。现行实现口径归本文；历史设计来源：[specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §4.12–§4.14（W1-06）。
 
 入口引入四处：`doc-gates.mjs`（文档与仓库形状的规则都经它）、`dom-events.mjs`（页面事件，直接挂在入口的 `absolute()` 里，因为它读的是浏览器源码和一份合同，不属于文档类）、`table-owners.mjs`（库与表的 owner，见下一节）和 `kernel-contextual.mjs`（内核的两半，见再下一节）；每条规则一个模块，互不引用（共用的只有两个读取模块：Markdown 在 `markdown.mjs`，根目录允许名单在 `allowlist.mjs`）。哪些顶层文件夹算文档、哪些能起头一个被引用的路径，只有一份来源：`tooling/gates/root-allowlist.json`（`allowlist.mjs` 的 `allowedRoots` 读它）；往名单里加一个文件夹，它的 `.md` 链接和被引用的路径就自动被查，名单之外的（stray）两者都不查。
 
@@ -11,17 +11,14 @@
 | 问题（problems） | 没有基线，从 0 开始，出现一处就失败 | 只量工作树 |
 | 计数（metrics） | 只许减少，对照 merge-base 比，PR 里改 `baseline.json` 放不过 | 工作树与 merge-base 各量一遍 |
 
+## 按需工具：文档断链
+
+`node scripts/gates/doc-links.mjs` 列出活文档里的断链（`<文件>:<行>: link … points at …`），有断链时退出 1。它在 `113-2` G2 起不再卡 `pnpm health:check` 与 CI，想查时跑；文档引用核对（`doc-citations`）、spec 索引、BACKLOG 行与编号、评审与设计索引这几道文档整理检查同批退役。`archive/`、`node_modules/`、`.impeccable/`、`dist/` 与根目录允许名单之外的条目不查；围栏代码块与行内代码里的不算链接；外链不查。
+
 ## 规则一览
 
 | 规则 | 模块 | 失败时说什么 | 怎么办 |
 | --- | --- | --- | --- |
-| 活文档里没有断链 | `doc-links.mjs` | `broken link: <文件>:<行>: link … points at …` | 改链接；文件已删就写成不带链接的文字并说明去向。`archive/`、`node_modules/`、`.impeccable/`、`dist/` 与根目录允许名单之外的条目（`outputs/`、`.zcode/`）不查；围栏代码块与行内代码里的不算链接；`http:`、`mailto:` 等外链不查；指向 `.md` 的 `#锚点` 按 GitHub 规则对标题查 |
-| `skills/`、`AGENTS.md`、`docs/system/CALL-CHAINS.md`、`docs/system/EXTENSION-POINTS.md` 引用的路径与动作 id 存在 | `doc-citations.mjs` | `bad citation: … points at …` / `… is not an id the code defines` | 改文档；确属有意（计划中的文件、插件工程内的相对路径）写进 `tooling/gates/doc-citation-exceptions.json`，带理由，不再需要时门禁会要求删掉 |
-| `specs/README.md` 索引与根目录分类 | `spec-index.mjs` | `spec index: …` | 根目录的 spec 目录都要在索引里出现一次：状态句以「状态：现行规范」开头的列在「现行规范」，其余在「在做的」；索引里不列归档的；`specs/` 根只放 `README.md`、`BACKLOG.md`、`archive/` 与 spec 目录 |
-| BACKLOG 没有完成行 | `backlog-rows.mjs` | `BACKLOG: … says it is done` | 做完就删行，在提交说明里写编号；编号不复用 |
-| BACKLOG 行形状和类型不对 | `backlog-rows.mjs` | `<文件>:<行>: BL-… has n columns; a row has 8` / `… has no source` / `… has no owner` / `… has priority "…", which is not 高, 中 or 低` / `… has type "…", which is not one of …` | 每行正好 8 列（单元格里用反斜杠转义的竖线不分列），来源、优先级、负责人不能空，优先级只写高、中、低；类型只写待你验收、待你决定、未实现、部分实现、明确后续做、已知缺口。完成行在转义的竖线处分开、不分开各看一遍，所以「说明、转义竖线、已完成」这样的格子也算完成行 |
-| 文档里引用的 BL 编号存在 | `backlog-refs.mjs` | `backlog reference: <文件>:<行>: BL-… has no row in specs/backlog/ and is not in docs/backlog-removed.md` | 未完成事项在 `specs/backlog/` 有一行；已完成、已并入或只在分支的历史编号写进 [docs/backlog-removed.md](../../docs/backlog-removed.md)。归档材料、BACKLOG 定义和墓碑本身不扫 |
-| 评审与设计索引列全了 | `doc-indexes.mjs` | `doc index: <索引>: <文件> is not linked from the index` | `docs/reviews/README.md` 要列出 `docs/reviews/` 下每份 `.md`（它自己除外），`docs/design/README.md` 要列出每个 `docs/design/*/README.md`；新增评审或设计目录时同步索引 |
 | 安全不变量文档里的测试存在 | `security-invariants.mjs` | `security invariants: docs/system/security-invariants/S-NN.md:行: S-NN lists <测试文件> in the <CI 或 local> column without a non-blank test title fragment` 等 | 每份独立记录至少点名一个测试。CI 和本机两列中，每次引用的测试文件都须存在且带至少一个非空白「标题片段」。一个文件后可连写几个片段，逐个在该文件中核对。「CI 里跑」一列的文件被根 `package.json` 的 `test:security` / `test:contracts`、`ci.yml` 跑到，或是 Verify 产品子集（`tests/ci-product-subset.txt`，按其运行器的同一读法）里列着、不在 `tests/quarantine.json` 的用例；子集清单或隔离表本身有错时不算。每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名。「代码位置」一列反引号里的 `.ts` 路径必须是从仓库根写起的已跟踪文件（`path.ts` 或 `path.ts:12`，行号不查），报记录、行与原文；上游来源用链接，历史用文字。改了测试名或搬了文件就改对应记录，新增不变量测试时补对应记录。 |
 | 根目录只放允许名单里的 | `root-entries.mjs` + `tooling/gates/root-allowlist.json` | `tracked files at the repository root outside the allow-list in <名>` | 放到合适的目录；确要放在根目录，把名字和理由写进允许名单。名单里的名字不在根目录了要删。名单之外的现存条目只许变少 |
 | `.impeccable/` 文件数只许减少 | `impeccable-files.mjs` | `tracked files under .impeccable in <组> n → m` | 评审截图默认写进被忽略的 `.impeccable/qa/review/`；原地覆盖已有图不改数量；删掉没有现行 spec、文档或测试引用的评审组 |
@@ -96,26 +93,6 @@ W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块�
 | 页面程序门禁照旧看得见 | `pnpm health:check` 的 `rawFetchInScripts`（`browser-programs.mjs`、`browser-bundles.mjs`）以前认 `readFileSync(new URL("./x.js", import.meta.url), "utf8")` 读到的包；现在也认对 `client-module.mjs <包> <模块>` 写出的模块的默认 import，跟到构建这个包的同一个 esbuild 入口。没有构建步骤写出的模块仍然展开不了、失败（`tests/health-gates-browser-fetch.test.ts` 的 109-2 两条） |
 
 验证：`node scripts/run-tests.mjs tests/plugin-builtin-imports-boundary.test.mjs`（`pnpm boundary:test:built` 里跑，CI 的边界作业经它）。真实的树通过；三个插件里静态 `import`、`export … from`、动态 `import()`、`require`、`getBuiltinModule` 各违反一次都必须报；Git 的 `client.ts` 同样被拒；规则只在设定的目录生效（Coding 的 `fs`、别的插件的 `child_process`、`gitlab` 一类前缀相同的目录不报），注释与字符串不算；在临时树里核对走到了 `src` 以外的代码、跳过 `dist` 与依赖。
-
-## 错误模型（`error-scan.mjs`、`error-owners.mjs`、`error-metrics.mjs`，W3-02-B）
-
-四个按文件计数、只许减少的数（`errorSubclasses`、`errorCodeShape`、`errorStatusDecisions`、`errorCodeOwner`）和一张主人表（`tooling/gates/error-owners.json`，指标 `errorOwnerTable`）。口径、读不到的（已知限制）、表的规则和「表只许变严」的含义写在 [tooling/gates/README.md](../../tooling/gates/README.md) 的「错误模型」一节，实现在三个模块开头的注释里：`error-scan.mjs` 一次解析读出类、代码字面量和状态判断，`error-owners.mjs` 读表、认文件的主人、数不合主人名的码，`error-metrics.mjs` 把它们接成入口的指标。突变用例（每条规则在临时仓库里被违反一次）在 `tests/health-gates-errors.test.ts`，每个判断（读哪些名字、数字落在哪些位置、表怎样挑文件的主人、两张表比出什么算松）的小用例在 `tests/health-gates-error-pieces.test.ts`：后一个文件里的每条都对应过一次「把门禁里的这一处改坏，其余测试仍然全绿」（CI 里由 `tests/health-gates-*.test.ts` 的通配跑到）。
-
-## 引用怎么写，门禁才认
-
-门禁读的是**行内代码**（`like this`），围栏代码块是示例，不读。
-
-- **路径**：以根目录允许名单里的顶层文件夹开头（`apps/`、`docs/`、`packages/`、`plugins/`、`tests/`、`tooling/` …；名单之外的 `outputs/` 不读）。`<名>`、`{名}`、`*`、`{a,b}` 表示「这里是什么」，至少一个入库的文件要匹配。末尾的 `:行号`、`#锚点`、`()` 会去掉。被 `.gitignore` 忽略的目录（`dist/`、`.impeccable/qa/`）下的路径算存在。
-- **命令**：`pnpm <脚本>` 的脚本要在根 `package.json` 里（或是 pnpm 自带命令）；带 `--filter` 的不读。
-- **动作 id**：`owner.名词.动词`、`molis_work_v1_action_<id>__v<N>`、以 `.vN` 结尾的类型化 id。只读首段是插件、模块或横向服务目录名（`plugins/native/<x>`、`modules/<x>`、`horizontal/<x>`）的写法；`ui.views`、`services.events` 这类 Manifest 字段与 SDK 成员不读。id 要么整串是源码里的字符串字面量，要么去掉首段后是该目录里的字面量（插件写 `define("reminders.recover")`，目录给它加上 `schedule.`），要么匹配某个拼 id 的模板字面量（`` `${station.id}.content.${role}` ``）；模板在首段之后至少要有一段固定文字，只固定了插件名的（`` `pages.${name}` ``、`` `shelf.${recipe}.${optionId}` ``）不算，否则这个插件的任何拼写错误、已删除的 id 都会被放过。有固定文字的模板只按形状匹配，仍会放过同形状的任何 id，见下面「门禁读不到的」。只在测试、`fixtures/`、构建产物或 `tooling/gates/` 自己的数据文件里出现的 id 不算（后者是「这条被豁免了」的记录，不是定义）。
-
-门禁读不到的（读不到的地方，写文档的人自己要核对）：
-
-- `.cursor/rules/*.mdc` 的 glob，没有放进行内代码的路径。
-- `owner` 不是目录名的动作 id（如 `schedules.add`）：整串存在时不会失败，写错也不会被发现。
-- 动作 id 的模板匹配只认形状：模板字面量里只要首段之后有固定文字，凡是形状对得上的 id 都算有定义，门禁不知道占位符实际会取哪些值。`` `feed.sources.${suffix}` `` 让任何 `feed.sources.<x>` 通过（`docs/system/CALL-CHAINS.md` 引用的 `feed.sources.sync`、`feed.sources.tick` 只靠它认出来，只查形状：写错最后一段，或者哪天删掉这两个动作，都不会被发现）；`` `feed.items.${suffix}` ``、`` `jelly.material.${code}` `` 同理；`` `${station.id}.content.${role}` `` 让任何 `<插件>.content.<角色>` 通过（`goals.content.receive` 这类不存在的 id 会通过）；`` `${x}.published` ``、`` `${x}.version` ``、`` `${prefix}${id}.resources.read` `` 这类让这些后缀对任何插件都算有定义（`todo.published`、`pages.version`、`goals.resources.read` 会通过）。要收紧得解析占位符的取值范围，需要一个解析器，不值当；引用这类 id 时自己对着源码核对。只固定了插件名的模板不算（见上），那类写错会被发现。
-- MCP 工具名只认 `molis_work_v1_action_<id>__v<N>` 这一种：`molis_work_v1_context_resolve` 这类上下文工具不读，写错也不会被发现。
-- BACKLOG 完成行只认单元格被划线、或单元格以 已完成、已实现、已做完、已关闭、完成、done 开头：写成「已修复（#300）」「已合入 main」的行不会失败（「待你验收」一节的行本来就是做完了等试用，写「已合入 main」是正常的，按这类字样判会误报，所以不加进规则）。做完就删行是纪律，不是这条规则能全部兜住的。
 
 ## 报告模式：spec 验收编号（还不是门禁）
 

@@ -151,8 +151,18 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   assert.equal(JSON.parse(originalReview.arguments[0]!).title, "整理周报");
   const words = { en: ["Review it", "Waiting on you:", "Effect", "Run a command in the background", "Edit a file", "@@ Starting at line 2", "Read and write", "Requires elevated permissions"],
     zh: ["去确认", "等你：", "效果", "在后台运行命令", "修改文件", "@@ 第 2 行起", "读写", "需要更高权限"] };
-  // Rule 93: a language change loads the page again. What stays is the work and its pending reviews; the page loaded again
-  // shows them in the chosen language, and the frozen arguments, paths and code exactly as they were.
+  // An unsent draft in the Assistant's box, saved as the person pauses: the page loaded again reads it back.
+  const draftBox = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+  await evaluate(`(() => { window.draftSaved = false; const original = window.fetch;
+    window.fetch = (input, init) => {
+      const response = original(input, init);
+      if (init?.method === 'POST' && new URL(String(input?.url || input), location.href).pathname.endsWith('/draft')) response.then(() => { draftSaved = true; });
+      return response;
+    };
+    const box = ${draftBox}; box.focus(); box.value = 'Unsent 审查草稿'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await waitFor("draftSaved", 15_000);
+  // Rule 93: a language change loads the page again. What stays is the work, its pending reviews and the unsent draft; the page loaded
+  // again shows them in the chosen language, and the frozen arguments, paths and code exactly as they were.
   for (const tag of ["en", "zh"] as const) {
     const [label, waiting, effect, commandTitle, fileTitle, diffHeading, access, elevation] = words[tag];
     const source = tag === "en" ? "From an action card" : "来自操作卡";
@@ -162,6 +172,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
     // The page loaded again keeps the open work (its own record) and starts with the panel put away; the person opens it again.
     await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))");
     await waitFor(`${shown(review)} && Boolean(document.querySelector('[data-review=language-command] code')) && Boolean(document.querySelector('[data-review=language-diff] code'))`, 30_000);
+    await waitFor(`${draftBox}?.value === 'Unsent 审查草稿'`, 15_000);
     if (!await evaluate(`Boolean(document.querySelector(${JSON.stringify(neighbor)}))`)) await click('[data-assistant-next-row] [data-ix-steps-more]');
     await waitFor(`document.querySelector(${JSON.stringify(neighbor)})?.querySelector('[data-ix-step-label]')?.textContent === ${JSON.stringify(neighborTitle)}`);
     assert.deepEqual(await evaluate(`(() => { const step = document.querySelector(${JSON.stringify(neighbor)});
@@ -206,6 +217,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   const writes = await evaluate<string[]>("reviewWrites");
   assert.equal(writes.length, 1);
   assert.ok(writes[0]?.endsWith(`/cards/${cardId}/dismiss`));
+  await evaluate(`${draftBox}.value = ''`);
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   await say("写一份周报草稿");
   await waitFor(`${shown(`${strip} [data-assistant-control=pause]`)}`, 30_000);

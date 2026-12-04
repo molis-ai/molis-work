@@ -31,10 +31,11 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     : pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
   const accountCache = accountCacheOwner(scope, installAccountCache);
   let preparing = false, invalidated = false, disposal = Promise.resolve();
-  const lock = () => {
+  // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
+  const lock = (purpose: TransitionPurpose = 'account') => {
     preparing = true;
     if (document.body.hasAttribute('data-account-entry')) return;
-    for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
+    if (purpose === 'account') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
     for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')) {
       if (!inert.has(node)) inert.set(node, node.inert); node.inert = true;
     }
@@ -44,10 +45,10 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     hasDrafts: () => accountCache.hasDrafts(),
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    lock,
+    lock: () => lock(),
     async prepare(purpose = 'account') {
       if (invalidated) throw new Error('Account page has expired');
-      lock();
+      lock(purpose);
       return (await Promise.all([...pages.values()].map(page => page.flush(purpose)))).some(edited => edited === true);
     },
     resume() { if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },

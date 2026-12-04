@@ -471,7 +471,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
 - **2026-12-04 第 113 批 U 线（#2577）：切换界面语言改为整页重新加载，删原地重绘的合同**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 93 条）
-  - **删了什么：** `plugin-sdk/ui` 的 `redrawInPlace`、`takeWordsInPlace`；`contracts/platform/dom-events` 的 DOM 事件 `molis-work:language-changed` 与 `PAGE_STATE_OWNERS["document-language"]`；`contracts/platform/ui-text` 的 `UiTextProvider.produced?`。
+  - **删了什么：** `plugin-sdk/ui` 的 `redrawInPlace`、`takeWordsInPlace`；`contracts/platform/dom-events` 的 DOM 事件 `molis-work:language-changed` 与 `PAGE_STATE_OWNERS["document-language"]`；`contracts/platform/ui-text` 的 `UiTextProvider.produced?`；`design-system` 的 `./produced-text` 子路径（只服务原地换字，仓内无其他调用方）。
   - **对调用方：** 调用那两个 SDK 函数的插件编译失败，删掉调用即可（页面换语言后整页重新加载，按新语言从头画）；监听 `molis-work:language-changed` 的代码不再收到事件，无害，可删。不写兼容。仓内调用方同批删净。
   - **新约定：** 选语言后平台先让各窗格与插件框存草稿，有没进草稿的已改正文就用当前语言问一次，用户同意后存偏好、通知别的窗口，再在同一地址整页重新加载。插件正文输入接 `host.drafts`，重新加载后自己读回；自己另有保存的字段（如已存进插件库的表单）在元素或外层表单上标 `data-draft-kept`，平台就不把它算作未保存。别的窗口经 `BroadcastChannel("molis-work-ui-language")` 收到 `{ tag }`，语言没变不动；独立 IM 窗口同样先比语言、有未保存输入问一次再重新加载。
   - **新导出：** `@molis-ai/molis-work-design-system/unsaved-inputs`（`watchTypedInputs`、`editedInputs`、`declaredUnsaved`），工作台与 IM 窗口共用同一份「有没有没保存的输入」判断（原在 `apps/workbench/src/browser/unsaved-inputs.ts`）。

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -229,31 +229,63 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
   } finally { host.unload(`${a.plugin}:second-partition`); }
 });
 
-test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write, connect or start a program", async () => {
+/** What only the Seatbelt around the process refuses: off macOS the ExtensionHost does not start in production (`extensionHostLaunch`). */
+const mac = { skip: process.platform !== "darwin" && "Seatbelt is macOS only" };
+
+/** A local server the plugin code could reach if anything let it: only a refusal of the connection itself counts. */
+async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ result: T; reached: number }> {
+  let reached = 0;
+  const server = createServer((_request, response) => { reached++; response.end("ok"); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try { return { result: await body((server.address() as AddressInfo).port), reached }; } finally { server.close(); }
+}
+
+test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write or start a program", async () => {
   const { definition } = await load(`import fs from "node:fs";
   const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return "refused"; } };
   export default {
-    async probe(outside, ssh, port) {
+    async probe(outside, ssh) {
       return {
         read: await tryIt(() => fs.readFileSync(outside)),
         ssh: await tryIt(() => fs.readdirSync(ssh)),
         write: await tryIt(() => fs.writeFileSync(new URL("./written.txt", import.meta.url), "x")),
         spawn: await tryIt(async () => (await import("node:child_process")).execFileSync("/bin/echo", ["hi"])),
-        network: await tryIt(() => fetch("http://127.0.0.1:" + port + "/")),
         env: Object.keys(process.env).length,
       };
     },
   };`);
-  // A server the plugin could reach if anything let it: only a refusal of the connection itself counts.
-  let reached = 0;
-  const server = createServer((_request, response) => { reached++; response.end("ok"); });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  try {
-    const probe = await definition.probe(outside, join(homedir(), ".ssh"), (server.address() as AddressInfo).port) as Record<string, unknown>;
-    // Off macOS the ExtensionHost does not start in production (`extensionHostLaunch`); Node alone does not hold the network.
-    assert.deepEqual(probe, { read: "refused", ssh: "refused", write: "refused", spawn: "refused", network: process.platform === "darwin" ? "refused" : probe.network, env: 0 });
-    if (process.platform === "darwin") assert.equal(reached, 0);
-  } finally { server.close(); }
+  assert.deepEqual(await definition.probe(outside, join(homedir(), ".ssh")), { read: "refused", ssh: "refused", write: "refused", spawn: "refused", env: 0 });
+});
+
+test("SEC: C-04 plugin code in the ExtensionHost cannot open a connection", mac, async () => {
+  const { definition } = await load(`export default {
+    async connect(port) { try { await fetch("http://127.0.0.1:" + port + "/"); return "allowed"; } catch { return "refused"; } },
+  };`);
+  const { result, reached } = await reachable(async port => definition.connect(port));
+  assert.equal(result, "refused");
+  assert.equal(reached, 0);
+});
+
+test("SEC: C-03/C-04 the Seatbelt around the ExtensionHost refuses reads outside the code roots, writes and connections without Node's own checks", mac, async () => {
+  assert.equal(launch.command, "/usr/bin/sandbox-exec");
+  const profile = launch.args[launch.args.indexOf("-p") + 1]!;
+  const node = launch.args[launch.args.indexOf("-p") + 2]!;
+  // Node with no permission model of its own: whatever is refused here, Seatbelt refused.
+  const script = `const fs = require("node:fs");
+  const tryIt = async body => { try { await body(); return "allowed"; } catch { return "refused"; } };
+  (async () => console.log(JSON.stringify({
+    read: await tryIt(() => fs.readFileSync(process.argv[1])),
+    write: await tryIt(() => fs.writeFileSync(process.argv[2], "x")),
+    network: await tryIt(() => fetch("http://127.0.0.1:" + process.argv[3] + "/")),
+    root: await tryIt(() => fs.readdirSync(process.argv[4])),
+  })))();`;
+  const { execFile } = await import("node:child_process");
+  const { result, reached } = await reachable(port => new Promise<string>((resolve, reject) => {
+    execFile(launch.command, ["-p", profile, node, "-e", script, outside, join(home, "plugin-packages", "written.txt"), String(port), join(home, "plugin-packages")],
+      { cwd: launch.cwd, env: {} }, (error, stdout) => error ? reject(error) : resolve(stdout));
+  }));
+  assert.deepEqual(JSON.parse(result), { read: "refused", write: "refused", network: "refused", root: "allowed" });
+  assert.equal(reached, 0);
 });
 
 test("a plugin that does not answer is stopped, the person is told which, the Host goes on, and the plugin starts again when next used", async () => {
@@ -305,7 +337,11 @@ test("SEC: code roots never reach the Home's data or the user's secrets", () => 
   const refused = (error: unknown) => error instanceof ActionError && error.code === "extension_host.code_root_refused";
   assert.throws(() => assertCodeRoots([home], { home, allowedInHome }), refused);
   assert.throws(() => assertCodeRoots([join(home, "partitions")], { home, allowedInHome }), refused);
-  assert.throws(() => assertCodeRoots([tmpdir()], { home, allowedInHome }), refused);
+  // The temporary directory holds every program's scratch files: refused on its own, not only because this test's Home lies in it.
+  const elsewhere = { home: join(homedir(), "not-a-home-of-this-test"), allowedInHome: [] };
+  assert.throws(() => assertCodeRoots([tmpdir()], elsewhere), refused);
+  assert.throws(() => assertCodeRoots(["/tmp"], elsewhere), refused);
+  assert.throws(() => assertCodeRoots([dirname(tmpdir())], elsewhere), refused);
   assert.throws(() => assertCodeRoots([join(homedir(), ".ssh")], { home, allowedInHome }), refused);
   assert.throws(() => assertCodeRoots([homedir()], { home, allowedInHome }), refused);
   assert.deepEqual(assertCodeRoots(allowedInHome, { home, allowedInHome }), allowedInHome);

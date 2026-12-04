@@ -14,7 +14,7 @@
  */
 import { execFile } from "node:child_process";
 import { promises as fs, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -49,17 +49,21 @@ const within = (path: string, root: string) => {
 
 /**
  * Refuse code roots the plugin code must not read: one that is, or holds, or lies inside a place of secrets or data (the user's
- * `~/.ssh`, the Home itself and its stores), other than the plugin packages directory the Home gives for code.
+ * `~/.ssh`, `~/.aws`, `~/.gnupg`, the Home itself and its stores), other than the plugin packages directory the Home gives for code;
+ * and one that is or holds a temporary directory, where every program leaves its scratch files. A root inside a temporary
+ * directory stays allowed: that is where a Home made for a test or a preview keeps its plugin packages.
  */
 export function assertCodeRoots(roots: readonly string[], forbidden: { readonly home: string; readonly allowedInHome: readonly string[] }): string[] {
   const real = (path: string) => { try { return realpathSync(path); } catch { return normalize(path); } };
   const home = real(forbidden.home);
   const allowed = forbidden.allowedInHome.map(real);
   const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(real);
+  const temporary = [...new Set([tmpdir(), "/tmp"].map(real))];
   return roots.map(root => {
     const path = real(root);
     if (!isAbsolute(path)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { kind: "invalid" });
     const refusal = secrets.find(secret => within(path, secret) || within(secret, path))
+      ?? temporary.find(place => within(place, path))
       ?? (within(home, path) ? home : undefined)
       ?? (within(path, home) && !allowed.some(place => within(path, place)) ? home : undefined);
     if (refusal) throw new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { kind: "forbidden" });

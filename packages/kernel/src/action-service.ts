@@ -10,7 +10,7 @@ import {
   type ActionProvider, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort,
   type ActionSceneTarget, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionSceneSelection, type ActionSceneUsage, type ActionView, type ActionSceneView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { HostCapabilityDescriptor, HostSceneDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
 import { actionCandidate, ambiguityError, providerReplaced, referenceError, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
 import { assertCallerProvenance } from "./action-authorship.js";
@@ -30,6 +30,7 @@ type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { re
 
 /** Why a scene a caller named is gone, or a plugin is refused an id: a platform scene's id is the platform's alone. */
 export const SYSTEM_SCENE_REASON = "这个场景的名称与版本属于平台，插件不能登记同名场景";
+const UNRESERVED_SYSTEM_SCENE_REASON = "平台场景须在宿主启动时预置，插件已登记同名场景";
 
 type SceneResolution =
   | { readonly kind: "found"; readonly scene: RegisteredScene }
@@ -103,8 +104,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
    * never shared with a plugin, so no plugin takes one before the platform registers it or while it reloads.
    */
   private readonly systemScenes = new Set<string>();
-  /** Plugin scenes withdrawn when a system provider took their identity, until their own provider stops: a caller naming one is told why. */
-  private readonly withdrawnScenes = new Map<string, RegisteredScene[]>();
   private sceneGeneration = 0;
   /** Availability is synchronous; this stack exists only during a directory/execution check. */
   private readonly checkingDependencies = new WeakMap<ActionCallContext, Set<string>>(); // per context: a delegated caller's authority check reads its original's own, which is not a cycle
@@ -117,8 +116,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   /**
    * Scene identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f (B)), as
-   * `CapabilityRegistry.reserve` holds their actions: a plugin registering one is refused, and a system scene registering withdraws a
-   * plugin's scene of its identity. The Host reserves them before any provider registers.
+   * `CapabilityRegistry.reserve` holds their actions: a plugin registering one is refused. The Host reserves them before any provider
+   * registers, so a platform scene never finds a plugin's scene of its identity; if one is there, the platform's scene was not reserved
+   * and its registration is refused (nothing is withdrawn from a plugin, no path rewrites what a plugin already holds).
    */
   reserveScenes(identities: Iterable<{ readonly scene_id: string; readonly version: number }>): void {
     for (const identity of identities) this.systemScenes.add(sceneKey(identity));
@@ -213,6 +213,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           throw new ActionError("actions.scene_duplicate", `消费场景重复：${identity}`);
         }
         if (!system && this.systemScenes.has(identity)) throw new ActionError("actions.scene_duplicate", `${SYSTEM_SCENE_REASON}：${identity}`);
+        // A platform scene the Host did not reserve, arriving after a plugin's of its identity: a Host fault, refused rather than taken over.
+        if (system && meeting.length) throw new ActionError("actions.scene_duplicate", `${UNRESERVED_SYSTEM_SCENE_REASON}：${identity}`);
         assertSceneHandler(definition, sceneHandlers.get(identity)!);
         const scene: RegisteredScene = { definition, provider: frozenProvider, handler,
           ...(definition.event_schema ? { validateEvent: compile(original.event_schema!, definition.event_schema) } : {}),
@@ -233,18 +235,10 @@ export class ActionService implements ActionClient, ActionRegistryPort {
             return handler.availability?.(context) ?? { available: true };
           },
         };
-        if (system) {
-          // A platform scene is the platform's alone, whichever registered first: a plugin's scene of its identity stops answering.
-          for (const taken of this.allScenes()) if (sceneKey(taken.definition) === identity && taken.provider.kind !== "system") this.withdrawScene(taken);
-          this.systemScenes.add(identity);
-        }
+        if (system) this.systemScenes.add(identity);
         this.scenes.set(key, [...this.scenes.get(key) ?? [], scene]);
         this.sceneGeneration += 1;
-        disposers.push(() => {
-          if (this.sceneCurrent(scene)) this.removeScene(scene);
-          const withdrawn = this.withdrawnScenes.get(identity)?.filter(value => value !== scene);
-          if (withdrawn?.length) this.withdrawnScenes.set(identity, withdrawn); else this.withdrawnScenes.delete(identity);
-        });
+        disposers.push(() => { if (this.sceneCurrent(scene)) this.removeScene(scene); });
       }
     } catch (error) { dispose(); throw error; }
     return dispose;
@@ -390,6 +384,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       && current.function.capability_id === fn.capability_id
       && current.function.version === fn.version
       && current.function.provider_id === fn.provider_id;
+  }
+
+  /** Every registered scene with its provider, for the Host's diagnostic status; not filtered by any caller. */
+  sceneDescriptors(): HostSceneDescriptor[] {
+    return this.allScenes().map(scene => ({ scene_id: scene.definition.scene_id, version: scene.definition.version, provider: scene.provider }));
   }
 
   /** Composition-only declarations. No handler, availability evaluation or execution authority is returned. */
@@ -638,9 +637,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const ref = { scene_id: reference.scene_id, version: reference.scene_version, ...(reference.provider_id === undefined ? {} : { provider_id: reference.provider_id }) };
     const scene = this.sceneFor(context, ref);
     if (!scene || !sceneVisible(scene, context)) {
-      const withdrawn = ref.provider_id !== undefined && this.withdrawnScenes.get(sceneKey(ref))?.some(value => value.provider.provider_id === ref.provider_id
-        && (!value.provider.project_id || value.provider.project_id === context.project_id));
-      if (withdrawn) throw new ActionError("actions.scene_missing", SYSTEM_SCENE_REASON);
       // A named provider that is gone while another provider's scene of this identity is there: a different scene, never substituted, and said so.
       if (ref.provider_id !== undefined && this.scenesInScope(context, ref).some(value => sceneVisible(value, context))) {
         throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
@@ -705,13 +701,6 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const rest = (this.scenes.get(key) ?? []).filter(value => value !== scene);
     if (rest.length) this.scenes.set(key, rest); else this.scenes.delete(key);
     this.sceneGeneration += 1;
-  }
-
-  /** A plugin's scene of an identity a system provider now holds: removed, and kept to tell a caller that names it why. */
-  private withdrawScene(scene: RegisteredScene): void {
-    this.removeScene(scene);
-    const identity = sceneKey(scene.definition);
-    this.withdrawnScenes.set(identity, [...this.withdrawnScenes.get(identity) ?? [], scene]);
   }
 
   /**

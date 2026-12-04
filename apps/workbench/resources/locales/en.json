@@ -2341,6 +2341,8 @@
     "workbench.capabilities.capability-selection-unavailable": "The referenced capability or version is no longer accessible. Check the plugin status or permissions, or choose another one.",
     "workbench.capabilities.capability-service": "Capability service",
     "workbench.capabilities.capability-unavailable": "Capability unavailable",
+    "workbench.scene-choice.from-plugin": "From the {plugin} plugin",
+    "workbench.scene-choice.title-from-plugin": "{title} (from the {plugin} plugin)",
     "workbench.capabilities.compatible-contract": "Compatible contract",
     "workbench.capabilities.compatible-uses": "Compatible uses",
     "workbench.capabilities.count-count": {
@@ -10033,6 +10035,7 @@
     "common.error.sync-conflict-review": "Review the latest conflict version first, then choose which copy to keep.",
     "common.error.plugin-disabled": "This plugin is turned off in this project. Enable it in the Plugin market to use it.",
     "common.error.plugin-unavailable": "This plugin isn’t running right now. Wait a moment or re-enable it and try again.",
+    "common.error.same-name-choice": "More than one plugin offers an option with this name. Choose which one to use, then try again.",
     "common.error.connection-required": "Connect or reauthorize this service before continuing.",
     "common.error.upgrade-in-progress": "Molis Work is upgrading your data. It’ll be back in a moment.",
     "common.error.storage-busy": "Your data is currently in use by another window or process. Try again in a moment.",

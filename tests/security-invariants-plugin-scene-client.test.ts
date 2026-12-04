@@ -229,7 +229,7 @@ test("RAC-836 S-89 runScene waits for a judgment, so only a concurrent action ma
   assert.deepEqual(ids((await inAction(env, env.main, { step: "usages" }, "look")).value as never), [env.main.scene.scene_id], "a query action may read");
 });
 
-test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugin reaches only its own; a platform scene name is refused to a plugin", async t => {
+test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugin reaches only its own", async t => {
   const env = await platform(t);
   const twin = probe("scenetwin", { sceneId: env.main.scene.scene_id });
   const started = await env.running.start([{ definition: registerHostCode(twin.definition) }]);
@@ -252,7 +252,10 @@ test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugi
   assert.equal(unnamed?.code, "actions.provider_ambiguous", "a reference naming no provider picks neither");
   const candidates = (unnamed?.details as { candidates?: readonly { plugin_id?: string }[] } | undefined)?.candidates ?? [];
   assert.deepEqual(candidates.map(item => item.plugin_id).toSorted(), [env.main.id, twin.id].toSorted(), "and lists both providers to choose from");
+});
 
+test("RAC-838 S-89 a plugin cannot register a platform scene's id and version", async t => {
+  const env = await platform(t);
   const system: ActionSceneDefinition = { ...env.main.scene, scene_id: "system.taken", title: "系统场景" };
   env.registry.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [], scenes: [system],
     scene_handlers: [{ scene_id: system.scene_id, version: 1, bindings: () => [], bind: () => {}, consume: () => ({}) }] });

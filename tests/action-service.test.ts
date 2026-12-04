@@ -1135,7 +1135,7 @@ test("113 (B) an ambiguous scene names only the providers whose scene the caller
     "several scenes the caller may see none of read as no scene at all");
 });
 
-test("113 (B) a platform scene name is never a plugin's: reserved before, refused after, and a later platform registration withdraws plugins' scenes", async () => {
+test("113 (B) a platform scene name is never a plugin's: reserved before, refused after, and an unreserved platform scene never takes over a plugin's", async () => {
   const reserved = new ActionService();
   reserved.reserveScenes([scene]);
   const plugin = (service: ActionService, provider_id = "plugin-a") => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" }, definitions: [], handlers: [],
@@ -1146,14 +1146,11 @@ test("113 (B) a platform scene name is never a plugin's: reserved before, refuse
     scenes: [scene], scene_handlers: [consumer(platformStore, () => ({ by: "system" }))] });
   system(reserved);
   assert.throws(() => plugin(reserved, "plugin-b"), (error: ActionError) => error.code === "actions.scene_duplicate" && /属于平台/.test(error.message), "refused after it registers");
-  const later = new ActionService();
-  later.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
-  plugin(later);
-  plugin(later, "plugin-b");
-  system(later);
-  assert.deepEqual(later.discoverScenes(context).map(view => view.provider.provider_id), ["system-scenes"], "the platform's registration withdraws the plugins' same-named scenes");
-  await later.bind(context, binding);
-  assert.deepEqual([...platformStore.keys()], [binding.binding_id], "a reference naming no provider reaches the platform's scene");
-  await assert.rejects(later.bind(context, { ...binding, scene_provider_id: "plugin-a" }), (error: ActionError) => error.code === "actions.scene_missing" && /属于平台/.test(error.message),
-    "a reference to a withdrawn plugin scene says why");
+  // The Host reserves every platform scene before any provider registers (`reservedSystemScenes`), so a platform scene never meets a
+  // plugin's of its identity. Without the reservation the kernel does not withdraw what a plugin holds: the platform's registration is
+  // refused, as a Host fault, and the plugins' scenes stay theirs.
+  const unreserved = new ActionService();
+  plugin(unreserved);
+  assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
+  assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
 });

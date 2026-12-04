@@ -4,6 +4,7 @@ import { HomeLine } from "./home-line.js";
 import { randomUUID } from "node:crypto";
 import type {
   HostCapabilityDescriptor,
+  HostSceneDescriptor,
   LocalHostProjectClient,
   LocalHostProjectReference,
   LocalHostStatus,
@@ -358,7 +359,7 @@ export class LocalHost<Runtime> {
   }
 
   status(): LocalHostStatus {
-    return snapshotStatus(this);
+    return snapshotStatus(this, this.actionService.sceneDescriptors());
   }
 
   closeProject(referenceOrStorageKey: LocalHostProjectReference | string): Promise<boolean> {
@@ -407,11 +408,12 @@ export class LocalHost<Runtime> {
 }
 
 /** Full diagnostic snapshot; project-only readers use projects() so they do not pay for this copy. */
-function snapshotStatus<Runtime>(host: LocalHost<Runtime>): LocalHostStatus {
+function snapshotStatus<Runtime>(host: LocalHost<Runtime>, scenes: HostSceneDescriptor[]): LocalHostStatus {
   return {
     instance_id: host.instanceId,
     state: host.lifecycle(),
     projects: host.projects(),
     capabilities: structuredClone(host.capabilities.descriptors()), // the registry's are frozen and shared; a status is the caller's own
+    scenes: structuredClone(scenes),
   };
 }

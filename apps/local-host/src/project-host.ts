@@ -1,5 +1,5 @@
 import { mainlinePresentations } from "./mainline-presentations.js";
-import { projectPlatformActions, projectPlatformScenes } from "./project-platform-actions.js";
+import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
 import { assistantOverviewGrants } from "./assistant/assistant-settings-actions.js";
 import { inLanguagePreview } from "./web-locale.js";
@@ -255,7 +255,7 @@ export class MolisWorkLocalHost {
     }
     this.host = new LocalHost({
       instanceId: options.instanceId,
-      reservedSystemActions: projectPlatformActions(), reservedSystemScenes: projectPlatformScenes(),
+      reservedSystemActions: platformActions(), reservedSystemScenes: platformScenes(),
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),

@@ -91,7 +91,7 @@ function fixture(): Promise<Fixture> {
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
       plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
-      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "21", GIT_CONFIG_KEY_20: "core.hooksPath", GIT_CONFIG_VALUE_20: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
         if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
@@ -340,7 +340,10 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   // The global and system configuration files the person's login environment names are theirs and kept (decision 96: their identity,
   // credential helper and safe.directory); GIT_CONFIG_NOSYSTEM and GIT_CONFIG_PARAMETERS are not and are cleared, whatever the case of the name (Windows reads `Git_Work_Tree` as `GIT_WORK_TREE`).
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST", "Git_Work_Tree"]) assert.equal(ran.env[key], undefined, key);
-  // The inherited GIT_CONFIG_COUNT/KEY_0/VALUE_0 are cleared: the count and pairs are only the platform's presets.
+  // The inherited GIT_CONFIG_COUNT/KEY_20/VALUE_20 are cleared: the count and pairs are only the platform's presets. The inherited pair sits
+  // at an index the presets never reach, so overwriting from index 0 cannot hide a pair that was passed on.
+  assert.equal(ran.env.GIT_CONFIG_KEY_20, undefined); assert.equal(ran.env.GIT_CONFIG_VALUE_20, undefined);
+  assert.equal(Object.keys(ran.env).filter(key => /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key)).length, 2 * Number(ran.env.GIT_CONFIG_COUNT), "only the presets' pairs");
   assert.ok(!Object.values(ran.env).includes(INHERITED_HOOKS), "the inherited core.hooksPath is not passed on");
   assert.equal(ran.env.GIT_CONFIG_GLOBAL, path.join(f.root, "person.gitconfig"));
   assert.equal(ran.env.GIT_CONFIG_SYSTEM, path.join(f.root, "person-system.gitconfig"));

@@ -1,5 +1,5 @@
-use super::protocol::{ApiResult, Failure, require};
 use crate::auth::{Credentials, space_id};
+use crate::error::{ApiResult, Failure, require};
 use sha2::{Digest, Sha256};
 use worker::*;
 

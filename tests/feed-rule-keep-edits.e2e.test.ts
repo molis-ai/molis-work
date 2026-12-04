@@ -20,6 +20,7 @@ test("AIC-08: Feed keeps what you wrote when the draft changed elsewhere; the la
   feed.ingestItem({ source, externalId: "keep-sample", title: "需要关注的消息", summary: "原材料", body: "试跑读取这段原文", occurredAt: new Date().toISOString(), attention: false });
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.t403Host=host;window.t403Reads={total:0,pending:0};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed"), owner = new LocalHostHttpClient({ origin: b.origin, controlToken: b.controlToken });
+  await b.setViewport(1280, 600);
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
   const section = `[data-feed-out-rules="${source.source_id}"]`, bandSel = section + " [data-feed-rule-band]", key = `/projects/${projectId}/:feed-rule:${source.source_id}`;

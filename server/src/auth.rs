@@ -1,4 +1,5 @@
-use crate::sync::protocol::{ApiResult, Failure, require, string};
+use crate::error::{ApiResult, Failure, require};
+use crate::validation::string;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use worker::*;
@@ -81,6 +82,10 @@ impl Credentials {
         }
         require(status == 200, 401, "UNAUTHORIZED")?;
         let identity: Value = response.json().await?;
+        self.verified_user(&identity)
+    }
+
+    fn verified_user(&self, identity: &Value) -> ApiResult<User> {
         let data = &identity["data"];
         let user = string(&data["user"], "userId", 500)?;
         require(
@@ -115,4 +120,32 @@ pub(crate) fn space_id(origin: &str, application: &str, user: &str) -> ApiResult
         "space_{}",
         hex::encode(Sha256::digest(tuple.as_bytes()))
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn live_identity_requires_both_issuer_and_application() {
+        let auth = Credentials {
+            origin: "https://auth.example".into(),
+            application: "work".into(),
+            bearer: "unused".into(),
+        };
+        let mut identity = json!({"data":{"user":{"userId":"alice","issuer":auth.origin},"session":{"applicationId":auth.application}}});
+        let user = auth.verified_user(&identity).unwrap();
+        assert_eq!((user.id.as_str(), user.name.as_str()), ("alice", "alice"));
+        identity["data"]["session"]["applicationId"] = json!("other");
+        assert!(matches!(
+            auth.verified_user(&identity),
+            Err(Failure(403, "WRONG_APPLICATION"))
+        ));
+        identity["data"]["user"]["issuer"] = json!("https://other.example");
+        assert!(matches!(
+            auth.verified_user(&identity),
+            Err(Failure(403, "WRONG_ISSUER"))
+        ));
+    }
 }

@@ -9,6 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginManifest, PluginPackageBundle, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPackageSigningBytes, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginInstallService, PluginPackageStore, readCodePackage } from "@molis-ai/molis-work-app-local-host";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { newPublisher, packageFiles, packageMethod, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
 
 // S-105: a signed package's methods (SKP-08, SKC-03) are complete Skill declarations whose bodies are the package's own files. A code
@@ -112,6 +113,32 @@ test("SKP-08 SKC-03 a signed method whose body file is missing is refused naming
     message: `${JSON.stringify(METHOD_BODY)}：包里找不到`,
     problems: [{ skill_id: METHOD, path: METHOD_BODY, reason: "包里找不到" }],
   });
+});
+
+// RAC-2637 S-105: the Agent block of a code package is read by the one Manifest parser every plugin's is read by; a field the contracts do
+// not know, in the block, a role or prompt entry, the sub-Agent block or a sub-Agent role entry, is refused before anything is written, for a
+// built-in plugin's Manifest alike.
+test("RAC-2637 S-105 an Agent block field the contracts do not know is refused before any install effect, for every plugin alike", async () => {
+  const agent = (stray: boolean) => ({
+    roles: [{ role_id: "reviewer", version: 1, name: "审阅", ...(stray ? { grants: "all" } : {}) }],
+    prompts: [{ prompt_id: "reviewer", version: 1, ...(stray ? { body: "agent/reviewer.md" } : {}) }, { prompt_id: "checker", version: 1 }],
+    subagents: { parent_role_ids: ["reviewer"], roles: [{ role_id: "checker", version: 1, name: "核对", ...(stray ? { sandbox: "off" } : {}) }],
+      ...(stray ? { budget: 0 } : {}) },
+    ...(stray ? { execution: "anything" } : {}),
+  });
+  const stray = ["agent.execution", "agent.prompts[0].body", "agent.roles[0].grants", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"];
+  const strayProblems = (problems: unknown) => ((problems ?? []) as Array<{ path?: string; reason: string }>)
+    .filter(problem => problem.reason.startsWith("不认识字段")).map(problem => problem.path).sort();
+  const clean = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(false) }); });
+  assert.deepEqual(readCodePackage(clean.payload).manifest.agent!.roles.map(role => role.role_id), ["reviewer"]);
+  const { publisher, payload } = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(true) }); });
+  assert.deepEqual(strayProblems(refusalOf(() => readCodePackage(payload)).problems), stray);
+  const h = await previewHarness();
+  try {
+    await assert.rejects(h.service.preview({ bundle: rawSigned(payload, publisher) }, previewWho), /不认识字段/); h.unchanged();
+  } finally { await h.close(); }
+  // The same Manifest, as a built-in plugin's registration hands it over: the same parser, the same refusal.
+  assert.deepEqual(strayProblems(refusalOf(() => parsePluginManifest({ ...readCodePackage(clean.payload).manifest, agent: agent(true) })).problems), stray);
 });
 
 test("RAC-383 S-84 every file outside the code package format is named, quoted and cut to 200 units", async () => {

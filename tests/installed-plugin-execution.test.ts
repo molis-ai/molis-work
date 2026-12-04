@@ -330,7 +330,7 @@ function surface(roots) {
 // such as a database connection or a statement: a plugin would then run any SQL on the Host's own connection. An installed package's
 // code runs only in a space's instance (the project's executor, with both libraries it can declare: the project's and its partition's
 // own); the Home's executor never runs one, since a package asking for the Home is refused when it is installed.
-test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home\'s executor runs none', mac, async t => {
+test('X-2a S-extension-host-isolation what the Host hands an installed plugin is only functions and plain data: no database connection or statement reaches its code, and the Home executor runs none', mac, async t => {
   // The walk itself finds a connection and a statement, as they would cross.
   const probe = new DatabaseSync(':memory:');
   try {

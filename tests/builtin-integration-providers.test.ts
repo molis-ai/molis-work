@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { completeApiOAuth, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -26,7 +26,7 @@ const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
 /** The ids the Host's registry serves: a catalog connector with no feed has no integration plugin. */
 const served = (registry: { integration(id: string): unknown }) => BUILTIN_IDS.filter(id => registry.integration(id));
 
-const binding = (extra: Partial<IntegrationBinding> = {}): IntegrationBinding => ({ source_id: "source-1", connection_id: null, credential_ref: null, config: {}, ...extra });
+const binding = (extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding => ({ source_id: "source-1", connection_id: null, credential_ref: null, config: {}, ...extra });
 
 /** Runs `run` with `fetch` replaced, so a connector that reaches for the network never gets out; a stub that records says what it was asked. */
 async function withFetch<T>(fetchImpl: typeof fetch, run: () => Promise<T>): Promise<T> {

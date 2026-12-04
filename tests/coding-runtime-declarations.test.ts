@@ -39,7 +39,7 @@ async function environment(runtimes: AgentRuntimeDescriptor[], catalog?: Charact
   const member = personal.service.roles.addMember(DEMO_PROJECT_ID, draft.character_id);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const library = new ArtifactsModule(ports);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const runtime of runtimes) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: runtime.runtime_id, title: runtime.runtime_id, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let created = 0, picked: string | null = null;
   const project = pluginActions(store, DEMO_PROJECT_ID);servesRoles(project);

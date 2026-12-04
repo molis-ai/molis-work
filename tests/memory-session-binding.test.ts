@@ -4,17 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-")), file = join(home, "project.db");
-  seedDemoBoard(file);
-  let db = new LocalProjectDatabase(file), store = codingSessions(db);
-  t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
+  const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
+  let store = codingSessions(home, DEMO_PROJECT_ID);
+  t.after(async () => { await rm(home, { recursive: true, force: true }); });
   await store.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "business", title: "Single execution binding", runtime_id: "prologue", at: "2026-11-05T00:00:00Z" });
   const bound = await store.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "business", "canonical-one", "2026-11-05T00:01:00Z");
   assert.deepEqual(await store.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "business", "canonical-one", "2026-11-05T00:02:00Z"), bound);
@@ -27,7 +26,8 @@ test("A4-M binding: Coding accepts one execution identity and retains it after a
   await waiting;
   const winner = await store.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "race", "winner", "2026-11-05T00:02:00Z");
   release(); await assert.rejects(delayed, { code: "coding.session_binding_conflict" });
-  db.close(); db = new LocalProjectDatabase(file); store = codingSessions(db);
+  // Read back through a fresh client of the same library.
+  store = codingSessions(home, DEMO_PROJECT_ID);
   assert.deepEqual(store.get(DEMO_PROJECT_ID, "business"), bound);
   assert.deepEqual(store.get(DEMO_PROJECT_ID, "race"), winner);
 });

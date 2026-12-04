@@ -6,7 +6,7 @@ import test from "node:test";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentOfferActions, type AgentRunOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PROJECT_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_DATABASE, CodingSessionStore } from "@molis-ai/molis-work-plugin-coding";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
@@ -23,7 +23,7 @@ const run = (offers: AgentRunOffer[]) => ({ ref: { session_id: "sdk", run_id: "r
 
 /** Coding's routes over a session with one ended round, private storage that compares and sets, and a recorded Agent Host. */
 async function codingCards(options: { offers?: AgentRunOffer[]; views?: () => ActionView[]; run?: (input: unknown) => Promise<unknown>; beforeCompare?: (stored: Map<string, string>) => void } = {}) {
-  const db = memoryPluginDatabase(CODING_PROJECT_DATABASE.schema, ["board"]);
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const sessions = new CodingSessionStore(db), at = "2026-10-16T08:00:00Z";
   await sessions.create(noEffect, { project_id: "board", session_id: "app", title: "笔记", runtime_id: "prologue", at });
   await sessions.setRuntimeSession(noEffect, "board", "app", "sdk", at);

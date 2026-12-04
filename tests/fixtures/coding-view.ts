@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID, CODING_UI_CONTRIBUTION_ID } from "@molis-ai/molis-work-plugin-coding";
-import { ensureProjectPlugins, projectPluginProblem, runWithLocale, type ProjectPluginSurfacePorts } from "@molis-ai/molis-work-app-local-host";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, runWithLocale, type ProjectPluginSurfacePorts } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * The Coding page as the project's running instance draws it, from the library as the Host opens it: the plugin's
@@ -17,8 +17,10 @@ export async function codingView(ports: ProjectPluginSurfacePorts): Promise<stri
   const record = await ensureProjectPlugins(ports);
   const problem = projectPluginProblem(record, ports.store, CODING_PLUGIN_ID);
   const alert = (message: string) => `<section class="mw-empty" role="alert"><p>${ports.escapeHtml(message)}</p></section>`;
-  if (problem || !record.platform) return alert(problem?.reason ?? record.error ?? "Coding 插件未能启动");
-  const contribution = record.platform.supervisor.contribution(CODING_PLUGIN_ID);
+  // Coding runs as its own instance in the partition (`databases.partition`), so its page comes from that instance's platform.
+  const platform = projectPluginPlatform(record, CODING_PLUGIN_ID);
+  if (problem || !platform) return alert(problem?.reason ?? record.error ?? "Coding 插件未能启动");
+  const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);
   const view = contribution?.kind === "app" ? contribution.views?.find(entry => entry.descriptor.contribution_id === CODING_UI_CONTRIBUTION_ID) : undefined;
   if (!view) return alert("Coding 页面未注册");
   return runWithLocale("zh", () => view.render({ contribution_id: CODING_UI_CONTRIBUTION_ID, surface: "workbench", model: { route_prefix: "", primitives: { escape: ports.escapeHtml } } }));

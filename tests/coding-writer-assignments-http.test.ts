@@ -21,7 +21,7 @@ function folders(rows: ReadonlyArray<{ workspace_id: string; canonical_path: str
 test("parallel assignment routes retain drafts, freeze trusted roots and task bodies, and reject revoked or foreign directories before execution", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-assignment-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "并行分工", runtime_id: "prologue", at: new Date().toISOString() });
+  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "并行分工", runtime_id: "prologue", at: new Date().toISOString() });
   const roots = ["main", "writer-a", "writer-b", "foreign"].map(id => ({ workspace_id: id, canonical_path: join(root, id), realpath_verified: true }));
   // The project has its output; the writers' worktrees are the Host's own, listed by their `worktree_id`, never folders of the project (plan A).
   const grants = folders([roots[0]!, roots[3]!]);
@@ -98,7 +98,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
 test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session pointed at one of the Host's worktrees runs its next rounds there and brings them back from it; without it they run in the output; a worktree that is gone is refused, never swapped for the output", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-worktree-use-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "独立工作树", runtime_id: "prologue", at: new Date().toISOString() });
+  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "独立工作树", runtime_id: "prologue", at: new Date().toISOString() });
   const output = { workspace_id: "main", canonical_path: join(root, "main") }, notes = { workspace_id: "notes", canonical_path: join(root, "notes") };
   // The Host's worktree of the output, named by its own id; it is not a folder of the project (plan A).
   const tree = { worktree_id: "writer-0123456789abcdef01234567", canonical_path: join(root, ".molis-work-writers", "x", "writer-0123456789abcdef01234567"), branch: "molis-writer/a", base_commit: "abc123" };

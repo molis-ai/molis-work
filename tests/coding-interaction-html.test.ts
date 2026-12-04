@@ -47,7 +47,7 @@ const strip = <T extends object>(value: T) => { const { html: _html, ...rest } =
 test("PG062-11, PG062-12: Coding's routes answer its page with its questions, cards and next-step row drawn by the platform, in the page's language; a call of the action gets none", async () => {
   const home = mkdtempSync(join(tmpdir(), "coding-interaction-html-")), dbPath = join(home, "board.db");
   await seedConfiguredModels(home); seedDemoBoard(dbPath);
-  const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(store), actions = pluginActions(store, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(home, DEMO_PROJECT_ID), actions = pluginActions(store, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "cards", runtime_id: "prologue", at: "2026-10-23T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
   const runs = [

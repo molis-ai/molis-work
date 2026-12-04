@@ -15,7 +15,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 test("however many pages poll the Coding directory at once, one read runs and at most one waits; a request mid-read gets the next read", { timeout: 30_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(root, DEMO_PROJECT_ID);
   for (const id of ["a", "b", "c"]) {
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
     await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString());
@@ -94,7 +94,7 @@ const PLUGIN = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 async function harness(initial: Entry[]) {
   const root = mkdtempSync(join(tmpdir(), "coding-runtime-choice-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(root, DEMO_PROJECT_ID);
   const calls: Array<[string, unknown]> = [];
   const world = { runtimes: initial, noLetters: false, created: 0 };
   // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.

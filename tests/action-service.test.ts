@@ -251,8 +251,8 @@ test("input contract and semantic type mismatches are excluded from usable judgm
     scenes: [scene], scene_handlers: [consumer(new Map(), () => null)] });
   const view = service.discoverScenes(context, bad)[0]!;
   assert.equal(view.compatible, false);
-  assert.equal(view.reason, "输入对象类型不匹配");
-  await assert.rejects(service.bind(context, binding), (e: ActionError) => e.code === "actions.scene_incompatible");
+  assert.deepEqual(view.mismatch, { code: "input_type" });
+  await assert.rejects(service.bind(context, binding), (e: ActionError) => e.code === "actions.scene_incompatible" && e.text_key === "common.scene-mismatch.input_type");
 });
 
 test("invalid provider output does not reach the scene consumer", async () => {
@@ -1065,4 +1065,92 @@ test("W1-f an allow-list entry without a provider admits only a system provider;
   await assert.rejects(service.invoke(pinned, { ...owner, provider_id: "squatter" }, {}), { code: "actions.forbidden" }, "the allow-list names the owner, not the squatter");
   await assert.rejects(service.invoke(context, owner, {}), { code: "actions.provider_ambiguous" }, "an unnamed call is refused, never routed");
   assert.deepEqual(ran, ["system.service", "owner-plugin", "owner-plugin", "owner-plugin"], "the squatter never ran");
+});
+
+// Batch 113 (B), user decision 94: scenes of the same id and version from different plugins coexist like actions do. A reference names
+// its provider or is resolved among the scenes the caller may see; a platform scene name is never a plugin's.
+test("113 (B) same-named scenes of different plugins coexist: each named provider binds, lists and runs only its own; none named is ambiguous", async () => {
+  const service = new ActionService(), ran: string[] = [];
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
+  const stores = new Map<string, Map<string, ActionSceneBinding>>();
+  for (const provider_id of ["plugin-a", "plugin-b"]) {
+    const store = new Map<string, ActionSceneBinding>();
+    stores.set(provider_id, store);
+    service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" }, definitions: [], handlers: [], scenes: [scene],
+      scene_handlers: [consumer(store, () => { ran.push(provider_id); return { by: provider_id }; })] });
+  }
+  assert.deepEqual(service.discoverScenes(context).map(view => view.provider.provider_id).toSorted(), ["plugin-a", "plugin-b"], "both are in the directory");
+  await service.bind(context, { ...binding, binding_id: "a-binding", scene_provider_id: "plugin-a" });
+  await service.bind(context, { ...binding, scene_provider_id: "plugin-b" });
+  assert.deepEqual([...stores.get("plugin-a")!.keys()], ["a-binding"]);
+  assert.deepEqual([...stores.get("plugin-b")!.keys()], [binding.binding_id]);
+  assert.equal(stores.get("plugin-a")!.get("a-binding")!.scene_provider_id, undefined, "the provider the kernel resolved is not saved into the owner's row");
+  const usages = await service.usages(context, judgment);
+  assert.deepEqual(usages.map(usage => [usage.binding_id, usage.scene_provider_id]).toSorted(), [["a-binding", "plugin-a"], [binding.binding_id, "plugin-b"]]);
+  assert.deepEqual(await service.runScene(context, { ...scene, provider_id: "plugin-a" }, "a-binding", { text: "x" }), { by: "plugin-a" });
+  await assert.rejects(service.runScene(context, { ...scene, provider_id: "plugin-a" }, binding.binding_id, { text: "x" }), (error: ActionError) => error.code !== "actions.provider_ambiguous",
+    "a named provider never reaches the other provider's binding");
+  assert.deepEqual(ran, ["plugin-a"]);
+  const unnamed = { scene_id: scene.scene_id, version: scene.version };
+  const ambiguous = (error: ActionError) => error.code === "actions.provider_ambiguous"
+    && JSON.stringify((error.details as { candidates: { provider_id: string }[] }).candidates.map(candidate => candidate.provider_id)) === JSON.stringify(["plugin-a", "plugin-b"]);
+  await assert.rejects(service.bind(context, { ...binding, binding_id: "unnamed" }), ambiguous);
+  await assert.rejects(service.runScene(context, unnamed, "a-binding", { text: "x" }), ambiguous);
+  assert.throws(() => service.sceneViewOne(context, unnamed), ambiguous);
+  assert.equal(service.requiredScene(context, "plugin-b", unnamed).provider_id, "plugin-b", "a provider requiring its own scene names itself");
+  assert.equal(service.requiredScene(context, "elsewhere", unnamed).provider_id, undefined, "another provider's requirement names none");
+  assert.deepEqual(ran, ["plugin-a"], "no ambiguous call ran anything");
+  await assert.rejects(service.bind(context, { ...binding, binding_id: "gone", scene_provider_id: "plugin-c" }), (error: ActionError) => error.code === "actions.provider_changed",
+    "a named provider that is gone while others hold the id is said so, never substituted");
+  assert.throws(() => service.registerProvider({ provider: { provider_id: "plugin-a", title: "again", kind: "plugin" }, definitions: [], handlers: [], scenes: [scene],
+    scene_handlers: [consumer(new Map(), () => ({}))] }), (error: ActionError) => error.code === "actions.scene_duplicate", "one provider still registers a scene id once");
+});
+
+test("113 (B) an ambiguous scene names only the providers whose scene the caller may see; none seen is a missing scene", async () => {
+  const service = new ActionService();
+  const register = (provider_id: string, permissions: string[]) => service.registerProvider({ provider: { provider_id, title: `Title ${provider_id}`, kind: "plugin" },
+    definitions: [], handlers: [], scenes: [{ ...scene, permissions }], scene_handlers: [consumer(new Map(), () => ({}))] });
+  register("open-a", []);
+  register("open-b", []);
+  register("hidden", ["secret:read"]);
+  const unnamed = { scene_id: scene.scene_id, version: scene.version };
+  const candidates = (caller: ActionCallContext) => {
+    let seen: string[] = [], details = "";
+    assert.throws(() => service.sceneViewOne(caller, unnamed), (error: ActionError) => {
+      assert.equal(error.code, "actions.provider_ambiguous");
+      seen = (error.details as { candidates: { provider_id: string; title: string }[] }).candidates.map(candidate => candidate.provider_id);
+      details = JSON.stringify(error.details);
+      return true;
+    });
+    return { seen, details };
+  };
+  const plain = candidates(context);
+  assert.deepEqual(plain.seen, ["open-a", "open-b"]);
+  assert.doesNotMatch(plain.details, /hidden/, "a provider the caller may not see is neither named nor titled");
+  assert.deepEqual(candidates({ ...context, permissions: [...context.permissions, "secret:read"] }).seen, ["hidden", "open-a", "open-b"]);
+  const lone = new ActionService();
+  for (const provider_id of ["hidden-a", "hidden-b"]) lone.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" }, definitions: [], handlers: [],
+    scenes: [{ ...scene, permissions: ["secret:read"] }], scene_handlers: [consumer(new Map(), () => ({}))] });
+  await assert.rejects(lone.runScene(context, unnamed, "any", { text: "x" }), (error: ActionError) => error.code === "actions.scene_missing" && !/hidden/.test(JSON.stringify(error)),
+    "several scenes the caller may see none of read as no scene at all");
+});
+
+test("113 (B) a platform scene is only one the Host reserved: a plugin cannot take a reserved one, and an unreserved platform scene arriving after a plugin's is refused while the plugin's is kept", async () => {
+  const reserved = new ActionService();
+  reserved.reserveScenes([scene]);
+  const plugin = (service: ActionService, provider_id = "plugin-a") => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" }, definitions: [], handlers: [],
+    scenes: [scene], scene_handlers: [consumer(new Map(), () => ({}))] });
+  assert.throws(() => plugin(reserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /属于平台/.test(error.message), "reserved before the platform registers it");
+  const platformStore = new Map<string, ActionSceneBinding>();
+  const system = (service: ActionService) => service.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [],
+    scenes: [scene], scene_handlers: [consumer(platformStore, () => ({ by: "system" }))] });
+  system(reserved);
+  assert.throws(() => plugin(reserved, "plugin-b"), (error: ActionError) => error.code === "actions.scene_duplicate" && /属于平台/.test(error.message), "refused after it registers");
+  // The Host reserves every platform scene before any provider registers (`reservedSystemScenes`), so a platform scene never meets a
+  // plugin's of its identity. Without the reservation the kernel does not withdraw what a plugin holds: the platform's registration is
+  // refused, as a Host fault, and the plugins' scenes stay theirs.
+  const unreserved = new ActionService();
+  plugin(unreserved);
+  assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
+  assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
 });

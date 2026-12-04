@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
-import { ChildProcess } from "node:child_process";
-import test from "node:test";
+import { realpathSync } from "node:fs";
+import { DatabaseSync, StatementSync } from "node:sqlite";
+import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, pluginInstallActions, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract, SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRulePage, type ProjectTrustedDecision, type TrustedReviewLookup, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { defineAction, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-sandbox.js";
-import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
+import { servicesCode } from "./fixtures/code-package-services.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: string) {
@@ -265,61 +266,67 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     reason: "Stale page" }), { code: "actions.conflict" });
 });
 
-const text = { type: "string" } as const;
-const flag = { type: "boolean" } as const;
-const integer = { type: "integer" } as const;
-const strings = { type: "array", items: text } as const;
-const object = (properties: Record<string, SandboxSchema>): SandboxSchema => ({
-  type: "object", properties, required: Object.keys(properties),
-});
 const option = { id: "accept", label: { literal: "Accept" }, availability: { available: true }, accepts: [], returns: [] };
 const offer = { target: { subject: { kind: "note", id: "a" }, version: "1" },
   request: { summary: "Original text", requirements: [], approver: { kind: "person" }, choices: [option], expires_at: null },
   commands: { accept: { id: "a", revision: 1, accepted: "Original text" } } };
 
+/** The installed code package: a review reader and the command its trusted decision commits, over its own tables in the project's library. */
 function signedNotesReview() {
+  const review = { capability_id: "fixture.notes.review", version: 1 } as const;
+  const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: ["note"] } as const;
   return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const command = object({ id: text, revision: integer, accepted: text });
-    contract.operations.find(row => row.id === "notes.add")!.effects = { storage: ["read", "write"] };
-    contract.operations.push({
-      id: "notes.review", kind: "query", input: { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, required: ["request_id"] },
-      output: object({ target: object({ subject: object({ kind: text, id: text }), version: text }),
-        request: object({ summary: text, requirements: { type: "array", items: text }, approver: object({ kind: text }),
-          choices: { type: "array", items: object({ id: text, label: object({ literal: text }), availability: object({ available: flag }), accepts: strings, returns: strings }) },
-          expires_at: { type: "null" } }), commands: object({ accept: command }) }),
-      errors: [], effects: { projectDatabase: ["read"] }, examples: [{ input: { request_id: "a" }, output: offer }],
-    }, {
-      id: "notes.accept", kind: "command", effect: "local_write", trusted_review: { reader: "notes.review", subject_kinds: ["note"],
-        row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" } },
-      input: command, output: flag, errors: [], effects: { projectDatabase: ["write"] }, examples: [{ input: offer.commands.accept, output: true }],
-    });
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, publisher: manifest.publisher,
-      name: manifest.name, version: manifest.version, presentation: false, contract,
-      projectDatabase: { version: 1, schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } }));
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    files[SANDBOX_PACKAGE_FILES.entrypoint] += `
-operations["notes.review"] = async ({ request_id }, sdk) => {
-  const row = await sdk.projectDatabase.get("SELECT id, body, revision FROM fixture_review_notes WHERE id=?", [request_id]);
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
+      [review.capability_id]: `const row = services.project_database.get("SELECT id, body, revision FROM fixture_review_notes WHERE id=?", [input.request_id]);
   const view = ${JSON.stringify(offer)};
   view.target.subject.id = row.id;
   view.target.version = String(row.revision);
   view.request.summary = row.body;
   view.commands.accept = { id: row.id, revision: row.revision, accepted: row.body };
-  return view;
-};
-operations["notes.accept"] = async ({ id, revision, accepted }, sdk) => {
-  await sdk.projectDatabase.transaction([
-    { sql: "INSERT INTO fixture_review_audit VALUES (?)", parameters: [id] },
-    { sql: "UPDATE fixture_review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL", parameters: [accepted,id,revision], expected_changes: 1 }
-  ]);
-  if (id === "d") throw new Error("Presentation failed after the write");
-  return true;
-};`;
+  return view;`,
+      "fixture.notes.accept": `await services.project_database.transaction(() => caller.beforeEffect(), tx => {
+    tx.run("INSERT INTO fixture_review_audit VALUES (?)", [input.id]);
+    const { changes } = tx.run("UPDATE fixture_review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL", [input.accepted, input.id, input.revision]);
+    if (Number(changes) !== 1) throw new Error("The note changed");
+  });
+  if (input.id === "d") throw new Error("Presentation failed after the write");
+  return true;`,
+    });
+    return { ...manifest,
+      databases: { project: { store_name: "fixture-review", version: 1, read_permission: "storage:private", write_permission: "storage:private",
+        schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } },
+      actions: [
+        { ...review, operation: "query", action: { ...common, title: "Read review", description: "Read the original pending note.", kind: "query", effect: "read",
+          input_schema: { ...TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, required: ["request_id"] } } },
+        { capability_id: "fixture.notes.accept", version: 1, operation: "command", action: { ...common, title: "Accept note", description: "Accept the reviewed note.",
+          kind: "operation", effect: "local_write", requires_trusted_decision: true, trusted_decision_request: review,
+          trusted_decision_row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" },
+          input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, accepted: { type: "string" } }, required: ["id", "revision", "accepted"] } } },
+      ] } as PluginManifest;
   });
 }
 
-test("APR-17/18 S-17 a signed sandbox package commits its review and project write together through real Web and management MCP", {
+/**
+ * Watch the plugin's write land on the Host's connection to the project's library: `onUpdate` once its last statement has run (it is about
+ * to ask the final permit), `onCommit` as that library's COMMIT begins (the permit was given). The plugin's code runs in its worker; its
+ * statements run here.
+ */
+function watchWrite(t: TestContext, library: string, hooks: { onUpdate?: () => void; onCommit?: () => void }) {
+  const baseRun = StatementSync.prototype.run, baseExec = DatabaseSync.prototype.exec;
+  let written = false;
+  const run = t.mock.method(StatementSync.prototype, "run", function (this: StatementSync, ...args: Parameters<StatementSync["run"]>) {
+    const result = Reflect.apply(baseRun, this, args) as ReturnType<StatementSync["run"]>;
+    if (this.sourceSQL.startsWith("UPDATE fixture_review_notes")) { written = true; hooks.onUpdate?.(); }
+    return result;
+  });
+  const exec = t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    if (written && sql === "COMMIT" && realpathSync(this.location() ?? "") === library) { written = false; hooks.onCommit?.(); }
+    return Reflect.apply(baseExec, this, [sql]);
+  });
+  return () => { run.mock.restore(); exec.mock.restore(); };
+}
+
+test("APR-17/18 S-17 an installed code package commits its review and project write together through real Web and management MCP", {
   skip: process.platform !== "darwin", timeout: 90_000,
 }, async t => {
   let authorized = true;
@@ -332,7 +339,7 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   await client.invoke(caller, pluginInstallActions.confirm, { preview_id, consent: true });
   const active = await env.host.localPersonContext(reference);
   const entries = await env.host.inspectPreparedActionMetadata(active, reference);
-  const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.action.local_id === "notes.accept");
+  const row = entries.find(entry => entry.provider.plugin_id === PACKAGE_PLUGIN_ID && entry.capability_id.endsWith(".notes.accept"));
   assert.ok(row);
   assert.equal(entries.some(entry => entry.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && entry.provider.project_id === pid), false);
   const prefix = `/projects/${pid}/api`;
@@ -355,19 +362,13 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   const rejected = await webRead("b");
   await assert.rejects(decide(rejected, "invalid-business-rows"));
   const lastCheck = await webRead("c");
-  const baseEmit = ChildProcess.prototype.emit;
+  const library = realpathSync(project.database_path);
   let readyForPermit = false;
   const request = { reference: lastCheck.reference, choice_id: "accept", request_key: "entry-closed-before-permit" };
-  const interception = t.mock.method(ChildProcess.prototype, "emit", function (this: ChildProcess, event: string, ...args: unknown[]) {
-    if (event === "message" && (args[0] as { ready_to_commit?: boolean } | undefined)?.ready_to_commit) {
-      readyForPermit = true;
-      authorized = false;
-    }
-    return Reflect.apply(baseEmit, this, [event, ...args]);
-  });
+  const stopWatching = watchWrite(t, library, { onUpdate() { readyForPermit = true; authorized = false; } });
   try {
     await assert.rejects(env.web.post(prefix + "/project-approvals/decide", request), { code: "actions.forbidden" });
-  } finally { authorized = true; interception.mock.restore(); }
+  } finally { authorized = true; stopWatching(); }
   assert.equal(readyForPermit, true, "the real writer prepared its changes and requested its final permit");
   const approved = await webRead("a");
   const { record } = JSON.parse(await decide(approved, "exact-choice")) as { record: ProjectTrustedDecision };
@@ -382,21 +383,11 @@ test("APR-17/18 S-17 a signed sandbox package commits its review and project wri
   assert.equal(recovered.record.request_key, "lost-plugin-reply");
   const receiptLater = await webRead("e");
   const check = { reference: receiptLater.reference, choice_id: "accept", request_key: "lost-authority-after-permit" };
-  let prepared: { child: ChildProcess; id: number } | undefined, lostReceipt = false;
-  const afterPermit = t.mock.method(ChildProcess.prototype, "emit", function (this: ChildProcess, event: string, ...args: unknown[]) {
-    const message = args[0] as { id?: number; ready_to_commit?: boolean; ok?: boolean } | undefined;
-    if (event === "message" && typeof message?.id === "number") {
-      if (message.ready_to_commit) prepared = { child: this, id: message.id };
-      else if (prepared?.child === this && prepared.id === message.id && message.ok === true) {
-        lostReceipt = true;
-        authorized = false;
-      }
-    }
-    return Reflect.apply(baseEmit, this, [event, ...args]);
-  });
+  let lostReceipt = false;
+  const stopWatchingCommit = watchWrite(t, library, { onCommit() { lostReceipt = true; authorized = false; } });
   try {
     await assert.rejects(env.web.post(prefix + "/project-approvals/decide", check), { code: "actions.outcome_unknown" });
-  } finally { authorized = true; afterPermit.mock.restore(); }
+  } finally { authorized = true; stopWatchingCommit(); }
   assert.equal(lostReceipt, true, "the original writer committed before the caller lost the ability to read its receipt");
   const checked = await env.web.post<{ record: ProjectTrustedDecision; replayed: boolean }>(prefix + "/project-approvals/decide", check);
   assert.equal(checked.replayed, true);

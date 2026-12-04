@@ -15,6 +15,11 @@ export interface ReminderInput { at: string; text: string; repeat?: ReminderRepe
 export interface ScheduleReminder {
   id: string; projectId: string; pluginId: string; installationId: string | null; installationGeneration?: string | null; pluginTitle: string;
   text: string; link: string; jobId: string; jobOwner: string; repeat: ReminderRepeat; at: string;
+  /**
+   * When a one-time reminder that was missed was skipped (by the person, or on its own seven days after its time): it stays on the
+   * list, marked skipped, until it is set for a new time (`reschedule`) or cancelled.
+   */
+  skippedAt?: string;
 }
 export interface ReminderScheduler {
   register(input: ScheduleRegisterInput): ScheduleJobRecord;
@@ -25,15 +30,46 @@ export function getScheduleReminder(db: ScheduleTaskDatabase, id: string): Sched
   const row = db.prepare("SELECT record_json FROM schedule_plugin_reminders WHERE id = ?").get(id) as { record_json: string } | undefined;
   return row ? JSON.parse(row.record_json) as ScheduleReminder : null;
 }
+/** A one-time reminder whose missed time is over is kept, marked skipped; it is not removed (decision of 2026-12-04, option 甲). */
+export function markScheduleReminderSkipped(db: ScheduleTaskDatabase, record: ScheduleReminder, at: string): void {
+  db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...record, skippedAt: at }), record.id);
+}
+
+/** A reminder's time as given: an instant with its time zone, not past, within a year. */
+export function reminderDueAt(value: string, now: number): string {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) throw scheduleErrors.job_invalid("提醒时间要写成带时区的时间，例如 2026-09-27T08:00:00+08:00");
+  if (at < now - 60_000) throw scheduleErrors.job_invalid("提醒时间已经过去了");
+  if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("提醒时间最多设在一年以内");
+  return new Date(at).toISOString();
+}
+
 function saveNewScheduleReminder(db: ScheduleTaskDatabase, reminder: ScheduleReminder): void {
   db.prepare("INSERT INTO schedule_plugin_reminders (id, plugin_id, installation_id, record_json) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
     .run(reminder.id, reminder.pluginId, reminder.installationId, JSON.stringify(reminder));
 }
 
-function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: ReminderScheduler, record: ScheduleReminder): void {
+/** Ends a reminder: its alarm is cancelled and its record removed. The one way a reminder is deleted. */
+export function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, record: ScheduleReminder): void {
     try { schedule.cancel(record.jobId, record.jobOwner); }
     catch (error) { if (!(error instanceof ActionError) || error.code !== "scheduler.job_not_found") throw error; }
     db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
+}
+
+/**
+ * Makes room for one more reminder of this installation. Skipped reminders count toward the limit; when it is reached the oldest
+ * skipped one (by when it was skipped) is deleted first. Reminders still set to ring are never removed to make room.
+ */
+export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, pluginId: string, installationId: string, generation: string, exceptId?: string): void {
+  const mine = "FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ? AND json_extract(record_json, '$.installationGeneration') = ?";
+  // The reminder room is made for (one being handed over) is not counted against itself, nor deleted to make room for itself.
+  const count = db.prepare(`SELECT COUNT(*) AS n ${mine} AND id IS NOT ?`).get(pluginId, installationId, generation, exceptId ?? null) as { n: number };
+  if (count.n < REMINDERS_PER_INSTALLATION) return;
+  // Ties on when they were skipped (one reconcile pass skips a batch at the same moment) go by the time each was due, then by id.
+  const oldest = db.prepare(`SELECT record_json ${mine} AND json_extract(record_json, '$.skippedAt') IS NOT NULL AND id IS NOT ?
+    ORDER BY json_extract(record_json, '$.skippedAt'), json_extract(record_json, '$.at'), id LIMIT 1`).get(pluginId, installationId, generation, exceptId ?? null) as { record_json: string } | undefined;
+  if (!oldest) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些");
+  cancelReminderRecord(db, schedule, JSON.parse(oldest.record_json) as ScheduleReminder);
 }
 
 export function cancelInstallationReminders(db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string, installationId: string): number {
@@ -60,18 +96,13 @@ export function createScheduleReminders(options: {
   };
   return {
     add(identity: ReminderIdentity, input: ReminderInput): { reminderId: string } {
-      const at = Date.parse(input.at), now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none";
-      if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw scheduleErrors.job_invalid("提醒时间要写成带时区的时间，例如 2026-09-27T08:00:00+08:00");
-      if (at < now - 60_000) throw scheduleErrors.job_invalid("提醒时间已经过去了");
-      if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("提醒时间最多设在一年以内");
+      const now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none", due = reminderDueAt(input.at, now);
       if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的提醒重复方式");
       if (typeof input.text !== "string" || !input.text.trim() || [...input.text].length > 200) throw scheduleErrors.job_invalid("提醒文字需要 1 到 200 字");
       return db.transaction(() => {
         const descriptor = authorize(identity);
-        const count = db.prepare("SELECT COUNT(*) AS n FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ? AND json_extract(record_json, '$.installationGeneration') = ?")
-          .get(identity.pluginId, identity.installationId, descriptor.generation) as { n: number };
-        if (count.n >= REMINDERS_PER_INSTALLATION) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些");
-        const id = randomUUID(), due = new Date(at).toISOString();
+        makeRoomForReminder(db, schedule, identity.pluginId, identity.installationId, descriptor.generation);
+        const id = randomUUID();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_REMINDER_WAKEUP, object_ref: id,
           title: jobTitle(input.text), due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
         saveNewScheduleReminder(db, { id, projectId: options.projectId, pluginId: identity.pluginId, installationId: identity.installationId,

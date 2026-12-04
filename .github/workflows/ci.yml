@@ -785,7 +785,7 @@ jobs:
             pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1
           fi
 
-  # macOS-only tests (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
+  # macOS-only tests (installed code packages in the Home's ExtensionHost and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
   # security-invariant files (`test:security:macos`) and, through `--with-macos-cases`, every top-level `tests/*.test.{ts,mjs}` file
   # with a test only macOS runs: a first line `// @requires-platform darwin`, a case skipped on `process.platform !== "darwin"` (or `platform()`), or
   # `mac`/`macOnly`/`darwinOnly` options imported from `tests/fixtures/` (`hasMacOnlyCases`, scripts/ci-linux-probe/select.mjs).

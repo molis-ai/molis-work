@@ -106,18 +106,6 @@ export interface PluginHostServices {
    * idempotency records, for a plugin granted `PROJECT_JOURNAL_PERMISSION` (PG-094 S9-0).
    */
   readonly project_database?: import("./plugin-database.js").PluginProjectDatabase;
-  /**
-   * The same tables for a plugin the Host runs outside its own process (`execution: "sandbox"`): the host entry that carries the
-   * plugin's code gets this in place of `project_database`, so its statements run in a process the controller can kill.
-   */
-  readonly project_statements?: import("./plugin-database.js").PluginProjectStatements;
-  /**
-   * The plugin's own library in its partition for a plugin the Host runs outside its own process (`execution: "sandbox"`), present when its
-   * Manifest declares `databases.partition` and the per-partition assembly runs it: `<partition root>/libraries/<store_name>.db` of the
-   * partition the instance runs in, the same file a built-in gets as `database`, with the same statements and killable process as
-   * `project_statements` (S-partition-isolation, batch 109-3). The host entry that carries the plugin's code gets this in place of `database`.
-   */
-  readonly database_statements?: import("./plugin-database.js").PluginProjectStatements;
   /** The keys the Manifest declares in `person_settings`, for the person and this plugin's own background (S-person-settings-private). */
   readonly personSettings?: import("./plugin-due.js").PluginPersonSettingsClient;
   /** A per-partition instance's own due entries (`databases.partition`): handed back to `onDue` at their time, waking only this instance. */

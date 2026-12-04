@@ -491,9 +491,9 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
   }
 });
 
-test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
+test("RAC-2557 S-103 an installed code package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  // A sandboxed package goes into the Runtime its Manifest names (S-80): the Home half declares the Home, so the only refusal left is S-103's.
+  // Code that runs in the ExtensionHost is refused terminal:run when its package is read (BL910-01), and again when it starts, whatever Runtime holds it.
   const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
     ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -522,11 +522,11 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
     for (const [id, grants] of asks) {
       const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
-      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
+      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "plugin.declaration_invalid" },
         `${where}: declared terminal:run`);
     }
   }
-  assert.deepEqual(started, [], "no sandboxed package's code ran");
+  assert.deepEqual(started, [], "no code package's code ran");
 });
 
 test("RAC-2564 S-103 a command is an absolute path or a bare name on the platform's PATH, anything else is refused and a missing name is unavailable; the terminal gets the platform's variables and, without a named workspace, the output directory; a runtime resumes the session it names as one argument, and a session with a space or `;`, or with a command, is refused", { timeout: 60_000 }, async t => {

@@ -8,7 +8,7 @@ import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
-import { BUNDLE_FILE } from "../sandbox-package-store.js";
+import { BUNDLE_FILE } from "../plugin-package-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
@@ -83,7 +83,7 @@ export function skillConsumerOf(pluginId: string, projectId?: string | null): st
   return isPluginSceneName(scene) ? scene : "agent";
 }
 
-/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `SandboxPackageStore.scopeOf` reads. */
+/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `PluginPackageStore.scopeOf` reads. */
 function keptPackageScenes(home: string): Array<{ scene: string; name: string }> {
   const root = join(home, "plugin-packages");
   if (!existsSync(root)) return [];

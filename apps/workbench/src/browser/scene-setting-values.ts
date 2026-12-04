@@ -1,11 +1,11 @@
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** Only the scene document needs these presentations. */
 export function sceneSettingValues(words: (key: string) => string) {
   const locale = () => document.documentElement.lang;
-  const calendarDay = (day: SandboxJson | undefined, maximum: number): day is number =>
+  const calendarDay = (day: JsonValue | undefined, maximum: number): day is number =>
     typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= maximum;
-  function describe(key: string, value: SandboxJson) {
+  function describe(key: string, value: JsonValue) {
     if (typeof value === "boolean") return words(value ? "workbench.scene.on" : "workbench.scene.off");
     if (typeof value === "string") return value;
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {

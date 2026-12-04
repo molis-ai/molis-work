@@ -3,6 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
+import { sharedRefusalWords } from "./ui-error-words.js";
 
 export interface NativePluginJsonResult {
   readonly status: number;
@@ -95,7 +96,9 @@ export async function dispatchNativePluginJsonHttp(
     return true;
   } catch (error) {
     const refusal = actionErrorResponse(error);
-    write(response, { ...refusal, body: withPluginInteraction(refusal.body) });
+    // A refusal that names shared words (a scene mismatch does) answers with them, as the plugin-route exit does (`localizeWebErrorBody`).
+    const words = sharedRefusalWords(refusal.body);
+    write(response, { ...refusal, body: withPluginInteraction(words === null ? refusal.body : { ...refusal.body, error: words }) });
     return true;
   }
 }

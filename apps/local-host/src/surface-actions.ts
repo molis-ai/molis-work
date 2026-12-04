@@ -59,7 +59,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
   return [...projectEntries, ...homeEntries];
 }
 
-/** What the project's surface provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
 export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.values(surfaceCompositionActions);
 
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
@@ -142,7 +142,6 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
     overview: (view, signal, assertCurrent) => read(view, {}, signal, assertCurrent),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
-    ...(sample ? { formOnly: sample.formOnly } : {}),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),
     retainCatalog: plugins => retainCatalog(catalog, plugins, sample),
   };

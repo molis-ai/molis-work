@@ -95,7 +95,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
   const mailboxes = (() => {
     const byService: Record<string, MailboxDriver> = {};
     const ordered: MailboxDriver[] = [];
-    for (const drivers of [...declared].sort((a, b) => a.order - b.order)) {
+    for (const drivers of declared) {
       if (!drivers.mailbox) continue;
       if (Object.hasOwn(byService, drivers.mailbox.service)) {
         throw new Error(`two integrations declare the mailbox driver of ${drivers.mailbox.service}`);
@@ -109,9 +109,9 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     };
   })();
   return {
-    /** The integrations, in the order services are listed in. */
+    /** The integrations, in the order their packages declare them: the order services are listed in. */
     integrations: (ports: IntegrationHostPorts): IntegrationDriverDefinition[] =>
-      [...declared].sort((a, b) => a.order - b.order).flatMap(drivers => drivers.integrations?.(ports) ?? []),
+      declared.flatMap(drivers => drivers.integrations?.(ports) ?? []),
     /** How an account is read, by service. */
     accounts,
     documents: documents.single,

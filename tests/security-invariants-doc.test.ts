@@ -84,15 +84,15 @@ test("NSEC-03 each title fragment in one reference must be present", () => {
 });
 
 test("B27G-01 the code column names tracked files written from the root, whatever has the same name elsewhere", () => {
-  const record = `${SECURITY_RECORDS}S-65.md`, text = read(record)!;
-  const named = "packages/plugin-sandbox/src/materials.ts";
+  const record = `${SECURITY_RECORDS}S-onboarding-secret-hold.md`, text = read(record)!;
+  const named = "packages/contracts/src/services/materials.ts";
   assert.ok(text.includes("`" + named + "`") && FILES.includes("plugins/native/coding/src/materials.ts"), "the fixture names a file whose name another package shares");
   const reported = (snapshot: ReturnType<typeof altered>, code: string) =>
     assert.ok(securityInvariantProblems(snapshot).some(problem => problem.startsWith(`${record}:`) && problem.includes(`names \`${code}\` in its code column`)), code);
   reported({ files: FILES.filter(file => file !== named), read }, named);
   reported(altered({ [record]: text.replace("`" + named + "`", "`materials.ts`") }), "materials.ts");
-  reported(altered({ [record]: text.replace("`" + named + "`", "`../packages/plugin-sandbox/src/materials.ts:12`") }), "../packages/plugin-sandbox/src/materials.ts");
-  reported(altered({ [record]: text.replace("`" + named + "`", "`plugin-sandbox/src/materials.ts`") }), "plugin-sandbox/src/materials.ts");
+  reported(altered({ [record]: text.replace("`" + named + "`", "`../packages/contracts/src/services/materials.ts:12`") }), "../packages/contracts/src/services/materials.ts");
+  reported(altered({ [record]: text.replace("`" + named + "`", "`services/materials.ts`") }), "services/materials.ts");
   assert.deepEqual(securityInvariantProblems(altered({ [record]: text.replace("`" + named + "`", "`" + named + ":40-52`") })), [], "a line range is not checked");
   const upstream = read(`${SECURITY_RECORDS}S-38.md`)!;
   assert.match(upstream, /\[packages\/sdk\/src\/host\/plugin\/node-command-env\.ts\]\(https:\/\/github\.com\//, "an upstream source is a link, not a code path");

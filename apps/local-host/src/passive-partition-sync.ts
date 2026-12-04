@@ -5,7 +5,7 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginDueFor } from "./plugin-partition-services.js";
-import { partitionOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
+import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 
 /** The same collection handler as a live partition, opened only around one authorized operation. Discovery opens no business library. */
 export function passivePartitionSync(
@@ -55,7 +55,7 @@ export function passivePartitionSync(
     const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance);
     let pending = false;
     try {
-      const ownerFiles = partitionOwnerFilesFor(
+      const ownerFiles = pluginOwnerFilesFor(
         { partitionScope: scope, home: { directory: home }, project_id: projectId },
         definition,
         instance,

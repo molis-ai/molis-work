@@ -127,13 +127,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk"
     ]
   }),
-  entry("packages/plugin-sandbox", "@molis-ai/molis-work-contracts/platform/plugin-sandbox", {
-    maturity: "production",
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-kernel",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
   entry("apps/desktop", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "production",
     capabilities: [
@@ -183,7 +176,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-module-local-collab",
       "@molis-ai/molis-work-im-ui",
-      "@molis-ai/molis-work-plugin-sandbox",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
       "@molis-ai/molis-work-plugin-studio",
       "@molis-ai/molis-work-app-cli",
@@ -191,9 +183,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-app-workbench",
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-integration-catalog",
-      "@molis-ai/molis-work-integration-github",
-      "@molis-ai/molis-work-integration-gmail",
-      "@molis-ai/molis-work-integration-rss",
       "@molis-ai/molis-work-kernel",
       "@molis-ai/molis-work-module-acceptance",
       "@molis-ai/molis-work-module-artifacts",
@@ -623,35 +612,11 @@ export const WORKSPACE_PACKAGES = [
     maturity: "production",
     capabilities: [
       "connector.catalog.v1",
-      "signal-adapter.catalog.v1"
-    ],
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
-  entry("plugins/official-integrations/github", "@molis-ai/molis-work-contracts/platform/plugin", {
-    maturity: "production",
-    capabilities: [
+      "signal-adapter.catalog.v1",
       "connector.github.v1",
-      "signal-adapter.github.v1"
-    ],
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
-  entry("plugins/official-integrations/gmail", "@molis-ai/molis-work-contracts/platform/plugin", {
-    maturity: "production",
-    capabilities: [
+      "signal-adapter.github.v1",
       "connector.gmail.v1",
-      "signal-adapter.gmail.v1"
-    ],
-    extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
-  }),
-  entry("plugins/official-integrations/rss", "@molis-ai/molis-work-contracts/platform/plugin", {
-    maturity: "production",
-    capabilities: [
+      "signal-adapter.gmail.v1",
       "connector.rss.v1",
       "signal-adapter.rss.v1"
     ],

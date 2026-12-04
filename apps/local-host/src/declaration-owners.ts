@@ -1,6 +1,6 @@
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DeclarationOwner, DeclarationOwners } from "@molis-ai/molis-work-plugin-runtime";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
 import { heldInstalls, sameInstallScope } from "./plugin-holders.js";
@@ -29,7 +29,7 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
   running: (pluginId: string) => PluginManifest | undefined = () => undefined): DeclarationOwners {
   const shipped = shippedOwners();
   const shippedIds = new Set(shipped.map(owner => owner.plugin_id));
-  const packages = home ? new SandboxPackageStore(home) : undefined;
+  const packages = home ? new PluginPackageStore(home) : undefined;
   const unreadable = (record: PluginInstanceRecord) => new Error(`读不到已装插件 ${record.plugin_id} 的 Manifest`);
   // The one install table holds every partition's installations (batch 109-3), each checked by the Runtimes of the Home and of every other
   // partition. A definition the Host was handed to run in-process (a test's fixture; none in production, RAC-995) keeps no release row, so

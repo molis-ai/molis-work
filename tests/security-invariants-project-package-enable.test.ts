@@ -5,14 +5,13 @@ import { DatabaseSync } from "node:sqlite";
 import { homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SANDBOX_PACKAGE_FILES, type PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageContract, signedAgentPackage, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedMethodPackage, signedPackage } from "./fixtures/code-package.js";
 import { installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
@@ -150,7 +149,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
 test("S-84 SCS-08 a project enable cancelled or replaced during real executor startup commits nothing", mac, async t => {
   const observe = observeSignedPackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
-  await h.install(signedAgentPackage()); await h.control("disable", target);
+  await h.install(signedMethodPackage()); await h.control("disable", target);
   const { runtime, supervisor } = observe();
   const before = runtime.get((await h.plugins())[0]!.install_id), expected_installation = projectInstallation(before);
   const declarations = new DatabaseSync(homeSqlitePath(h.home, "agent-declarations"), { readOnly: true });
@@ -158,9 +157,9 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   const remembered = () => declarations.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?")
     .get(before.install_id, PACKAGE_PLUGIN_ID);
   const originalWords = remembered();
-  assert.ok(originalWords, "the original signed method and role are remembered");
+  assert.ok(originalWords, "the original signed method is remembered");
   const agent = homeAgentDefinitions(h.home);
-  // Live material: the signed roles a round may be handed, then the methods, each with the installation that offers it.
+  // Live material: the signed roles a round may be handed (a code package ships none), then the methods, each with the installation that offers it.
   const offered = () => [
     ...agent.signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID).map(({ name, install_id }) => ({ kind: "role", name, install_id })),
     ...agent.methods().filter(method => method.owner_id === PACKAGE_PLUGIN_ID).map(({ name, install_id }) => ({ kind: "method", name, install_id })),
@@ -214,18 +213,17 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   assert.equal(stop.mock.callCount(), 3, "the successful worker starts were released without a new crash or recovery write");
   assert.deepEqual(await h.control("enable", target), { ...target, state: "running" });
   assert.deepEqual(offered().map(({ kind, name, install_id }) => ({ kind, name, install_id })), [
-    { kind: "role", name: "审稿", install_id: before.install_id },
     { kind: "method", name: "校对", install_id: before.install_id },
-  ], "the real role and method are offered by the same installation after successful enable");
+  ], "the real method is offered by the installation after successful enable");
 });
 
 test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the confirmed declarations", mac, async t => {
   // Batch 109-3: the package is installed once (one version for every project) and runs in each project that enables it; what was two
   // installations at two versions is one installation, running in A and switched off in B. Cancelling B's enable while A keeps it, switches
-  // it off or takes it off must leave the remembered declarations and the offered roles as A's confirmed state says.
+  // it off or takes it off must leave the remembered declarations and the offered methods as A's confirmed state says.
   const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
   const a = projectPackage(f, await f.project("Running")), b = projectPackage(f, await f.project("Switched off"));
-  const bundle = signedAgentPackage(newPublisher(), { version: "1.0.0" });
+  const bundle = signedMethodPackage(newPublisher(), { version: "1.0.0" });
   await a.install(bundle);
   const first = observe().runtime;
   await b.install(bundle);
@@ -236,7 +234,9 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   t.after(() => db.close());
   const stored = () => db.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
   const registry = homeAgentDefinitions(f.home);
-  const roles = () => registry.roles().filter(row => row.owner_id === PACKAGE_PLUGIN_ID).map(row => [row.name, row.source.kind === "plugin" && row.source.state]);
+  // The confirmed declarations of the package, with the state the register holds them in: its method, as a code package ships no roles.
+  const declared = () => registry.registrations().filter(row => row.owner_id === PACKAGE_PLUGIN_ID)
+    .flatMap(row => (row.methods ?? []).map(method => [method.name, row.source.kind === "plugin" && row.source.state]));
   const executor = Reflect.get(runtime, "executor") as PluginExecutor, start = executor.start;
   let gate = hold();
   t.mock.method(executor, "start", async function(this: PluginExecutor, ...args: Parameters<PluginExecutor["start"]>) {
@@ -252,25 +252,25 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
       await enteredBefore(pending, gate.entered.promise);
       if (change === "disable") await a.disable();
       if (change === "uninstall") await first.uninstall(selected.install_id);
-      const beforeCancel = stored(), pendingRoles = roles();
+      const beforeCancel = stored(), pendingDeclared = declared();
       controller.abort(new ActionError("actions.cancelled", "left the settings page"));
       gate.release.resolve();
       await assert.rejects(pending, { code: "actions.cancelled" });
       assert.deepEqual(stored(), beforeCancel, "cancelling the candidate must not rewrite the remembered row");
       if (change === "uninstall") assert.equal(beforeCancel, undefined, "a candidate cannot keep an uninstalled declaration");
       else assert.ok(beforeCancel);
-      assert.deepEqual(pendingRoles, change === "uninstall" ? [] : [["审稿", change === "disable" ? "disabled" : "enabled"]], "a candidate is not offered to another project");
-      assert.deepEqual(roles(), pendingRoles, "only the confirmed role is visible after cancellation");
+      assert.deepEqual(pendingDeclared, change === "uninstall" ? [] : [["校对", change === "disable" ? "disabled" : "enabled"]], "a candidate is not offered to another project");
+      assert.deepEqual(declared(), pendingDeclared, "only the confirmed declaration is visible after cancellation");
     } finally { gate.release.resolve(); }
   };
   for (const change of ["keep", "disable"] as const) {
-    assert.deepEqual(roles(), [["审稿", "enabled"]]);
+    assert.deepEqual(declared(), [["校对", "enabled"]]);
     await cancelled(change);
     if (change === "disable") await a.enable({ ...target, expected_installation: projectInstallation(await a.row()) });
   }
   gate = hold(); gate.release.resolve();
   await b.enable({ ...target, expected_installation: selected });
-  assert.deepEqual(roles(), [["审稿", "enabled"]]);
+  assert.deepEqual(declared(), [["校对", "enabled"]]);
   assert.ok(stored());
   await b.disable();
   await cancelled("uninstall");
@@ -305,35 +305,26 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         gate.release.resolve();
         if (change === "disable") await assert.rejects(pending, /启用没有完成/u);
         else await assert.rejects(pending, { code: "actions.forbidden" });
-        assert.equal(runtime.get(row.install_id).state, change === "disable" ? "disabled" : "running");
-        assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no legacy action");
+        // The Runtime registers the package's actions as it starts it: a refused enable takes its committed start back (user decision
+        // 2026-11-28), so the installation is off again and the rejected request leaves no action published.
+        assert.equal(runtime.get(row.install_id).state, "disabled");
+        assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no action");
         assert.equal(notifications, 0);
       } finally { gate.release.resolve(); }
     }
-    assert.deepEqual(stop.mock.calls.map(call => call.arguments[1].install_id), [row.install_id], "the newer disable stopped only its own target");
+    assert.deepEqual(stop.mock.calls.map(call => call.arguments[1].install_id), [row.install_id, row.install_id],
+      "each committed start is released once: the newer disable's own, then the withdrawn enable's");
     await h.close();
-    assert.equal(stop.mock.calls.filter(call => call.arguments[1].install_id === row.install_id).length, 2, "closing the Host releases the remaining start of this installation");
+    assert.equal(stop.mock.calls.filter(call => call.arguments[1].install_id === row.install_id).length, 2, "and closing the Host finds no start of this installation left to release");
   } finally { await h.close(); }
 });
 
-function projectedNotes() {
-  return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = packageContract(manifest.plugin_uuid);
-    const add = contract.operations[1]!;
-    add.external = true;
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version,
-      publisher: manifest.publisher, presentation: false, contract }));
-  });
-}
+/** The notes package, whose Manifest declares both of its actions (`notes.list`, `notes.add`). */
+const projectedNotes = () => signedPackage(newPublisher());
 
 test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", mac, async t => {
   const probe = { capability_id: "fixture.catalog_probe", version: 1 };
-  let waiting: ReturnType<typeof hold> | undefined;
-  const f = await serveHomeRuntime(t, { actionAvailability: async (_caller, view) => {
-    if (view.capability_id === probe.capability_id && waiting) { waiting.entered.resolve(); await waiting.release.promise; }
-    return view.availability;
-  } });
+  const f = await serveHomeRuntime(t);
   const project = await f.project("Exposure after enable"), observe = observeSignedPackageLifecycle(t), owned = projectPackage(f, project);
   t.after(f.host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "75b4893a-5c29-4c9c-aaac-ed6dc7652b5e", title: "Independent query", kind: "system" },
@@ -347,17 +338,19 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
   // What the catalog offers of this installation while it is switched off here: a refused enable leaves exactly this (user decision 2026-11-28).
   const offered = async () => (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
     .filter(view => view.provider.plugin_install_id === row.install_id).map(view => [view.capability_id, view.availability.available]);
-  const row = await owned.row(), { runtime, supervisor } = observe(), gate = hold();
+  const row = await owned.row(), { runtime } = observe(), gate = hold();
   const neverEnabled = await offered();
-  t.after(supervisor.observeActivation(pluginId => { if (pluginId === PACKAGE_PLUGIN_ID) waiting = gate; }));
-  let allowed = true;
-  const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) },
-    { validate_authority: async () => { if (!allowed) throw denied(); } });
+  // The real wait: the caller's authority check once the Runtime has committed the start (and registered the package's actions with it).
+  let allowed = true, waiting: ReturnType<typeof hold> | undefined = gate;
+  const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) }, { validate_authority: async () => {
+    if (waiting && runtime.get(row.install_id).state === "running") { const held = waiting; waiting = undefined; held.entered.resolve(); await held.release.promise; }
+    if (!allowed) throw denied();
+  } });
   try {
     await enteredBefore(pending, gate.entered.promise);
-    assert.equal(runtime.get(row.install_id).state, "running", "the real catalog wait is after the Runtime commit");
+    assert.equal(runtime.get(row.install_id).state, "running", "the real wait is after the Runtime commit");
     const unrelated = owned.client.discover(owned.caller);
-    allowed = false; waiting = undefined; gate.release.resolve();
+    allowed = false; gate.release.resolve();
     await assert.rejects(pending, { code: "actions.forbidden" });
     assert.ok((await unrelated).find(view => view.capability_id === probe.capability_id)?.availability.available);
     const views = await offered();

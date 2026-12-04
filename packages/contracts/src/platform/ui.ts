@@ -22,8 +22,6 @@ export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDec
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
-/** A renderer contract requirement, not a callable business capability. */
-export const PLUGIN_PRESENTATION_CAPABILITY = { capability_id: "ui.plugin-presentation", version: 1 } as const;
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 

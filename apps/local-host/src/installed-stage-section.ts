@@ -1,5 +1,4 @@
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sandboxPackageBuildId } from "@molis-ai/molis-work-plugin-sdk";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import type { PluginDirectoryEntry, UnavailablePluginStage } from "./workbench-renderer.js";
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,8 +6,8 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import type { InstalledRelease } from "./installed-release.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 
-/** The id under which the workbench opens an installed package's stage: the build it was installed from. */
-export const installedStageSurface = (release: Pick<InstalledRelease, "buildId">): string => "app-" + release.buildId;
+/** The id under which the workbench opens an installed package's stage, in a project as in the Home: its plugin UUID. */
+export const installedStageSurface = (release: Pick<InstalledRelease, "pluginId">): string => release.pluginId;
 
 /** A Runtime view of an installed package frames the page of the exact installation that drew it. */
 export function installedStageFrame(input: { pluginId: string; label: string; prefix: string; installation: SurfaceInstallationRef }): string {
@@ -21,7 +20,7 @@ export function installedRepairStage({ record, manifest }: { record: PluginInsta
   scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
   if (manifest && (manifest.kind !== "app" || !manifest.ui.views?.some(view => view.slot === "stage"))) return;
   const pluginId = record.plugin_id;
-  const surface = scope === "home" ? pluginId : installedStageSurface({ buildId: sandboxPackageBuildId(pluginId, record.publisher_signature) });
+  const surface = pluginId;
   const { install_id, installation_generation, version, manifest_digest } = record;
   const words = manifest ? projectDirectoryWords(manifest) : { name: pluginId, ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: pluginId }] } };
   return {

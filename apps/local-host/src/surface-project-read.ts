@@ -80,10 +80,9 @@ export function displayValues(sample: HomeReadSample, client: ActionClient, call
     } });
 }
 
-export function composeSurface(context: SurfaceProjectContext, request: SurfaceRequest, deadline: HomeReadSample["deadline"],
-  formOnly: (view: ActionView) => boolean = () => false, discussion?: DiscussionViews) {
+export function composeSurface(context: SurfaceProjectContext, request: SurfaceRequest, deadline: HomeReadSample["deadline"], discussion?: DiscussionViews) {
   const { runtime, catalog, client, caller, transport } = context;
-  return withSurfaceSample(runtime.store, request.slot.kind, catalog, formOnly, deadline, () => bindActionClient(client, () => caller)
+  return withSurfaceSample(runtime.store, request.slot.kind, catalog, deadline, () => bindActionClient(client, () => caller)
     .invoke({ ...surfaceCompositionActions.compose, provider_id: SURFACES_PROVIDER_ID }, request, context.retained ? undefined : transport), discussion,
     context.retained ? { signal: transport.signal!, assertCurrent: () => requireSynchronous(transport.assert_authority_current?.()) } : undefined);
 }
@@ -190,7 +189,7 @@ export function projectSurfacePosition(context: ReturnType<typeof projectSurface
     context(reference, signal, assertSource, async context => {
       const deadline = startSurfaceRead(signal);
       try {
-        const sample = await composeSurface(context, request, deadline, undefined, discussion);
+        const sample = await composeSurface(context, request, deadline, discussion);
         const position = positionAccess(sample, context, prefix, signal, request, discussion);
         position.current();
         return await use(position);
@@ -213,7 +212,7 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
         if (!found) throw new ActionError("actions.timeout", "引用搜索暂时没有完成");
         const subjects = found.hits.map(hit => hit.subject);
         const groups = [{ subjects, expanded: true as const }];
-        const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, undefined, groups);
+        const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
         const display = await projectPositionDisplay(sample, sample.discussionGroups ?? [], signal, displayValues(sample, client, caller, transport));
         current(); sample.assertCurrent();
         return display.display.rows.flatMap(row => {

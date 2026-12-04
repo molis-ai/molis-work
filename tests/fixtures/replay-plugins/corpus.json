@@ -1,5 +1,5 @@
 {
-  "about": "W4-01 replay corpus: public SDK sample, packed built-in, a real model-generated counter, and a model-generated list backend with explicitly approved human acceptance/text adaptation. Signed samples use the real installation, upgrade and Host restart path on macOS; other platforms report unsupported.",
+  "about": "W4-01 replay corpus: public SDK sample and packed built-in. A signed code package's replay (CLI install, upgrade and Host restart, macOS) is exercised by tests/replay-plugins.test.ts with a temporary signed package.",
   "samples": [
     {
       "id": "plugin-sample",
@@ -67,55 +67,6 @@
               "after": 2
             }
           ]
-        }
-      }
-    },
-    {
-      "id": "generated-counter",
-      "source": {
-        "kind": "signed-package",
-        "path": "generated-counter/v1.json",
-        "upgrade_path": "generated-counter/v2.json"
-      },
-      "action": {
-        "operation_id": "text.count",
-        "version": 1,
-        "input": {
-          "text": "一行\nline"
-        },
-        "expect": {
-          "characters": 7,
-          "utf8_bytes": 11,
-          "lines": 2
-        }
-      }
-    },
-    {
-      "id": "generated-list",
-      "source": {
-        "kind": "signed-package",
-        "path": "generated-list/v1.json",
-        "upgrade_path": "generated-list/v2.json"
-      },
-      "action": {
-        "operation_id": "items.list",
-        "version": 1,
-        "input": {},
-        "initial_expect": {
-          "items": []
-        },
-        "expect_texts": [
-          "周五整理资料"
-        ]
-      },
-      "write": {
-        "operation_id": "items.add",
-        "version": 1,
-        "input": {
-          "text": "周五整理资料"
-        },
-        "expect": {
-          "added": true
         }
       }
     }

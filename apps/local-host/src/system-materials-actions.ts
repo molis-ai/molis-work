@@ -347,7 +347,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
   ];
 }
 
-/** What this project platform provider registers, reserved from the Host's start (`projectPlatformActions()`). */
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const SYSTEM_MATERIALS_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(materialsActions), ...Object.values(materialsFileSource)];
 
 export function systemMaterialsActionProvider(projectId: string, ports: SystemMaterialsPorts): ActionProviderRegistration {

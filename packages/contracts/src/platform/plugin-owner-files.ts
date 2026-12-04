@@ -1,10 +1,10 @@
 /**
  * A plugin's own files in the Home: the root and top-level entries are what its Manifest declares (`owner_files`, PG-102), like any
  * plugin's; the Host gives the service to a definition on its start list, whose root its store registry holds as this plugin's
- * (the root may also be the directory of the plugin's own library; the library's files are not among the entries), and to a sandboxed
- * installation, whose root is that installation's own folder: in a project, `<Home>/projects/<project>/plugin-files/<install>/<store_name>`;
+ * (the root may also be the directory of the plugin's own library; the library's files are not among the entries), and to an installed
+ * code package, whose root is that installation's own folder: in a project, `<Home>/projects/<project>/plugin-files/<install>/<store_name>`;
  * on the Home Runtime, `<Home>/plugin-files/<install>/<store_name>` (S-64).
- * A sandboxed plugin reaches it only through the broker: relative paths and bounded base64, never `rootPath` or the writer callback.
+ * A code package in the ExtensionHost gets the same client with no location: its `rootPath()` is refused (RAC-354).
  *
  * Inside the plugin's own action (or a background job that action started) the call needs the action to declare the file permission
  * and the caller to hold it. Outside every action and job (`start`, a route, a timer set up there) there is no caller to ask, and the
@@ -29,8 +29,8 @@ export interface PluginOwnerFilesWriter extends PluginOwnerFilesReader {
 export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
   /** Location of this owner's declared root; grants no additional file access. */
   rootPath(): string;
-  /** The callback must finish synchronously. Its writer expires on return or throw. */
-  write<Result>(run: (writer: PluginOwnerFilesWriter) => Result): Promise<Result>;
+  /** The callback may be async. Its writer expires when the callback returns, throws or settles; every writer call checks authority again. */
+  write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result>;
 }
 export interface PluginOwnerFilesDeclaration {
   readonly store_name: string;

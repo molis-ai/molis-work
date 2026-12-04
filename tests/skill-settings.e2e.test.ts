@@ -7,7 +7,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 
 test("SKC-05 the explicit dedicated browser accepts a CI wrapper and refuses personal Chrome or fallback", async () => {

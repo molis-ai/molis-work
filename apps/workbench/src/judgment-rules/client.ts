@@ -135,10 +135,15 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     const criterion = Array.isArray(rec.criteria) && rec.criteria.find((row) => row.key === key);
     return criterion?.description || key;
   };
+  const destName = (dest) => dest.title + (dest.scene_version ? " · v" + dest.scene_version : "");
+  // Plugins may offer scenes under the same name (user decision 94): a destination another plugin also offers says which plugin it is from.
+  const destFrom = (dest) => dest?.plugin_title && cat.destinations.some(row => row !== dest && row.provider_id !== dest.provider_id
+    && (row.destination_id === dest.destination_id || row.title === dest.title))
+    ? globalThis.t.text("workbench.scene-choice.from-plugin", { plugin: dest.plugin_title }) : "";
   const destTitle = (recOrId) => {
     const id = recOrId && typeof recOrId === "object" ? recOrId.scene_id : recOrId;
     const dest = destOf(id, typeof recOrId === "object" ? recOrId : sel);
-    if (dest?.title) return dest.title + (dest.scene_version ? " · v" + dest.scene_version : "");
+    if (dest?.title) return destFrom(dest) ? globalThis.t.text("workbench.scene-choice.title-from-plugin", { title: destName(dest), plugin: dest.plugin_title }) : destName(dest);
     // A scene that is not in the catalog any more reads as its id; the catalog's own titles come from each scene's declaration (M9).
     return id === "home.dock" ? globalThis.t.text("workbench.judgment-rules-client.home") : id === "agent.mcp" ? "Agent" : id || globalThis.t.text("workbench.judgment-rules-client.none");
   };

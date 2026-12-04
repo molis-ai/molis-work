@@ -13,7 +13,7 @@ async function fixture(t:import('node:test').TestContext){
  const root=mkdtempSync(join(tmpdir(),'images-copy-'));const source=join(root,'local'),target=join(root,'personal'),local=ensureStorageSpace(source),personal=ensureStorageSpace(target,personalStorageSpace('https://auth.example.test','work','alice'));
  let calls=0,active=true;const authorize=()=>{if(!active)throw new Error('ACCOUNT_CHANGED');};
  const runtime=await imageRuntimeFixture(t,{home:source,respond:(_input,response)=>{calls++;response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({data:[{b64_json:png.toString('base64')}]}));}});
- const {connection}=await runtime.client(null).invoke(imagesActions.saveConnection,{...runtime.input,name:'Saved source label'});
+ const {connection}=await runtime.connection('only-in-source-secret-store',{name:'Saved source label'});
  const {job}=await runtime.client('original').invoke(imagesActions.start,{request_id:'original-request',connection_id:connection.id,prompt:'Keep literal original source ID'});
  const saved=await imageTerminal(runtime.client('original'),job.id);assert.equal(saved.status,'succeeded');const targetRuntime=await imageRuntimeFixture(t,{home:target});t.after(()=>rmSync(root,{recursive:true,force:true}));
 

@@ -100,6 +100,8 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     assert.ok(!tools.includes(molisWorkActionToolName(s.archiveTask)), "ungranted actions are not exported");
     assert.ok(!tools.includes(molisWorkActionToolName(s.recoverReminder)), "ordinary Schedule grants do not implicitly expose installation recovery to MCP");
     assert.ok(!tools.includes(molisWorkActionToolName(s.recoverOperation)), "operation retry/skip requires its own explicit MCP grant");
+    assert.ok(!tools.includes(molisWorkActionToolName(s.rescheduleReminder)) && !tools.includes(molisWorkActionToolName(s.deleteReminder)),
+      "ordinary Schedule grants do not expose rescheduling or deleting skipped reminders either");
     const external = await sdk.callTool({ name: molisWorkActionToolName(s.createTask),
       arguments: { title: "周报", instructions: "汇总本周进展", time: "18:00", notify_important: false }, _meta: { project_id: "other" } });
     assert.equal(external.isError, false, JSON.stringify(external));

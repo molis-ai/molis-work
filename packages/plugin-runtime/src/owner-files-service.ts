@@ -39,7 +39,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     requireSynchronous(scope.caller.assert_authority_current?.(), "文件最终授权检查必须同步完成");
   };
   const read = () => check(currentPluginAction(), declaration.read_permission, false);
-  const runWriter = <Result>(run: (writer: PluginOwnerFilesWriter) => Result, authorize: () => void): Result => {
+  const runWriter = async <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>, authorize: () => void): Promise<Result> => {
     let active = true;
     const current = () => {
       if (!active) throw new ActionError("actions.expired", "文件写入作用域已结束");
@@ -56,7 +56,10 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
       removeTree(relative) { current(); port.removeTree(relative); },
       setAccess(relative, access) { current(); port.setAccess(relative, access); },
     });
-    try { authorize(); return requireSynchronous(run(writer), "文件写入回调必须同步完成"); }
+    // A code package's callback answers across the ExtensionHost, so it may be async: the writer lives until it settles, and every
+    // writer call checks the installation, grants, cancellation and that the original call is still running, so nothing is written after
+    // any of them ends (C-09). Each call is its own effect: what the callback wrote before stays, as when a synchronous callback throws.
+    try { authorize(); return await run(writer); }
     finally { active = false; }
   };
   return { client: Object.freeze<PluginOwnerFilesClient>({
@@ -64,7 +67,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     stat(relative) { read(); return port.stat(relative); },
     read(relative) { read(); return port.read(relative); },
     list(relative) { read(); return port.list(relative); },
-    async write<Result>(run: (writer: PluginOwnerFilesWriter) => Result): Promise<Result> {
+    async write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       const scope = currentPluginAction();
       const authorize = () => check(scope, declaration.write_permission, true);
       authorize();

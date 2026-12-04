@@ -1,9 +1,9 @@
-import type { SandboxJson, SandboxSchema } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { assertSandboxMatches, isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
+import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
+import { assertJsonMatches, isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantErrors } from "./assistant-errors.js";
 
 export const REPORT_SCHEDULE_KEY = "assistant.report_schedule";
-export const reportScheduleSchema: SandboxSchema = {
+export const reportScheduleSchema: JsonSchema = {
   type: "object", required: ["enabled", "frequency", "time", "time_zone"],
   properties: {
     enabled: { type: "boolean" }, frequency: { type: "string", enum: ["daily", "weekly", "monthly"] },
@@ -16,9 +16,9 @@ export function defaultReportSchedule() {
   return { enabled: false, frequency: "daily", time: "09:00", time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
-export function validateReportSchedule(value: SandboxJson) {
-  assertSandboxMatches(reportScheduleSchema, value, (_kind, message) => { throw assistantErrors.setting_invalid(message); });
-  const record = value as Record<string, SandboxJson>;
+export function validateReportSchedule(value: JsonValue) {
+  assertJsonMatches(reportScheduleSchema, value, (_kind, message) => { throw assistantErrors.setting_invalid(message); });
+  const record = value as Record<string, JsonValue>;
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(record.time))) throw assistantErrors.setting_invalid("报告时间需要 24 小时制时刻");
   if (!isTimeZone(String(record.time_zone))) throw assistantErrors.setting_invalid("无法识别报告的时区");
   if ((record.frequency === "weekly") !== Object.hasOwn(record, "weekday") || (record.frequency === "monthly") !== Object.hasOwn(record, "month_day"))

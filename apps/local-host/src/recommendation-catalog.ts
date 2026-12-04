@@ -44,7 +44,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
         hint: definition.description, effect: "read", source: provider.kind === "system" ? "system" : "plugin", plugin_id: pluginIdOf(provider),
         plugin_title: provider.title, subject_kinds: definition.subject_kinds, clickable: true, availability: available });
     }
-    return { destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id,
+    return { destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id, plugin_title: provider.title,
       kind: "event" as const, title: definition.title, when: definition.trigger, effect: definition.description,
       configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-activate-project-after-publishing"), subject_kinds: definition.subject_kinds.length ? definition.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
       option_ids: ids, availability: available };

@@ -198,6 +198,9 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     await click('[data-functions-step="use"]');
     assert.equal(await evaluate("document.querySelector('[data-functions-usages] a')?.getAttribute('href')"), binding.href);
     assert.equal(await evaluate("document.querySelector('[data-functions-usages]').textContent.includes('已启用')"), true);
+    // A place written for another scene says so in the shared words, never with the internal mismatch code.
+    assert.deepEqual(await evaluate("({ words: document.querySelector('[data-functions-usages]').textContent.includes(globalThis.t.text('common.scene-mismatch.other_scene')), code: document.querySelector('[data-functions-usages]').textContent.includes('scene mismatch:') })"),
+      { words: true, code: false });
     await evaluate("document.querySelector('[data-functions-usages]').scrollIntoView({block:'center'})");
     await waitFor("document.getAnimations().every(animation => animation.playState !== 'running')");
     const bound = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -249,5 +252,45 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     assert.equal(activated.function.version, 1);
     assert.equal(record().status, "published", "previous published rule remains immutable");
     assert.deepEqual(await scenes.runScene(caller, scene, activated.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
+
+    // User decision 94: another plugin offers a scene of the same id, version and name. The editor offers both; the title stays the scene's name and
+    // version, a line under it says which plugin each is from, and the choice keeps the plugin the person picked.
+    const twin = definePlugin({ manifest: { plugin_uuid: "6f0e1d2c-3b4a-4596-8a7b-c8d9e0f1a2b3", version: "1.0.0", name: "团队审核",
+      kind: "app", publisher: { publisher_id: "example", signature: "review-scenes-twin" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原笔记审核" })),
+      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
+      async start() { return { kind: "app", actions: [], action_scenes: [{ ...scene, bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
+    admitted.add(twin);
+    const twinInstall = runtime.install({ definition: twin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;
+    await runtime.start(twinInstall.install_id);
+    try {
+      const shared = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "同名场景", function_key: "review_note_same_name" }), functions);
+      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + shared.id }, sessionId));
+      const twinButton = `[data-functions-destination="${sceneId}"][data-scene-version="1"][data-scene-provider="${twinInstall.plugin_id}"]`;
+      await waitFor(`!!document.querySelector('${twinButton}')`);
+      const card = (selector: string) => evaluate<{ provider: string; title: string; from: string | null }[]>(`[...document.querySelectorAll('${selector}')]
+        .map(node => ({ provider: node.dataset.sceneProvider, title: node.querySelector('strong').textContent, from: node.querySelector('.functions-dest-from')?.textContent ?? null }))`);
+      assert.deepEqual((await card(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`)).toSorted((x, y) => x.provider.localeCompare(y.provider)), [
+        { provider: install.plugin_id, title: "笔记审核 · v1", from: "来自插件「笔记审核」" }, { provider: twinInstall.plugin_id, title: "笔记审核 · v1", from: "来自插件「团队审核」" },
+      ].toSorted((x, y) => x.provider.localeCompare(y.provider)), "each same-named destination says which plugin it is from");
+      assert.deepEqual(await card(`[data-functions-destination="${sceneId}"][data-scene-version="2"]`), [{ provider: install.plugin_id, title: "笔记审核 · v2", from: "来自插件「笔记审核」" }],
+        "another version under a name another plugin also uses says its plugin too");
+      assert.deepEqual(await card(`[data-functions-destination="${sceneId}.other"]`), [{ provider: install.plugin_id, title: "另一种审核 · v1", from: null }],
+        "a destination no other plugin shares has no plugin line");
+      await click(twinButton);
+      await saved();
+      const chosen = withFunctionsService(homeDirectory, service => service.get(shared.id), functions);
+      assert.equal(chosen.scene_id, sceneId); assert.equal(chosen.scene_version, 1);
+      assert.equal(chosen.scene_provider_id, twinInstall.plugin_id, "the rule keeps the plugin the person picked");
+      assert.equal(await evaluate("document.querySelector('[data-functions-destination].is-current')?.dataset.sceneProvider"), twinInstall.plugin_id);
+      // The capability page lists the same scenes and tells them apart the same way.
+      await navigate(() => command("Page.navigate", { url: origin + "/capabilities/library?action=functions.published.review_note_one_step&version=1&project=" + projectId }, sessionId));
+      await waitFor(`[...document.querySelectorAll('.capability-scene-from')].some(n => n.textContent.includes('团队审核'))`);
+      const listed = await evaluate<string[]>(`[...document.querySelectorAll('.capability-uses li')].filter(li => /审核/.test(li.querySelector('strong')?.textContent ?? ''))
+        .map(li => li.querySelector('strong').textContent + ' | ' + (li.querySelector('.capability-scene-from')?.textContent ?? '-'))`);
+      assert.equal(await evaluate("document.body.textContent.includes('scene mismatch:')"), false, "the capability page shows mismatches in words");
+      assert.deepEqual(listed.toSorted(), ["原笔记审核规则 | -", "另一种审核 | -", "笔记审核 · v1 | 来自插件「团队审核」", "笔记审核 · v1 | 来自插件「笔记审核」", "笔记审核 · v2 | 来自插件「笔记审核」"].toSorted(),
+        "the capability page names the version and the plugin where scenes read alike");
+    } finally { await runtime.stop(twinInstall.install_id); }
   } finally { await runtime.stop(install.install_id); }
 });

@@ -342,8 +342,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     trialHint.textContent = key ? say(key) : "";
   };
   const ruleRequest = (rec, suffix, method = "GET", body) => {
-    const path = "/api/functions/" + encodeURIComponent(rec.id) + "/" + suffix;
-    return api ? api(path, method, body) : req(method, path, body);
+    return write(method, "/api/functions/" + encodeURIComponent(rec.id) + "/" + suffix, body);
   };
   const paintUses = async (rec) => {
     if (!usagesEl) return;

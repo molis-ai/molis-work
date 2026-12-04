@@ -13,8 +13,8 @@ export const functionsErrors = defineErrorCodes("functions", {
   rule_key_taken: "conflict",
   /** A rule a plugin declared for its scene is kept as declared: it is not changed or deleted; a person saves a rule of their own instead. */
   declared_fixed: "invalid",
-  /** A scene binding uses the rule and this save would leave it unable to evaluate; the last saved content stays in effect. */
-  in_use_incomplete: "invalid",
+  /** The rule can evaluate now and this save would leave it unable to; the last saved content stays in effect. */
+  would_become_incomplete: "invalid",
   /** Only the person changes or deletes a saved rule, and anyone they allowed; this caller was not allowed, so nothing changed. */
   edit_not_allowed: "forbidden",
   not_found: "not_found",

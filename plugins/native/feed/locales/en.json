@@ -451,7 +451,7 @@
     "feed.permission.scenes-use.reason": "Bind and run judgment rules for capture rules",
     "feed.permission.judgments-read.reason": "Read capture rule judgment records",
     "feed.permission.judgments-write.reason": "Save capture rule judgment results",
-    "feed.permission.functions-manage.reason": "Optional: create and edit judgment rules from source rules, including ones you made elsewhere. Changes take effect as soon as they’re saved. To stop this, disable the plugin",
+    "feed.permission.functions-manage.reason": "Optional: create, edit, and preview judgment rules from source rules, including ones you made elsewhere. Changes take effect as soon as they’re saved. To stop this, disable the plugin",
     "feed.permission.functions-invoke.reason": "Run Inbox’s next-step judgment rule on new Feed items with your access",
     "feed.permission.actions-delegate.reason": "Ask Inbox and Home to evaluate next steps and read judgment rules with your access",
     "feed.permission.connections-use.reason": "Check whether the account selected for each account source is still active",

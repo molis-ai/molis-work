@@ -67,14 +67,14 @@ export class SystemFunctionsActions {
       checkSave: async (current, next, caller) => {
         const { actions, scenes } = context(caller);
         const sceneOf = (record: JudgmentRuleRecord) => [record.scene_id, record.scene_version, record.scene_provider_id];
-        const ready = isReadyToEvaluate(next);
-        // Bindings matter only when this save could stop a rule that evaluates now from evaluating, or from fitting the scene it is bound to.
-        const bound = current && isReadyToEvaluate(current) && (!ready || !isDeepStrictEqual(
-          [current.criteria, current.scene_map, current.subject_kinds, sceneOf(current)], [next.criteria, next.scene_map, next.subject_kinds, sceneOf(next)]))
+        // A save that would stop a rule from evaluating is refused before this, for every rule. Bindings matter only when a rule that
+        // evaluates now keeps evaluating but might no longer fit the scene it is bound to; they are the ones in the caller's own space.
+        const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(
+          [current.criteria, current.scene_map, current.subject_kinds, sceneOf(current)], [next.criteria, next.scene_map, next.subject_kinds, sceneOf(next)])
           ? (await scenes.usages(caller, { ...publishedFunctionAction(current), provider_id: FUNCTIONS_PROVIDER_ID })).filter(usage => usage.enabled) : [];
         const named = next.scene_id !== null && next.scene_id !== AGENT_MCP_DESTINATION_ID;
         const pinnedAlready = current !== null && next.scene_version !== null && isDeepStrictEqual(sceneOf(current), sceneOf(next));
-        if (!(bound.length && ready) && (!named || pinnedAlready)) return { in_use: bound.length > 0 };
+        if (!bound.length && (!named || pinnedAlready)) return {};
         const [directory, consumers] = await Promise.all([actions.discover(caller), scenes.discoverScenes(caller)]);
         let scene: ActionSceneReference | undefined;
         if (named && !pinnedAlready) {
@@ -90,7 +90,7 @@ export class SystemFunctionsActions {
           if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason);
           scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         }
-        if (ready) {
+        if (bound.length) {
           // A rule in use keeps fitting every scene that uses it; the save is refused and the last saved rule stays in effect.
           const definition = publishedFunctionAction({ ...next, ...(scene && { scene_version: scene.version, scene_provider_id: scene.provider_id }) });
           for (const usage of bound) {
@@ -104,7 +104,7 @@ export class SystemFunctionsActions {
           }
         }
         caller.signal?.throwIfAborted();
-        return { ...(scene && { scene }), in_use: bound.length > 0 };
+        return scene ? { scene } : {};
       },
     };
     const management = functionsActionProvider(this.ports);

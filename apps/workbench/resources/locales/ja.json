@@ -2512,7 +2512,7 @@
     "workbench.client-records.changes-waiting-save": "変更あり（保存待ち）…",
     "workbench.client-records.choice": "選択",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "選択：フォローアップ・保存・無視など、定義した候補から1つを選びます。",
-    "workbench.client-records.in-use-not-saved-until-filled": "使用中のため、入力が終わるまで保存しません。前回保存した内容が引き続き有効です。",
+    "workbench.client-records.not-saved-until-filled": "入力が終わるまで保存しません。前回保存した内容が引き続き有効です。",
     "workbench.client-records.not-saved-fix-issue-retry": "未保存 · 問題を修正して再試行してください",
     "workbench.client-records.publish-first-version": "v1を公開",
     "workbench.client-records.rating": "評価",

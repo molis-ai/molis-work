@@ -25,9 +25,11 @@ export type CallPrincipal = {
     readonly kind: "system";
 };
 
+export declare const EDITABLE_ASSET_KINDS: readonly ["skill", "character", "judgment-rule"];
+
 export declare const EFFECT_CLASSES: readonly ["read", "local_write", "exec", "external_send", "destructive"];
 
-export type EditableAssetKind = "skill" | "character" | "judgment-rule";
+export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
 
 export type EffectClass = typeof EFFECT_CLASSES[number];
 

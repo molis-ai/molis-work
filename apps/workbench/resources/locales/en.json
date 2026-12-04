@@ -2710,7 +2710,7 @@
     "workbench.client-records.changes-waiting-save": "Changes waiting to save…",
     "workbench.client-records.choice": "Choice",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "Choice: picks one of your results, such as follow up, save or ignore.",
-    "workbench.client-records.in-use-not-saved-until-filled": "In use: not saved until every part is filled in. The last saved version stays in effect.",
+    "workbench.client-records.not-saved-until-filled": "Not saved until every part is filled in. The last saved version stays in effect.",
     "workbench.client-records.not-saved-fix-issue-retry": "Not saved · fix the issue and retry",
     "workbench.client-records.publish-first-version": "Publish v1",
     "workbench.client-records.rating": "Rating",

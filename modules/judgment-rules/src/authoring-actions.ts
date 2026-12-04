@@ -85,12 +85,18 @@ const pinned = (checked: JudgmentRuleSaveCheck | undefined) => checked?.scene
 const checkedPart = (record: JudgmentRuleRecord) => [record.scene_id, record.criteria, record.scene_map, record.subject_kinds, isReadyToEvaluate(record)];
 
 /**
- * Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land; and
- * for a rule a scene binding uses, a save that would leave it unable to evaluate is refused, so the last saved content stays in effect.
+ * A rule that can evaluate now is not saved as one that cannot: the last saved content stays in effect, wherever the rule is used and
+ * whichever space the save comes from, so no binding has to be looked up. A rule that could not evaluate before saves as it is; to stop
+ * a rule, the person deletes it.
  */
-const stillChecked = (checked: JudgmentRuleRecord, inUse: boolean) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
-  if (!isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("规则刚被别处改过，请刷新后再保存");
-  if (inUse && isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.in_use_incomplete("这条规则正在使用中，还没填完，先不保存");
+const keepsEvaluating = (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.would_become_incomplete("还没填完，先不保存，生效的仍是上次保存的内容");
+};
+
+/** Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land. */
+const stillChecked = (checked: JudgmentRuleRecord | undefined) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (checked && !isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("规则刚被别处改过，请刷新后再保存");
+  keepsEvaluating(current, next);
 };
 
 export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
@@ -123,9 +129,10 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
       mayChange(args.id, caller);
       const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
       if (next === current) return { function: current };
+      keepsEvaluating(current, next);
       const checked = await ports.checkSave?.(current, next, caller);
       await caller.beforeEffect();
-      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, checked && stillChecked(next, checked.in_use)) }));
+      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, stillChecked(checked && next)) }));
     }),
     bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
       () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),

@@ -2552,7 +2552,7 @@
     "workbench.client-records.changes-waiting-save": "有更改，等待保存…",
     "workbench.client-records.choice": "选择",
     "workbench.client-records.choice-picks-one-results-such-follow-up-save": "结果选择：从你定义的结果中选出一个，例如跟进、保存或忽略。",
-    "workbench.client-records.in-use-not-saved-until-filled": "正在使用中：还没填完，先不保存，生效的仍是上次保存的内容",
+    "workbench.client-records.not-saved-until-filled": "还没填完，先不保存，生效的仍是上次保存的内容",
     "workbench.client-records.not-saved-fix-issue-retry": "未保存 · 请修正后重试",
     "workbench.client-records.publish-first-version": "发布 v1",
     "workbench.client-records.rating": "评分",

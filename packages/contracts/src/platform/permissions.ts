@@ -255,18 +255,21 @@ export function isReservedCapability(name: string): boolean {
 }
 
 /** The kinds of asset whose "who may change it" is a grant. */
-export type EditableAssetKind = "skill" | "character" | "judgment-rule";
+export const EDITABLE_ASSET_KINDS = ["skill", "character", "judgment-rule"] as const;
+export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
 
 /**
- * The plugin permission that lets a plugin holding it change or delete any asset of a kind (user decision 103: a plugin granted the manage
- * permission may change every rule). One table for every plugin alike; a kind it does not name is changed only by the person or a grant.
+ * The plugin permission that lets a plugin holding it change any asset of a kind, through the actions that kind's owner opens to plugins
+ * (user decision 103: a plugin granted the manage permission may change every rule). One table for every plugin alike; a kind it does not
+ * name is changed only by the person or a grant.
  */
 export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
 
 /** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
 export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {
-  const match = /^asset:edit:(skill|character|judgment-rule):/u.exec(capabilityId);
-  return match ? match[1] as EditableAssetKind : undefined;
+  if (!capabilityId.startsWith("asset:edit:")) return undefined;
+  const rest = capabilityId.slice("asset:edit:".length), colon = rest.indexOf(":");
+  return colon < 0 ? undefined : EDITABLE_ASSET_KINDS.find(kind => kind === rest.slice(0, colon));
 }
 
 /** How each platform capability is spelled (contract-identity-design §2.3). Folders are keyed by their stable `dir_id`, never an inode. */

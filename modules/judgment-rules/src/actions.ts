@@ -75,10 +75,9 @@ export function publishedFunctionAction(record: JudgmentRuleRecord): ActionDefin
 
 }
 
-/** What `checkSave` found: the scene to pin the rule to, when it named one not yet pinned, and whether a scene binding uses the rule. */
+/** What `checkSave` found: the scene to pin the rule to, when it named one not yet pinned. */
 export interface JudgmentRuleSaveCheck {
   readonly scene?: ActionSceneReference;
-  readonly in_use: boolean;
 }
 
 export interface FunctionsActionPorts {

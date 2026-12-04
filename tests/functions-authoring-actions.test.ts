@@ -28,7 +28,7 @@ test("a rule changed while its save was being checked does not save the unchecke
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({ read: operation => withFunctionsService(home, operation, options),
     run: operation => withFunctionsServiceAsync(home, operation, options), credentialAvailable: () => true, mayEdit: () => true,
-    checkSave: async () => { if (!held) return { in_use: false }; held = false; enter(); await released; return { in_use: false }; },
+    checkSave: async () => { if (!held) return {}; held = false; enter(); await released; return {}; },
   }));
   const actions = bindActionClient(service, () => owner);
   try {
@@ -167,7 +167,7 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
     // In use: a save that would no longer fit, or no longer evaluate, is refused and the last saved rule stays in effect.
     await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { subject_kinds: ["wrong"] } }), { code: "actions.scene_incompatible" });
     await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { scene_map: { true: "not-accepted", false: "later" } } }), { code: "actions.scene_incompatible" });
-    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { instructions: "" } }), { code: "functions.in_use_incomplete" });
+    await assert.rejects(actions.invoke(authoring.update, { id: created.id, patch: { instructions: "" } }), { code: "functions.would_become_incomplete" });
     assert.deepEqual(await get(created.id), fit);
     assert.equal((await actions.invoke(authoring.update, { id: created.id, patch: { name: "Renamed in use" } })).function.name, "Renamed in use");
     // Not in use: a mapping to a behaviour the scene does not accept is saved, and refused where it would be used.
@@ -175,6 +175,12 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
     const unaccepted = (await actions.invoke(authoring.update, { id: other.id, patch: { ...review, subject_kinds: ["note"], scene_map: { true: "not-accepted", false: "later" } } })).function;
     assert.equal(unaccepted.scene_map.true, "not-accepted");
     await assert.rejects(bind(unaccepted, 1), { code: "actions.scene_incompatible" });
+    // Not in use either: a rule that evaluates now is not saved as one that cannot, and the last saved rule stays in effect.
+    await assert.rejects(actions.invoke(authoring.update, { id: other.id, patch: { instructions: "" } }), { code: "functions.would_become_incomplete" });
+    assert.deepEqual(await get(other.id), unaccepted);
+    // A rule that could not evaluate yet saves each partial step as written.
+    const { function: started } = await actions.invoke(authoring.create, { primitive: "noul", name: "Half written" });
+    assert.equal((await actions.invoke(authoring.update, { id: started.id, patch: { instructions: "Only the question so far" } })).function.instructions, "Only the question so far");
 
     const removeSecond = register({ ...scene, version: 2, recommendation_labels: { ack: "Version two approval", later: "Version two deferral" } });
     const { function: unpinned } = await actions.invoke(authoring.create, { primitive: "noul", name: "By id only" });

@@ -167,7 +167,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
   const persistDraft = async (savingId, body, revision) => {
     if (sel?.id === savingId) saveStatus.textContent = globalThis.t.text("workbench.client-records.saving");
     try {
-      const payload = await req("POST", "/api/functions/" + encodeURIComponent(savingId), body);
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
       rememberRecord(saved);
       if (sel?.id !== savingId) return saved;
@@ -176,12 +176,13 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       if (revision === editRevision) dirty = false;
       saveStatus.textContent = dirty ? globalThis.t.text("workbench.client-records.changes-waiting-save") : globalThis.t.text("workbench.client-records.saved");
       titleEl.textContent = sel.name;
-      renderPreview(sel); paintTrial(sel);
+      // What the rule can now be used for follows what was saved: the save that finishes a rule is the one that makes it usable.
+      renderPreview(sel); paintTrial(sel); void paintUses(sel);
       showNote("", false);
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {
-        saveStatus.textContent = globalThis.t.text(error?.code === "functions.in_use_incomplete" ? "workbench.client-records.in-use-not-saved-until-filled" : "workbench.client-records.not-saved-fix-issue-retry");
+        saveStatus.textContent = globalThis.t.text(error?.code === "functions.would_become_incomplete" ? "workbench.client-records.not-saved-until-filled" : "workbench.client-records.not-saved-fix-issue-retry");
         await loadList({ preserveForm: true }).catch(() => {});
       }
       throw error;
@@ -196,8 +197,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     clearTimeout(saveTick);
     saveTick = setTimeout(() => {
       void saveDraft().catch((error) => {
-        // An unfinished edit to a rule in use is said in the save status; the last saved rule stays in effect.
-        if (sel?.id === savingId && error?.code !== "functions.in_use_incomplete") showNote(error, true);
+        // An edit that would leave a finished rule unfinished is said in the save status; the last saved rule stays in effect.
+        if (sel?.id === savingId && error?.code !== "functions.would_become_incomplete") showNote(error, true);
       });
     }, 280);
   };

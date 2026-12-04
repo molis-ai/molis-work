@@ -443,7 +443,7 @@
     "feed.permission.scenes-use.reason": "振り分けルールの判断を紐付けて実行するため",
     "feed.permission.judgments-read.reason": "振り分けルールの判断履歴を読み取るため",
     "feed.permission.judgments-write.reason": "振り分けルールの判断結果を保存するため",
-    "feed.permission.functions-manage.reason": "任意：ソースのルール画面で判断ルール（ほかの場所で作ったものを含む）を作成・編集するため。変更は保存するとすぐに有効になります。変更させたくない場合は、このプラグインを無効にしてください",
+    "feed.permission.functions-manage.reason": "任意：ソースのルール画面で判断ルール（ほかの場所で作ったものを含む）を作成・編集・試行するため。変更は保存するとすぐに有効になります。変更させたくない場合は、このプラグインを無効にしてください",
     "feed.permission.functions-invoke.reason": "あなたの権限で、Inbox に追加された新着記事へ次のステップ判断ルールを実行するため",
     "feed.permission.actions-delegate.reason": "あなたの権限で Inbox やホームの次のステップ判断を呼び出し、判断ルールを読み取るため",
     "feed.permission.connections-use.reason": "アカウント連携ソースに選んだアカウントが現在使えるか確認するため",

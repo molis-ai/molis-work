@@ -17,7 +17,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     undo.addEventListener("click", async () => {
       undo.disabled = true;
       try {
-        const payload = await req("POST", "/api/functions", recreateBody(deleted));
+        const payload = await write("POST", "/api/functions", recreateBody(deleted));
         undoEl.replaceChildren();
         await loadList();
         remember(payload.function);
@@ -74,7 +74,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     createForm.querySelectorAll("button").forEach((node) => { node.disabled = true; });
     try {
       if (dirty || saveTick || saving) await saveDraft();
-      const payload = await req("POST", "/api/functions", { primitive });
+      const payload = await write("POST", "/api/functions", { primitive });
       closeCreate();
       await loadList();
       remember(payload.function);
@@ -99,7 +99,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     try {
       clearTimeout(saveTick); saveTick = 0;
       if (dirty || saving) await saveDraft();
-      const payload = await req("POST", "/api/functions/" + encodeURIComponent(rec.id) + "/delete", {});
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(rec.id) + "/delete", {});
       if (sel?.id === rec.id) closeEditor();
       await loadList();
       offerUndo(payload.function);
@@ -118,7 +118,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     body.definition.function_key = key;
     copyBtn.disabled = true;
     try {
-      const payload = await req("POST", "/api/functions", body);
+      const payload = await write("POST", "/api/functions", body);
       await loadList();
       remember(payload.function);
     } catch (error) { if (sel?.id === rec.id) showNote(error, true); }

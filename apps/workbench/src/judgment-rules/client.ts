@@ -264,6 +264,9 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
 
   const req = (method, path, body) => molisWorkRequest(path, {method, body, fallback: globalThis.t.text("workbench.judgment-rules-client.request-failed")});
+  // Opened from a project, a save or delete goes through that project, like the uses and catalog: the scene bindings a save is
+  // re-checked against are the ones in the space it comes from.
+  const write = (method, path, body) => api ? api(path, method, body) : req(method, path, body);
   const showNote = (text, isError) => {
     const aim = workspace.hidden ? bench.querySelector("[data-functions-list-note]") : note;
     if (!aim) return;

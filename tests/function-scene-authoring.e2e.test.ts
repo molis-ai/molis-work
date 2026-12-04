@@ -137,6 +137,16 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     const scenes = localHost.sceneClient(reference);
     assert.deepEqual(await scenes.runScene(caller, scene, binding.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
     assert.equal(note().state, "ack"); assert.equal(inputs.at(-1), "真实插件待审笔记");
+    // The rules page opened from Home sees only Home's bindings, not this project's. A save that would leave a rule that evaluates now
+    // unable to evaluate is refused for every rule, so the last saved rule stays in effect for the binding here all the same.
+    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?rule=" + draft.id }, sessionId));
+    await waitFor("!!document.querySelector('[data-functions-step=\"fn\"]')");
+    await click('[data-functions-step="fn"]');
+    await fill('[data-functions-instructions]', "");
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '还没填完，先不保存，生效的仍是上次保存的内容'");
+    assert.deepEqual(record(), published);
+    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     const manager = { ...caller, permissions: [...caller.permissions, "functions:manage"] };
     const actions = localHost.actionClient(reference);
     assert.equal((await bindActionClient(actions, () => manager).invoke(functionContextActions.catalog, {})).catalog.destinations.find(row => row.destination_id === sceneId)?.title, "笔记审核");
@@ -227,6 +237,8 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`);
+    await saved();
+    await click('[data-functions-source="review_note"]');
     await saved();
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "一步启用直接判断");

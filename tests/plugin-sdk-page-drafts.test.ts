@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
+
+// The SDK's form draft (`formDraft`), on the page drafts the platform keeps: what a submit-only form keeps across a reload.
+// A small stand-in for the fields it reads, so the behaviour is pinned without a browser; the page itself is covered in CI.
+
+type Listener = (event: { target: unknown; type: string }) => void;
+class Field {
+  readonly attributes = new Set<string>();
+  disabled = false;
+  readOnly = false;
+  owner: Form | null = null;
+  constructor(readonly tagName: string, readonly type: string, readonly name: string, public value = "", public defaultValue = value, public checked = false, public defaultChecked = checked) {}
+  toggleAttribute(name: string, yes: boolean): void { if (yes) this.attributes.add(name); else this.attributes.delete(name); }
+  dispatchEvent(event: Event): boolean { this.owner?.emit(event.type, this); return true; }
+  get kept(): boolean { return this.attributes.has("data-draft-kept"); }
+}
+/** A form, or the part of the page that stays while the page redraws the form inside it (`inner`). */
+class Form {
+  readonly listeners = new Map<string, Set<Listener>>();
+  heard: string[] = [];
+  inner: Form | null = null;
+  constructor(readonly fields: Field[] = []) { for (const field of fields) field.owner = this; }
+  querySelectorAll(): Field[] { return this.inner ? this.inner.fields : this.fields; }
+  querySelector(): Form | null { return this.inner; }
+  redraw(form: Form): void { this.inner = form; for (const field of form.fields) field.owner = this; }
+  addEventListener(type: string, listener: Listener, options: { signal: AbortSignal }): void {
+    const set = this.listeners.get(type) ?? new Set(); set.add(listener); this.listeners.set(type, set);
+    options.signal.addEventListener("abort", () => set.delete(listener));
+  }
+  emit(type: string, target: Field): void { this.heard.push(`${type}:${target.name}`); for (const listener of this.listeners.get(type) ?? []) listener({ target, type }); }
+  type(field: Field, value: string): void { field.value = value; this.emit("input", field); }
+}
+/** The stand-ins have only what the draft reads, so they are handed in as the elements they stand for. */
+function element(value: object): HTMLElement;
+function element(value: object) { return value; }
+const asForm = (form: Form) => element(form);
+
+function drafts(): UiPageDrafts & { saved: Map<string, string>; refuse: boolean } {
+  const saved = new Map<string, string>();
+  const store = {
+    saved, refuse: false,
+    async read(key: string) { return saved.get(key) ?? null; },
+    async write(key: string, value: string | null) {
+      if (store.refuse) throw new Error("Draft refused");
+      if (value === null) saved.delete(key); else saved.set(key, value);
+    },
+    async compareAndSwap() { return false; },
+  };
+  return store;
+}
+const settled = () => new Promise(resolve => setImmediate(resolve));
+const noteForm = () => new Form([new Field("INPUT", "text", "title"), new Field("TEXTAREA", "textarea", "body"), new Field("INPUT", "checkbox", "urgent")]);
+
+test("formDraft puts a kept draft back only into fields still as the page drew them, and says so in one line", async (t) => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
+  const storage = drafts(), first = noteForm(), draft = formDraft(storage, "note:r1", asForm(first));
+  first.type(first.fields[0]!, "标题草稿"); first.type(first.fields[1]!, "正文草稿");
+  await settled();
+
+  const second = noteForm(), status = { textContent: "", hidden: true };
+  second.fields[0]!.value = "已有的标题"; // typed before the draft came back
+  assert.equal(await formDraft(storage, "note:r1", asForm(second), { status: element(status) }).restore(), true);
+  assert.equal(second.fields[0]!.value, "已有的标题", "what the person already typed is not overwritten");
+  assert.equal(second.fields[1]!.value, "正文草稿");
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /^已放回上次没写完的内容 · /);
+  draft.stop();
+});
+
+test("formDraft drops the draft when the form is submitted or cancelled", async () => {
+  const storage = drafts(), form = noteForm(), draft = formDraft(storage, "note:r2", asForm(form));
+  form.type(form.fields[0]!, "提交前");
+  await settled();
+  assert.ok(storage.saved.has("note:r2"));
+  await draft.clear();
+  assert.equal(storage.saved.has("note:r2"), false);
+  assert.equal(await formDraft(storage, "note:r2", asForm(noteForm())).restore(), false);
+});
+
+test("formDraft takes the kept mark off while the latest save failed, and puts it back when one holds", async () => {
+  const storage = drafts(), form = noteForm();
+  formDraft(storage, "note:r3", asForm(form));
+  assert.equal(form.fields[0]!.kept, true);
+  assert.equal(form.fields[2]!.kept, false, "a check box is not typed text");
+  storage.refuse = true;
+  form.type(form.fields[0]!, "存不上");
+  await settled();
+  assert.equal(form.fields[0]!.kept, false);
+  storage.refuse = false;
+  form.type(form.fields[0]!, "存上了");
+  await settled();
+  assert.equal(form.fields[0]!.kept, true);
+});
+
+test("two forms' drafts do not mix: each key gets back only its own fields", async (t) => {
+  t.after(installTextForTest({ locale: "ja", packs: [shippedPack("apps/workbench/resources/locales/ja.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  const note = noteForm(), focus = new Form([new Field("TEXTAREA", "textarea", "focus")]);
+  formDraft(store, "note:r4", asForm(note)); formDraft(store, "focus:r4", asForm(focus));
+  note.type(note.fields[1]!, "备注");
+  focus.type(focus.fields[0]!, "重点");
+  await settled();
+  const noteAgain = noteForm(), focusAgain = new Form([new Field("TEXTAREA", "textarea", "focus")]);
+  await formDraft(storage, "note:r4", asForm(noteAgain)).restore();
+  await formDraft(storage, "focus:r4", asForm(focusAgain)).restore();
+  assert.equal(noteAgain.fields[1]!.value, "备注");
+  assert.equal(focusAgain.fields[0]!.value, "重点");
+  assert.deepEqual([...storage.saved.keys()].sort(), ["focus:r4", "note:r4"]);
+});
+
+test("formDraft keeps only typed text: nothing for a form put back as drawn, never a search box, password, check box or read-only field", async () => {
+  const fixed = new Field("INPUT", "text", "id", "r5"); fixed.readOnly = true;
+  const storage = drafts(), form = new Form([new Field("INPUT", "search", "q"), new Field("INPUT", "password", "secret"), new Field("INPUT", "checkbox", "urgent"), fixed, new Field("INPUT", "text", "name"), new Field("INPUT", "url", "link")]);
+  formDraft(storage, "login", asForm(form));
+  form.type(form.fields[0]!, "查询"); form.type(form.fields[1]!, "hunter2"); form.fields[2]!.checked = true; form.emit("input", form.fields[2]!); form.type(fixed, "r6");
+  await settled();
+  assert.equal(storage.saved.size, 0);
+  form.type(form.fields[4]!, "名字"); form.type(form.fields[5]!, "https://example.com");
+  await settled();
+  assert.deepEqual(Object.keys(JSON.parse(storage.saved.get("login")!).fields), ["name", "link"]);
+  form.type(form.fields[4]!, ""); form.type(form.fields[5]!, "");
+  await settled();
+  assert.equal(storage.saved.size, 0, "a form back to how it was drawn has no draft");
+});
+
+test("a form the page draws again keeps its draft: fields are found afresh, put back with an input event, and marked again", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), page = new Form(), note = () => new Form([new Field("INPUT", "text", "note")]);
+  page.redraw(note());
+  const draft = formDraft(storage, "note:r6", asForm(page), { form: "form" });
+  page.redraw(note());
+  page.type(page.inner!.fields[0]!, "Check the vendor");
+  assert.equal(page.inner!.fields[0]!.kept, true, "a field drawn again is marked when typed in");
+  // The page draws what was typed as the new field's default; typing a letter and taking it away still leaves a draft.
+  page.redraw(new Form([new Field("INPUT", "text", "note", "Check the vendor")]));
+  page.type(page.inner!.fields[0]!, "Check the vendor!");
+  page.type(page.inner!.fields[0]!, "Check the vendor");
+  await settled();
+  assert.ok(storage.saved.has("note:r6"));
+  draft.stop();
+
+  const again = new Form();
+  again.redraw(note());
+  const back = formDraft(storage, "note:r6", asForm(again), { form: "form" });
+  assert.equal(back.note, "");
+  assert.equal(await back.restore(), true);
+  assert.equal(again.inner!.fields[0]!.value, "Check the vendor");
+  assert.deepEqual(again.heard, ["input:note"], "the page hears the value come back, as if typed");
+  assert.match(back.note, /^Put back what you were writing · /);
+  await back.clear();
+  assert.equal(back.note, "");
+  assert.equal(storage.saved.has("note:r6"), false);
+});

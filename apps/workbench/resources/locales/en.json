@@ -288,6 +288,7 @@
     "common.control.save": "Save",
     "common.control.undo": "Undo",
     "common.file-picker.add-file": "Add this file",
+    "common.form-draft.restored": "Put back what you were writing · {time}",
     "common.generated.action-done": "{action} completed.",
     "common.generated.action-done-new-input": "{action} completed. New input has yet to be submitted.",
     "common.generated.action-undone": "{action} undone.",

@@ -288,6 +288,7 @@
     "common.control.save": "保存",
     "common.control.undo": "元に戻す",
     "common.file-picker.add-file": "ローカルファイルを追加",
+    "common.form-draft.restored": "書きかけの内容を戻しました · {time}",
     "common.generated.action-done": "{action}を完了しました。",
     "common.generated.action-done-new-input": "{action}を完了しました。新しい入力はまだ送信されていません。",
     "common.generated.action-undone": "{action}を取り消しました。",

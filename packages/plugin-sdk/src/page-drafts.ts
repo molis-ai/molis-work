@@ -1,0 +1,195 @@
+/// <reference lib="dom" />
+
+import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { messageOf } from "./browser.js";
+import { dateArg } from "./ui/text-ref.js";
+import { t } from "./ui/text.js";
+
+/**
+ * A page's drafts: what the person typed and has not submitted yet, kept at the platform (`host.drafts`) so a reload (a language
+ * switch, a crash) gives it back. The one way a page keeps drafts: `DraftStore` for a value of the page's own shape, `formDraft`
+ * on top of it for the fields of a form that is saved only when submitted. No private queue or timer: every write is handed to
+ * `UiPageDrafts` while the edit happens, so the platform's flush before a reload waits for it.
+ */
+
+export type DraftSaveState = "ready" | "saving" | "failed";
+export interface DraftEntry<T> { readonly key: string; value: T | null; saved: Promise<void> | null }
+
+/** One page's draft values by key: what each key holds, whether a write is on its way or failed, and retry. */
+export class DraftStore {
+  readonly #entries = new Map<string, DraftEntry<unknown>>();
+  readonly #reads = new Map<string, Promise<DraftEntry<unknown>>>();
+  readonly #writing = new Set<Promise<void>>();
+  readonly #failures = new Map<string, { reason: string; retry(): Promise<unknown> }>();
+  /** `changed` hears every change of the saving state; `reload` runs after a failed read was retried. */
+  constructor(readonly storage: UiPageDrafts, readonly changed: (state: DraftSaveState, reason: string) => void = () => {}, readonly reload: () => Promise<void> = async () => {}) {}
+  get state(): DraftSaveState { return this.#failures.size ? "failed" : this.#writing.size ? "saving" : "ready"; }
+  #draw(): void { this.changed(this.state, this.#failures.values().next().value?.reason ?? ""); }
+  /** The entry of a key, at once: its value is what was read or last written, `null` before either. */
+  entry<T>(key: string): DraftEntry<T> {
+    let entry = this.#entries.get(key);
+    if (!entry) { entry = { key, value: null, saved: null }; this.#entries.set(key, entry); }
+    return entry as DraftEntry<T>;
+  }
+  /** Read a key once; later calls give the same entry. A write made while the read was on its way wins over what it read. */
+  read<T>(key: string, restored = this.reload): Promise<DraftEntry<T>> {
+    const existing = this.#reads.get(key);
+    if (existing) return existing as Promise<DraftEntry<T>>;
+    const entry = this.entry<T>(key);
+    const reading = this.storage.read(key).then(raw => {
+      if (entry.saved === null) entry.value = raw === null ? null : JSON.parse(raw) as T;
+      this.#failures.delete(key); this.#draw();
+      return entry;
+    }).catch((error: unknown) => {
+      this.#reads.delete(key);
+      this.#failures.set(key, { reason: messageOf(error), retry: async () => { await this.read(key, restored); await restored(); } }); this.#draw();
+      throw error;
+    });
+    this.#reads.set(key, reading);
+    return reading;
+  }
+  write<T>(entry: DraftEntry<T>, value: T | null): Promise<void> {
+    entry.value = value;
+    // Handed to UiPageDrafts at once: its flush must see every edit, including edits made while another save waits.
+    const writing = this.storage.write(entry.key, value === null ? null : JSON.stringify(value));
+    entry.saved = writing; this.#writing.add(writing); this.#draw();
+    void writing.then(() => {
+      if (entry.saved === writing) this.#failures.delete(entry.key);
+      this.#writing.delete(writing); this.#draw();
+    }, (error: unknown) => {
+      if (entry.saved === writing) this.#failures.set(entry.key, { reason: messageOf(error), retry: () => this.write(entry, entry.value) });
+      this.#writing.delete(writing); this.#draw();
+    });
+    return writing;
+  }
+  /**
+   * Read a key and write back what `change` makes of its value, as one step: no edit lands between the read and the write. Returns the
+   * entry; its `saved` is the write. A `change` that throws writes nothing.
+   */
+  async update<T>(key: string, change: (value: T | null) => T | null): Promise<DraftEntry<T>> {
+    const entry = await this.read<T>(key);
+    void this.write(entry, change(entry.value)).catch(() => {});
+    return entry;
+  }
+  /** For input handlers that show a failure through `changed`; a caller that needs the write done awaits `write`. */
+  edit<T>(entry: DraftEntry<T>, value: T | null): void { void this.write(entry, value).catch(() => {}); }
+  async retry(): Promise<void> { await Promise.all([...this.#failures.values()].map(failure => failure.retry())); }
+}
+
+/**
+ * Mark fields whose text a draft keeps: a reload would not lose it, so the platform does not ask before one (`data-draft-kept`,
+ * read by the language switch). Take the mark off while the latest save of their draft failed.
+ */
+export function keepDraft(fields: Iterable<Element>, yes: boolean): void {
+  for (const field of fields) field.toggleAttribute("data-draft-kept", yes);
+}
+
+type DraftField = HTMLInputElement | HTMLTextAreaElement;
+interface SavedForm { readonly at: string; readonly fields: Readonly<Record<string, string>> }
+
+/** What the person types. Search boxes, passwords, files, hidden values, check boxes and pickers are never kept. */
+const TEXT_TYPES = new Set(["", "text", "email", "url", "tel", "number"]);
+const isText = (field: DraftField): boolean => field.tagName === "TEXTAREA" || field.tagName === "INPUT" && TEXT_TYPES.has(field.type);
+
+const fieldsOf = (form: ParentNode): DraftField[] =>
+  Array.from(form.querySelectorAll<DraftField>("input[name], textarea[name]")).filter(field => !field.disabled && !field.readOnly && isText(field));
+
+export interface FormDraftOptions {
+  /** A selector for the form inside the root, for a page that redraws it: its fields are looked up afresh every time. */
+  readonly form?: string;
+  /** The page's one store, so this form's saves join the page's saving state. Absent, the form has its own. */
+  readonly store?: DraftStore;
+  /** Where the one line saying what came back goes, on a page that does not redraw it. A page that draws its own HTML draws `note`. */
+  readonly status?: HTMLElement;
+}
+
+export interface FormDraft {
+  /**
+   * Put the kept draft back, each value only into a field still as the page drew it, and fire `input` on it so the page's own state
+   * follows. True when something came back.
+   */
+  restore(): Promise<boolean>;
+  /** The one line saying what came back and when; empty when nothing did, or after `clear`. */
+  readonly note: string;
+  /** Remember the fields now, after the page changed them itself. Typing is remembered without this. */
+  save(): void;
+  /** The form was submitted or cancelled: its draft goes. Call it after the submit succeeded, so a failed one keeps the text. */
+  clear(): Promise<void>;
+  /** Stop listening and keep the draft (the form left the page without being submitted or cancelled). */
+  stop(): void;
+}
+
+/**
+ * The draft of a form that is saved only when submitted. Named text fields inside the form (text, email, url, tel, number, textarea) are written to
+ * `key` as they change; `restore` puts them back with one line saying when they were written. A key names the form and what it is
+ * for (`"note:" + recordId`), so two forms never share one. They carry `data-draft-kept` while their latest save held. Writes go to the page drafts as the person types, so the platform's flush before a reload already waits for them.
+ * `root` stays on the page; it is the form itself unless `options.form` names the form inside it.
+ */
+export function formDraft(drafts: UiPageDrafts | DraftStore, key: string, root: HTMLElement, options: FormDraftOptions = {}): FormDraft {
+  const store = options.store ?? (drafts instanceof DraftStore ? drafts : new DraftStore(drafts));
+  const entry = store.entry<SavedForm>(key), listening = new AbortController();
+  const current = (): DraftField[] => {
+    const form = options.form === undefined ? root : root.querySelector(options.form);
+    return form ? fieldsOf(form) : [];
+  };
+  let latest: Promise<void> | null = null, kept = true, restoring = false, note = "";
+  // What each field held when first seen. A page that draws the form again draws what was typed as the field's default, so only
+  // this first value says whether the person changed anything.
+  const first = new Map<string, string>();
+  const differs = (field: DraftField): boolean => {
+    if (!first.has(field.name)) first.set(field.name, field.defaultValue);
+    return field.value !== first.get(field.name);
+  };
+  // Fields the page drew again have lost the mark, so it is put on every edit as well as when a save settles.
+  const mark = () => keepDraft(current(), kept);
+  const say = (at: string | null) => {
+    note = at === null ? "" : t.text("common.form-draft.restored", { time: dateArg(at, "relative") });
+    if (options.status) { options.status.textContent = note; options.status.hidden = !note; }
+  };
+  const write = (value: SavedForm | null): Promise<void> => {
+    const writing = latest = store.write(entry, value);
+    void writing.then(() => { if (latest === writing) { kept = true; mark(); } }, () => { if (latest === writing) { kept = false; mark(); } });
+    return writing;
+  };
+  const save = () => {
+    const fields = current();
+    const value = fields.map(differs).includes(true)
+      ? { at: new Date().toISOString(), fields: Object.fromEntries(fields.map(field => [field.name, field.value])) }
+      : null;
+    if (value || entry.value !== null) void write(value).catch(() => {});
+  };
+  const edited = (event: Event) => {
+    if (restoring || !current().some(field => field === event.target)) return;
+    mark();
+    save();
+  };
+  for (const field of current()) differs(field);
+  root.addEventListener("input", edited, { signal: listening.signal });
+  mark();
+  return {
+    async restore() {
+      const saved = (await store.read<SavedForm>(key)).value;
+      if (!saved || listening.signal.aborted) return false;
+      const back: DraftField[] = [];
+      for (const field of current()) {
+        const value = saved.fields[field.name];
+        // Only a field still as the page drew it takes the draft: what the person typed since is theirs.
+        if (typeof value !== "string" || field.value !== field.defaultValue || value === field.value) continue;
+        field.value = value;
+        back.push(field);
+      }
+      if (!back.length) return false;
+      restoring = true;
+      try { for (const field of back) field.dispatchEvent(new Event("input", { bubbles: true })); }
+      finally { restoring = false; }
+      say(saved.at);
+      mark();
+      save();
+      return true;
+    },
+    get note() { return note; },
+    save,
+    async clear() { say(null); if (entry.value !== null || latest) await write(null); },
+    stop() { listening.abort(); },
+  };
+}

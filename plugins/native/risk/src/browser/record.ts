@@ -38,7 +38,8 @@ function eventText(event: RiskEvent): string {
 function activity(page: RiskPage, events: readonly RiskEvent[], risk: RiskRecord): string {
   const add = risk.status === "closed" ? ""
     : `<form class="rk-note" data-rk-form="note"><input class="mw-input mw-input--sm" name="note" value="${esc(page.state.noteDraft)}" aria-label="${esc(text("record.note"))}" placeholder="${esc(text("record.note"))}">${
-      renderButton({ label: text("action.add"), size: "sm", type: "submit", variant: "secondary" })}</form>`;
+      renderButton({ label: text("action.add"), size: "sm", type: "submit", variant: "secondary" })}</form>${
+      page.note?.note ? `<p class="rk-muted" role="status">${esc(page.note.note)}</p>` : ""}`;
   const list = events.map(event => `<li class="mw-source"><span class="mw-source__icon">${icon(EVENT_ICON[event.kind])}</span><span><span class="mw-source__meta">${
     esc(when(event.at))}</span>${esc(eventText(event))}${event.kind === "note" || (event.kind === "status" && event.detail.text) ? `<span class="rk-quote">${esc(event.detail.text ?? "")}</span>` : ""}</span></li>`).join("");
   return section(text("record.activity"), `${add}<ul class="mw-sources rk-log">${list}</ul>`);

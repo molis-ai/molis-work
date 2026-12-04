@@ -49,30 +49,22 @@ async function imageInput(file: File): Promise<IssueImage> {
 
 /** Screenshots the person took themselves: pasted, dropped or picked, into the composer or the record being edited. */
 export function installImages(page: IssuesPage): void {
-  const { el, state, scope, host, $ } = page;
+  const { el, state, scope, $ } = page;
   const { composer, editor, root } = el;
 
-  // Serialize image changes: a later drop/removal must read the preceding draft, even while its disk write is pending.
-  // The page draft service keeps screenshots locally within this installation; no business record is created.
-  // Only a write can lose something on leaving: reading the kept draft back is neither pending nor a fault.
-  page.pictures = (change) => {
-    if (change) state.pictureWrites++;
-    const result = state.pictureQueue.catch(() => undefined).then(async () => {
-      // A change that refuses (too many, too large) says why in its own words; it is not a failed write.
-      const next = change?.(state.images);
-      try {
-        if (next !== undefined) {
-          await host.drafts.write(DRAFT_KEY, JSON.stringify(next));
-          state.images = next;
-          state.pictureFault = false;
-        } else state.images = JSON.parse((await host.drafts.read(DRAFT_KEY)) || "[]") as IssueImage[];
-      } catch {
-        if (change) state.pictureFault = true;
-        throw new Error(t.text("issues.shots.draft-unsaved"));
-      }
-    }).finally(() => { if (change) state.pictureWrites--; if (scope.alive) page.paint(); });
-    state.pictureQueue = result;
-    return result;
+  // Screenshots are the page's draft (`page.drafts`), kept locally within this installation; no business record is created.
+  // `update` reads the kept draft once and applies each change to the latest value, so a later drop or removal builds on the
+  // one before it while that write is still on its way. A change that refuses (too many, too large) says why in its own words;
+  // only a draft that cannot be read or kept is a fault.
+  page.pictures = async (change) => {
+    try {
+      let entry;
+      try { entry = await page.drafts.read<IssueImage[]>(DRAFT_KEY); } catch { throw new Error(t.text("issues.shots.draft-unsaved")); }
+      if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []));
+      state.images = entry.value ?? [];
+      if (!change) return;
+      try { await entry.saved; } catch { throw new Error(t.text("issues.shots.draft-unsaved")); }
+    } finally { if (scope.alive) page.paint(); }
   };
   page.shots = (items, editable) => items.map((image, index) => '<figure><button type="button" data-preview><img src="' + esc(image.data_url) + '" alt="' + esc(image.name) + '"></button>'
     + (editable ? '<button type="button" class="mw-btn" data-remove="' + index + '" aria-label="' + esc(t.text("issues.shots.remove")) + '">×</button>' : "") + "</figure>").join("");

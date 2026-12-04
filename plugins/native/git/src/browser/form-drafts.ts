@@ -1,4 +1,5 @@
-import { EditorDrafts, emptyForm, formKey, type FormDraft, type DraftEntry } from "./editing.js";
+import { DraftStore, keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { emptyForm, formKey, type FormDraft } from "./editing.js";
 import { active, inFolder } from "./page.js";
 import type { GitPage } from "./page.js";
 import { refresh } from "./list.js";
@@ -55,25 +56,24 @@ export async function offerCommitDraft(page: GitPage, workspace: string, message
   const target = await page.host.request(inFolder("/summary", workspace), "GET", undefined, page.lifetime.signal) as SummaryAnswer;
   page.lifetime.assertCurrent();
   if (target.workspace.workspace_id !== workspace || !target.summary) throw new Error(uiText.text("git.commit.workspace-unavailable"));
-  const entry: DraftEntry<FormDraft> = await page.drafts!.read(formKey(workspace));
-  page.lifetime.assertCurrent();
-  const previous = entry.value ?? emptyForm(), applied = !previous.message.trim();
-  const value = { ...previous, ...applied ? { message, suggestion: "" } : { suggestion: message } };
-  const saving = page.drafts!.write(entry, value);
-  if (page.formDraft?.entry === entry) { drawForm(page, value); updateDraftButton(page); }
-  await saving;
+  let applied = false;
+  const entry = await page.drafts!.update<FormDraft>(formKey(workspace), saved => {
+    page.lifetime.assertCurrent();
+    const previous = saved ?? emptyForm();
+    applied = !previous.message.trim();
+    return { ...previous, ...applied ? { message, suggestion: "" } : { suggestion: message } };
+  });
+  if (page.formDraft?.entry === entry) { drawForm(page, entry.value!); updateDraftButton(page); }
+  await entry.saved;
   return applied ? "applied" : "suggested";
 }
 
 export function installFormDrafts(page: GitPage): void {
   const status = page.s("[data-git-draft-status]"), note = page.s("[data-git-draft-note]"), retry = page.s<HTMLButtonElement>("[data-git-draft-retry]");
   // These fields come back from their drafts after a page reload (a language switch), so they are not text it would lose, unless a save failed.
-  const kept = (yes: boolean) => {
-    for (const selector of Object.values(textFields)) page.s(`[data-git-${selector}]`).toggleAttribute("data-draft-kept", yes);
-    page.conflictText.toggleAttribute("data-draft-kept", yes);
-  };
+  const kept = (yes: boolean) => keepDraft([...Object.values(textFields).map(selector => page.s(`[data-git-${selector}]`)), page.conflictText], yes);
   kept(true);
-  page.drafts = new EditorDrafts(page.host.drafts, (state, reason) => {
+  page.drafts = new DraftStore(page.host.drafts, (state, reason) => {
     if (!page.lifetime.alive) return;
     kept(state !== "failed");
     status.dataset.state = state; status.hidden = state === "ready"; retry.hidden = state !== "failed";

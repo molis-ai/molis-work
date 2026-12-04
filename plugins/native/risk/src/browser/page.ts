@@ -58,7 +58,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   scope.own(() => { style.remove(); toasts.remove(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const page: RiskPage = {
-    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(),
+    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(), note: null,
     render: () => { if (scope.alive) render(page); },
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];

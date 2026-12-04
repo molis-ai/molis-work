@@ -1,4 +1,4 @@
-import { installCapture, remembered } from "./capture.js";
+import { installCapture } from "./capture.js";
 import { installDetail } from "./detail.js";
 import { composerKey, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
@@ -77,7 +77,6 @@ function listenToKeys(page: IssuesPage) {
     if (target === el.desc) {
       page.fit(el.desc);
       page.ready();
-      remembered(() => localStorage.setItem(page.storageKey, el.desc.value));
     }
     if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
   });
@@ -86,7 +85,7 @@ function listenToKeys(page: IssuesPage) {
 function listenToPage(page: IssuesPage) {
   const { el, state, scope } = page;
   scope.listen(window, "beforeunload", (event) => {
-    if (state.importing || state.pictureWrites || state.pictureFault || state.pending.some((item) => item.state === "organizing")
+    if (state.importing || page.drafts.state !== "ready" || state.pending.some((item) => item.state === "organizing")
       || (state.editing && !page.draft() && Object.keys(page.changed()).length)) { event.preventDefault(); (event as BeforeUnloadEvent).returnValue = ""; }
   });
   // The side panel focuses this frame when it is summoned: land in the composer, ready to type. A click into the
@@ -98,10 +97,6 @@ function listenToPage(page: IssuesPage) {
     if (Date.now() - pointed < 500 || el.home.hidden || ![document.body, null].includes(document.activeElement as HTMLElement | null)) return;
     el.home.scrollTop = 0;
     el.desc.focus({ preventScroll: true });
-  });
-  scope.listen(window, "storage", (event) => {
-    const change = event as StorageEvent;
-    if (change.key === page.storageKey && document.activeElement !== el.desc) { el.desc.value = change.newValue || ""; page.fit(el.desc); page.ready(); }
   });
 }
 
@@ -120,7 +115,8 @@ export function mountIssues(host: IssuesHost): void {
   scope.listen(el.root, "click", (event) => page.run(() => onClick(page, event)));
   scope.listen(el.root, "molis-work:select-item", (event) => onSelectItem(page, event));
   listenToPage(page);
-  try { el.desc.value = localStorage.getItem(page.storageKey) || ""; } catch { el.desc.value = ""; }
+  // What was being written comes back with an input event, which fits the box and readies the button.
+  page.run(() => page.composerDraft.restore());
   page.ready();
   scope.whenVisible(() => {
     page.run(page.refresh);

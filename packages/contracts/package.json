@@ -106,6 +106,10 @@
       "types": "./dist/platform/loopback.d.ts",
       "import": "./dist/platform/loopback.js"
     },
+    "./platform/local-process": {
+      "types": "./dist/platform/local-process.d.ts",
+      "import": "./dist/platform/local-process.js"
+    },
     "./platform/public-address": {
       "types": "./dist/platform/public-address.d.ts",
       "import": "./dist/platform/public-address.js"

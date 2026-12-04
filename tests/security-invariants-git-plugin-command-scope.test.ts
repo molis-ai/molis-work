@@ -68,6 +68,9 @@ function fixture(): Promise<Fixture> {
     await writeFile(path.join(projects, "ptr", ".git"), "gitdir: ../out/.git\n");
     await symlink(out, path.join(projects, "link"));
     await git(moved, "config", "core.worktree", path.join(root, "worktree-elsewhere"));
+    // The person's own global and system configuration, named in their login environment (decision 96).
+    await writeFile(path.join(root, "person.gitconfig"), "[user]\n\tname = Person\n\temail = person@example.invalid\n");
+    await writeFile(path.join(root, "person-system.gitconfig"), "");
     const folders: Record<string, { path: string; output: boolean }> = {
       out: { path: out, output: true }, in: { path: input, output: false }, child: { path: path.join(parent, "child"), output: false },
       ptr: { path: path.join(projects, "ptr"), output: false }, link: { path: path.join(projects, "link"), output: false }, moved: { path: moved, output: false },
@@ -86,7 +89,7 @@ function fixture(): Promise<Fixture> {
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
       plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
-      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_GLOBAL: elsewhere, GIT_CONFIG_SYSTEM: elsewhere, GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
         if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
@@ -329,14 +332,24 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.deepEqual(ran.argv.slice(0, 6), ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"]);
   assert.ok(ran.argv.includes("--no-ext-diff") && ran.argv.includes("--no-textconv"), "external diff and textconv are off for a read");
   // The environment is the platform's: inherited GIT_* and GH_REPO/GH_HOST gone, this machine's credential helper kept, the fixed ones set.
-  // Nor where configuration is read from: the Host's own GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM and GIT_CONFIG_NOSYSTEM are cleared as well.
-  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
+  // The global and system configuration files the person's login environment names are theirs and kept (decision 96: their identity,
+  // credential helper and safe.directory); GIT_CONFIG_NOSYSTEM and GIT_CONFIG_PARAMETERS are not and are cleared.
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
+  assert.equal(ran.env.GIT_CONFIG_GLOBAL, path.join(f.root, "person.gitconfig"));
+  assert.equal(ran.env.GIT_CONFIG_SYSTEM, path.join(f.root, "person-system.gitconfig"));
   assert.equal(ran.env.GIT_SSH_COMMAND, "ssh -o BatchMode=yes");
   assert.equal(ran.env.GIT_CEILING_DIRECTORIES, path.dirname(f.out));
   assert.equal(ran.env.GIT_OPTIONAL_LOCKS, "0"); assert.equal(ran.env.GIT_TERMINAL_PROMPT, "0"); assert.equal(ran.env.GH_PROMPT_DISABLED, "1");
   assert.equal(await lstat(mark).catch(() => null), null, "the repository's filter did not run");
   await git(f.out, "rm", "-q", "-f", "--cached", "probe.dat"); await rm(path.join(f.out, "probe.dat")); await rm(path.join(f.out, ".git", "info", "attributes"));
   await git(f.out, "config", "--unset", "filter.probe.clean");
+  // The kept global file is the one Git reads: a commit the plugin makes carries the person's identity from it (decision 96).
+  await writeFile(path.join(f.out, "identity.txt"), "who\n");
+  await git(f.out, "add", "identity.txt");
+  const committed = await f.writer().run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "identity" });
+  assert.equal(committed.exit_code, 0, committed.stderr);
+  const author = await f.read.run({ program: "git", args: ["log", "-1", "--format=%ae"], directory: dir });
+  assert.equal(author.stdout.trim(), "person@example.invalid");
 });
 
 test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex refuse what the review did not name, changed files, links, .git paths and a busy or moved index, leaving disk and index unchanged", async () => {

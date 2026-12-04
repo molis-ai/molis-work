@@ -53,6 +53,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    */
   codeIntelligence?: {
     readonly servers: readonly import("../code-intelligence/index.js").LanguageServerSpec[];
+    /** Finds a server's program, and npm for a download, on this machine (the Host's `resolveLocalExecutable`, C-06). */
+    readonly findProgram: import("../code-intelligence/readiness.js").FindProgram;
     /** Q5: the person's download switch, the registry, and this Home's isolated tools root. */
     readonly downloadsAllowed?: boolean;
     readonly registry?: string;

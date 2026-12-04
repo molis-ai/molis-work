@@ -19,7 +19,8 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOCAL_SEARCH_PATH_SYNTAX, localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -152,12 +153,13 @@ function minimalToolEnv(
   sourceEnv: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { PATH: searchPath, HOME: homeRoot, NO_COLOR: "1" };
+  const inherited = inheritableEnvironment(sourceEnv, LOCAL_SEARCH_PATH_SYNTAX);
   for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) {
-    const val = sourceEnv[safeKey];
+    const val = inherited[safeKey];
     if (typeof val === "string" && !val.includes("\0")) out[safeKey] = val;
   }
   for (const toolKey of declaredEnvKeysForTool(tool)) {
-    const val = sourceEnv[toolKey];
+    const val = inherited[toolKey];
     if (typeof val === "string" && !val.includes("\0")) out[toolKey] = val;
   }
   return out;

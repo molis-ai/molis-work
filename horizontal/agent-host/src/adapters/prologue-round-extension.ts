@@ -78,6 +78,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
       ? createCodeIntelligence({
         servers: codeServers.servers,
         rootPath: input.root_path!,
+        findProgram: codeServers.findProgram,
         // Q5: a server that is not installed is fetched into this Home's isolated tools root, only if the person allowed it.
         ...(codeServers.toolsRoot === undefined ? {} : {
           tools: {

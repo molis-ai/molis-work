@@ -5,6 +5,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import {
@@ -13,6 +14,7 @@ import {
   type PluginVcsWriteClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
@@ -157,17 +159,22 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   child.stdin.end(request.stdin ?? "");
 });
 
-const KEPT_GIT_VARIABLES = new Set(["GIT_SSH_COMMAND", "GIT_ASKPASS"]);
+/**
+ * The inherited `GIT_*` a run keeps: this machine's own credential settings, and which global and system configuration files the person's
+ * login environment names (decision 96). Inherited only: no plugin, AI or call argument sets them, since a run's environment is built here.
+ */
+const KEPT_GIT_VARIABLES = new Set(["GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]);
 
 /**
- * The environment of every run, built by the platform: the inherited `GIT_*` cleared except this machine's own credential settings
- * (`GIT_SSH_COMMAND`, `GIT_ASKPASS`), `GH_REPO` and `GH_HOST` cleared, the fixed variables set, configuration only through `GIT_CONFIG_*`
- * (so the programs' own nested git calls carry it), `GIT_INDEX_FILE` only for a scratch index.
+ * The environment of every run, built by the platform from the inheritable environment (`inheritableEnvironment`: the host's own variables
+ * and the C-06 launch group gone, `PATH` absolute only): the inherited `GIT_*` cleared except `KEPT_GIT_VARIABLES`, `GH_REPO` and `GH_HOST`
+ * cleared, the fixed variables set, configuration only through `GIT_CONFIG_*` (so the programs' own nested git calls carry it),
+ * `GIT_INDEX_FILE` only for a scratch index.
  */
 export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceiling: string; readonly configuration: readonly (readonly [string, string])[]; readonly indexFile?: string }): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value === undefined || key === "GH_REPO" || key === "GH_HOST" || (key.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(key))) continue;
+  for (const [key, value] of Object.entries(inheritableEnvironment(base, LOCAL_SEARCH_PATH_SYNTAX))) {
+    if (key === "GH_REPO" || key === "GH_HOST" || (key.startsWith("GIT_") && !KEPT_GIT_VARIABLES.has(key))) continue;
     env[key] = value;
   }
   Object.assign(env, {
@@ -186,7 +193,7 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
 }
 
 /** The version-control program the platform's own probes run, and the one every run's fixed prefix and filters are for. */
-const GIT: PluginVcsProgram = "git";
+export const GIT: PluginVcsProgram = "git";
 
 const NO_HOOKS: ReadonlyArray<readonly [string, string]> = [["core.hooksPath", "/dev/null"]];
 const NO_SIGNATURES: ReadonlyArray<readonly [string, string]> = [["gpg.program", "false"], ["gpg.ssh.program", "false"], ["gpg.x509.program", "false"]];

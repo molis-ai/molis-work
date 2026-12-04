@@ -2,6 +2,8 @@ import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createPluginPlatform, IntegrationRegistry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,6 +13,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type Action
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RepositoryReadRequest, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { createEvidenceContentStore, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { extractImportSpecifiers } from "@molis-ai/molis-work-test-kit";
 import { openTestHome } from "./fixtures/test-home.js";
 import { publishLibrary, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -332,6 +335,18 @@ test("S-97 RAC-1019: repository.read returns a research library's entries and no
   assert.deepEqual(shapes[3], ["ls-tree", "-r", "--name-only", "<revision>"]);
   for (const shape of shapes.slice(4)) assert.deepEqual(shape, ["show", "<revision>:<published file>"]);
   assert.equal(f.gitCalls.filter(args => args[0] === "show").length, 5, "the two indexes and the package's three files");
+});
+
+// C-06: the GitHub integration's repository read runs in the Host's process; the git it needs is the one the Host starts (the version
+// control service's environment, no shell, absolute PATH entries only), passed to the driver. The integration itself starts no program.
+test("C-06 S-97 the GitHub integration imports no child_process: the git a repository read runs is the Host's", () => {
+  const directory = join(import.meta.dirname, "..", "plugins", "official-integrations", "github", "src");
+  const files = readdirSync(directory, { recursive: true, encoding: "utf8" }).filter(file => /\.[cm]?[jt]sx?$/u.test(file));
+  assert.ok(files.includes("repository-read.ts"), "the repository reader is among the files read");
+  for (const file of files) {
+    const imports = extractImportSpecifiers(readFileSync(join(directory, file), "utf8"));
+    assert.deepEqual(imports.filter(specifier => specifier.replace(/^node:/u, "") === "child_process"), [], file);
+  }
 });
 
 test("S-97 RAC-1019: repository.read refuses what is not a repository and a source, a call it is not offered to, an unpublished or edited library, and a cancelled call", { timeout: 120_000 }, async t => {

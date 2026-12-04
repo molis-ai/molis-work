@@ -6017,7 +6017,7 @@
     "workbench.settings-connector-guide.when-company-requires-its-own-registered-app": "When your company requires its own registered app",
     "workbench.settings-connector-local.arguments": "Arguments",
     "workbench.settings-connector-local.check-installed-client": "Check installed client",
-    "workbench.settings-connector-local.error.startup-code-variable": "The environment variable {name} makes a program run or load other code as soon as it starts, so it cannot be set here. Remove it and try again.",
+    "workbench.settings-connector-local.error.startup-code-variable": "The environment variable {name} makes a program run other code or read other settings when it starts, so it cannot be set here. Remove it and try again.",
     "workbench.settings-connector-local.command": "Command",
     "workbench.settings-connector-local.executable": "Executable",
     "workbench.settings-connector-local.install-check-client": "Install and check client",

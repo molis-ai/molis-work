@@ -3,7 +3,7 @@ import { accountTransition } from './account-transition.js';
 export interface AccountPreparation {id: string; ownerPageId: string; intent: 'switch' | 'logout'; ready: boolean}
 
 /** Host supplies the participant set and existing lease. This channel only prepares this page and reports its acknowledgement. */
-export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
+export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPreparation['intent']) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
   const pageId: string = crypto.randomUUID();
   const transition = accountTransition();
   let current: AccountPreparation | null = null, preparing: string | null = null, revision = 0;
@@ -45,7 +45,7 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
     void (async () => {
       try {
         ownWait = value.id;
-        const ready = await prepare(controller.signal).finally(() => {if (ownWait === value.id) ownWait = null;});
+        const ready = await prepare(controller.signal, value.intent).finally(() => {if (ownWait === value.id) ownWait = null;});
         if (!ready) {if (current?.id === value.id)await cancel();return;}
         if (controller.signal.aborted || current?.id !== value.id) return;
         // This page's own wait (its views' saves up to the deadline, then its person reading the dialog) is no other window failing

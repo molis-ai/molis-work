@@ -50,7 +50,7 @@ function mount(initial: WorkbenchAppearance): void {
   function failed(error: unknown): void {
     if (lifetime.signal.aborted) return;
     if (ended(error)) { refused = true; stream.stop(); }
-    readError = uiText.text(refused ? "workbench.appearance-entry.pages-session-has-ended" : "workbench.appearance-entry.appearance-couldnt-be-read-try-again");
+    readError = uiText.text(refused ? "workbench.appearance-entry.pages-session-has-ended" : "workbench.appearance-entry.appearance-settings-unreadable");
     drawNotice();
   }
 

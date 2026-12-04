@@ -18,8 +18,8 @@ async function byDeadline<T>(work: Promise<T>): Promise<T | 'late'> {
   try { return await Promise.race([work, late]); }
   finally { clearTimeout(deadline); }
 }
-/** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
-export type TransitionPurpose = 'account' | 'reload';
+/** Why the page is prepared: the person switches accounts or signs out, or the page loads again in the same account (a language change). */
+export type TransitionPurpose = 'switch' | 'logout' | 'reload';
 interface AccountTransition {
   readonly preparing: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
@@ -28,7 +28,7 @@ interface AccountTransition {
    * Saves every view's drafts and locks the page; true when a view still holds typed text it does not keep across a reload, `'late'`
    * when the page's deadline passed before every save settled (that text counts as not kept).
    */
-  prepare(purpose?: TransitionPurpose): Promise<boolean | 'late'>;
+  prepare(purpose: TransitionPurpose): Promise<boolean | 'late'>;
   hasDrafts(): Promise<boolean>;
   lock(): void;
   resume(): void;
@@ -59,10 +59,10 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const accountCache = accountCacheOwner(scope, installAccountCache);
   let preparing = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
-  const lock = (purpose: TransitionPurpose = 'account') => {
+  const lock = (purpose: TransitionPurpose = 'switch') => {
     preparing = true;
     if (document.body.hasAttribute('data-account-entry')) return;
-    if (purpose === 'account') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
+    if (purpose !== 'reload') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
     owned(owners.takeRecords());
     for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')) {
       if (!inert.has(node)) { inert.set(node, node.inert); owners.observe(node, {attributeFilter: ['inert']}); } node.inert = true;
@@ -75,7 +75,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     lock: () => lock(),
-    async prepare(purpose = 'account') {
+    async prepare(purpose) {
       if (invalidated) throw new Error('Account page has expired');
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.

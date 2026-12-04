@@ -14,7 +14,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -913,4 +913,34 @@ test("权限宿主：恢复 Home 释放连接后，库里已没有的授权不�
   assert.equal(service.check(send).verdict, "prompt");
   assert.equal(service.check(ask(p1, plugin, capability.action("notes.read"), "read", { caller: { principal: { kind: "plugin", plugin_uuid: uuid }, project_id: "p2" } })).verdict,
     "deny", "没勾选的跨空间照旧拒");
+});
+
+test("对话板规则 P3：只问宿主唯一的权限服务——同空间启用插件可读写，跨空间、停用、个人空间没勾选的一律拒，问不出来也拒", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const enabledAtHome = [uuid];
+  const { service, close } = createHostPermissions(hostHome(t), hostSources({ open: ["p1", "p2"], home: enabledAtHome }));
+  t.after(close);
+  const board = hostBoardPermission(service);
+  const ask = (caller: { project_id: string; plugin_id: string }, project: string, action: "read" | "write") => board({ caller, target: { project }, action });
+  const notes = { project_id: "p1", plugin_id: uuid };
+  assert.equal(ask(notes, "p1", "read"), true, "同空间、已启用：读按同域默认放行");
+  assert.equal(ask(notes, "p1", "write"), true, "同空间、已启用：写按同域默认放行");
+  assert.equal(ask(notes, "p2", "read"), false, "两个普通空间互不相通（C-11）");
+  assert.equal(ask({ project_id: "p1", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" }, "p1", "read"), false, "没启用的插件（C-09）");
+  // Disabling the plugin is heard at the next call, with nothing cached in the rule (C-09).
+  enabledAtHome.length = 0;
+  assert.equal(ask(notes, "p1", "read"), false, "停用以后即时拒");
+  enabledAtHome.push(uuid);
+  // The Assistant's personal work (`home`) is the personal space: another space's board only once the person ticks it there.
+  const assistant = { project_id: "home", plugin_id: "system.assistant" };
+  assert.equal(ask(assistant, "home", "write"), true, "助理在自己的个人对话板上照常读写");
+  assert.equal(ask(assistant, "p2", "read"), false, "个人空间没勾选 p2");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p2"), enabled: true });
+  assert.equal(ask(assistant, "p2", "read"), true, "勾选以后可读");
+  // No answer is a refusal: no service in this process, or a check that throws.
+  assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
+  const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
+  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
 });

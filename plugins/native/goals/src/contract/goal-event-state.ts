@@ -1,4 +1,3 @@
-import type { AgentInputTreatment } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
@@ -64,13 +63,9 @@ export const goalEventSystemOperations = [
 ] as const;
 export type GoalEventSystemOperation = (typeof goalEventSystemOperations)[number];
 
-type MustBeTrue<T extends true> = T;
-
 /**
- * How an AI session says it will treat a note, requirement or decision it read on a Goal. The same closed set as the words an Agent
- * round gives to the supplements it read (`AgentInputTreatment`), so a person sees one vocabulary on the receipt and on the Goal.
- * `satisfies` rejects a word the runtime does not have; the exhaustiveness check inside `GoalEventAcknowledgementTreatment` fails the
- * build when the runtime gains a word this list lacks.
+ * How an AI session says it will treat a note, requirement or decision it read on a Goal. Goals owns this closed set: it is what the
+ * `goals` acknowledgement action takes and what the Goal page shows; no runtime word list stands behind it.
  */
 export const goalEventAcknowledgementTreatments = [
   "apply-now",
@@ -81,10 +76,8 @@ export const goalEventAcknowledgementTreatments = [
   "answered",
   "noted",
   "merged",
-] as const satisfies readonly AgentInputTreatment[];
-type ListedAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
-export type GoalEventAcknowledgementTreatment =
-  MustBeTrue<[AgentInputTreatment] extends [ListedAcknowledgementTreatment] ? true : false> extends true ? ListedAcknowledgementTreatment : never;
+] as const;
+export type GoalEventAcknowledgementTreatment = (typeof goalEventAcknowledgementTreatments)[number];
 
 /** What kind of record an acknowledgement can point at: a note, a requirement (the agreement or a configuration), or the person's decision. */
 export const goalEventAcknowledgementCategories = ["note", "requirement", "decision"] as const;

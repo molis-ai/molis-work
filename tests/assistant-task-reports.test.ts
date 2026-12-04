@@ -12,6 +12,8 @@ import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantAuthority, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/work-line contract-design §9 and spec.md (user decisions 2026-11-15, 2026-12-01): a task no conversation started marks its
 // row `reports_to: "assistant"`; once the table shows it ended, the system opens a new conversation in the project and the Assistant
@@ -171,10 +173,10 @@ test("RRC-01 the report's round, started the real way (the service's own report,
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), "molis-report-real-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "整理周报已经办完。")));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "整理周报已经办完。")));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work.report-rounds", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -212,7 +214,7 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
     store.addRound(on.work_id, roundOf(runId, { text, written_by: writtenBy }));
     return { run_id: runId } as never;
   };
-  const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, graph_id: "g", node_id: "n" } }; };
+  const eligible = (key: string) => { view = { wait: { wait_id: `w-${key}`, state: "satisfied", by: "model", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: key, taskboard_id: "g", node_id: "n" } }; };
   try {
     eligible("k8");
     assert.deepEqual(await service.continuations.takeUp(store.get("user", work.work_id)), { run: { run_id: "run-1", session_id: "s-main" } },
@@ -352,12 +354,12 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     adapter: () => ({
       readSession: async () => ({ latest_run: null }),
       collaboration: {
-        works: {
+        boards: {
           read: async (graphId: string) => {
             if (failGraphRead) throw new Error("graph read failed");
             if (graphId === "graph-oldest") {
               return [{
-                graph_id: "graph-oldest",
+                taskboard_id: "graph-oldest",
                 node_id: `job.${oldestWorkId}.0123456789abcdef`,
                 title: "旧后台任务",
                 state: "done",
@@ -389,7 +391,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       origin: null,
     });
     oldestWorkId = oldest.work_id;
-    store.update("user", oldest.work_id, null, { graph_id: "graph-oldest" });
+    store.update("user", oldest.work_id, null, { taskboard_id: "graph-oldest" });
     // Corrupt card JSON on a historical work must never break report deduplication (followedJobIds skips cards storage).
     db.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?, ?, 1, 'running', ?, '{corrupt')").run(
       "card-corrupt",

@@ -1,7 +1,6 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentWorkGraphPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentErrors } from "../errors.js";
-import { holdContinuation } from "./prologue-collaboration.js";
 import { APP_WAIT_MS } from "./prologue-waits.js";
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
@@ -109,20 +108,35 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
         throw error;
       }
     }),
-    hold: (input => serially(input.graph_id, async () => {
-      await cancelOwn(input.graph_id, input.note.slice(0, 200));
-      // Over already: taken from the work's next round and held for the person (the root follows it), if the Host armed it.
-      const continuation = rootOf(input.graph_id)?.continuation;
-      if (continuation && runtime.waits.get(continuation.wait.ref.id)?.by === "app") await holdContinuation(runtime, input.graph_id, root, { code: "HELD_FOR_PERSON", note: input.note.slice(0, 200) });
-    })) satisfies AgentWorkGraphPort["hold"],
+    /**
+     * A step handed out that nobody ran is taken back: the Host's wait on the root is narrowed to the other parts first, so the
+     * step's end brings nothing back and starts no round. One that cannot be narrowed now (the root is going on from its last
+     * wait) still ends; its next round reads it as ended.
+     */
+    withdraw: (graph: string, node: string, end: () => Promise<void>) => serially(graph, async () => {
+      const step = rootOf(graph), mine = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
+      if (step?.assignee?.kind === "session" && step.state === "running" && mine)
+        await waitForParts(graph, { session: step.assignee, generation: step.generation }, mine.reason, partsOf(mine).filter(one => one !== node))
+          .catch(error => { if (!NOT_NOW.includes(codeOf(error)) && codeOf(error) !== "agent.collaboration_conflict") throw error; });
+      await end();
+    }),
+    hold: (input => serially(input.taskboard_id, async () => {
+      await cancelOwn(input.taskboard_id, input.note.slice(0, 200));
+      // Over already: taken from the work's next round (the SDK's board offers the Host no hold for a continuation; handing the
+      // root over to its own holder cancels it), if the Host armed it. The person's next round goes on without it.
+      const step = rootOf(input.taskboard_id), continuation = step?.continuation;
+      if (step && continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app")
+        await runtime.boards.handOver({ ref: boardRef(input.taskboard_id), nodeId: root, from: step.assignee, to: step.assignee, scope: { node: root, generation: step.generation },
+          note: input.note.slice(0, 200), atMs: await now() });
+    })) satisfies AgentConversationBoardPort["hold"],
     onReady: (listener => {
       const look = (graph: string) => void isWorkGraph(graph).then(work => {
         const continuation = work ? rootOf(graph)?.continuation : undefined;
-        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ graph_id: graph, request_key: continuation.requestKey });
+        if (continuation?.state === "eligible" && runtime.waits.get(continuation.wait.ref.id)?.by === "app") listener({ taskboard_id: graph, request_key: continuation.requestKey });
       }, () => undefined);
       const off = runtime.boards.subscribe(event => { if (event.type === "wait" && event.nodeId === root && event.state === "eligible") look(event.board); });
       for (const ref of runtime.boards.refs()) look(ref.id);
       return off;
-    }) satisfies AgentWorkGraphPort["onReady"],
+    }) satisfies AgentConversationBoardPort["onReady"],
   };
 }

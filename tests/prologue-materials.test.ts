@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { agentTextMaterialContent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 type ProviderRequest = { messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
 
@@ -22,7 +23,7 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const make = () => createPrologueNodeAdapter({ app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture-model", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   return { root, requests, make, async close() { await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };

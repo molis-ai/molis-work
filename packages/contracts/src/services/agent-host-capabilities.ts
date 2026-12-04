@@ -3,7 +3,6 @@ import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
 import { BACKGROUND_TASK_MAX_HELD_REVIEWS, REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
 import { LOCALE_TAG } from "../platform/ui-text.js";
 import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/character-role-scope.js";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "./materials.js";
 import { memoryClassRestrictionsSchema } from "./memory.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-scene.js";
 import type { AgentDraftTextRequest, AgentDraftTextResult } from "./agent-host.js";
@@ -11,8 +10,8 @@ import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequ
 import type { AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
 import type { AgentWriteCheckResult, AgentCommandOutput, AgentCommandOutputRef, AgentEvidenceCheck, AgentEvidenceCheckRequest, AgentRunControl, AgentRunHandle, AgentRunView, AgentSessionStatus, AgentSessionView } from "./agent-host-run-view.js";
-import type { AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectWork, AgentProjectWorkOverlap, AgentSessionMessage } from "./agent-host-session.js";
+import type { AgentConversationEnded, AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
+import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectConversation, AgentProjectConversationOverlap, AgentSessionMessage } from "./agent-host-session.js";
 import type { AgentCreateSessionInput, AgentStartInput } from "./agent-host-start.js";
 import { SKILL_REFS_MAX, skillRefSchema } from "./skill-ref-schema.js";
 
@@ -31,7 +30,7 @@ const messageAttachments = { type: "array", items: { type: "object", required: [
 const messageOutput = { type: "object",
   required: ["message_id", "from_session", "to_session", "from_title", "to_title", "kind", "body", "state", "sent_at_ms"],
   properties: { message_id: { type: "string" }, from_session: { type: "string" }, to_session: { type: "string" }, from_title: { type: "string" }, to_title: { type: "string" },
-    kind: { enum: ["request", "notice", "reply", "handoff"] }, body: { type: "string" }, state: messageState, sent_at_ms: { type: "number" },
+    kind: { enum: ["request", "notice", "reply"] }, body: { type: "string" }, state: messageState, sent_at_ms: { type: "number" },
     in_reply_to: { type: "string" }, await_reply: { const: true }, audience: { const: "people" }, attachments: messageAttachments, hops: { type: "number" },
     history: { type: "array", items: { type: "object", required: ["event", "state", "at_ms"],
       properties: { event: { type: "string" }, state: messageState, at_ms: { type: "number" }, by: { type: "string" }, note: { type: "string" }, attachments: messageAttachments, late: { const: true } } } } } } as const;
@@ -39,10 +38,10 @@ const backgroundOutput = { type: "object", required: ["task_id", "session_id", "
   properties: { task_id: { type: "string" }, session_id: { type: "string" }, run_id: { type: "string" }, summary: { type: "string" },
     state: { enum: ["running", "succeeded", "failed", "stopped", "interrupted"] }, exit_code: { type: "number" }, started_at_ms: { type: "number" }, ended_at_ms: { type: "number" } } } as const;
 const RUN_PHASES = ["starting", "running", "awaiting-review", "awaiting-input", "paused", "compacting", "completed", "failed", "cancelled", "stopped", "reconcile-required"] as const;
-/** A project's work item and a session's standing, as the Runtime reports them (R8 batch 2). */
-const projectWorkOutput = { type: "object", required: ["work_id", "session_id", "title", "task", "state", "directory", "paths", "updated_at_ms"],
-  properties: { work_id: { type: "string" }, session_id: { type: "string" }, run_id: { type: "string" }, title: { type: "string" }, task: { type: "string" },
-    state: { enum: ["waiting", "running", "done", "failed", "stopped"] }, directory: { type: "string" }, paths: { type: "array", items: { type: "string" } },
+/** One conversation's cell on its project's board, as the Runtime reports it. */
+const projectConversationOutput = { type: "object", required: ["session_id", "title", "doing", "state", "directory", "paths", "updated_at_ms"],
+  properties: { session_id: { type: "string" }, title: { type: "string" }, doing: { type: "string" },
+    state: { enum: ["running", "waiting-person", "waiting-conversation", "idle"] }, directory: { type: "string" }, paths: { type: "array", items: { type: "string" } },
     waits_for: { type: "array", items: { type: "string" } }, updated_at_ms: { type: "number" }, wait_id: { type: "string" } } } as const;
 const sessionStatusOutput = { oneOf: [
   { type: "object", required: ["session_id", "latest_phase", "recovery", "checkpoint_busy"],
@@ -94,7 +93,7 @@ const shape = <R extends readonly string[], P extends Record<string, unknown>>(r
 const list = <I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
-  steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, model_claim: object, questions: objects }) });
+  steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
   summary: string, output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
@@ -102,7 +101,7 @@ const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { inp
   context: shape(["tokens", "coverage"], { tokens: number, coverage }) });
 const questionOutput = shape(["pending_id", "kind", "prompt", "options"], { pending_id: string, pending_revision: number, sequence: number, kind: string, prompt: string,
   options: list(shape(["value", "label"], { value: string, label: string })), questions: objects, answerable: { type: "boolean" }, parked: { const: true }, unavailable_reason: string });
-const stepBoardOutput = shape(["project_id", "version", "terminal", "nodes"], { project_id: string, version: number, terminal: { type: "boolean" },
+const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "nodes"], { taskboard_id: string, plan: count, version: number, terminal: { type: "boolean" },
   progress_summary: shape(["weighted_percent", "completed_points", "total_points", "estimated_leaves", "unestimated_leaves", "completed_unestimated_leaves", "removed_scope_leaves", "removed_scope_points"], {
     weighted_percent: { type: ["number", "null"] }, completed_points: number, total_points: number, estimated_leaves: number, unestimated_leaves: number,
     completed_unestimated_leaves: number, removed_scope_leaves: number, removed_scope_points: number }),
@@ -219,7 +218,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
     steps: { type: "array", maxItems: 500, items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: text(2000), acceptance: text(1_000_000), depends_on: ids(500), parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: text(2000) } } } } },
-  continue_step_board_of: entryId, queued_work_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids(500)] }, session_title: text(2000), browser: { const: false },
+  continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids(500)] }, session_title: text(2000), browser: { const: false },
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", maxItems: 50, items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1, maxLength: 1_000_000 }, role_id: entryId,
@@ -230,7 +229,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
     { type: "object", required: ["material_id", "title", "text", "source_artifact_id", "source_version"],
       properties: { ...materialFields, text: text(1_000_000), instruction_prompt_id: entryId, ...materialSource } },
   ] } },
-  image_materials: { type: "array", maxItems: CONVERSATION_ATTACHMENT_LIMITS.round_images, items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: text(2000),
+  image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: text(2000),
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
   skills: { type: "array", maxItems: SKILL_REFS_MAX, items: skillRefSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", maxItems: 500, items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },
@@ -242,6 +241,9 @@ const mcpServerInput = { type: "object", required: ["expected_version", "label",
   id: entryId, expected_version: { type: "integer", minimum: 0 }, label: text(2000), enabled: { type: "boolean" }, timeout_ms: { type: "integer", minimum: 1, maximum: 3_600_000 },
   transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", maxItems: 200, items: text(32_768) }, endpoint: text(4096),
   auth: { type: "object", required: ["kind"], properties: { kind: { enum: ["none", "keep-existing", "replace-secret", "connection"] }, secret: text(65_536), connection_id: entryId } } } } as const;
+/** What ending a conversation stopped. */
+const conversationEndedOutput = { type: "object", required: ["cancelled"], properties: { cancelled: { type: "array", items: { type: "object", required: ["cell", "title"],
+  properties: { cell: { type: "string" }, title: { type: "string" } } } } } } as const;
 const sessionLifecycleOutput = { type: "object", required: ["session", "state"], properties: { session: sessionRefOutput, state: { enum: ["active", "archived"] } } } as const;
 const pluginOnly = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
 const subagentRequestOutput = { anyOf: [
@@ -336,6 +338,18 @@ export const agentHostCapabilities = {
     action: { title: "恢复执行会话", description: "读取或改变调用插件自己的原执行会话，不新建会话或修改记忆期限。", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: sessionLifecycleOutput },
   } as ActionDefinition<[session: AgentSessionRef], AgentSessionLifecycleView>,
+  /** The conversation ends: its running round stops, then its unfinished cells are cancelled. Opening it again goes on. */
+  endConversation: {
+    capability_id: "agent.conversation.end", version: 1, operation: "command",
+    action: { title: "结束一段对话手上的事", description: "停下这段对话正在跑的一轮，取消它任务板上还没做完的格；之后再打开它照常继续。", kind: "operation", effect: "local_write", ...pluginOnly,
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
+  } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
+  /** The conversation is deleted: it ends, and its task board goes. */
+  removeConversation: {
+    capability_id: "agent.conversation.remove", version: 1, operation: "command",
+    action: { title: "删掉一段对话的任务板", description: "先结束这段对话手上的事，再删掉它的任务板和它在项目板上的那一格。", kind: "operation", effect: "destructive", ...pluginOnly,
+      input_schema: { type: "array", minItems: 1, maxItems: 1, items: [sessionRef], additionalItems: false }, output_schema: conversationEndedOutput },
+  } as ActionDefinition<[session: AgentSessionRef], AgentConversationEnded>,
   readSession: {
     capability_id: "agent.session.read", version: 1, operation: "query",
     action: { title: "读 Agent 会话", description: "自己的一条会话：标题、各轮的引用和最近一轮。", kind: "query", effect: "read", ...pluginOnly,
@@ -356,15 +370,15 @@ export const agentHostCapabilities = {
       output_schema: { type: "array", items: sessionStatusOutput },
       input_schema: { type: "array", minItems: 2, maxItems: 2, items: [runtimeId, { type: "array", maxItems: 1000, items: entryId }], additionalItems: false } },
   } as ActionDefinition<[runtimeId: string, sessionIds: string[]], Array<AgentSessionStatus | { session_id: string; error: string }>>,
-  /** The project's work under way; with a probe, what overlaps a round about to start. */
-  readProjectWork: {
-    capability_id: "agent.project-work.read", version: 1, operation: "query",
-    action: { title: "读项目里在做的事", description: "这个项目里各会话在做和在等的工作；带上将要开始的一轮时，另给出和它的文件重叠的。", kind: "query", effect: "read", ...pluginOnly,
-      output_schema: { type: "object", required: ["items", "overlaps"], properties: { items: { type: "array", items: projectWorkOutput },
-        overlaps: { type: "array", items: { type: "object", required: ["work", "paths"], properties: { work: projectWorkOutput, paths: { type: "array", items: { type: "string" } } } } } } },
+  /** The project's board: its conversations under way; with a probe, which overlap a round about to start. */
+  readProjectBoard: {
+    capability_id: "agent.project-board.read", version: 1, operation: "query",
+    action: { title: "读项目板", description: "这个项目里各段对话在做和在等的事；带上将要开始的一轮时，另给出和它的文件重叠的对话。", kind: "query", effect: "read", ...pluginOnly,
+      output_schema: { type: "object", required: ["items", "overlaps"], properties: { items: { type: "array", items: projectConversationOutput },
+        overlaps: { type: "array", items: { type: "object", required: ["conversation", "paths"], properties: { conversation: projectConversationOutput, paths: { type: "array", items: { type: "string" } } } } } } },
       input_schema: { type: "array", minItems: 1, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["directory", "text"],
         properties: { session_id: entryId, directory: { type: "string", minLength: 1, maxLength: 4096 }, text: { type: "string", maxLength: 1_000_000 } } }] } },
-  } as ActionDefinition<[runtimeId: string, probe?: { session_id?: string; directory: string; text: string }], { items: AgentProjectWork[]; overlaps: AgentProjectWorkOverlap[] }>,
+  } as ActionDefinition<[runtimeId: string, probe?: { session_id?: string; directory: string; text: string }], { items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>,
   /** Messages between the project's sessions; one session's sent and received when a session is named. */
   readMessages: {
     capability_id: "agent.messages.read", version: 1, operation: "query",
@@ -404,15 +418,15 @@ export const agentHostCapabilities = {
     action: { title: "撤回一封会话间的信", description: "本人撤回一封还没处理完的信。", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: { type: "array", minItems: 2, maxItems: 2, items: [runtimeId, entryId], additionalItems: false } },
   } as ActionDefinition<[runtimeId: string, messageId: string], void>,
-  /** Hold a round until another piece of work in the project finishes. */
+  /** Hold a conversation's next round until another conversation in the project has nothing in hand (`after`: its session id). */
   queueProjectRound: {
-    capability_id: "agent.project-work.queue", version: 1, operation: "command",
-    action: { title: "让一轮等别的工作做完", description: "本人决定让这条会话的一轮等项目里另一项工作结束后再开始。", kind: "operation", effect: "local_write", ...pluginOnly,
-      output_schema: projectWorkOutput,
+    capability_id: "agent.project-board.queue", version: 1, operation: "command",
+    action: { title: "让一轮等别的对话办完", description: "本人决定让这段对话的下一轮等项目里另一段对话手上的事办完再开始。", kind: "operation", effect: "local_write", ...pluginOnly,
+      output_schema: projectConversationOutput,
       input_schema: { type: "array", minItems: 2, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["session", "directory", "task", "after"],
         properties: { session: sessionRef, directory: { type: "string", minLength: 1, maxLength: 4096 }, task: { type: "string", minLength: 1, maxLength: 1_000_000 }, after: entryId,
           title: { type: "string", maxLength: 2000 } } }] } },
-  } as ActionDefinition<[runtimeId: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }], AgentProjectWork>,
+  } as ActionDefinition<[runtimeId: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }], AgentProjectConversation>,
   /** The project's background commands; one session's when named. */
   readBackground: {
     capability_id: "agent.background.read", version: 1, operation: "query",
@@ -426,12 +440,12 @@ export const agentHostCapabilities = {
     action: { title: "停下一条后台命令", description: "本人停下一条正在后台跑的命令。", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: { type: "array", minItems: 2, maxItems: 2, items: [runtimeId, entryId], additionalItems: false }, output_schema: { type: "boolean" } },
   } as ActionDefinition<[runtimeId: string, taskId: string], boolean>,
-  /** Give up a waiting round's item. */
+  /** Give up a queued round's wait (`wait_id` from the queue). */
   releaseProjectRound: {
-    capability_id: "agent.project-work.release", version: 1, operation: "command",
-    action: { title: "不再等", description: "放下一项还在等的工作，并写明为什么。", kind: "operation", effect: "local_write", ...pluginOnly,
+    capability_id: "agent.project-board.release", version: 1, operation: "command",
+    action: { title: "不再等", description: "放下一段对话还在等的那一轮，并写明为什么。", kind: "operation", effect: "local_write", ...pluginOnly,
       input_schema: { type: "array", minItems: 3, maxItems: 3, items: [runtimeId, entryId, { type: "string", maxLength: 2000 }], additionalItems: false } },
-  } as ActionDefinition<[runtimeId: string, workId: string, note: string], void>,
+  } as ActionDefinition<[runtimeId: string, waitId: string, note: string], void>,
   /**
    * The calling plugin's MCP servers on this Runtime. Listing also brings the project's action directory up to what they offer now
    * (the Host's own bookkeeping, not a business record), after the call's last check.

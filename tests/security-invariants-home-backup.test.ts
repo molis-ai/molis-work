@@ -3,6 +3,7 @@
 // a runtime caught mid-write, another build's storage), and that memories, candidates and grants are exactly as they were at the snapshot.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -317,18 +318,28 @@ test("HB-14 C-02 C-09 a client connected or a tool installed after the snapshot 
   assert.throws(() => createMcpClientProof(f.home, "runtime:claude", f.home, null), { code: "actions.connection_required" });
 });
 
-test("HB-12 C-12 a snapshot is one point in time for the runtime: a record write still in progress is taken again, and refused when it never settles", { timeout: 90_000 }, async t => {
+test("HB-12 C-12 a snapshot is one point in time for the runtime: its records are one SQLite library, backed up like every other; a leftover per-record folder is refused", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
+  // The runtime opens its records library on its first write; one real write through the public SDK store gives it one.
+  const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const owner = acquireStorageOwner(f.root), host = createNodeHost({ storageRoot: f.root });
+  const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
+  try { await runtime.store.commit({ kind: "hb-12", id: "one", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("{}") }); }
+  finally { await runtime.shutdown(); await host.closeStorage(); owner.release(); }
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const records = manifestOf(f.snapshot).entries.find(entry => entry.path === "agent-runtime/records.sqlite");
+  assert.ok(records?.sqlite, "the runtime's records are taken by a SQLite backup (one point in time), not copied file by file");
+  await rm(f.snapshot, { recursive: true, force: true });
+  // The runtime keeps no per-record files any more: such a folder under agent-runtime/ is not something a snapshot carries.
   await mkdir(join(f.root, "records", "memories"), { recursive: true, mode: 0o700 });
-  const claim = join(f.root, "records", "memories", "a-record.json.cas");
-  writeFileSync(claim, "{}", { mode: 0o600 });
+  writeFileSync(join(f.root, "records", "memories", "a-record.json"), "{}", { mode: 0o600 });
   const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.changed", message: /运行记录/u });
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", message: /agent-runtime\/records/u });
   assert.equal(existsSync(f.snapshot), false);
   assert.equal(readdirSync(f.area).some(name => name.startsWith(".molis-home-snapshot-")), false, "no partial copy is left");
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
-  await rm(claim);
-  assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
 });
 
 test("HB-13 a snapshot whose libraries this build does not open (another version, a table changed, missing or added) is refused before the Home changes, also when the Home has no such library", { timeout: 120_000 }, async t => {
@@ -610,7 +621,9 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
       await s.client.invoke(memoryActions.remove, { memory_id: memories.removed.memory_id, expected_version: memories.removed.version });
       await s.client.invoke(memoryActions.change, { memory_id: memories.disabled.memory_id, expected_version: memories.disabled.version, action: "disable" });
       const raw = await s.raw(), candidate = (await raw.candidates.get({ ...user, candidate_id: candidateId }))!;
-      await raw.candidates.purge({ ...user, candidate_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
+      // One table: a suggestion is cleared for good like a memory, a bodiless tombstone and then the removal of its id.
+      const tombstone = await raw.tombstone({ ...user, memory_id: candidateId, expected_version: candidate.version, operation_id: randomUUID() });
+      await raw.remove({ ...user, memory_id: candidateId, expected_version: tombstone.version, operation_id: randomUUID() });
       added = (await s.client.invoke(memoryActions.write, { scope: "personal", text: "备份之后才记下的周报习惯", kind: "convention" })).memory!;
     } finally { await s.close(); }
   }
@@ -632,7 +645,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     assert.equal(state.get(memories.kept.memory_id), "active");
     assert.equal(state.has(added.memory_id), false, "a memory written after the snapshot is gone");
     const offered = await (await s.raw()).candidates.list("user", LOCAL_PERSON_ACTOR_ID);
-    assert.equal(offered.find(item => item.text === "备份之后清掉的周报候选")?.state, "pending", "a candidate cleared after the snapshot is offered again");
+    assert.ok(offered.some(item => item.text === "备份之后清掉的周报候选"), "a candidate cleared after the snapshot is pending again");
   } finally { await s.close(); }
   assert.ok(existsSync(restored.originals_directory), "the replaced contents stay until the person removes them");
 });

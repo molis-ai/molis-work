@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -20,7 +22,7 @@ const opening = (message: any) => typeof message.content === "string" ? message.
 /** The latest board version this side saw in its own tool results. */
 const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
 /** Where the round's plan is (the user's B, specs/prologue-adoption §4.6.10): the project's board, and the prefix of its steps. */
-const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!, prefix: system.match(/编号以 (\S+?)\. 开头/)![1]! });
+const placeIn = (system: string) => ({ board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! });
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步", steps: [
@@ -31,19 +33,19 @@ const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步
 const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
 const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
-async function bench(t: { mock: { method: Function } }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
+async function bench(t: { mock: { method: Function }; after(fn: () => unknown): void }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {
   // Plans with subtasks run under the parallel-writers role: each subtask in its own directory.
   const root = await mkdtemp(join(tmpdir(), "molis-step-claims-")), main = join(root, "main"), writer = join(root, "writer-0");
   await mkdir(main); await mkdir(writer); await writeFile(join(writer, "b.ts"), "export const b = 1;\n");
   const turns = { parent: 0, child: 0 };
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init), child = body.messages.some((message: any) => message.role === "user" && opening(message).startsWith("CHILD_TWO"));
     const side = child ? "child" : "parent";
     return script(side, body, ++turns[side]);
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Claims" });
@@ -67,7 +69,7 @@ async function bench(t: { mock: { method: Function } }, script: (side: "parent" 
 
 test("a coordinator hands a step to a subtask: only the subtask reports on it, the coordinator hears its progress, and an unfinished step comes back", { timeout: 60_000 }, async t => {
   let release!: () => void; const parentDone = new Promise<void>(resolve => { release = resolve; });
-  let board = "", prefix = "", system = "", opening = "", refused = "", delta = "", subagent = "", childSaw = "";
+  let board = "", prefix = "", system = "", opening = "", refused = "", busy = "", delta = "", subagent = "", childSaw = "";
   const b = await bench(t, async (side, body, turn) => {
     const messages = JSON.stringify(body.messages);
     const report = (step: string, state: string, note: string) => response("", { name: "board-report", input: { board, node: `${prefix}.${step}`, state, note, version: versionIn(messages) } });
@@ -75,9 +77,10 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
       // The child waits until the coordinator has tried its step and finished its own, so versions do not race.
       if (turn === 1) { await parentDone; return response("", { name: "board-read", input: { board } }); }
       if (turn === 2) {
-        // The child's run is bound to the step it was handed, and binding puts the step under way (SDK P2c).
-        assert.match(messages, new RegExp(`${esc(prefix)}\\.step-2 \\[running\\] — 步骤 2 — owner you \\(this session\\)`));
-        assert.match(messages, new RegExp(`${esc(prefix)}\\.step-3 \\[not-started\\] — 步骤 3 — owner the session that dispatched you`));
+        // The child's run is bound to the step it was handed, and binding puts the step under way (SDK P2c); the board
+        // lists each cell by the plan step's own title (rc.4).
+        assert.match(messages, new RegExp(`${esc(prefix)}\\.step-2 \\[running\\] — 改 b\\.ts — owner you \\(this session\\)`));
+        assert.match(messages, new RegExp(`${esc(prefix)}\\.step-3 \\[not-started\\] — 合起来跑全部测试 — owner the session that dispatched you`));
         return report("step-2", "running", "开始改 b");
       }
       childSaw = messages; return response("b 只改了一半，轮次用完。");
@@ -88,18 +91,21 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
       return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_TWO 改 b.ts，完成条件：b 的测试通过。", tools: ["read", "search", "context-remaining", "write", "edit", "run-command"],
         character, workspace: "writer-0", idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
     }
+    // The coordinator handed step-2 away holding no step of its own; it takes up a step only once no subtask it sent runs.
+    const open = (step: string) => response("", { name: "board-open", input: { node: `${prefix}.${step}` } });
     if (turn === 2) { subagent = messages.match(/sub-[a-z0-9-]+/)![0]; return response("", { name: "board-read", input: { board } }); }
     if (turn === 3) return report("step-2", "running", "我自己来做 b");
-    if (turn === 4) { refused = messages; return response("", { name: "board-read", input: { board } }); }
-    if (turn === 5) return report("step-1", "running", "开始改 a");
-    if (turn === 6) return report("step-1", "succeeded", "a 的测试通过");
-    if (turn === 7) { release(); return response("", { name: "await-subagents", input: { refs: [subagent], mode: "all", timeoutMs: 10_000 } }); }
+    if (turn === 4) { refused = messages; return open("step-1"); }
+    if (turn === 5) { busy = messages; release(); return response("", { name: "await-subagents", input: { refs: [subagent], mode: "all", timeoutMs: 10_000 } }); }
     // Long enough for the change note about the subtask to be queued for this round.
-    if (turn === 8) { await new Promise(resolve => setTimeout(resolve, 2_000)); return response("", { name: "board-read", input: { board } }); }
-    if (turn === 9) { delta = messages; return report("step-2", "running", "子任务交回，接着改 b"); }
-    if (turn === 10) return report("step-2", "succeeded", "b 的测试通过");
-    if (turn === 11) return report("step-3", "running", "合起来跑测试");
-    if (turn === 12) return report("step-3", "succeeded", "npm test 全过");
+    if (turn === 6) { await new Promise(resolve => setTimeout(resolve, 2_000)); return response("", { name: "board-read", input: { board } }); }
+    if (turn === 7) { delta = messages; return open("step-1"); }
+    if (turn === 8) return report("step-1", "succeeded", "a 的测试通过");
+    if (turn === 9) return open("step-2");
+    if (turn === 10) return response("", { name: "board-report", input: { board, node: `${prefix}.step-2`, note: "子任务交回，接着改 b", version: versionIn(messages) } });
+    if (turn === 11) return report("step-2", "succeeded", "b 的测试通过");
+    if (turn === 12) return open("step-3");
+    if (turn === 13) return report("step-3", "succeeded", "npm test 全过");
     return response("全部完成。");
   });
   try {
@@ -107,14 +113,14 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     const done = await b.settle(started.ref);
     assert.equal(done.phase, "completed", JSON.stringify({ phase: done.phase, turns: b.turns }));
     // The round starts with the graph at a glance, given with its task: every step and who holds it. The fixed
-    // instructions say how to hand steps on, and that the snapshot is newer than the conversation.
+    // instructions say the snapshot is newer than the conversation.
     assert.match(opening, /任务图现状（第 \d+ 版/);
     assert.match(opening, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」可开始（ready），负责：本会话`));
     assert.doesNotMatch(system, /任务图现状（第/);
-    assert.match(system, /dispatch-subagent 里写 node: 步骤编号/);
     assert.match(system, /比之前对话里的说法新/);
-    // While the subtask held step-2 the coordinator could not report on it.
-    assert.match(refused, /TASKBOARD_NOT_ASSIGNED/);
+    // While the subtask held step-2 the coordinator, holding no step, could not report on it, nor take up another step.
+    assert.match(refused, /TASKBOARD_NOT_BOUND: Reporting progress needs a step this run holds/);
+    assert.match(busy, /TASKBOARD_CONFLICT: A subagent you dispatched is still running/);
     // What the subtask did reached the coordinator without it asking.
     assert.match(delta, /任务图有更新/);
     assert.match(delta, new RegExp(`${esc(prefix)}\\.step-2「改 b\\.ts」.*负责：`));

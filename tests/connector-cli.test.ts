@@ -8,6 +8,29 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
+// C-06: a client on PATH gets the Host's environment without C-06's list, an inherited *_SECRET or the Host's own MOLIS_WORK_* settings; the
+// rest, and a variable its driver sets, reach it.
+test("C-06 a CLI client gets the Host's environment without C-06's list, an inherited *_SECRET or MOLIS_WORK_* settings", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE"] as const;
+  const prior = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  writeFileSync(join(home, "gh"), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)},JSON.stringify(process.env));process.stdout.write(JSON.stringify({id:1,login:'Alex'}));`, { mode: 0o755 });
+  Object.assign(process.env, { PATH: `${home}:${prior.PATH}`, NODE_OPTIONS: "--no-warnings", HOST_INHERITED_SECRET: "must-not-inherit", MOLIS_WORK_CLI_PROBE: "host-only", CLI_KEPT_PROBE: "kept" });
+  try {
+    await connectCli(home, { serviceId: "github", displayName: "Env" });
+    const env = JSON.parse(readFileSync(seen, "utf8")) as Record<string, string>;
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.HOST_INHERITED_SECRET, undefined);
+    assert.equal(env.MOLIS_WORK_CLI_PROBE, undefined);
+    assert.equal(env.CLI_KEPT_PROBE, "kept");
+    assert.equal(env.NO_COLOR, "1");
+  } finally {
+    for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name];
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("ASC-03 ASC-04: official CLI fixed commands bind separate account identities and reject a later account switch", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();

@@ -170,7 +170,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
 });
 
 test("A4-K a real unbound Coding draft archives after selection and blocks dispatch without creating its SDK Session", { timeout: 90_000 }, async t => {
-  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"), { loopbackProvider: true });
+  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string; runtime_session_id: string | null } }>(project, coding + "/sessions", { title: "未运行的真实草稿" });
   assert.equal(created.status, 200); assert.equal(created.body.session.runtime_session_id, null);
@@ -233,7 +233,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
     const held = providerGate;
     if (held) { held.reached.resolve(); await held.release.promise; }
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
-  }, { loopbackProvider: true });
+  });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference);
   const made: Array<{ id: string; session: { runtime_id: string; session_id: string }; marker: string }> = [];
@@ -333,7 +333,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
       return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, version: knowledgeActions.list.version, provider_id: "system.knowledge", input: {} } });
     }
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
-  }, { loopbackProvider: true });
+  });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "authority await 原始来源" });
   assert.equal(created.status, 200);

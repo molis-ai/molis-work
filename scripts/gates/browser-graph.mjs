@@ -15,7 +15,6 @@ const scopeOf = (node) => {
 };
 const exported = (node) => node.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword);
 const sourcePath = (value) => value.replace(/(^|\/)dist\//, "$1src/").replace(/\.m?js$/, ".ts");
-export const browserWantsText = (file) => /(^|\/)package\.json$/.test(file) || /(^|\/)tooling\/build-[^/]+\.mjs$/.test(file);
 
 export function createBrowserGraph(snapshot, isSource) {
   const entries = new Map();

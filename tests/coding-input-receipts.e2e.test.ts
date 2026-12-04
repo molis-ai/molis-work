@@ -160,9 +160,8 @@ test("RC-10/RC-11/RC-13/RC-16: Coding sends a supplement with its mode, sends a 
   assert.equal(await evaluate<boolean>(`(() => { let next = document.querySelector(${JSON.stringify(tray)}).nextElementSibling; while (next) { if (next.matches('.coding-turn')) return false; next = next.nextElementSibling; } return true; })()`), true, "after every turn of the round");
   await click(`${tray} summary`);
   assert.deepEqual(await listed(waiting), ["下一轮顺便看注册接口撤回"]);
-  // RCPT-332: an item the round read opens its receipt and takes focus there.
-  await evaluate(`[...document.querySelectorAll('${tray} button')].find(node => node.textContent.startsWith('别看旧接口了')).click()`);
-  assert.equal(await evaluate<boolean>(`(() => { const receipt = document.activeElement?.closest('.mw-receipt'); return Boolean(receipt?.open && receipt !== document.querySelector(${JSON.stringify(tray)}) && receipt.closest('.coding-turn')?.textContent.includes('/v2/login')); })()`), true);
+  // A supplement the round read, with no question about it waiting, is not open: the ledger holds nothing more for it.
+  assert.equal(await evaluate<boolean>(`[...document.querySelectorAll('${tray} li')].some(node => node.textContent.startsWith('别看旧接口了'))`), false, "RCPT-331 only what the ledger leaves open");
   await shot("coding-queued-inputs.png");
 
   // RCPT-324: a correction to what the model already read is the person's words, sent naming it; after the round it waits for the next.

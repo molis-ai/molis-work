@@ -13,7 +13,7 @@ import { acquireStorageOwner, inspectMemoryForgetting } from "@molis-ai/molis-wo
 import { evaluationPerson } from "../scripts/memory-evaluation/originals.mjs";
 import { MEMORY_EVALUATION_CORPUS } from "./fixtures/memory-evaluation-corpus.js";
 import { memoryEvaluationEnvironment, replayMemoryEvaluationCase, scoreSelection } from "../scripts/memory-evaluation/replay.mjs";
-import { observeEvaluationRequests, replayMemoryModelCase, runMemoryEvaluationTask } from "../scripts/memory-evaluation/model-replay.mjs";
+import { openEvaluationGate, replayMemoryModelCase, runMemoryEvaluationTask } from "../scripts/memory-evaluation/model-replay.mjs";
 
 test("MEM-36: evaluation keeps independent labels, missing/irrelevant selections and unknown costs distinct", () => {
   const item = MEMORY_EVALUATION_CORPUS.cases[0];
@@ -50,9 +50,10 @@ test("MEM-36: an interrupted real HTTP stream retains the observed state and rec
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const endpoint = `http://127.0.0.1:${address.port}/v1/messages`;
-  const observed = observeEvaluationRequests(endpoint, 1);
-  t.after(() => observed.restore());
+  // The Runtime reaches the fixture Provider only through the evaluation gate, as a real run reaches its Provider.
+  const observed = await openEvaluationGate(`http://127.0.0.1:${address.port}/v1/messages`, 1);
+  t.after(() => observed.close());
+  const endpoint = observed.endpoint;
   const model = { modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "evaluation:fixture" }), resolveCredential: () => "evaluation-fixture" };
   const env = await memoryEvaluationEnvironment(model);
   try {
@@ -112,8 +113,8 @@ test("MEM-36: real HTTP replay reaches the production Agent Context and retains 
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const endpoint = `http://127.0.0.1:${address.port}/v1/messages`;
-  const observed = observeEvaluationRequests(endpoint, 2);
+  const observed = await openEvaluationGate(`http://127.0.0.1:${address.port}/v1/messages`, 2);
+  const endpoint = observed.endpoint;
   try {
     const model = { modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "evaluation:fixture" }), resolveCredential: () => "evaluation-fixture" };
     const item = MEMORY_EVALUATION_CORPUS.cases[0];
@@ -130,10 +131,12 @@ test("MEM-36: real HTTP replay reaches the production Agent Context and retains 
     assert.equal(b1.usage!.tokens.output, 3);
     assert.equal(b1.usage!.coverage?.input, "reported");
     assert.equal(b1.memoryTokens, null);
-    await assert.rejects(fetch(endpoint, { method: "POST", body: JSON.stringify({ max_tokens: 1 }) }), /attempt 预算已用尽/);
+    const refused = await fetch(endpoint, { method: "POST", body: JSON.stringify({ max_tokens: 1 }) });
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /attempt 预算已用尽/);
     assert.equal(observed.requests.length, 2, "a refused retry does not send a third HTTP request");
   } finally {
-    observed.restore(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await observed.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
 

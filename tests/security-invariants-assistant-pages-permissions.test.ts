@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -41,8 +42,22 @@ async function until<T>(label: string, check: () => T | undefined | Promise<T | 
 
 async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-pages-permission-"));
+  // The scripted model is a provider on 127.0.0.1: the runtime sends model requests over its own socket, never through
+  // `globalThis.fetch`. The Home's own background model work (the ending review, knowledge organization) is answered
+  // without spending a scripted turn.
+  const steps: Array<() => Response | Promise<Response>> = [];
+  const model = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const review = asideReply(Buffer.concat(chunks).toString("utf8"));
+    const answer = review ? reply(undefined, review) : await (steps.shift()?.() ?? reply());
+    response.writeHead(answer.status, Object.fromEntries(answer.headers));
+    response.end(Buffer.from(await answer.arrayBuffer()));
+  });
+  await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
+  const { port } = model.address() as AddressInfo;
   // Both the real Memory policy and the plugin supervisor must see the same project's catalog record.
-  await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]));
+  await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${port}`));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Permission project", actor_id: person });
     catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: person });
@@ -52,15 +67,6 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
   });
   const projectId = project.project_id;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
-  const steps: Array<() => Response | Promise<Response>> = [];
-  const localFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const address = url instanceof Request ? url.url : String(url);
-    if (address.startsWith("http://127.0.0.1:") && !address.startsWith("http://127.0.0.1:1/")) return localFetch(url, init);
-    const body = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "";
-    const review = asideReply(body);
-    return review ? reply(undefined, review) : await (steps.shift()?.() ?? reply());
-  });
   let policy: (caller: ActionCallContext, view: ActionView) => void | Promise<void> = () => {};
   let local: MolisWorkLocalHost | undefined;
   const open = async () => {
@@ -77,7 +83,7 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     return { host, agents, service, store, actions, caller, person: bindActionClient(actions, () => caller),
       reviews: () => agents.agentHost.reviews.list(projectId).map(row => agents.agentHost.reviews.receipt(row.review_id)!) };
   };
-  t.after(async () => { try { await local?.close(); } finally { await rm(home, { recursive: true, force: true }); } });
+  t.after(async () => { try { await local?.close(); } finally { model.closeAllConnections(); await new Promise(resolve => model.close(resolve)); await rm(home, { recursive: true, force: true }); } });
   const first = await open();
   return { ...first, home, projectId, reference, steps, setPolicy: (next: typeof policy) => { policy = next; },
     reopen: async () => { await local?.close(); return open(); } };

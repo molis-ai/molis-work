@@ -112,9 +112,11 @@ test("只读协调可共享目录，并行写入仍要求子代理各自独立�
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding");
   for (const roleId of ["coordinator", "writers"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
-    // The coordinator may run commands (each reviewed) so its reviewer can run checks; neither parent holds a tool that writes files.
+    // The coordinator may run commands (each reviewed) so its reviewer can run checks; it holds no tool that writes files.
+    // The writers parent holds the writing tools only to hand them to its children (a child never holds a tool its parent
+    // lacks); its own run is read-only, where the runtime refuses them (tests/prologue-writer-authority.test.ts asserts the refusal itself).
     assert.equal(role?.execution, roleId === "writers" ? "read-only" : "workspace-write");
-    assert.equal(role?.host_tools?.some((tool) => tool === "write" || tool === "edit-file"), false, `${roleId} 自己不该能改文件`);
+    assert.equal(role?.host_tools?.some((tool) => tool === "write" || tool === "edit-file"), roleId === "writers", `${roleId} 的写工具只为交给子代理`);
     assert.equal(role?.subagent_workspaces, roleId === "writers" ? "required" : undefined,
       `${roleId} 的目录要求必须与子代理的写入权限一致`);
   }

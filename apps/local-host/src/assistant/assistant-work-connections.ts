@@ -43,19 +43,20 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
         if (selected && candidates.some(account => account.connection_id === selected))
           throw assistantErrors.action_revoked(`本工作已选这个类别的账号，按原选择调用。连接 ID：${selected}`);
         const question = accountQuestion(category, candidates);
-        throw assistantErrors.action_revoked(`请先用 ask-user 单选本工作要用的账号。问题 id：${question.id}，选项依次为 ${JSON.stringify(question.choices.map(option => option.label))}。`);
+        throw assistantErrors.action_revoked(`请先用 ask-user 单选本工作要用的账号（账号只有这几个，题上写 allowOther: false）。问题 id：${question.id}，选项依次为 ${JSON.stringify(question.choices.map(option => option.label))}。`);
       }
     }
     return invoke();
   };
 }
 
-/** A model can ask the question. The original answer's commit binds one current account to this work. */
+/** A model can ask the question. The original answer's commit binds one current account to this work. Whether the question also offered
+ * 「其他」 does not matter (Prologue opens it on a choice unless told not to): what binds is one listed account picked, no words of the person's own. */
 export async function prepareWorkConnectionAnswer(home: string, store: Choices, work: StoredWork, questions: readonly AgentQuestion[],
   answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void> {
   const [question] = questions, [answer] = answers ?? [];
   if (questions.length !== 1 || answers?.length !== 1 || !question || !isAccountQuestionId(question.id)
-    || question.type !== "choice" || !question.required || question.multiple || question.allow_other
+    || question.type !== "choice" || !question.required || question.multiple
     || answer?.question !== question.index || answer.indexes?.length !== 1 || answer.other !== undefined || answer.value !== undefined) {
     throw assistantErrors.invalid("请用本工作的账号单选题选择一个账号");
   }

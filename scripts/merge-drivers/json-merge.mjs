@@ -2,9 +2,8 @@
 //
 // THE MERGE. At every key, if the two sides agree, or only one side changed the value (adding, changing or deleting it), that side
 // wins. When both changed it differently and both values are plain objects, the merge goes one level down; otherwise it is a
-// conflict and the whole file is left to git's own line merge. An array changed differently on both sides is a conflict unless the
-// caller names how its elements are told apart (`identities`, see rules.mjs): then it is merged like an object whose keys are those
-// identities. Duplicate keys, or two elements with one identity, are refused (thrown), never guessed at.
+// conflict and the whole file is left to git's own line merge. An array changed differently on both sides is a conflict.
+// Duplicate keys are refused (thrown), never guessed at.
 //
 // THE TEXT. Nothing is re-serialised that does not have to be: a value that comes whole from one side is copied as that side wrote
 // it, byte for byte. Only an object or array whose members came from both sides is written again, and then every member keeps the
@@ -112,21 +111,14 @@ export function sameValue(a, b) {
 const at = (node, text) => node && { node, text, value: plain(node) };
 const same = (a, b) => a === b || (a !== undefined && b !== undefined && sameValue(a.value, b.value));
 const isObject = (side) => side?.node.kind === "object";
-const isArray = (side) => side?.node.kind === "array";
-
-const patternMatches = (pattern, path) => {
-  const parts = pattern === "" ? [] : pattern.split(".");
-  return parts.length === path.length && parts.every((part, index) => part === "*" || part === path[index]);
-};
 
 /**
  * Merge three texts. Returns `{ text, value }` on a clean merge or `{ conflicts: [paths] }`; throws for input it
- * will not read. `identities` maps an array path pattern to "self" or a list of identity fields (rules.mjs, ARRAY_IDENTITIES).
+ * will not read.
  */
-export function mergeJsonText(baseText, oursText, theirsText, { identities = {} } = {}) {
+export function mergeJsonText(baseText, oursText, theirsText) {
   const base = parseWithSpans(baseText), ours = parseWithSpans(oursText), theirs = parseWithSpans(theirsText);
   const conflicts = [];
-  const identityAt = (path) => Object.entries(identities).find(([pattern]) => patternMatches(pattern, path))?.[1];
 
   // A result is either a side copied whole ({ copy }) or a container written again ({ kind, members, layout }).
   const merge = (b, o, t, path) => {
@@ -134,21 +126,17 @@ export function mergeJsonText(baseText, oursText, theirsText, { identities = {} 
     if (same(o, t)) return { copy: o };
     if (same(o, b)) return t && { copy: t };
     if (same(t, b)) return o && { copy: o };
-    if (isObject(o) && isObject(t) && (b === undefined || isObject(b))) return mergeMembers(b, o, t, path, "object");
-    const identity = identityAt(path);
-    if (identity && isArray(o) && isArray(t) && (b === undefined || isArray(b))) return mergeMembers(b, o, t, path, "array", identity);
+    if (isObject(o) && isObject(t) && (b === undefined || isObject(b))) return mergeMembers(b, o, t, path);
     conflicts.push(path.join(".") || "(the whole document)");
     return { copy: o ?? t };
   };
 
-  // Objects by key, arrays by identity: the same three-way walk over named members.
-  const mergeMembers = (b, o, t, path, kind, identity) => {
+  // Objects by key: a three-way walk over named members.
+  const mergeMembers = (b, o, t, path) => {
     const named = (side) => {
       const entries = new Map();
       if (!side) return entries;
-      const children = kind === "object" ? side.node.members.map(member => [member.key, member])
-        : side.node.items.map(item => [identityOf(plain(item.node), identity), item]);
-      children.forEach(([name, member], index) => {
+      side.node.members.map(member => [member.key, member]).forEach(([name, member], index) => {
         if (entries.has(name)) throw refuse(`two elements of ${path.join(".") || "the document"} are both ${name}`);
         entries.set(name, { side: at(member.node, side.text), member, index });
       });
@@ -157,7 +145,7 @@ export function mergeJsonText(baseText, oursText, theirsText, { identities = {} 
     const [bs, os, ts] = [named(b), named(o), named(t)];
     const merged = new Map();
     for (const name of new Set([...os.keys(), ...ts.keys(), ...bs.keys()])) {
-      const result = merge(bs.get(name)?.side, os.get(name)?.side, ts.get(name)?.side, [...path, kind === "object" ? name : "*"]);
+      const result = merge(bs.get(name)?.side, os.get(name)?.side, ts.get(name)?.side, [...path, name]);
       if (result) merged.set(name, { result, ...(os.get(name) ?? ts.get(name)) });
     }
     const order = [...os.keys()].filter(name => merged.has(name));
@@ -173,8 +161,8 @@ export function mergeJsonText(baseText, oursText, theirsText, { identities = {} 
       while (position < order.length && !bs.has(order[position]) && !ts.has(order[position]) && order[position] < name) position++;
       order.splice(position, 0, name);
     });
-    const layout = [o, t, b].find(side => side && childrenOf(side.node).length)?.node ?? o.node;
-    return { kind, members: order.map(name => ({ name, ...merged.get(name) })), layout };
+    const layout = [o, t, b].find(side => side && side.node.members.length)?.node ?? o.node;
+    return { members: order.map(name => ({ name, ...merged.get(name) })), layout };
   };
 
   const result = merge(at(base.root, baseText), at(ours.root, oursText), at(theirs.root, theirsText), []);
@@ -186,20 +174,10 @@ export function mergeJsonText(baseText, oursText, theirsText, { identities = {} 
   return { text, value };
 }
 
-const childrenOf = (node) => node.kind === "object" ? node.members : node.items;
-
-const identityOf = (value, identity) => {
-  if (identity === "self") return JSON.stringify(canonical(value));
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw refuse("an element without identity fields");
-  return JSON.stringify(identity.map(field => value[field] ?? null));
-};
-const canonical = (value) => Array.isArray(value) ? value.map(canonical)
-  : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 
 const valueOf = (result) => {
   if (result.copy) return result.copy.value;
-  const values = result.members.map(member => [member.name, valueOf(member.result)]);
-  return result.kind === "object" ? Object.fromEntries(values) : values.map(([, value]) => value);
+  return Object.fromEntries(result.members.map(member => [member.name, valueOf(member.result)]));
 };
 
 /**
@@ -209,14 +187,13 @@ const valueOf = (result) => {
  */
 function write(result) {
   if (result.copy) return result.copy.text.slice(result.copy.node.start, result.copy.node.end);
-  const [open, close] = result.kind === "object" ? ["{", "}"] : ["[", "]"];
-  if (!result.members.length) return open + close;
-  const kept = childrenOf(result.layout);
+  if (!result.members.length) return "{}";
+  const kept = result.layout.members;
   const lead = (member, position) => {
     if (position === 0) return member.index === 0 || !kept.length ? member.member.lead : kept[0].lead;
     return member.index !== 0 ? member.member.lead : (kept[1] ?? kept[0] ?? member.member).lead;
   };
   const pieces = result.members.map((member, position) => lead(member, position)
-    + (result.kind === "object" ? member.member.keyText + member.member.separator : "") + write(member.result));
-  return open + pieces.join(",") + (result.layout.closeLead ?? "") + close;
+    + member.member.keyText + member.member.separator + write(member.result));
+  return "{" + pieces.join(",") + (result.layout.closeLead ?? "") + "}";
 }

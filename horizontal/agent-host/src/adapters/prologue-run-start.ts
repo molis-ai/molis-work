@@ -42,10 +42,10 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if (role === undefined) {
     throw agentErrors.role_not_frozen("宿主没有冻结角色定义，不能在没有角色 Prompt 的情况下起跑");
   }
-  if (request.continue_step_board_of !== undefined) {
+  if (request.continue_plan_of !== undefined) {
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
     if (!request.execution_plan) throw agentErrors.capability_unavailable("继续计划需要原确认计划");
-    const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_step_board_of });
+    const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_plan_of });
     if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
     if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("继续计划必须使用那一轮的同一版确认计划");
     if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("那一轮的计划图已经结束，请调整计划后重新开始");
@@ -112,7 +112,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
-    ...(request.queued_work_id ? { queued_work_id: request.queued_work_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
+    ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title.slice(0, 120) } : {}),
     ...(request.browser === false ? { browser: false as const } : {}),
   };
@@ -120,7 +120,9 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
 
 /**
  * The round's pictures as the runtime holds them for this Run, from the bytes the Host read for the caller (`execution.images`).
- * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once.
+ * A picture without its bytes refuses the round: it is never sent as a name alone. `release` lets every one go, once. Work sets no
+ * count or total of its own here (batch 113, BLIND-20): when the runtime will not take more, the round is refused with the runtime's
+ * own reason kept as it gave it, and the person is told in their language.
  */
 export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonly AgentImageMaterial[], execution: AgentStartExecution | undefined) {
   const materials: Array<AgentImageMaterial & { resource: { id: string; revision: number } }> = [];

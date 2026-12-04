@@ -49,7 +49,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === agent.startRun.capability_id) {
         starts.push(structuredClone(input[1]));const run=makeRun(`execute-${starts.length}`,input[1].role_id,"已收到");
         run.frozen.execution_plan=structuredClone(input[1].execution_plan);
-        if(input[1].execution_plan)run.step_board={project_id:`board-${starts.length}`,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
+        if(input[1].execution_plan)run.step_board={taskboard_id:`board-${starts.length}`,plan:1,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
         run.frozen.text_materials=input[1].text_materials.map((material: any)=>({material_id:material.material_id,title:material.title,source_artifact_id:material.source_artifact_id,source_version:material.source_version}));runs.push(run);
         return {ref:run.ref,frozen:run.frozen} as Output;
       }
@@ -102,7 +102,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       await releaseProjectPlugins(originalStore, DEMO_PROJECT_ID);
       store = targetStore; activeHome = targetHome;
       assert.deepEqual((await request("/plan?revision=1")).body.plan, fixed);
-      const denied = await start({ continue_step_board_of: "untrusted-run" });
+      const denied = await start({ continue_plan_of: "untrusted-run" });
       assert.equal(denied.status, 503); assert.equal(denied.body.code, "coding.plan_origin_unavailable");
       assert.equal(starts.length, 0, "a synced plan and a guessed continuation cannot start a Run");
     } finally { await releaseProjectPlugins(targetStore, DEMO_PROJECT_ID); store = originalStore; activeHome = home; targetStore.close(); }
@@ -187,13 +187,13 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(starts[0].text_materials![0].source_artifact_id, fixed.confirmed.artifact_id);
     assert.notEqual(starts[1].text_materials![0].source_artifact_id, fixed.confirmed.artifact_id);
     const firstRun=runs.find(run=>run.ref.run_id==="execute-1")!;
-    const stepPath="/runs/execute-1/steps/step-1",evaluation={action:"accepted",notes:"已独立核对",project_id:"board-1",board_version:3,expected_revision:0};
+    const stepPath="/runs/execute-1/steps/step-1",evaluation={action:"accepted",notes:"已独立核对",taskboard_id:"board-1",board_version:3,expected_revision:0};
     assert.equal((await request(stepPath,"POST",evaluation,"other")).status,400,"another app session cannot accept this run");
     assert.equal((await request("/runs/proposal/steps/step-1","POST",evaluation)).status,400,"no graph cannot be accepted");
     assert.equal((await request("/runs/execute-1/steps/step-9","POST",evaluation)).status,400);
     firstRun.phase="running";assert.equal((await request(stepPath,"POST",evaluation)).status,400);firstRun.phase="completed";
     assert.equal((await request(stepPath,"POST",{...evaluation,board_version:2})).status,400);
-    assert.equal((await request(stepPath,"POST",{...evaluation,project_id:"foreign"})).status,400);
+    assert.equal((await request(stepPath,"POST",{...evaluation,taskboard_id:"foreign"})).status,400);
     const originalBoard=structuredClone(firstRun.step_board);
     response=await request(stepPath,"POST",evaluation);assert.equal(response.status,200,JSON.stringify(response.body));assert.equal(response.body.verdict.revision,1);
     const acceptedReport = await request("/runs/execute-1/report");

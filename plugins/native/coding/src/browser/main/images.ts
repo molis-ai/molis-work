@@ -13,7 +13,7 @@ import { api, sessionPath } from "./request.js";
  */
 
 const IMAGE_TYPES = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
-const { image_bytes: LIMIT, round_images: MAX } = CONVERSATION_ATTACHMENT_LIMITS;
+const { image_bytes: LIMIT } = CONVERSATION_ATTACHMENT_LIMITS;
 
 /** What the Host kept for one picture: the round names it by `material_id` and the platform reads it again from `attachment`. */
 export interface KeptImage { readonly material_id: string; readonly title: string; readonly media_type: string; readonly byte_length: number; readonly attachment: unknown }
@@ -103,7 +103,6 @@ export function codingImages(page: Page, sessionId: () => string, model: () => {
       }
       const carried = pictures(composer);
       if (!carried.length) return null;
-      if (carried.length > MAX) return { tone: "info", icon: "circle-alert", text: readText("coding.images.too-many", { n: MAX }) };
       const chosen = model();
       if (!chosen || choiceFor(carried)) return null;
       if (chosen.vision === false) {
@@ -121,7 +120,6 @@ export function codingImages(page: Page, sessionId: () => string, model: () => {
     waiting(composer) {
       if (tooLarge(composer).length) return readText("coding.images.shrink-first");
       const carried = pictures(composer);
-      if (carried.length > MAX) return readText("coding.images.too-many", { n: MAX });
       if (carried.length && model()?.vision === false && !choiceFor(carried)) return readText("coding.images.choose-first");
       return null;
     },

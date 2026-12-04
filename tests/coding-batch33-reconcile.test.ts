@@ -13,8 +13,8 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const placeIn = (system: string) => ({
-  board: system.match(/本轮确认计划在项目任务图 (\S+) 上/)![1]!,
-  prefix: system.match(/编号以 (\S+?)\. 开头/)![1]!,
+  board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!,
+  prefix: system.match(/格 (plan-\d+)\./)![1]!,
 });
 
 const versionIn = (messages: string) =>
@@ -45,7 +45,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       if (full.includes("PROBE_STANDING") || full.includes("继续未完计划")) probeText += `\n${full}`;
       return cogniaModelResponse("已收到当前任务图现状。", 6);
     }
-    if (!full.includes("本轮确认计划在项目任务图")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
     execTurn += 1;
     if (execTurn === 1) {
       ({ board: boardId, prefix: planPrefix } = placeIn(full));
@@ -53,8 +53,9 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     }
     if (execTurn === 2) {
       return cogniaScriptedResponse({
-        name: "board-report",
-        input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "开始后台构建", version: versionIn(msgs) },
+        name: "board-open",
+        // Taken up, not reported: progress is reported on a step the round holds (SDK).
+        input: { node: `${planPrefix}.step-1` },
       });
     }
     if (execTurn === 3) {
@@ -131,7 +132,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     assert.match(probeText, /需核对（needs-reconciliation，命令结果未知待核对）/);
 
     const prematureAccept = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-      action: "accepted", project_id: initialBoard.project_id, board_version: initialBoard.version, expected_revision: 0,
+      action: "accepted", taskboard_id: initialBoard.taskboard_id, board_version: initialBoard.version, expected_revision: 0,
     });
     assert.equal(prematureAccept.status, 400, "accepting a step with unknown_outcome must be rejected");
 
@@ -154,13 +155,13 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
       probeText = "";
       const continuedRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-        task: "继续未完计划", intent: "execute", continue_step_board_of: runId, plan_revision: confirmed.body.plan.revision,
+        task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision,
         workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
       });
       assert.equal(continuedRun.status, 200, JSON.stringify(continuedRun.body));
       const continuedEnded = await settle(continuedRun.body.run.ref);
       assert.equal(continuedEnded.phase, "completed");
-      assert.match(probeText, /rerun--step-1--1/, "continue_step_board_of resumes from the replacement ready node");
+      assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
       const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
         expected_version: initialBoard.version,
@@ -181,7 +182,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(reconciled.body.board.progress_summary?.completed_points, 3);
 
       const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
-        action: "accepted", project_id: reconciled.body.board.project_id, board_version: reconciled.body.board.version, expected_revision: 0,
+        action: "accepted", taskboard_id: reconciled.body.board.taskboard_id, board_version: reconciled.body.board.version, expected_revision: 0,
       });
       assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     }
@@ -262,8 +263,10 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   const credentialRef = withConnectorConnections(home, store => store.list()[0]!.credential_ref!);
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
-    new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) }).upsert({
-      provider_id: "fixture", display_name: "Controlled SSE", base_url: "https://1.1.1.1/v1/messages", api_format: "anthropic-messages",
+    const providers = new ModelProviderStore({ db: db.db, secrets: runWithMolisWorkHome(home, () => createFileSecretStore()) });
+    // Same endpoint as the fixture: the key is bound to the loopback model it was saved for.
+    providers.upsert({
+      provider_id: "fixture", display_name: "Controlled SSE", base_url: providers.get("fixture")!.base_url, api_format: "anthropic-messages",
       credential_ref: credentialRef,
       models: [{ model_id: "drifted-default-model", enabled: true }, { model_id: "fixture-model", enabled: true }],
     });
@@ -310,7 +313,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
-    if (!full.includes("本轮确认计划在项目任务图")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
     turn += 1;
     if (phase === "exec1") {
       if (turn === 1) {
@@ -319,8 +322,9 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
       }
       if (turn === 2) {
         return cogniaScriptedResponse({
-          name: "board-report",
-          input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "开始执行回归", version: versionIn(msgs) },
+          name: "board-open",
+          // Taken up, not reported: progress is reported on a step the round holds (SDK).
+          input: { node: `${planPrefix}.step-1` },
         });
       }
       if (turn === 3) {
@@ -337,8 +341,9 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     }
     if (turn === 2) {
       return cogniaScriptedResponse({
-        name: "board-report",
-        input: { board: boardId, node: `${planPrefix}.step-1`, state: "running", note: "重新执行回归脚本", version: versionIn(msgs) },
+        name: "board-open",
+        // Taken up, not reported: progress is reported on a step the round holds (SDK).
+        input: { node: `${planPrefix}.step-1` },
       });
     }
     if (turn === 3) {
@@ -408,7 +413,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   phase = "exec2";
   turn = 0;
   const exec2 = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "继续重跑", intent: "execute", continue_step_board_of: runId1, plan_revision: confirmed.body.plan.revision,
+    task: "继续重跑", intent: "execute", continue_plan_of: runId1, plan_revision: confirmed.body.plan.revision,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const ended2 = await settle(exec2.body.run.ref);
@@ -421,7 +426,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(board2.terminal, true, "plan reaches terminal once in-place rerun succeeds cleanly");
 
   const accepted = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${ended2.ref.run_id}/steps/step-1`, {
-    action: "accepted", project_id: board2.project_id, board_version: board2.version, expected_revision: 0,
+    action: "accepted", taskboard_id: board2.taskboard_id, board_version: board2.version, expected_revision: 0,
   });
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
 });
@@ -429,7 +434,8 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED command to unknown_outcome while TOOL_INTERRUPTED stays failed", () => {
   const at = "2026-11-26T00:00:01.000Z";
   const baseBoard = (): AgentStepBoard => ({
-    project_id: "project-reconcile",
+    taskboard_id: "board-reconcile",
+    plan: 1,
     version: 3,
     terminal: true,
     progress_summary: {
@@ -536,7 +542,8 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
   const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/testing")) as ReconcileTestingModule;
   const at = "2026-11-26T00:00:01.000Z";
   const baseBoard = (): AgentStepBoard => ({
-    project_id: "project-reconcile-sdk",
+    taskboard_id: "board-reconcile-sdk",
+    plan: 1,
     version: 4,
     terminal: true,
     progress_summary: {

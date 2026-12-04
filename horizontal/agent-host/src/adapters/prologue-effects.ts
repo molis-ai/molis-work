@@ -9,7 +9,13 @@ import type { AgentSessionWriteObservation, AgentMemoryCapability, AgentMemoryEx
 type StorageCommitInput = Parameters<NodeHost["storage"]["commit"]>[0];
 
 export interface PrologueEffects {
+  /** For Work's own writes (the session index, boards, plugin operations): each is checked here, whole. */
   readonly host: NodeHost;
+  /**
+   * For the Runtime: `storageGuard` checks its writes, and this host only settles what the guard cannot see, the rows of a
+   * start's board writes (which attempts it opened, and once it is refused whether a write is only its bookkeeping).
+   */
+  readonly runtimeHost: NodeHost;
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
@@ -196,7 +202,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const frame = calls.getStore();
       const trackMemory = memoryTrackers.get(context);
       if (!frame?.active) return trackMemory ? () => { trackMemory(); } : undefined;
-      // A refused start's board write is judged whole where its rows are visible (`commitApp`, `refusalOnly`).
+      // A refused start's board write is judged whole where its rows are visible (`commitRuntime`, `refusalOnly`).
       if (refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
       // Only Memory's put/remove follows its canonical authorization without reopening an asynchronous window.
       if (frame.memory && (context.operation === "commit" || context.operation === "remove")) {
@@ -219,16 +225,59 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
           return result;
         } finally { keep(written); }
       }
+      // What the write opens is read first: nothing is awaited between the last check and the write.
+      const opened = frame.start && inputs !== undefined ? await opening(inputs) : [];
       await beforeEffect();
       assertCurrent();
-      const opened = frame.start && inputs !== undefined ? await opening(inputs) : [];
       const written = await write();
-      if (opened.length > 0) {
-        frame.opened ??= new Set();
-        for (const id of opened) frame.opened.add(id);
-      }
+      noteOpened(frame, opened);
       return written;
     })();
+  };
+  const noteOpened = (frame: Frame, opened: readonly string[]) => {
+    if (opened.length === 0) return;
+    frame.opened ??= new Set();
+    for (const id of opened) frame.opened.add(id);
+  };
+  /**
+   * The Runtime's board writes in a start. `storageGuard` has already checked one that is not refused, with its fence
+   * inside the write; here only the attempts it opens are noted. A refused start's board write passes the guard
+   * unchecked, because the guard sees no rows: here it lands only as that refusal's bookkeeping (`refusalOnly`), and
+   * anything else meets the start's authority again, as every other write of a refused start does.
+   */
+  const commitRuntime = <T>(write: () => Promise<T>, inputs: readonly StorageCommitInput[]): Promise<T> => {
+    const frame = calls.getStore();
+    if (!frame?.active || !frame.start || !boardsOnly(inputs.map(input => input.kind))) return write();
+    return (async () => {
+      if (frame.refused) {
+        const keep = await refusalOnly(frame, inputs);
+        if (!keep) {
+          await beforeEffect();
+          assertCurrent();
+          return write();
+        }
+        let written = false;
+        try {
+          const result = await write();
+          written = true;
+          return result;
+        } finally { keep(written); }
+      }
+      const opened = await opening(inputs);
+      const written = await write();
+      noteOpened(frame, opened);
+      return written;
+    })();
+  };
+  const runtimeStorage: NodeHost["storage"] = {
+    ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
+    get: input => host.storage.get(input), list: input => host.storage.list(input), readSecure: input => host.storage.readSecure(input),
+    remove: input => host.storage.remove(input), purge: input => host.storage.purge(input), discard: input => host.storage.discard(input),
+    commit: input => commitRuntime(() => host.storage.commit(input), [input]),
+    commitBatch: inputs => commitRuntime(() => host.storage.commitBatch(inputs), inputs),
+    ...(host.storage.commitGuarded === undefined ? {} : {
+      commitGuarded: (inputs, check) => commitRuntime(() => host.storage.commitGuarded!(inputs, check), inputs),
+    }),
   };
   const storage: NodeHost["storage"] = {
     ...(host.storage.observations === undefined ? {} : { observations: host.storage.observations.bind(host.storage) }),
@@ -284,7 +333,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     };
     const value: unknown = Reflect.get(object, key); return typeof value === "function" ? value.bind(object) : value;
   } });
-  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, storageGuard, call, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
+  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work), bind: (memory: AgentMemoryCapability, control: AgentMemoryExecutionControl) => wrap(memory, control) };
 }

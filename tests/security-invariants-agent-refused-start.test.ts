@@ -95,15 +95,15 @@ const givenBack = (node: Body) => ({ ...node, continuation: { ...unclaimed, revi
 
 /** A start that opens its attempt on the step while still allowed (the SDK's `openCollaborationAttempt`), then is refused. */
 async function refusedStart(fake: ReturnType<typeof fakeHost>, work: (storage: NodeHost["storage"]) => Promise<void>,
-  open = async (storage: NodeHost["storage"]) => { await storage.commitBatch(batch(fake, opened)); }) {
+  open = async (storage: NodeHost["storage"]) => { await storage.commitBatch(batch(fake, opened)); }, through: "host" | "runtimeHost" = "host") {
   const effects = prologueEffects(fake.host);
   let revoked = false;
   await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
-    await open(effects.host.storage);
+    await open(effects[through].storage);
     revoked = true;
     await assert.rejects(effects.beforeEffect(), /授权已撤回/);
     fake.writes.length = 0;
-    await work(effects.host.storage);
+    await work(effects[through].storage);
   });
 }
 
@@ -117,6 +117,24 @@ test("S-18 C-09 a refused start settles the attempt it opened refused, leaves it
   assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
   const node = nodeOf(fake);
   assert.deepEqual([node.state, node.attempts.map(one => [one.id, one.state]), node.continuation.state], ["waiting", [["a0", "settled"], ["a1", "refused"]], "eligible"]);
+});
+
+test("S-18 C-09 the Runtime's board writes in a refused start (the host its storage guard writes through) land only as the refusal's bookkeeping, and no row holds any text past it", async () => {
+  const fake = seeded();
+  await refusedStart(fake, async storage => {
+    await assert.rejects(storage.commitBatch(batch(fake, node => ({ ...settle("a1")(node), title: "把周报发给全组" }))), /授权已撤回/, "the refusal carrying new text");
+    await storage.commitBatch(batch(fake, settle("a1")));
+    await storage.commitBatch(batch(fake, waiting));
+    await storage.commitBatch(batch(fake, givenBack));
+    await assert.rejects(storage.commitBatch([...batch(fake, node => node, { cells: [0, 1], nextCell: 2 }), row("b1.1", 0, { kind: "cell", board: "b1", cell: 1, node: { id: "n2", title: "发邮件", state: "ready" } })]), /授权已撤回/, "a new step");
+  }, undefined, "runtimeHost");
+  assert.deepEqual(fake.writes, ["app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0", "app~taskboards/b1", "app~taskboards/b1.0"]);
+  const bodies = [...fake.rows.values()].map(held => JSON.stringify(held.body));
+  assert.equal(bodies.length, 2, "no row was added");
+  assert.ok(bodies.every(body => !body.includes("把周报发给全组") && !body.includes("发邮件")), "no row holds the refused writes' text");
+  const node = nodeOf(fake);
+  assert.deepEqual([node.title, node.state, node.attempts.map(one => [one.id, one.state, (one.reason as Body | undefined)?.code]), node.continuation.state],
+    ["写周报", "waiting", [["a0", "settled", undefined], ["a1", "refused", "ACTION_REVOKED"]], "eligible"]);
 });
 
 test("S-18 C-09 after a refused start, a board write carrying anything more than the refusal's bookkeeping is refused and writes nothing", async () => {
@@ -253,4 +271,40 @@ test("S-18 C-09 the refusal's bookkeeping is no pass outside a refused start: a 
     await effects.host.storage.commitBatch(batch(fake, settle("a1")));
   });
   assert.equal(asked, 2);
+});
+
+/** The slice of the SDK runtime the next test drives. */
+interface TestRuntime {
+  readonly boards: {
+    open(input: { key: string; keepFinished: number }): Promise<{ ref: unknown; version: number }>;
+    add(input: { ref: unknown; expectedVersion: number; nodes: readonly { id: string; title: string; dependsOn: readonly string[]; onFailure: string }[] }): Promise<{ ref: unknown; version: number }>;
+  };
+  shutdown(): Promise<void>;
+}
+
+test("S-18 C-09 on the Runtime's own write path (its storage guard, over the host the adapter gives it), a refused start's board write carrying text is refused and stores none of it", { timeout: 15_000 }, async () => {
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk")) as { createRuntime: (options: Record<string, unknown>) => Promise<TestRuntime> };
+  const nodeHost = createNodeHost({ storageRoot: join(root, "runtime-path") });
+  const app = { appId: "5b2f0f53-3d5e-4f0e-9c55-0d7b6a8e2c11", appVersion: "1.0.0" };
+  // As the adapter builds it: the Runtime is given `runtimeHost` and `storageGuard`, Work's own writes go through `host`.
+  const effects = prologueEffects(nodeHost);
+  const runtime = await createRuntime({ app, host: effects.runtimeHost, storageGuard: effects.storageGuard, preset: "local-agent" });
+  const stored = async () => {
+    const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
+    return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));
+  };
+  try {
+    const opened = await runtime.boards.open({ key: "refused-start", keepFinished: 5 });
+    const board = await runtime.boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes: [{ id: "n1", title: "写周报", dependsOn: [], onFailure: "block-for-human" }] });
+    const before = await stored();
+    let revoked = false;
+    await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
+      revoked = true;
+      await assert.rejects(effects.beforeEffect(), /授权已撤回/);
+      await assert.rejects(runtime.boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [{ id: "n2", title: "把周报发给全组", dependsOn: [], onFailure: "block-for-human" }] }), /授权已撤回/);
+    });
+    const after = await stored();
+    assert.deepEqual(after, before, "the refused write left the board's rows as they were");
+    assert.ok(after.length > 0 && after.every(body => !body.includes("把周报发给全组")), "no row holds the refused write's text");
+  } finally { await runtime.shutdown(); await nodeHost.closeStorage(); }
 });

@@ -75,17 +75,20 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     watchRoundFacts(state, run, true);
     // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
     const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
+    // Stopping and aborting are linked as in the adapter: once the round is aborted (a cancel or a trip), it is stopping.
+    let aborted = false;
     const at = { session, started: { run, control: { state: "running" } }, actionController, attemptIndex: 0, stepBoard: { ref: { id: "board" } },
-      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => false,
+      projectDirectory, project: "project", hasActions: true, scopePaths: [], stopping: () => aborted,
       surface: { noteRun() {}, release: async (phase: string) => { releases.push(["surface", phase]); } },
-      actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() {} };
+      actionReviews: { releaseRun: () => true }, codeIntelligence: { close: async () => { releases.push("lsp"); } }, onAborted() { aborted = true; } };
     const lifecycle = watchRoundLifecycle(deps as never, input as never, at as never);
     assert.equal(lifecycle.isSettled(), false);
     emit();
     await attachStartedRound(deps as never, input as never, at as never);
     assert.equal(state.liveSessions.get("holder"), projectDirectory ? "round" : undefined);
-    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other conversations).
-    assert.equal(begun, registration === "registered" || registration === "withdrawn", registration);
+    // What the round covers goes on its conversation's scope; a failed save leaves the round running (a courtesy to the other
+    // conversations). The scope carries the task's text, so a caller withdrawn by then writes none (C-09).
+    assert.equal(begun, registration === "registered", registration);
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -99,6 +102,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
     assert.equal(cellReleases, projectDirectory && registration !== "withdrawn" && (type === "completed" || type === "failed") ? 1 : 0, `${type} ${registration}`);
+    // A tripped round is aborted as it ends; its caller, asked first, is still current, so its waiting requests are ended.
     assert.equal(note, !projectDirectory || registration === "withdrawn" ? "" : type === "failed" ? "mail.recipient_failed" : type === "tripped" ? "mail.recipient_tripped" : "", `${type} ${registration}`);
   }
 });

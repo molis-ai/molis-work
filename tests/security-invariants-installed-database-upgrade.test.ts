@@ -11,6 +11,7 @@ import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platf
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { homeSqlitePath, openOverviewIndex } from "@molis-ai/molis-work-storage";
 import { SANDBOX_VALIDATE_UPGRADE, sandboxOperationActions, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -101,6 +102,29 @@ function installRow(home: TestHome, pluginId = PACKAGE_PLUGIN_ID) {
 async function listed(home: TestHome, project: TestProject, pluginId = PACKAGE_PLUGIN_ID) {
   const { plugins } = await home.host.actionClient(project.reference).invoke(person(project), pluginInstallActions.installed, {}) as { plugins: Array<{ plugin_id: string; state: string }> };
   return plugins.find(plugin => plugin.plugin_id === pluginId);
+}
+
+/**
+ * The overview index's mark on the installation in this project's partition (113 item 20 S2). `clean` first puts it there as read and current,
+ * so a mark the version switch leaves shows.
+ */
+function overviewMarked(home: TestHome, project: TestProject, clean = false) {
+  const db = new DatabaseSync(join(home.home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+  const installId = (() => {
+    try { return String((db.prepare("SELECT json_extract(record_json, '$.install_id') AS id FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID) as { id: string }).id); }
+    finally { db.close(); }
+  })();
+  // Opening the index makes its tables.
+  openOverviewIndex({ homeDirectory: realpathSync(home.home), partitionRoot }).close();
+  const search = new DatabaseSync(homeSqlitePath(realpathSync(home.home), "search"));
+  try {
+    if (clean) {
+      search.prepare(`INSERT INTO overview_libraries (partition_id, install_id, plugin_id, dirty) VALUES (?, ?, ?, 0)
+        ON CONFLICT (partition_id, install_id) DO UPDATE SET dirty = 0`).run(project.project_id, installId, PACKAGE_PLUGIN_ID);
+    }
+    const row = search.prepare("SELECT dirty FROM overview_libraries WHERE partition_id = ? AND install_id = ?").get(project.project_id, installId) as { dirty: number } | undefined;
+    return row?.dirty === 1;
+  } finally { search.close(); }
 }
 
 /** Reads the package's notes through its own action in the project, as a person would. */
@@ -204,9 +228,12 @@ for (const scope of ["project", "partition"] as const) {
     assert.deepEqual(readDatabase(home, project, scope, initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept" }]);
 
     const next = packageAt(publisher, scope, "1.2.0");
+    assert.equal(overviewMarked(home, project, true), false);
     assert.deepEqual(await install(home, project, next), {
       plugin_id: PACKAGE_PLUGIN_ID, version: "1.2.0", publisher_key_id: publisher.identity,
     });
+    // The install id stays across the switch; what the new package and its upgrade wrote is read into the overview again (113 item 20 S2).
+    assert.equal(overviewMarked(home, project), true, "the switched installation is marked in its partition");
     assert.deepEqual(readDatabase(home, project, scope, initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept", format: "plain" }]);
     const client = home.host.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };
     const offered = (await client.discover(caller)).filter(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID);

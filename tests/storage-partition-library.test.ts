@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { checkedOwnerFilesBase, createLibraryPool, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
+import { checkedOwnerFilesBase, createLibraryPool, derivedIndex, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
   releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
@@ -733,3 +733,107 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
   db.close();
 });
 
+
+test("113 item 20 S2 S-49 a before-commit effect runs after the check and before COMMIT, inside the transaction; one that throws rolls the write back, and a rolled-back savepoint drops it", () => {
+  const db = new DatabaseSync(":memory:");
+  notes(db);
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  const seen: string[] = [];
+  runLibraryTransaction(connection, hooks => {
+    db.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
+    hooks.beforeCommit(() => { seen.push(`before:${db.isTransaction}:${db.prepare("SELECT count(*) AS n FROM notes").get()!.n}`); });
+    hooks.savepoint(() => { hooks.beforeCommit(() => { seen.push("in-dropped-savepoint"); }); return { keep: false, value: 0 }; });
+    hooks.afterCommit(() => { seen.push(`after:${db.isTransaction}`); });
+  }, { check: () => { seen.push("check"); } });
+  assert.deepEqual(seen.slice(-3), ["check", "before:true:1", "after:false"], "the last check, then the mark inside the transaction with the write beside it, then COMMIT");
+  assert.ok(!seen.includes("in-dropped-savepoint"));
+  seen.length = 0;
+  assert.throws(() => runLibraryTransaction(connection, hooks => {
+    db.prepare("INSERT INTO notes VALUES ('b', 'rolled back')").run();
+    hooks.beforeCommit(() => { throw new Error("mark refused"); });
+    hooks.afterCommit(() => { seen.push("after"); });
+  }), /mark refused/);
+  assert.deepEqual(seen, [], "nothing after COMMIT ran");
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["a"], "a before-commit effect that throws rolls the write back");
+  db.close();
+});
+
+test("113 item 20 S2 the derived index marks before the owner's commit and derives after it; a mark that fails does not fail the write and leaves the owner stale; one mark per owner until it is derived", () => {
+  const db = new DatabaseSync(":memory:");
+  notes(db);
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  const dirty = new Set<string>(), current = new Set<string>(), calls: string[] = [];
+  let markFails = false;
+  const index = derivedIndex<string>({
+    key: owner => owner,
+    stale: owner => dirty.has(owner) || !current.has(owner),
+    mark: owner => { calls.push(`mark:${owner}:${db.isTransaction}`); if (markFails) throw new Error("index busy"); dirty.add(owner); },
+    derive: owner => { calls.push(`derive:${owner}`); dirty.delete(owner); current.add(owner); return true; },
+  });
+  const write = (owner: string, id: string) => runLibraryTransaction(connection, hooks => {
+    db.prepare("INSERT INTO notes VALUES (?, 'x')").run(id);
+    index.join(hooks, owner);
+    index.join(hooks, owner);
+  });
+  write("a", "1");
+  assert.deepEqual(calls, ["mark:a:true", "derive:a"], "one mark inside the transaction, one read after it, however often the write joins");
+  // A mark that cannot be written does not stop the write: the owner is stale in this process until it is derived.
+  calls.length = 0;
+  markFails = true;
+  runLibraryTransaction(connection, hooks => {
+    db.prepare("INSERT INTO notes VALUES ('2', 'x')").run();
+    index.join(hooks, "a");
+    hooks.afterCommit(() => { calls.push("committed"); });
+  });
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["1", "2"], "the write committed");
+  assert.deepEqual(calls.slice(0, 1), ["mark:a:true"]);
+  // A failing derive keeps it stale; the next write does not wait on the index again while it is known stale here.
+  calls.length = 0;
+  const failing = derivedIndex<string>({ key: owner => owner, stale: () => false, mark: () => { calls.push("mark"); throw new Error("index busy"); }, derive: () => { calls.push("derive"); return false; } });
+  for (const id of ["3", "4"]) runLibraryTransaction(connection, hooks => { db.prepare("INSERT INTO notes VALUES (?, 'x')").run(id); failing.join(hooks, "b"); });
+  assert.deepEqual(calls, ["mark", "derive", "derive"], "after a failed mark the owner is suspect: the second write does not mark again");
+  assert.deepEqual(failing.refresh(["b"]), { pending: [], unavailable: ["b"] }, "the index says it holds b, but this process knows its mark did not go in: still stale");
+  failing.close();
+  index.close();
+  db.close();
+});
+
+test("113 item 20 S2 a read derives only the stale owners: one now, more over turns reported as pending; a failure is backed off in memory until a change or retry; dropped owners leave the backlog", async () => {
+  const current = new Set<string>(), derived: string[] = [];
+  let failing = new Set<string>(), clock = 0;
+  const drains: Array<readonly [number, number]> = [];
+  const index = derivedIndex<string>({
+    key: owner => owner,
+    stale: owner => !current.has(owner),
+    mark: owner => { current.delete(owner); },
+    derive: owner => { derived.push(owner); if (failing.has(owner)) return false; current.add(owner); return true; },
+  }, { now: () => clock, retryAfterMs: 1000, drained: (done, failed) => drains.push([done, failed]) });
+  assert.deepEqual(index.refresh(["a"]), { pending: [], unavailable: [] }, "one stale owner with no backlog is read now");
+  assert.deepEqual(index.refresh(["a"]), { pending: [], unavailable: [] });
+  assert.deepEqual(derived, ["a"], "a current owner is not read again");
+  // Several stale: none is read inline, all are pending, then read one a turn.
+  const first = index.refresh(["b", "c", "d"]);
+  assert.deepEqual(first, { pending: ["b", "c", "d"], unavailable: [] }, "a reader is told which are still being read, not an empty answer");
+  await until(() => drains.length === 1);
+  assert.deepEqual(derived, ["a", "b", "c", "d"]);
+  assert.deepEqual(drains, [[3, 0]]);
+  // A failure: listed unavailable, not tried again by a read within the back-off, tried at once after retry.
+  failing = new Set(["e"]);
+  assert.deepEqual(index.refresh(["e"]), { pending: [], unavailable: ["e"] });
+  assert.deepEqual(index.refresh(["e"]), { pending: [], unavailable: ["e"] });
+  assert.deepEqual(derived.filter(owner => owner === "e"), ["e"], "within the back-off a read does not try it again");
+  clock = 1001;
+  assert.deepEqual(index.refresh(["e"]), { pending: [], unavailable: ["e"] }, "past the back-off it is tried again");
+  index.retry(owner => owner === "e");
+  failing = new Set();
+  assert.deepEqual(index.refresh(["e"]), { pending: [], unavailable: [] }, "retry tries it at once");
+  // Dropped while queued: the backlog does not read it back in.
+  const queued = index.refresh(["f", "g"]);
+  assert.deepEqual(queued.pending, ["f", "g"]);
+  index.drop(owner => owner === "g");
+  await until(() => drains.length === 2);
+  assert.ok(!derived.includes("g"), "a dropped owner is not derived from the backlog");
+  assert.ok(derived.includes("f"));
+  index.close();
+});

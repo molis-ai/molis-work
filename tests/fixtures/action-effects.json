@@ -57,6 +57,7 @@
     "plugin_builder.drafts.delete",
     "plugins.installed.uninstall",
     "ppt.delete",
+    "schedule.reminders.delete",
     "shelf.clipboard.delete",
     "shelf.items.delete",
     "skills.authored.remove",

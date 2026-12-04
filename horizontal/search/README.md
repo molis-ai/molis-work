@@ -43,7 +43,7 @@ pnpm --filter @molis-ai/molis-work-service-search build
 - 公开入口：`@molis-ai/molis-work-service-search`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/search`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（总览行与插件写入用同一份 `checkOverviewRow` 再核）。方向：只依赖合同、SDK 与同目录适配端口；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 只经动作目录调用插件声明的动作，不读取插件私有库；来源由协议声明发现，不维护名单。唯一例外是总览索引（`src/overview.ts`，统一工作分区 §6.1，第 106 批）：它以只读连接（`SQLITE_OPEN_READONLY`）读插件在分区库里申报的总览表 `molis_overview_rows`，不起插件也不起分区的监督器；分区与安装由平台从读的位置盖章，插件写不了；同步写入或恢复只把那个库标为待读，打开总览时只读待读的库。
+  - 只经动作目录调用插件声明的动作，不读取插件私有库；来源由协议声明发现，不维护名单。唯一例外是总览索引（`src/overview.ts`，统一工作分区 §6.1，第 106 批）：它以只读连接（`SQLITE_OPEN_READONLY`）读插件在分区库里申报的总览表 `molis_overview_rows`，不起插件也不起分区的监督器；分区与安装由平台从读的位置盖章，插件写不了；插件写总览表时，宿主在它的事务提交前把那个库标为待读、提交后读一遍；同步写入或恢复同样只标待读；打开总览时只读待读的库，没读完的分区显示「还在读」。什么时候标、什么时候读归存储的 `derivedIndex`（`packages/storage`，113 第 20 项 S2），本包的 `OverviewService` 只管标记、陈旧判断、读一个库与清掉一个安装，不另设调度。
   - 总览谁能读是平台的规则（`overview-readers`）：本机本人读他现在能读的分区；个人助理只读本人授给它的分区与摘要字段，且与它此刻能读的取交集；项目 Agent、MCP、工作流、插件和委托调用一律拒。读前、交付前各问一次，交付只留两次都允许的分区与字段（`tests/security-invariants-partition-isolation.test.ts`）。总览表提醒列的时间交给到期登记表（`horizontal/scheduler`）。
   - 查询结果与摘要只来自调用者当前可用的来源；正文由读取器提供的种类还要求调用者能用该读取器。 等待索引之后、披露正文与定位信息之前，异步复核并同步尾检本次原 source/reader 授权；重新授权或新 reader 不救活旧请求（ACA005），个人空间仍核其原 owner 的 scope。
   - 建索引用 Host 提供的本机用户上下文，结果不随提问者变化；被停用的插件不在索引里留内容。

@@ -91,6 +91,14 @@ interface Entry extends McpSessionOwner {
 }
 
 const IDLE: McpOperationControl = Object.freeze({});
+/**
+ * What a retired connection's transport reads from then on: every check refuses with the reason it was closed. Its close follows on a
+ * later turn, so a request between the two is refused here and never leaves.
+ */
+function closedControl(entry: { withdrawal?: ActionError }): McpOperationControl {
+  const refuse = () => { throw entry.withdrawal ?? new Error("MCP connection closed"); };
+  return Object.freeze({ beforeDispatch: refuse, assertCurrent: refuse });
+}
 /** Resource reclaim, not a limit: an operation after it opens a new connection. */
 export const MCP_IDLE_RELEASE_MS = 5 * 60_000;
 const afterQuietSpell: McpIdleRelease = release => {
@@ -128,7 +136,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     const key = keyOf(entry.home, entry.id, entry);
     if (entries.get(key) === entry) entries.delete(key);
     entry.cancelIdle?.();
-    entry.binding.control = IDLE;
+    entry.binding.control = closedControl(entry);
     // One that never opened has nothing to close; one its server already closed has nothing left to close.
     entry.closed = entry.opened ? entry.opened.then(opened => opened.close(), () => {}).catch(() => {}) : Promise.resolve();
     unwatchIdleHome(entry.home);

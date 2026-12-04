@@ -16,8 +16,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
-import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -26,7 +26,7 @@ import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connect
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
-import { createMcpConnectionPool, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
+import { createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
 import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
@@ -38,13 +38,14 @@ import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
-import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
 async function body(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -742,6 +743,111 @@ test("D5-01 S-mcp-session-pool: operations on one pooled connection run one afte
     await pool.withdraw(temp, owner => owner.project === "a", new ActionError("actions.unavailable", "已关闭"));
     assert.deepEqual(closed.sort(), ["a/person", "null/person via plugin-two", "null/plugin:plugin-one"]);
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool: a withdrawal that lands between an operation's last wait and its write is refused at the write, before the connection's close has run, so nothing leaves", { timeout: 30_000 }, async () => {
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
+  const temp = home(), sent: string[] = [], refusal = new ActionError("actions.forbidden", "授权已撤销");
+  let binding!: McpConnectionBinding, closing!: () => void, withdrawn!: Promise<void>, refused!: (error: unknown) => void;
+  const refusedAtWrite = new Promise<unknown>(resolve => { refused = resolve; });
+  try {
+    const call = pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" }, () => ({}),
+      async opened => { binding = opened;
+        // A close that has not finished yet: what the transport reads in the meantime decides whether a write still leaves.
+        return { client: new Client({ name: "pool-test", version: "1" }), close: () => new Promise<void>(resolve => { closing = resolve; }) }; },
+      async () => {
+        // The transport's last wait before it writes (the caller's own check), and the revocation lands during it.
+        await binding.control.beforeDispatch?.();
+        withdrawn = pool.withdraw(temp, () => true, refusal);
+        await Promise.resolve();
+        // The check the transport makes right before the write reads the control the connection has now.
+        try { binding.control.assertCurrent?.(); } catch (error) { refused(error); throw error; }
+        sent.push("tools/call");
+      }, () => true, () => false);
+    // The failed operation waits for the close it set off, so the close is let finish only once the write has been refused.
+    assert.equal(await refusedAtWrite, refusal, "the write's own check refuses with why the connection was withdrawn");
+    assert.deepEqual(sent, [], "zero sends after the revocation, though the connection was not closed yet");
+    await assert.rejects(Promise.resolve().then(() => binding.control.beforeDispatch?.()), (error: unknown) => error === refusal, "every later check on it refuses with why it was closed");
+    closing(); await withdrawn;
+    await assert.rejects(call, (error: unknown) => error === refusal);
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool: an HTTP call whose session is withdrawn while it waits on its last check before sending never reaches the server, and says why", { timeout: 30_000 }, async () => {
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Withdrawn while waiting", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "opens the pooled session" });
+    const calls = remote.stats().callCount;
+    let armed = true;
+    const beforeDispatch = () => {
+      if (!armed) return;
+      armed = false;
+      // Not awaited: the session's close follows on a later turn; the request resumes first.
+      void host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销"));
+    };
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the revocation" }, { beforeDispatch }),
+      (error: ActionError) => error.code === "actions.forbidden", "refused before it was sent: not an outcome that may have taken effect");
+    assert.equal(armed, false);
+    assert.equal(remote.stats().callCount, calls, "zero sends after the revocation");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool S-43: a call a plugin hands in through its action directory opens its session as the original caller with the plugin as delegator: the person's, and another plugin's own", { timeout: 60_000 }, async t => {
+  /** A project plugin whose one action runs `handle`: the relaying one calls the tool through `services.actions.directory`, the asking one calls the relaying one. */
+  // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
+  const probe = (name: string, permissions: readonly string[], consumes: string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
+    const id = testPluginUuid(`com.example.${name}`);
+    const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
+      effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `relay-${name}` },
+      entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
+      capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+    async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
+    return { id, action, definition };
+  };
+  const target: { tool?: ActionReference } = {};
+  const relay = probe("relay", ["actions:delegate"], [], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
+  // The asking plugin's Manifest names the tool it reaches; the tool's id is the connection's, known once the connection is made below.
+  const askerConsumes = [relay.action.capability_id];
+  const asker = probe("asker", ["mcp:external"], askerConsumes, (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
+  const local = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [relay.definition, asker.definition] } } });
+  // The tool only reads: a call a plugin relays runs as a step of a flow, where one that deletes or sends out of the Home is refused before it is sent.
+  const remote = await fixture({ tools: () => [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
+    annotations: { readOnlyHint: true } }] });
+  t.after(() => remote.close());
+  const started = await createConnectorMcpHost().startMcpConnection(local.home, { serviceId: "mcp-bearer", displayName: "Relayed", endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
+  const manager: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  await local.host.homeActionClient().invoke(manager, connectorManagementActions.check, { connection_id: started.connectionId });
+  target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
+  assert.ok(target.tool, "the connection's tool is in the directory");
+  askerConsumes.push(target.tool.capability_id);
+  const project = await local.createProject("Relay", []);
+  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate"]);
+  await grantPartitionFixture(local.host, project, asker.id, ["mcp:external"]);
+  const sessions = async () => {
+    const opened: McpSessionView[] = [];
+    await withdrawMcpSessions(local.home, ({ id, project: owner, subject, delegator }) => {
+      // The connection check above opened the person's own Home-level session; this project's are the relayed calls'.
+      if (owner === project.project_id) opened.push({ id, project: owner, subject, ...(delegator ? { delegator } : {}) });
+      return false;
+    },
+      new ActionError("actions.forbidden", "unused"));
+    return opened.sort((left, right) => left.subject.localeCompare(right.subject));
+  };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["mcp:external"] };
+  const client = local.host.actionClient(project.reference), echoed = { content: [{ type: "text", text: "relayed" }] };
+  // The person asks the relaying plugin: the call reaches the server as the person's, relayed by that plugin, in this project.
+  assert.deepEqual(await client.invoke(person, relay.action, {}), echoed);
+  assert.deepEqual(await sessions(), [{ id: started.connectionId, project: project.project_id, subject: MCP_PERSON_SUBJECT, delegator: relay.id }]);
+  // Another plugin asks it, as itself (its own call keeps the plugin audience and principal, option A): a session of its own, the relaying plugin beside it.
+  assert.deepEqual(await client.invoke(person, asker.action, {}), echoed);
+  assert.deepEqual(await sessions(), [
+    { id: started.connectionId, project: project.project_id, subject: MCP_PERSON_SUBJECT, delegator: relay.id },
+    { id: started.connectionId, project: project.project_id, subject: `plugin:${asker.id}`, delegator: relay.id },
+  ]);
+  assert.equal(remote.stats().callCount, 2);
 });
 
 test("S-mcp-session-pool: a caller's session owner is its project, its subject and the plugin relaying for it, and the directory closes on a revocation only the sessions of the subject and scope it named, relayed ones included", async () => {

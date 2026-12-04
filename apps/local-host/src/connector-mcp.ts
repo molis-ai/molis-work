@@ -165,18 +165,31 @@ function publicMcpTarget(url: URL): void {
   if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
 }
 
-/** The transport may retry an authenticated POST. Keep effect tracking at the actual transport boundary. */
-function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => void, control: McpRequestOptions, testEndpoints: boolean): typeof fetch {
+/** A request made for no operation (finishing an authorization): the same object every time, so it stays its own operation. */
+const NO_OPERATION: McpRequestOptions = Object.freeze({});
+const noOperation = () => NO_OPERATION;
+
+/**
+ * The transport may retry an authenticated POST. Keep effect tracking at the actual transport boundary. `operation` is the call using
+ * the connection now (a pooled connection's changes from one call to the next); a request belongs to the one it started under, and
+ * every check after a wait also asks that it still is: a withdrawal swaps in a control that refuses, and a later call brings its own.
+ */
+function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean): typeof fetch {
   return async (input, init) => {
+    const control = operation();
     const { signal, beforeDispatch, dispatch } = control;
-    checkActive();
+    const current = () => {
+      checkActive();
+      if (operation() !== control) throw new Error("MCP operation ended");
+    };
+    current();
     const url = new URL(input instanceof Request ? input.url : String(input));
     const configured = new URL(config.endpoint);
     const permittedLocal = url.origin === configured.origin && (testEndpoints || isLoopbackHttpUrl(configured) && (config.serviceId === CUSTOM_MCP_SERVICE || localMcpServer(config.serviceId)?.loopback === true));
     if (!permittedLocal) publicMcpTarget(url);
     else if (url.username || url.password || (url.protocol !== "https:" && url.protocol !== "http:")) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
     await beforeDispatch?.();
-    checkActive();
+    current();
     init?.signal?.throwIfAborted();
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const mergedHeaders = new Headers(input instanceof Request ? input.headers : undefined);
@@ -187,7 +200,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
     }
     if (permittedLocal) {
       const response = await fetch(input, { ...init, redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT), ...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]) });
-      checkActive();
+      current();
       return response;
     }
     const body = await readMcpFetchBody(input, init);
@@ -200,7 +213,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
       signal: requestSignal,
       timeoutMs: REQUEST_TIMEOUT,
       ...(beforeDispatch ? { beforeEffect: async () => { await beforeDispatch(); } } : {}),
-      current: checkActive,
+      current,
       // A redirect goes only where a request of its own could (the same rule as the first hop), and comes back as it is otherwise.
       // The bearer stays behind on another origin.
       redirect: { check: publicMcpTarget, credentials: [] },
@@ -210,7 +223,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
         ? connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址")
         : connectorErrors["connector.mcp.provider"](detail),
     });
-    checkActive();
+    current();
     return response;
   };
 }
@@ -333,9 +346,10 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   };
   const resolveServer = (home: string, serviceId: string, requested?: string) => resolveMcpServer(home, serviceId, requested, options.testServers);
   const active = (home: string, id: string) => activeMcpOperation(home, id, options.testServers);
-  function provider(home: string, config: McpConfiguration, authority: McpOperationAuthority, state?: string, control: McpRequestOptions = {}) {
+  function provider(home: string, config: McpConfiguration, authority: McpOperationAuthority, state?: string, operation: () => McpRequestOptions = noOperation) {
     const secrets = connectorProtocolSecrets(home, config.sessionId);
     const checkActive = () => {
+      const control = operation();
       control.signal?.throwIfAborted();
       if (state) assertMcpAuthorizationPending(home, state, now());
       authority.check();
@@ -392,7 +406,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         if (scope === "all" || scope === "discovery") { delete config.discovery; saveDiscovery(); }
       },
     };
-    return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: guardConnectorMcpFetch(config, checkActive, control, Boolean(options.testServers)) };
+    return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: guardConnectorMcpFetch(config, checkActive, operation, Boolean(options.testServers)) };
   }
   /** An OAuth token about to expire is refreshed before use; when the person must authorize again, where to send them. */
   async function refreshRemote(config: McpConfiguration, session: ReturnType<typeof provider>, state?: string): Promise<string | undefined> {
@@ -451,7 +465,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   }
   /** One use of a server outside the pool (setting up and authorizing a connection): connected for it and closed after it. */
   async function useClient<T>(home: string, config: McpConfiguration, authority: McpOperationAuthority, run: (client: Client) => Promise<T>, state?: string, control: McpRequestOptions = {}): Promise<{ result?: T; authorizationUrl?: string }> {
-    const { signal } = control, session = provider(home, config, authority, state, control);
+    const { signal } = control, session = provider(home, config, authority, state, () => control);
     signal?.throwIfAborted(); session.checkActive();
     if (authority.server.stdio) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
@@ -490,11 +504,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       const client = await openLocalMcpClient(config, localMcpConnectionState(home, config).environment, () => binding.control, signal);
       return { client, close: () => client.close(), pushChannel: () => 0 };
     }
-    const live: McpRequestOptions = {
-      get signal() { return binding.control.signal; }, get dispatch() { return binding.control.dispatch; },
-      beforeDispatch: () => binding.control.beforeDispatch?.(), assertCurrent: () => binding.control.assertCurrent?.(),
-    };
-    const session = provider(home, config, authority, undefined, live);
+    const session = provider(home, config, authority, undefined, () => binding.control);
     session.checkActive();
     const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
     if (authority.server.stdio) {
@@ -741,6 +751,9 @@ const pluginSessions = (pluginUuid: string) => (session: McpSessionOwner) =>
 /**
  * An uninstalled or reinstalled plugin's sessions close now (C-09), in every project: since batch 109 one installation is the Home's and an
  * uninstall from any project takes it off everywhere. Its own calls, the calls it relayed and the calls relayed for it close; nobody else's.
+ * A session's owner names the plugin by `plugin_uuid` only, so while another installation of the same plugin (another signature,
+ * `pluginHeldElsewhereExcluding`) is still installed, its sessions close too, on purpose: closing more is safe (the next call opens a new
+ * session under the authority it then has) and closing less would leave a removed installation's session talking to the server.
  */
 export function closeInstallationMcpSessions(home: string, record: { plugin_id: string }): Promise<void> {
   return withdrawMcpSessions(home, pluginSessions(record.plugin_id), new ActionError("actions.plugin_unavailable", "插件已卸载"));

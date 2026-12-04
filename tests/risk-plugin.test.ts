@@ -88,9 +88,9 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   // Risk keeps its own library in each project's partition: the project library has no risk table, and the other project's
   // library does not see this one's rows.
   const main = openSqliteConnection(source.project().database_path);
-  try { assert.equal(main.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'risk_items'").get()?.n, 0, "the project library keeps no risk table"); } finally { main.close(); }
+  try { assert.equal(main.prepare<[], { n: number }>("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'risk_items'").get()?.n, 0, "the project library keeps no risk table"); } finally { main.close(); }
   const other = openPartitionLibraryDatabase(source.home, source.project(1).project_id, "risk");
-  try { assert.equal(other.prepare("SELECT COUNT(*) n FROM risk_items").get()?.n, 0, "another project's risk.db holds none of this project's risks"); } finally { other.close(); }
+  try { assert.equal(other.prepare<[], { n: number }>("SELECT COUNT(*) n FROM risk_items").get()?.n, 0, "another project's risk.db holds none of this project's risks"); } finally { other.close(); }
   const db = openPartitionLibraryDatabase(source.home, projectId, "risk");
   try { db.prepare("DELETE FROM risk_items WHERE risk_id = ?").run(made.risk_id); } finally { db.close(); }
   const deletion = next();

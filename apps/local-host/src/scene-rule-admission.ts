@@ -8,8 +8,8 @@ let owners: ReadonlyMap<string, string> | undefined;
 
 /**
  * The default-rule keys this build's own scenes declare, each with its owner: the shipped plugin, or the Host's home provider for the
- * scene the Host declares. Read from the declarations, never listed. These keys are reserved: only the owner declares one, and no
- * plugin that is not host-trusted can be installed declaring one (the Runtime's `reservedRuleKeys`).
+ * scene the Host declares. Read from the declarations, never listed. Each key has one owner: only the owner declares one, and an install
+ * declaring another's is refused (the Runtime's `PluginOwners.ruleKeyOwners`).
  */
 export function hostRuleKeyOwners(): ReadonlyMap<string, string> {
   owners ??= new Map([
@@ -18,8 +18,6 @@ export function hostRuleKeyOwners(): ReadonlyMap<string, string> {
   ]);
   return owners;
 }
-
-export const hostReservedRuleKeys = (): ReadonlySet<string> => new Set(hostRuleKeyOwners().keys());
 
 /**
  * Registering a provider whose scenes declare default rules: refused when a key is a reserved one and the provider is not its owner,

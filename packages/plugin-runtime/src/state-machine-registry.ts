@@ -57,12 +57,12 @@ export function projectStateMachines(sources: StateMachineRegistrySources): Stat
   const entries: StateMachineRegistryEntry[] = [...PLATFORM_ENTRIES];
   for (const manifest of sources.builtin) {
     const scope = manifest.runtime?.scope === "home" ? "home" : "project";
-    const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_uuid && record.publisher_trust === "host" && at === scope)?.record;
+    const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_uuid && at === scope)?.record;
     entries.push({ owner: "plugin", owner_id: manifest.plugin_uuid, version: manifest.version, scope, source: "builtin",
       install_id: installed?.install_id ?? null, installation_state: installed?.state ?? null, ...declaredMachines(manifest) });
   }
   for (const { scope, record, manifest } of live) {
-    if (record.publisher_trust === "host" && builtin.has(record.plugin_id)) continue;
+    if (builtin.has(record.plugin_id)) continue; // an install can never hold a shipped id it does not own (S-75.2)
     const base = { owner: "plugin", owner_id: record.plugin_id, version: record.version, scope, source: "installed",
       install_id: record.install_id, installation_state: record.state } as const;
     entries.push(manifest && manifest.plugin_uuid === record.plugin_id && manifest.version === record.version
@@ -80,11 +80,12 @@ async function readEntries(ports: StateMachineRegistryPorts, projectId: string |
   const opened = await ports.open(projectId);
   try {
     assertCurrent();
+    const builtin = ports.builtin(), shipped = new Set(builtin.map(manifest => manifest.plugin_uuid));
     return projectStateMachines({
-      builtin: ports.builtin(),
+      builtin,
       installations: opened.stores.flatMap(store => readPluginRuntimeRecords(store.db)
         .filter(record => record.state !== "uninstalled" && (ports.includes?.(record) ?? true))
-        .map(record => ({ scope: store.scopeOf?.(record) ?? store.scope, record, manifest: record.publisher_trust === "host" ? undefined : storedManifest(store, record, ports) }))),
+        .map(record => ({ scope: store.scopeOf?.(record) ?? store.scope, record, manifest: shipped.has(record.plugin_id) ? undefined : storedManifest(store, record, ports) }))),
     });
   } finally {
     opened.close();

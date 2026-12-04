@@ -6,7 +6,6 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
@@ -32,16 +31,12 @@ export interface CatalogSkill {
   category_accounts?: CategoryAccounts;
   /** The captured snapshot still holds (installation identity); no owner is reopened. */
   assertCurrent(): void;
-  /** Recheck the publisher against the pins one boundary read after an await, never per Skill. */
-  assertPublisher(live: ReadonlyMap<string, PluginPublisherPin>): void;
 }
 export interface SkillCatalogPorts {
   definitions: AgentDefinitions;
   /** After asynchronous preparation, read the current grants once and call the consumer synchronously with them. */
   withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
-  /** Read after an await, once per action: the ledger's current pins, for `assertPublisher`. */
-  publishers(): ReadonlyMap<string, PluginPublisherPin>;
   /** The person's view adds each own Skill's source and each Skill's open draft (batch 42, `SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
@@ -286,15 +281,14 @@ export class SkillCatalog {
     await caller.beforeEffect();
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
     const store = this.ports.definitions.skills, scope = scopeOf(caller), seen = new Set<string>();
-    // After the await: one settings read and one ledger read, reused for every reference (N42–N44), never one per Skill.
+    // After the await: one settings read, reused for every reference (N42–N44), never one per Skill.
     const settings = new Map(store.settings(scope).map(row => [settingKey(row.install_id, row.skill_id), row]));
-    const live = this.ports.publishers();
     for (const ref of receipt.refs) {
       const id = settingKey(ref.install_id, ref.skill_id);
       if (seen.has(id)) continue;
       seen.add(id);
       const skill = skills.find(value => isDeepStrictEqual(value.ref, ref));
-      try { skill?.assertCurrent(); skill?.assertPublisher(live); } catch { continue; }
+      try { skill?.assertCurrent(); } catch { continue; }
       if (this.refusal(skill, ref, caller, settings.get(id))) continue;
       store.recordUse({ ref, name: skill!.declaration.name, scope_ref: scope, caller: round.consumer,
         ...(receipt.run_ref ? { run_ref: receipt.run_ref } : {}), at: new Date().toISOString() });
@@ -318,9 +312,7 @@ export class SkillCatalog {
     caller.signal?.throwIfAborted();
     const skill = skills.find(item => item.ref.install_id === input.install_id && item.ref.skill_id === input.skill_id);
     if (!skill) throw skillErrors.not_found("这个范围里没有这个技能");
-    const live = this.ports.publishers();
     skill.assertCurrent();
-    skill.assertPublisher(live);
     if (input.scope === "home" && skill.pack.scope !== "home" && !personalSpace) throw skillErrors.scope_mismatch("项目技能不能设到个人空间");
     const availability = skill.availability;
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))

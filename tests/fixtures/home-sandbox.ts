@@ -66,7 +66,7 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
   const install = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
     const preview = await client.invoke(person(), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
-    const installed = await client.invoke(person(), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+    const installed = await client.invoke(person(), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     return { preview, installed };
   };
   const store = <Result>(read: (db: DatabaseSync) => Result): Result => {

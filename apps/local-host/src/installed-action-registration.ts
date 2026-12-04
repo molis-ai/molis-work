@@ -138,7 +138,7 @@ export function registerInstalledActions(definition: PluginDefinition, contribut
   }, registration);
   const publish = () => { resolved = true; };
   // A disabled project package is still under its enable request. Ordinary starts from installed complete when their live catalog policies have been restored as usual.
-  if (record.state === 'disabled' && actions.project_id !== null && record.publisher_trust === 'pinned') exposed.publish = publish;
+  if (record.state === 'disabled' && actions.project_id !== null && record.execution === 'sandbox') exposed.publish = publish;
   else {
     const refresh = exposed.refresh;
     exposed.refresh = policies => { const changed = refresh(policies); publish(); return changed; };

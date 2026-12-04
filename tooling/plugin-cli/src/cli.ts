@@ -22,7 +22,7 @@ const COMMANDS: readonly { line: string; host?: true }[] = [
   { line: "sign <input.json> <private-key.pem> <output.json>" },
   { line: "verify <input.json> <trusted-public-key.pem>" },
   { line: "dev <source-directory> <isolated-state-directory> <comma-separated-grants> --allow-unsigned-development [--locale <language>]", host: true },
-  { line: "install <signed-package.json> <project-id> [--pin-as <publisher-name>] [--confirm]", host: true },
+  { line: "install <signed-package.json> <project-id> [--confirm]", host: true },
 ];
 
 /** Through the app every command reads `molis-work plugin …`; the standalone tool lists its own and names the app's command for the two it cannot run. */
@@ -53,7 +53,7 @@ export interface PluginCliHost {
   /** `locale` is the language the run renders in, one of the plugin's `ui.locales.available`; left out, its default. */
   runDevelopment(input: { directory: string; state_directory: string; grants: string[]; allow_unsigned_development: true; locale?: string }): Promise<PluginDevelopmentResult>;
   /** Asks the Home's resident Host to preview a signed package, or with `confirm` to install it; answers what the Host answered. */
-  install(input: { bundle_path: string; project_id: string; confirm: boolean; pin_label?: string }): Promise<Record<string, unknown>>;
+  install(input: { bundle_path: string; project_id: string; confirm: boolean }): Promise<Record<string, unknown>>;
 }
 
 export async function runPluginCli(args: readonly string[], output: PluginCliOutput, host?: PluginCliHost): Promise<number> {
@@ -184,7 +184,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   }
 }
 
-/** `install <bundle.json> <project-id> [--pin-as <name>] [--confirm]`: without `--confirm` only shows what installing would mean. */
+/** `install <bundle.json> <project-id> [--confirm]`: without `--confirm` only shows what installing would mean. */
 async function runInstall(rest: readonly string[], output: PluginCliOutput, host?: PluginCliHost): Promise<number> {
   const [bundle, project, ...flags] = rest;
   if (!bundle || !project || bundle.startsWith("-") || project.startsWith("-")) {
@@ -192,7 +192,6 @@ async function runInstall(rest: readonly string[], output: PluginCliOutput, host
     return 2;
   }
   let confirm = false;
-  let pinLabel: string | undefined;
   for (let index = 0; index < flags.length; index += 1) {
     const flag = flags[index]!;
     if (flag === "--confirm") {
@@ -201,17 +200,6 @@ async function runInstall(rest: readonly string[], output: PluginCliOutput, host
         return 2;
       }
       confirm = true;
-    } else if (flag === "--pin-as") {
-      if (pinLabel !== undefined) {
-        output.stderr(usage(host));
-        return 2;
-      }
-      const value = flags[++index];
-      if (!value || !value.trim() || value.startsWith("-")) {
-        output.stderr(usage(host));
-        return 2;
-      }
-      pinLabel = value;
     } else {
       output.stderr(usage(host));
       return 2;
@@ -219,8 +207,8 @@ async function runInstall(rest: readonly string[], output: PluginCliOutput, host
   }
   try {
     if (!host) throw cliErrors.host_required("install 要在 Molis Work 本体的命令里跑：molis-work plugin install …；molis-work-plugin 是不带 Host 的独立工具，不另建一套安装");
-    const result = await host.install({ bundle_path: bundle, project_id: project, confirm, ...(pinLabel ? { pin_label: pinLabel } : {}) });
-    output.stdout(`${JSON.stringify(confirm ? result : { ...result, installed: false, next: "未安装；看过发布者和要的权限后，加 --confirm 重新运行（发布者还没固定时再加 --pin-as <名称>）" })}\n`);
+    const result = await host.install({ bundle_path: bundle, project_id: project, confirm });
+    output.stdout(`${JSON.stringify(confirm ? result : { ...result, installed: false, next: "未安装；看过发布者和要的权限后，加 --confirm 重新运行" })}\n`);
     return 0;
   } catch (error) {
     output.stderr(`${JSON.stringify({ installed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.install_failed",

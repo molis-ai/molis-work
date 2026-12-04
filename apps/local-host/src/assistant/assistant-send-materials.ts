@@ -8,8 +8,8 @@ import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** What one Send may carry beside its words (how many materials, how much text in all, how many images): the contract's one copy, which the composer reads too. */
-const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, round_images: MAX_IMAGES, material_text_chars: MAX_ONE_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+/** What one Send may carry beside its words (how many materials, how much text in all): the contract's one copy, which the composer reads too. */
+const { round_materials: MAX_MATERIALS, round_text_chars: MAX_MATERIAL_TEXT, material_text_chars: MAX_ONE_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 
 /**
  * Text brought to a round without a file behind it (a page's prepared card, a part a work hands out): the rule the composer and
@@ -124,7 +124,6 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
 /** Each image is one the Assistant attached and the platform still keeps; another caller's, or one removed, is refused by name. */
 export function checkHeldImages(materials: readonly AssistantMaterial[], holds: (image: NonNullable<AssistantMaterial["image"]>) => boolean): void {
   const images = materials.filter(item => item.kind === "image");
-  if (images.length > MAX_IMAGES) throw assistantErrors.invalid(`一次最多带 ${MAX_IMAGES} 张图片`);
   for (const image of images) if (!holds(image.image!)) throw assistantErrors.invalid(`图片「${image.title}」已不在了，请重新添加`);
 }
 

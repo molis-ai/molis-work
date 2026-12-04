@@ -310,7 +310,7 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
   const client = h.host.actionClient(project.reference);
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: imagePackage() }) as { preview_id: string };
-  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string }> };
   const install_id = installed.plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID)!.install_id, prefix = `/projects/${project.project_id}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}, routePrefix = prefix) => fetch(h.origin + routePrefix + path, { method: "POST", body: JSON.stringify(body),

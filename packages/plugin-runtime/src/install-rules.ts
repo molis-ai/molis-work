@@ -13,11 +13,11 @@ import { pluginManifestDigest } from "./identity.js";
  * A migration needs an async check an install cannot run. Otherwise the person has to say the kept data is dropped
  * (`discard`); without that the install is refused with both ways forward.
  */
-export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest: PluginManifest, host: boolean, discard: boolean): string | undefined {
+export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean): string | undefined {
   if (!previous || previous.state !== "uninstalled" || previous.version === manifest.version || !previous.retain_private_data || discard) return undefined;
-  if (host && comparePluginVersions(manifest.version, previous.version) > 0) return undefined;
+  if (owner && comparePluginVersions(manifest.version, previous.version) > 0) return undefined;
   if ((manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(previous.version)) return undefined;
-  if (previous.execution === "sandbox" && previous.publisher_trust === "unsigned" && !manifest.databases && comparePluginVersions(manifest.version, previous.version) < 0) return undefined;
+  if (previous.execution === "sandbox" && !manifest.databases && comparePluginVersions(manifest.version, previous.version) < 0) return undefined;
   if (comparePluginVersions(manifest.version, previous.version) < 0) {
     return `卸载时保留了 ${previous.version} 的数据，更旧的 ${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者重新安装 ${previous.version}`;
   }
@@ -30,15 +30,15 @@ export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest:
  * another, compatible version replays what it holds. There is no switch after installing: the person turns a plugin off by
  * disabling or uninstalling it.
  */
-export function installationGrants(current: PluginInstanceRecord | null, manifest: PluginManifest, host: boolean, requested?: string[]): string[] {
-  if (host) return hostBuildGrants(manifest);
+export function installationGrants(current: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, requested?: string[]): string[] {
+  if (owner) return hostBuildGrants(manifest);
   const held = current && current.state !== "uninstalled" && current.version !== manifest.version ? current.grants : undefined;
   return normalizeGrants(manifest, requested ?? held ?? declaredPermissions(manifest));
 }
 
 /** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
-export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, host: boolean, discard: boolean): void {
-  const refusal = keptDataRefusal(previous, manifest, host, discard);
+export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean): void {
+  const refusal = keptDataRefusal(previous, manifest, owner, discard);
   if (refusal) throw pluginErrors.kept_data_incompatible(refusal);
   if (!previous) { prepareNewInstall(executor, installId); return; }
   if (previous.state !== "uninstalled") return;
@@ -100,7 +100,7 @@ export function assertConsentCovers(manifest: PluginManifest, held: readonly str
 }
 
 /**
- * What a plugin of the Host's own build (`host` trust) holds: every permission its Manifest declares (install means grant,
+ * What code the Host's build owns holds: every permission its Manifest declares (install means grant,
  * user decision 2026-11-28). An installation already there that follows a new build holds what that build declares.
  */
 export function hostBuildGrants(manifest: PluginManifest): string[] {
@@ -272,8 +272,8 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
  * Null when the plugin is not of the Host's build, has no installation (an uninstalled row is installed afresh, under the kept-data rule),
  * or its record already is the build with exactly its declared permissions.
  */
-export function recordToFollow(current: PluginInstanceRecord | null, manifest: PluginManifest, digest: string, host: boolean): PluginInstanceRecord | null {
-  if (!host || !current || current.state === "uninstalled") return null;
+export function recordToFollow(current: PluginInstanceRecord | null, manifest: PluginManifest, digest: string, owner: boolean): PluginInstanceRecord | null {
+  if (!owner || !current || current.state === "uninstalled") return null;
   const declared = declaredPermissions(manifest);
   return current.version !== manifest.version || current.manifest_digest !== digest || current.grants.length !== new Set(declared).size
     || declared.some(permission => !current.grants.includes(permission)) ? current : null;
@@ -295,8 +295,8 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
  * can: its record is moved onto the build (`followHostBuild`). Any other plugin only at the recorded digest, or when its
  * Manifest names the recorded version as an upgrade source and is the same version or higher.
  */
-export function directlyUsable(manifest: PluginManifest, host: boolean, installed: PluginInstanceRecord): boolean {
-  if (host) return true;
+export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
+  if (owner) return true;
   const named = (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(installed.version);
   return installed.version === manifest.version
     ? installed.manifest_digest === pluginManifestDigest(manifest) || named

@@ -6,7 +6,7 @@ const UNREADABLE = "plugin.package_invalid";
 /**
  * Why an installed package of a project or of the Home is not running, by plugin id (BL-915). `get` answers the sentence, for the Host's
  * own messages and diagnostics; `code` answers the reason's own `<owner>.<reason>` code, the only thing the installed lists hand the page
- * (#1999): a missing package (`plugin.package_missing`), a publisher taken back (`plugin.publisher_revoked`), and so on. A reason given as a
+ * (#1999): a missing package (`plugin.package_missing`), and so on. A reason given as a
  * bare sentence, or as a failure without a code of ours, is `plugin.package_invalid`.
  */
 const codesByErrors = new WeakMap<RecoveryErrors, Map<string, string>>();

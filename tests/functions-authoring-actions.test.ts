@@ -11,6 +11,9 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, publishedFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -57,7 +60,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const grants: Record<string, readonly string[]> = { [plugin]: ["functions:invoke"], [manager]: ["functions:manage", "functions:invoke"] };
   const supervisor = { enabledPluginIds: () => enabled,
     manifest: (id: string) => enabled.includes(id) ? { permissions: [{ permission: "functions:manage", reason: "" }, { permission: "functions:invoke", reason: "" }] } : undefined,
-    installation: (id: string) => enabled.includes(id) ? { grants: grants[id] ?? [] } : undefined };
+    grantsOf: (id: string) => enabled.includes(id) ? grants[id] ?? [] : undefined };
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
@@ -123,6 +126,46 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   // A Host without a permission service refuses everyone, the person included.
   assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
   assert.equal((await person.invoke(authoring.delete, { id: rule.id })).function.id, rule.id);
+});
+
+// M0 with the Host's real supervisor: what a plugin holds is the grants the supervisor keeps in memory from its running installation, so
+// switching the plugin off, or moving it to a version that no longer declares `functions:manage`, refuses its very next save with nothing
+// written (C-09, user decision 107: there is no per-permission switch, only these two ways).
+test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched off, or once its new version no longer declares functions:manage", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rule-edit-supervisor-"));
+  const id = "8a3f6c21-5e4d-4b7a-9c18-2f0e7d6b5a43";
+  const version = (number: string, permissions: readonly string[], compatible?: string[]): PluginDefinition => ({
+    manifest: { plugin_uuid: id, version: number, name: "Manager", kind: "app", publisher: { publisher_id: "example", signature: "rule-manager" },
+      entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
+      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      ...compatible ? { upgrade_compatibility: { compatible_from_versions: compatible } } : {} },
+    async start() { return { kind: "app" }; }, async stop() {},
+  }) as PluginDefinition;
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
+  const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
+    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
+  const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
+    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  } });
+  t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
+  const service = new ActionService();
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+    mayEdit: hostJudgmentRuleEditPermission(permissions) }));
+  const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
+  const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
+  const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
+  assert.equal((await save("Managed")).function.name, "Managed");
+  supervisor.revoke(id);
+  await assert.rejects(save("Switched off"), { code: "functions.edit_not_allowed" });
+  assert.equal(rules.get(rule.id).name, "Managed", "nothing written");
+  await supervisor.enable(id);
+  assert.equal((await save("On again")).function.name, "On again");
+  // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.
+  assert.equal((await supervisor.upgrade(id, version("2.0.0", [], ["1.0.0"]), { grants: [] })).status, "running");
+  await assert.rejects(save("Old permission"), { code: "functions.edit_not_allowed" });
+  assert.equal(rules.get(rule.id).name, "On again", "nothing written");
+  await runtime.stop(runtime.list()[0]!.install_id);
 });
 
 // D-16: a saved rule is in effect, so the scene it names is checked when it is saved, as publication checked it before: a scene that is

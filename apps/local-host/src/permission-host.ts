@@ -15,7 +15,8 @@ import type { LocalProjectDatabase } from "./project-database.js";
 interface EnabledPlugins {
   enabledPluginIds(): readonly string[];
   manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
-  installation(pluginId: string): { readonly grants: readonly string[] } | undefined;
+  /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
+  grantsOf(pluginId: string): readonly string[] | undefined;
 }
 
 /** Where the Host reads, synchronously and from memory only, which plugins are enabled. */
@@ -62,12 +63,12 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
         default: return true;
       }
     },
-    // What a plugin holds is what the supervisor serving it here says its installation was granted, the same answer its callers are issued
-    // with (`heldPermissions`); a plugin no supervisor serves here holds nothing.
+    // What a plugin holds is what the supervisor serving it here keeps in memory of its installation's grants, the same answer its callers
+    // are issued with (`heldPermissions`); a plugin no supervisor serves here holds nothing. No store is read.
     holdsPermission: (subject: PermissionSubject, scope: PermissionScope, permission: string) => subject.kind === "plugin"
       && serving(scope, subject.pluginUuid).some(set => {
-        const manifest = set.manifest(subject.pluginUuid), installation = set.installation(subject.pluginUuid);
-        return manifest !== undefined && installation !== undefined && heldPermissions(manifest, installation.grants).includes(permission);
+        const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
+        return manifest !== undefined && grants !== undefined && heldPermissions(manifest, grants).includes(permission);
       }),
     pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined =>
       request.resourcePath === undefined || isPlainRealPath(request.resourcePath) ? undefined : "C-03",

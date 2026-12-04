@@ -893,7 +893,7 @@ function hostSources(input: { open?: readonly string[]; home?: readonly string[]
   const enabledIds = () => input.home === undefined || input.home === "not started" ? [] : input.home;
   const home = input.home === "not started" ? undefined : { enabledPluginIds: enabledIds,
     manifest: (id: string) => enabledIds().includes(id) ? { permissions: (input.manifest ?? []).map(permission => ({ permission, reason: "" })) } : undefined,
-    installation: (id: string) => enabledIds().includes(id) ? { grants: input.grants ?? [] } : undefined };
+    grantsOf: (id: string) => enabledIds().includes(id) ? input.grants ?? [] : undefined };
   return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, homePlugins: () => ({ surfacePlatform: () => home && { supervisor: home } }) });
 }
 function hostHome(t: TestContext) {
@@ -931,7 +931,7 @@ test("权限宿主：插件持有某许可只看为该分区服务的监督器�
   const supervisor = (input: { enabled: boolean; declared: readonly string[]; granted: readonly string[] }) => ({
     enabledPluginIds: () => input.enabled ? [uuid] : [],
     manifest: (id: string) => input.enabled && id === uuid ? { permissions: input.declared.map(permission => ({ permission, reason: "" })) } : undefined,
-    installation: (id: string) => input.enabled && id === uuid ? { grants: input.granted } : undefined,
+    grantsOf: (id: string) => input.enabled && id === uuid ? input.granted : undefined,
   });
   const holds = (sources: HostEnabledPlugins, scope: PermissionScope, subject: PermissionSubject = plugin) =>
     hostPermissionAnswers(sources).holdsPermission(subject, scope, "functions:manage");

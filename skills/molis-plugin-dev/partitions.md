@@ -62,12 +62,12 @@ An entry says "this object of mine needs the person, for this reason". The entry
 1. Declare `attention.subjects` (each subject type, the object kind it points at, and its reasons) and optionally `attention.waiting` (the types that show in the person's Inbox and the overview's "waiting on you"). Request `attention:write`; without it the platform reads none of your entries.
 2. Put `ATTENTION_TABLE_SQL` from `@molis-ai/molis-work-contracts/platform/plugin` into `databases.partition.schema` as is (table `molis_attention_entries`).
 3. Write entries with the SDK's `attentionEntries(tx, declaration)` in the **same transaction** as the business write they are about: `create({ subject_type, subject_id, reason, entry_id?, detail? })` (idempotent per subject and reason), `setStatus(entryId, status)` (always a new revision, which is how you raise an item again), `deleteSubject(type, id)`.
-4. To sync entries between devices, list `ATTENTION_SYNC_COLLECTION` in `sync.collections` as is and return `attentionSyncBindings(context, declaration)` from `partitionSync` (and from `start`'s `sync`). A received revision never goes back.
+4. To sync entries between devices, list `ATTENTION_SYNC_COLLECTION` in `sync.collections` as is. Write no sync code: the platform adds the binding to your partition sync. A received revision never goes back.
 5. Read all owners' entries, and record the person's handling, through `services.attention`: `list(page)` / `listWaiting(page)` page by cursor; `setStatus({ owner_plugin_uuid, entry_id }, status, seenRevision)` writes only the platform's handling.
 
 ```ts
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionEntries, attentionSyncBindings } from "@molis-ai/molis-work-plugin-sdk";
+import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 
 database.transaction(() => caller.beforeEffect(), tx => {
   tx.run("UPDATE reviews SET state = 'needs_decision' WHERE id = ?", [id]);
@@ -108,7 +108,7 @@ How the platform reads them:
 - [ ] 业务数据在 `databases.partition`，没有按输入里的 `project_id` 选库
 - [ ] 能移动的对象声明了读出、放入、去掉三个动作；放入遇到已有的同一对象只认完全相同的一份
 - [ ] 声明了 `overview_projection` 的，`schema` 里有 `OVERVIEW_TABLE_SQL`，业务写入和 `overviewRows` 在同一个事务
-- [ ] Declared `attention.subjects`: `schema` has `ATTENTION_TABLE_SQL`, `attention:write` is requested, entries are written with `attentionEntries` in the business transaction, and `ATTENTION_SYNC_COLLECTION` plus `attentionSyncBindings` are wired if entries should sync
+- [ ] Declared `attention.subjects`: `schema` has `ATTENTION_TABLE_SQL`, `attention:write` is requested, entries are written with `attentionEntries` in the business transaction, and `ATTENTION_SYNC_COLLECTION` is listed in `sync.collections` if entries should sync
 - [ ] 提醒写在总览表的 `remind_at`，没有自己再造定时器
 - [ ] `person_settings` 里只有 `preference` 标了 `portable`
 - [ ] `push` 引用的都是自己的动作；`dependencies` 每条都有给人看的 `reason`

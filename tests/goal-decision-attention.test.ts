@@ -136,7 +136,7 @@ test("reconcile does not reopen a dismissed Goal decision; a new submit does", (
     propose(data.app, "child-dismiss", "propose-dismiss");
     const open = goalDecisionEntries(data.store)[0];
     assert.ok(open);
-    data.store.db.prepare("UPDATE attention_entries SET status = 'dismissed', revision = revision + 1 WHERE entry_id = ?").run(open.entry_id);
+    data.store.db.prepare("UPDATE attention_entries SET status = 'dismissed', revision = revision + 1, completed_at = updated_at WHERE entry_id = ?").run(open.entry_id);
     data.app.goalDecisionAttention.reconcile(BOARD);
     assert.equal(goalDecisionEntries(data.store)[0]?.status, "dismissed");
     propose(data.app, "child-after-dismiss", "propose-after-dismiss");
@@ -187,8 +187,8 @@ test("RAC-806 the Inbox lists the decision reminder Goals keeps under its own id
     // The Inbox is the merged reader (RAC-808): Goals is an installed owner that declares the kind, the other plugin is no owner at all.
     const reader = attentionReader(data.store.db, undefined, BOARD);
     assert.deepEqual(reader.page(undefined, (entry, owner) => reader.waiting(entry, owner)).items.map(entry => entry.entry_id), [mine[0]!.entry_id]);
-    assert.throws(() => reader.getWaiting(other.entry_id), { code: "attention.entry_not_found" });
-    assert.equal(reader.getWaiting(mine[0]!.entry_id).entry_id, mine[0]!.entry_id);
+    assert.throws(() => reader.getWaiting({ owner_plugin_uuid: other.owner_plugin_uuid, entry_id: other.entry_id }), { code: "attention.entry_not_found" });
+    assert.equal(reader.getWaiting({ owner_plugin_uuid: GOALS_PLUGIN_ID, entry_id: mine[0]!.entry_id }).entry_id, mine[0]!.entry_id);
   } finally {
     data.store.close();
     rmSync(data.directory, { recursive: true, force: true });

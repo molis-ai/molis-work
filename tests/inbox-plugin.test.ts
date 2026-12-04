@@ -25,7 +25,7 @@ const ownerDocument = (html: string, marker: string) => {
 
 test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the attention fact", async () => {
   const entry = { entry_id: "decision-1", owner_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject_type: "goal_decision" as const, subject_id: "goal-1", reason: "goal_decision" as const,
-    status: "open" as const, detail: {}, revision: 1, created_at: "2026-10-12T00:00:00Z", updated_at: "2026-10-12T00:00:00Z", completed_at: null };
+    status: "open" as const, detail: {}, revision: 1, incarnation: "incarnation-1", created_at: "2026-10-12T00:00:00Z", updated_at: "2026-10-12T00:00:00Z", completed_at: null };
   const before = structuredClone(entry), effects: string[] = [];
   const unexpected = (): never => { effects.push("unexpected write or Feed access"); throw new Error("a Goal decision has no Feed handover body"); };
   const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, briefs: async () => ({ items: new Map(), sources: new Map() }),

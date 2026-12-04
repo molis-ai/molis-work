@@ -373,11 +373,13 @@ export declare const ARTIFACT_REFERRERS_OUTPUT_TYPE = "molis.artifacts.referrers
 
 export declare const ATTENTION_ENTRIES_TABLE = "molis_attention_entries";
 
+export declare const ATTENTION_ENTRY_COLUMNS: readonly ["entry_id", "subject_type", "subject_id", "reason", "status", "detail_json", "revision", "incarnation", "created_at", "updated_at", "completed_at"];
+
 export declare const ATTENTION_SYNC_COLLECTION: PluginSyncCollection;
 
 export declare const ATTENTION_SYNC_COLLECTION_ID = "molis_attention_entries";
 
-export declare const ATTENTION_TABLE_SQL = "CREATE TABLE molis_attention_entries (\n  entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),\n  subject_type TEXT NOT NULL,\n  subject_id TEXT NOT NULL,\n  reason TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),\n  detail_json TEXT NOT NULL DEFAULT '{}',\n  revision INTEGER NOT NULL CHECK (revision >= 1),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  completed_at TEXT,\n  UNIQUE (subject_type, subject_id, reason)\n);\nCREATE INDEX molis_attention_entries_status ON molis_attention_entries(status, entry_id);";
+export declare const ATTENTION_TABLE_SQL = "CREATE TABLE molis_attention_entries (\n  entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),\n  subject_type TEXT NOT NULL,\n  subject_id TEXT NOT NULL,\n  reason TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),\n  detail_json TEXT NOT NULL DEFAULT '{}',\n  revision INTEGER NOT NULL CHECK (revision >= 1),\n  incarnation TEXT NOT NULL CHECK (length(incarnation) BETWEEN 1 AND 500),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  completed_at TEXT,\n  UNIQUE (subject_type, subject_id, reason)\n);\nCREATE INDEX molis_attention_entries_status ON molis_attention_entries(status, entry_id);";
 
 export interface ActionAttach extends DestinationDeclaration {
     readonly attach_id: string;
@@ -4280,7 +4282,7 @@ export interface PluginAttentionClient {
     list(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
     get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
     listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
-    getWaiting(entryId: string): PluginAttentionEntryRecord;
+    getWaiting(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
     findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
     findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
     setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;

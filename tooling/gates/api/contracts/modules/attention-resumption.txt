@@ -55,6 +55,7 @@ export interface AttentionOwnedEntry {
     status: AttentionStatus;
     detail: Record<string, unknown>;
     revision: number;
+    incarnation: string;
     created_at: string;
     updated_at: string;
     completed_at: string | null;
@@ -97,12 +98,16 @@ export interface CreateAttentionEntryInput {
     at?: string;
 }
 
+export declare function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void;
+
 export declare const attentionErrors: import("platform/action-errors").ErrorCodeRaisers<{
     readonly entry_not_found: "invalid";
     readonly revision_conflict: "conflict";
     readonly invalid_reference: "invalid";
     readonly invalid_transition: "invalid";
 }>;
+
+export declare const isAttentionId: (value: unknown) => value is string;
 
 export declare const isAttentionName: (value: unknown) => value is string;
 

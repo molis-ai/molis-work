@@ -64,7 +64,7 @@ function world() {
           && entry.subject_id === input.subject_id && entry.reason === input.reason && (entry.status === "open" || entry.status === "in_progress"));
         if (same) return { entry: same, created: false };
         const entry: Entry = { project_id: PROJECT, entry_id: input.entry_id ?? `entry-${++serial}`, owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: input.subject_type,
-          subject_id: input.subject_id, reason: input.reason, status: "open", detail: input.detail ?? {}, revision: 1, created_at: AT, updated_at: AT, completed_at: null };
+          subject_id: input.subject_id, reason: input.reason, status: "open", detail: input.detail ?? {}, revision: 1, incarnation: "incarnation-1", created_at: AT, updated_at: AT, completed_at: null };
         joined.run("INSERT INTO fake_entries (entry_id, body) VALUES (?, ?)", [entry.entry_id, JSON.stringify(entry)]);
         return { entry, created: true };
       },

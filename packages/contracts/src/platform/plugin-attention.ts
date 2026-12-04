@@ -24,6 +24,11 @@ export const ATTENTION_ENTRIES_TABLE = "molis_attention_entries";
 /** The id of the platform's sync collection for an owner's entries; only `ATTENTION_SYNC_COLLECTION` may use it. */
 export const ATTENTION_SYNC_COLLECTION_ID = "molis_attention_entries";
 
+/** The owner table's columns, in order: the SDK writes them, the platform reads and syncs the same ones. */
+export const ATTENTION_ENTRY_COLUMNS = [
+  "entry_id", "subject_type", "subject_id", "reason", "status", "detail_json", "revision", "incarnation", "created_at", "updated_at", "completed_at",
+] as const;
+
 /** The owner's entries table; a plugin that declares `attention.subjects` puts it in its library schema, as it does `OVERVIEW_TABLE_SQL`. */
 export const ATTENTION_TABLE_SQL = `CREATE TABLE ${ATTENTION_ENTRIES_TABLE} (
   entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),
@@ -33,6 +38,7 @@ export const ATTENTION_TABLE_SQL = `CREATE TABLE ${ATTENTION_ENTRIES_TABLE} (
   status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
   detail_json TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL CHECK (revision >= 1),
+  incarnation TEXT NOT NULL CHECK (length(incarnation) BETWEEN 1 AND 500),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
@@ -41,8 +47,8 @@ export const ATTENTION_TABLE_SQL = `CREATE TABLE ${ATTENTION_ENTRIES_TABLE} (
 CREATE INDEX ${ATTENTION_ENTRIES_TABLE}_status ON ${ATTENTION_ENTRIES_TABLE}(status, entry_id);`;
 
 /**
- * The collection that carries the owner's entries between devices. An owner with its own library lists it as is in `sync.collections`
- * and registers `attentionSyncBindings` among its partition sync bindings; the format and the tracking are the platform's.
+ * The collection that carries the owner's entries between devices. An owner with its own library lists it as is in `sync.collections`;
+ * the platform provides its binding (format, tracking and checks are the platform's), so the owner writes no sync code for it.
  */
 export const ATTENTION_SYNC_COLLECTION: PluginSyncCollection = {
   id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, database: "partition", requires: [],
@@ -146,8 +152,8 @@ export interface PluginAttentionClient {
   get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   /** The person's Inbox: the kinds each owner declared in `attention.waiting`. */
   listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
-  /** One entry of the Inbox by its id; an id more than one owner holds is not found. */
-  getWaiting(entryId: string): PluginAttentionEntryRecord;
+  /** One entry of the Inbox, by owner and id; an entry of a kind its owner did not declare waiting is not found. */
+  getWaiting(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
   findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
   /**

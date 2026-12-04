@@ -5,10 +5,9 @@ import {
   type PluginAttentionClient, type PluginAttentionEntriesWriter, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginInstanceRecord,
   type PluginManifest, type PluginProjectDatabase, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { assertAttentionTransition, attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { createContextLedger, contextEdgeQueryKeys } from "@molis-ai/molis-work-module-context-ledger";
 import { AttentionDispositions, AttentionModule, attentionContentDigest, type AttentionSqliteDatabase } from "@molis-ai/molis-work-module-attention-resumption";
-import { assertAttentionTransition } from "@molis-ai/molis-work-plugin-sdk";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -101,7 +100,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
     list: page => reading().page(page),
     get: entry => reading().get(entry),
     listWaiting: page => { const reader = reading(); return reader.page(page, reader.waiting); },
-    getWaiting: entryId => reading().getWaiting(entryId),
+    getWaiting: entry => reading().getWaiting(entry),
     findActiveForSubject: subject => reading().findActiveForSubject(subject),
     findForSubject: subject => reading().findForSubject(subject),
     setStatus: async (entry, status, seenRevision) => {
@@ -114,7 +113,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
       // What the person saw is never past what the owner has written: a revision from the future is the one in effect now.
       const seen = Math.min(seenRevision, current.revision);
       new AttentionDispositions(main).record(projectId, current.owner_plugin_uuid, current.entry_id, {
-        status, seen_revision: seen, content_digest: attentionContentDigest({ ...current, status: current.owner_status }),
+        status, seen_revision: seen, seen_incarnation: current.incarnation, content_digest: attentionContentDigest({ ...current, status: current.owner_status }),
         by: actorOf(scope, ports.actor_id), at: new Date().toISOString(),
       });
       attentionChanged(projectId);

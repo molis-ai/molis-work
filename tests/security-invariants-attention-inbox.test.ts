@@ -52,6 +52,7 @@ function fixture() {
 
 const idsOf = (entries: ReadonlyArray<{ entry_id: string }>) => entries.map(entry => entry.entry_id).sort();
 const NOT_FOUND = { code: "attention.entry_not_found" };
+const refOf = (entry: { owner_plugin_uuid: string; entry_id: string }) => ({ owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id });
 
 /** A type in the owner's own words (batch 44 C8): the kind of object it refers to and the reason it gives. */
 const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_decision" ? "goal" : "source", reasons: [{ id: type }] });
@@ -81,8 +82,8 @@ test("RAC-807 (a)(b)(c) the merged read is each declaring, granted owner's own e
     assert.deepEqual(reader.owners.map(owner => owner.owner_plugin_uuid), [OWNER_A, OWNER_B].sort(), "only declaring owners holding attention:write");
     assert.deepEqual(idsOf(reader.page(undefined).items), idsOf([waiting, quiet, peers]));
     assert.deepEqual(idsOf(reader.page(undefined, reader.waiting).items), idsOf([waiting]), "the Inbox is the kinds the owner declared waiting");
-    assert.equal(reader.getWaiting(waiting.entry_id).entry_id, waiting.entry_id);
-    for (const hidden of [quiet, peers, unreasoned, foreign, ungranted, undeclaring]) assert.throws(() => reader.getWaiting(hidden.entry_id), NOT_FOUND);
+    assert.equal(reader.getWaiting(refOf(waiting)).entry_id, waiting.entry_id);
+    for (const hidden of [quiet, peers, unreasoned, foreign, ungranted, undeclaring]) assert.throws(() => reader.getWaiting(refOf(hidden)), NOT_FOUND);
     for (const [owner, row] of [[OWNER_A, unreasoned], [OWNER_A, foreign], [UNGRANTED, ungranted], [UNDECLARING, undeclaring]] as const) {
       assert.throws(() => reader.get({ owner_plugin_uuid: owner, entry_id: row.entry_id }), NOT_FOUND);
     }
@@ -104,8 +105,8 @@ test("RAC-807 (e) an owner switched off, held or removed shows nothing; a stoppe
       data.install(manifest, state);
       const reader = data.reader();
       assert.deepEqual(idsOf(reader.page(undefined).items), shown ? [row.entry_id] : [], state);
-      if (shown) assert.equal(reader.getWaiting(row.entry_id).entry_id, row.entry_id, state);
-      else assert.throws(() => reader.getWaiting(row.entry_id), NOT_FOUND, state);
+      if (shown) assert.equal(reader.getWaiting(refOf(row)).entry_id, row.entry_id, state);
+      else assert.throws(() => reader.getWaiting(refOf(row)), NOT_FOUND, state);
     }
     // An installation whose build is not in the release archive declares nothing the platform can trust, nor one whose archived build is another.
     const unarchived = manifestOf("98290e2c-48c6-48da-84b0-c136587762b9", { subjects: ["goal_decision"], waiting: ["goal_decision"] });
@@ -115,7 +116,7 @@ test("RAC-807 (e) an owner switched off, held or removed shows nothing; a stoppe
     new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(data.store.db)).save(createPluginRuntimeReleaseArtifact(
       { ...swapped, name: "Another build", attention: { subjects: [declaredSubject("goal_decision")], waiting: ["goal_decision"] } } as PluginManifest, "export default {};"));
     const stranger = data.entry("goal_decision", "goal-1", unarchived.plugin_uuid), swappedRow = data.entry("goal_decision", "goal-1", swapped.plugin_uuid);
-    for (const hidden of [stranger, swappedRow]) assert.throws(() => data.reader().getWaiting(hidden.entry_id), NOT_FOUND);
+    for (const hidden of [stranger, swappedRow]) assert.throws(() => data.reader().getWaiting(refOf(hidden)), NOT_FOUND);
   } finally {
     data.close();
   }
@@ -542,6 +543,19 @@ test("S-attention-handling an owner's own library: a time, a content change or a
   assert.equal(await shown(), undefined, "an undeclared kind is dropped");
   await forge("subject_type = 'review', status = 'open', detail_json = '{}'");
   assert.equal((await shown())?.status, "done");
+});
+
+test("S-attention-handling an entry the owner deleted and created again under the same id is another one: the person's earlier handling does not carry over", async t => {
+  const f = await ownLibraryOwner(t);
+  const { entry } = await f.run(f.owner.raise, { subject_id: "review-1" });
+  await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: entry.entry_id, status: "done", seen_revision: 1 });
+  assert.equal(await f.run(f.owner.drop, { subject_type: "review", subject_id: "review-1" }), 1);
+  // Same id, same revision 1, same subject: only the creation number the SDK gave it tells it apart from the one the person handled.
+  const again = await f.run(f.owner.raise, { subject_id: "review-1", entry_id: entry.entry_id });
+  assert.deepEqual([again.created, again.entry.entry_id, again.entry.revision], [true, entry.entry_id, 1]);
+  const shown = (await f.listed()).items.find(row => row.entry_id === entry.entry_id);
+  assert.deepEqual([shown?.status, shown?.owner_status, shown?.handling], ["open", "open", null], "the owner's own state, with no handling");
+  assert.deepEqual((await f.listed({ waiting: true })).items.map(row => [row.entry_id, row.status]), [[entry.entry_id, "open"]], "it waits again");
 });
 
 test("RAC-807 (a)(e) an owner's own library: without attention:write, switched off or removed it shows nothing, and removing it forgets the person's handling", async t => {

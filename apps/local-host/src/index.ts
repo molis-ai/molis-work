@@ -467,6 +467,7 @@ export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
 export { pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "./plugin-sync-database.js";
+export { attentionSyncBindings } from "./attention-sync.js";
 
 export type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

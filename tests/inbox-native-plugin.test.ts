@@ -347,6 +347,7 @@ test("Inbox projection keeps references and ranks active entries first", () => {
       status: "done",
       detail: {},
       revision: 2,
+      incarnation: "incarnation-1",
       created_at: "2026-09-14T10:00:00.000Z",
       updated_at: "2026-09-14T13:00:00.000Z",
       completed_at: "2026-09-14T13:00:00.000Z",
@@ -361,6 +362,7 @@ test("Inbox projection keeps references and ranks active entries first", () => {
       status: "open",
       detail: {},
       revision: 1,
+      incarnation: "incarnation-1",
       created_at: "2026-09-14T11:00:00.000Z",
       updated_at: "2026-09-14T11:00:00.000Z",
       completed_at: null,
@@ -398,7 +400,7 @@ test("Inbox declares its page routes in the Manifest, the Runtime matches them, 
 
 test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their recommendations without swallowing failures", async t => {
   const record = (id: string, subject_type: AttentionEntryRecord["subject_type"]): AttentionEntryRecord => ({ entry_id: id, owner_plugin_uuid: FEED_OWNER, project_id: "owner-stage", subject_type,
-    subject_id: id + "-subject", reason: subject_type === "source_fault" ? "source_fault" : subject_type === "goal_decision" ? "goal_decision" : "manual", status: "open", revision: 1, detail: {},
+    subject_id: id + "-subject", reason: subject_type === "source_fault" ? "source_fault" : subject_type === "goal_decision" ? "goal_decision" : "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {},
     created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", completed_at: null });
   const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), record("missing-goal", "goal_decision")];
   let failure: Error | undefined, allMissing = false;

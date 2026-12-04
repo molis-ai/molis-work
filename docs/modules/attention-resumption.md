@@ -10,7 +10,7 @@ Attention 保存需要用户关注的对象引用、原因和处置状态。状�
 
 旧路：Manifest 写 `databases.project` 的主人（目前是 Feed 与 Goals）照旧把条目写在项目库的 `attention_entries`/`attention_events`，经旧的 `join` 事务写入；同一读函数里单独一段读它，注释写明由 Goals 搬家的 PR 删除，届时删掉这两张表与旧 `join` 路。
 
-同步：自有库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`，并在 `partitionSync` 返回 `attentionSyncBindings`，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）；旧共享库主人的两张表也仍走这条流水，直到上面的删除。
+同步：自有库的主人在 `sync.collections` 原样列 `ATTENTION_SYNC_COLLECTION`，不写同步代码；Local Host 把这个集合的绑定（`apps/local-host/src/attention-sync.ts`）加进主人自己的分区同步，条目随主人的库同步，收到的修订不回退（内容不同则越过本机修订，内容相同保持本机修订）。人的处置随平台身份 `system.attention` 的 `attention_replica_*` 流水同步（项目库基线）；旧共享库主人的两张表也仍走这条流水，直到上面的删除。
 
 完整 snooze、系统通知和定时唤醒仍未实现。真实 Session 恢复属于 Private Work Context／Runtime Host；completed/cancelled Goal 的明确继续属于 Goals `resumeWork`，必须有原因。切换关注对象不会自动改绑终端或发送消息。
 

@@ -1,20 +1,14 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ATTENTION_STATUS_TRANSITIONS, attentionErrors, isAttentionName,
+  assertAttentionTransition, attentionErrors, isAttentionId, isAttentionName,
   type AttentionOwnedEntry, type AttentionStatus, type AttentionSubjectType,
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import {
-  ATTENTION_ENTRIES_TABLE, ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID,
-  type PartitionSyncContext, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput,
-  type PluginDatabaseTransaction, type PluginSqlValue, type PluginSyncBinding,
+  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS,
+  type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { createSyncJsonContent } from "./sync-content.js";
-import { syncError } from "./sync-errors.js";
 
-export const ATTENTION_ID_MAX_LENGTH = 500;
-export const ATTENTION_DETAIL_MAX_BYTES = 4096;
-
+const DETAIL_MAX_BYTES = 4096;
 const STATUSES: readonly AttentionStatus[] = ["open", "in_progress", "done", "dismissed"];
 const DETAIL_MAX_KEYS = 32;
 const DETAIL_MAX_ARRAY_LENGTH = 32;
@@ -25,12 +19,8 @@ const DETAIL_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/u;
 const DANGEROUS_DETAIL_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** An entry is a reference and a reason, never a copy of the object: detail keys that would carry its content are refused. */
 const FORBIDDEN_DETAIL_TOKENS = ["title", "summary", "body", "message", "content", "credential", "cursor"] as const;
-const COLUMNS = ["entry_id", "subject_type", "subject_id", "reason", "status", "detail_json", "revision", "created_at", "updated_at", "completed_at"] as const;
+const COLUMNS = ATTENTION_ENTRY_COLUMNS;
 const utf8 = new TextEncoder();
-
-export function isAttentionId(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= ATTENTION_ID_MAX_LENGTH;
-}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -70,22 +60,22 @@ function detailValueProblem(value: unknown, depth: number, budget: { nodes: numb
 }
 
 /** What is wrong with an entry's detail, or null: a small structured value that refers, never the object's content. */
-export function attentionDetailProblem(detail: unknown): string | null {
+function attentionDetailProblem(detail: unknown): string | null {
   if (!isPlainRecord(detail)) return "detail 必须是结构化对象";
   const problem = detailValueProblem(detail, 0, { nodes: 0 });
   if (problem) return problem;
   let serialized: string;
   try { serialized = JSON.stringify(detail); } catch { return "detail 无法序列化"; }
-  return utf8.encode(serialized).byteLength > ATTENTION_DETAIL_MAX_BYTES ? "detail 超过大小上限" : null;
+  return utf8.encode(serialized).byteLength > DETAIL_MAX_BYTES ? "detail 超过大小上限" : null;
 }
 
-export function assertAttentionDetail(detail: unknown): asserts detail is Record<string, unknown> {
+function assertAttentionDetail(detail: unknown): asserts detail is Record<string, unknown> {
   const problem = attentionDetailProblem(detail);
   if (problem) throw attentionErrors.invalid_reference(`Inbox Entry ${problem}`);
 }
 
 /** Whether `subjectType` and `reason` are among what the owner declared (`attention.subjects`). */
-export function attentionDeclares(declaration: PluginAttentionDeclaration | undefined, subjectType: unknown, reason?: unknown): boolean {
+function attentionDeclares(declaration: PluginAttentionDeclaration | undefined, subjectType: unknown, reason?: unknown): boolean {
   const subject = declaration?.subjects.find(item => item.type === subjectType);
   return subject !== undefined && (reason === undefined || subject.reasons.some(item => item.id === reason));
 }
@@ -109,17 +99,21 @@ export function checkAttentionEntry(row: unknown, declaration: PluginAttentionDe
   if (!(STATUSES as readonly unknown[]).includes(fields.status)) return { problem: "条目状态无效" };
   const revision = Number(fields.revision);
   if (!Number.isSafeInteger(revision) || revision < 1) return { problem: "条目修订号无效" };
+  if (!isAttentionId(fields.incarnation)) return { problem: "条目创建号无效" };
   if (!instant(fields.created_at) || !instant(fields.updated_at)) return { problem: "条目时间无效" };
   const closed = fields.status === "done" || fields.status === "dismissed";
   if (closed ? !instant(fields.completed_at) : fields.completed_at !== null && fields.completed_at !== undefined) return { problem: "条目完成时间与状态不符" };
-  if (typeof fields.detail_json !== "string" || utf8.encode(fields.detail_json).byteLength > ATTENTION_DETAIL_MAX_BYTES) return { problem: "detail 超过大小上限" };
-  let detail: unknown;
-  try { detail = JSON.parse(fields.detail_json); } catch { return { problem: "detail 不是 JSON" }; }
+  // A row read from a table carries `detail_json`; an entry in hand carries `detail`, checked as it is (a NaN would read back as null).
+  let detail: unknown = fields.detail;
+  if (!Object.hasOwn(fields, "detail")) {
+    if (typeof fields.detail_json !== "string" || utf8.encode(fields.detail_json).byteLength > DETAIL_MAX_BYTES) return { problem: "detail 超过大小上限" };
+    try { detail = JSON.parse(fields.detail_json); } catch { return { problem: "detail 不是 JSON" }; }
+  }
   const detailProblem = attentionDetailProblem(detail);
   if (detailProblem) return { problem: detailProblem };
   return { entry: {
     entry_id: fields.entry_id, subject_type: fields.subject_type, subject_id: fields.subject_id, reason: fields.reason,
-    status: fields.status as AttentionStatus, detail: detail as Record<string, unknown>, revision,
+    status: fields.status as AttentionStatus, detail: detail as Record<string, unknown>, revision, incarnation: fields.incarnation,
     created_at: fields.created_at, updated_at: fields.updated_at, completed_at: closed ? fields.completed_at as string : null,
   } };
 }
@@ -167,10 +161,10 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
       const at = input.at ?? new Date().toISOString();
       const entry: AttentionOwnedEntry = {
         entry_id: input.entry_id ?? `inboxentry-${globalThis.crypto.randomUUID()}`, subject_type: input.subject_type, subject_id: input.subject_id,
-        reason: input.reason, status: "open", detail, revision: 1, created_at: at, updated_at: at, completed_at: null,
+        reason: input.reason, status: "open", detail, revision: 1, incarnation: globalThis.crypto.randomUUID(), created_at: at, updated_at: at, completed_at: null,
       };
       tx.run(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`,
-        [entry.entry_id, entry.subject_type, entry.subject_id, entry.reason, entry.status, JSON.stringify(detail), entry.revision, at, at, null]);
+        [entry.entry_id, entry.subject_type, entry.subject_id, entry.reason, entry.status, JSON.stringify(detail), entry.revision, entry.incarnation, at, at, null]);
       return { entry, created: true };
     },
     // Always a new revision, the same status included: an owner that raises an item again is shown again over the person's earlier handling.
@@ -192,90 +186,4 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
       return count;
     },
   });
-}
-
-/** The status table both the owner's writes and the person's handling follow; staying put is always allowed. */
-export function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void {
-  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`attention_invalid_transition:${from}:${to}`);
-}
-
-/**
- * The sync of an owner's entries between devices: the owner lists `ATTENTION_SYNC_COLLECTION` in its Manifest's `sync.collections` and
- * returns these bindings from its partition sync. A key is `[partition, "attention", entry_id]`; a received entry is checked as a written
- * one, and its revision never goes back: different content moves past the local revision, the same content keeps it.
- */
-export function attentionSyncBindings(context: PartitionSyncContext, declaration: PluginAttentionDeclaration | undefined): PluginSyncBinding[] {
-  const scope = context.sync;
-  if (!scope || !declaration?.subjects.length) return [];
-  const service = context.services?.sync;
-  if (!service) throw new ActionError("actions.unredeemed", "个人空间同步服务未提供");
-  return [{
-    collection_id: ATTENTION_SYNC_COLLECTION_ID, replica: service.collection(ATTENTION_SYNC_COLLECTION_ID, attentionCollection(context.project_id!, declaration)),
-    content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: () => scope.assertActive() }),
-  }];
-}
-
-function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
-  return {
-    tracking: ATTENTION_SYNC_COLLECTION.tracking!,
-    create(db, context) {
-      const decode = (key: string): string => {
-        let parts: unknown;
-        try { parts = JSON.parse(key); } catch { return invalid(); }
-        if (!Array.isArray(parts) || parts.length !== 3 || typeof parts[0] !== "string" || parts[1] !== "attention" || !isAttentionId(parts[2])) invalid();
-        if (parts[0] !== projectId) throw syncError("scope", "注意事项同步标识不属于这个位置");
-        return parts[2] as string;
-      };
-      const row = (entryId: string) => db.prepare(`SELECT ${COLUMNS.join(", ")} FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).get(entryId);
-      return {
-        authorizeKey(key) { decode(key); context.authorize(); context.project(projectId); },
-        belongsToProject: (key, target) => { decode(key); return target === projectId; },
-        canUpload: key => { decode(key); return context.canUploadProject(projectId) !== false; },
-        read(key) {
-          const entry = row(decode(key));
-          if (!entry) return null;
-          const value = { format: 1, spaceId: context.spaceId, entry };
-          wire(value, decode(key), context.spaceId, declaration);
-          return value;
-        },
-        apply(key, value) {
-          const entryId = decode(key);
-          if (value === null) { db.prepare(`DELETE FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).run(entryId); return; }
-          const entry = wire(value, entryId, context.spaceId, declaration);
-          // One entry per subject and reason: when two devices each opened one, the lower id is kept on both.
-          const twin = db.prepare(`SELECT entry_id FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ? AND reason = ? AND entry_id <> ?`)
-            .get(entry.subject_type, entry.subject_id, entry.reason, entryId) as { entry_id: string } | undefined;
-          if (twin && twin.entry_id < entryId) return;
-          if (twin) db.prepare(`DELETE FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).run(twin.entry_id);
-          // A revision never goes back. Adopting different content moves past the local one, so an owner write that read the earlier
-          // content cannot land over it; the same content coming back keeps its revision, so the person's handling of it still holds.
-          const local = row(entryId) as Record<string, unknown> | undefined;
-          const written = { ...entry, detail_json: JSON.stringify(entry.detail) } as Record<string, unknown>;
-          const same = local !== undefined && COLUMNS.every(column => column === "revision" || local[column] === written[column]);
-          upsert(db, entry, local === undefined ? entry.revision : Math.max(entry.revision, Number(local.revision) + (same ? 0 : 1)));
-        },
-      };
-    },
-  };
-}
-
-function wire(value: unknown, entryId: string, spaceId: string, declaration: PluginAttentionDeclaration): AttentionOwnedEntry {
-  if (!isPlainRecord(value) || Object.keys(value).length !== 3 || value.format !== 1) invalid();
-  if (value.spaceId !== spaceId) throw syncError("scope", "同步空间不匹配");
-  if (!isPlainRecord(value.entry) || Object.keys(value.entry).length !== COLUMNS.length || COLUMNS.some(column => !Object.hasOwn(value.entry as object, column))) invalid();
-  const checked = checkAttentionEntry(value.entry, declaration);
-  if ("problem" in checked || checked.entry.entry_id !== entryId) invalid();
-  return checked.entry;
-}
-
-function upsert(db: PluginSyncBusinessDatabase, entry: AttentionOwnedEntry, revision: number): void {
-  if (!Number.isSafeInteger(revision)) invalid();
-  db.prepare(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})
-    ON CONFLICT (entry_id) DO UPDATE SET ${COLUMNS.filter(column => column !== "entry_id").map(column => `${column} = excluded.${column}`).join(", ")}`)
-    .run(entry.entry_id, entry.subject_type, entry.subject_id, entry.reason, entry.status, JSON.stringify(entry.detail), revision,
-      entry.created_at, entry.updated_at, entry.completed_at);
-}
-
-function invalid(): never {
-  throw syncError("invalid", "注意事项同步数据不合法");
 }

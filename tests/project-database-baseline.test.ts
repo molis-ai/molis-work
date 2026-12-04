@@ -106,8 +106,8 @@ test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped id
     const ahead = PROJECT_DATABASE_BASELINE.version + 1;
     old.exec(`PRAGMA user_version = ${ahead}`);
     old.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("p", "2026-10-24");
-    old.prepare("INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "7dbf91a7-59c1-407d-97e9-67ad0b76db20", "goal_decision", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:goal", "goal_decision", "open", "2026-10-24", "2026-10-24");
+    old.prepare("INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, incarnation, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "7dbf91a7-59c1-407d-97e9-67ad0b76db20", "goal_decision", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:goal", "goal_decision", "open", "incarnation-1", "2026-10-24", "2026-10-24");
     const before = { schema: describeSqliteSchema(old), rows: old.prepare("SELECT * FROM attention_entries").all() };
     old.close();
     const bytes = readFileSync(file);

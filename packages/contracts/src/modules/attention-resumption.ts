@@ -15,6 +15,8 @@ export const modulesAttentionResumptionContract = {
  */
 export const ATTENTION_NAME_PATTERN = "^[a-z][a-z0-9_]{0,63}$";
 export const isAttentionName = (value: unknown): value is string => typeof value === "string" && new RegExp(ATTENTION_NAME_PATTERN, "u").test(value);
+/** An entry, subject or actor id: a non-empty string of at most 500 characters. */
+export const isAttentionId = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= 500;
 /** A subject type its owner declared (`attention.subjects[].type`). */
 export type AttentionSubjectType = string;
 export const ATTENTION_CONTENT_REPLICA_ID = 'attention_content';
@@ -30,6 +32,11 @@ export const ATTENTION_STATUS_TRANSITIONS: Readonly<Record<AttentionStatus, read
   dismissed: ["open"],
 };
 
+/** The status table both the owner's writes and the person's handling follow; staying put is always allowed. */
+export function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void {
+  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`attention_invalid_transition:${from}:${to}`);
+}
+
 /**
  * One entry as its owner writes it: a reference to one of the owner's own objects and why it needs the person, never a copy of the
  * object's content. It names neither project nor owner: the platform knows both from where it read the entry.
@@ -42,6 +49,11 @@ export interface AttentionOwnedEntry {
   status: AttentionStatus;
   detail: Record<string, unknown>;
   revision: number;
+  /**
+   * Random per creation (the SDK's `create` makes it). The person's handling records the one it saw: an entry deleted and created again
+   * under the same id is a new entry, and the earlier handling no longer applies to it.
+   */
+  incarnation: string;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -135,3 +147,4 @@ export interface AttentionApi {
 }
 
 export { attentionErrors } from "./attention-errors.js";
+import { attentionErrors } from "./attention-errors.js";

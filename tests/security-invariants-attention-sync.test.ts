@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attentionSyncBindings, parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
-import { ATTENTION_TABLE_SQL, type PartitionSyncContext, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
+import { ATTENTION_ENTRY_COLUMNS, ATTENTION_TABLE_SQL, type PartitionSyncContext, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { attentionOwnerPlugin } from './fixtures/attention-owner-plugin.js';
-import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, attentionSyncBindings } from '@molis-ai/molis-work-app-local-host';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
@@ -71,26 +71,25 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
   assert.equal(copy?.revision, original.revision);
 });
 
-/** One device's copy of an owner's own library, behind the collection the SDK gives the platform for it (batch 113 item 20). */
+/** One device's copy of an owner's own library, behind the collection the platform adds to the owner's sync (batch 113 item 20). */
 function ownerLibraryDevice(spaceId = 'space', projectId = 'project') {
-  const { attention } = attentionOwnerPlugin();
+  const { definition: plugin } = attentionOwnerPlugin();
   const db = openTestSqlite(':memory:');
   db.exec(ATTENTION_TABLE_SQL);
   let definition: PluginSyncCollectionDefinition | undefined;
   const context = { project_id: projectId, sync: { spaceId, assertActive() {} },
     services: { sync: { collection: (_id: string, owned: PluginSyncCollectionDefinition) => (definition = owned, {}) } } } as PartitionSyncContext;
-  assert.equal(attentionSyncBindings(context, attention).length, 1);
+  assert.equal(attentionSyncBindings(plugin.manifest, context).length, 1);
   const owner: PluginSyncCollectionOwner = definition!.create(db as never, { spaceId, authorize() {}, project() {}, canUploadProject: () => true } as never);
-  const write = (entry: Record<string, unknown>) => db.prepare(`INSERT OR REPLACE INTO molis_attention_entries (entry_id, subject_type, subject_id, reason, status, detail_json, revision, created_at, updated_at, completed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...['entry_id', 'subject_type', 'subject_id', 'reason', 'status', 'detail_json', 'revision', 'created_at', 'updated_at', 'completed_at']
-    .map(column => entry[column] as string | number | null));
+  const write = (entry: Record<string, unknown>) => db.prepare(`INSERT OR REPLACE INTO molis_attention_entries (${ATTENTION_ENTRY_COLUMNS.join(', ')})
+    VALUES (${ATTENTION_ENTRY_COLUMNS.map(() => '?').join(', ')})`).run(...ATTENTION_ENTRY_COLUMNS.map(column => entry[column] as string | number | null));
   const row = (entryId: string) => db.prepare('SELECT status, revision FROM molis_attention_entries WHERE entry_id = ?').get(entryId) as { status: string; revision: number } | undefined;
   return { owner, write, row };
 }
 
 test('S-132 an owner\'s own library syncs its entries as written; a received revision never goes back and the same content keeps the local one', () => {
   const at = '2026-12-04T00:00:00.000Z', key = JSON.stringify(['project', 'attention', 'entry-1']);
-  const entry = { entry_id: 'entry-1', subject_type: 'review', subject_id: 'review-1', reason: 'needs_decision', status: 'open', detail_json: '{}', revision: 1, created_at: at, updated_at: at, completed_at: null };
+  const entry = { entry_id: 'entry-1', subject_type: 'review', subject_id: 'review-1', reason: 'needs_decision', status: 'open', detail_json: '{}', revision: 1, incarnation: 'incarnation-1', created_at: at, updated_at: at, completed_at: null };
   const source = ownerLibraryDevice(), target = ownerLibraryDevice();
   source.write(entry);
   target.owner.apply(key, source.owner.read(key));

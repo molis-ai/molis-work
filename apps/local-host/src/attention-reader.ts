@@ -127,8 +127,8 @@ export interface AttentionReader {
   get(reference: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
   findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
-  /** An entry of a kind its owner declared waiting, by id alone; an id more than one owner holds is not found. */
-  getWaiting(entryId: string): PluginAttentionEntryRecord;
+  /** An entry of a kind its owner declared waiting; any other entry is not found. */
+  getWaiting(reference: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   /** Whether a read entry is of a kind its owner declared as the person's Inbox (`attention.waiting`). */
   waiting(entry: PluginAttentionEntryRecord, owner: AttentionOwnerSource): boolean;
 }
@@ -206,19 +206,11 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
       const active = reader.findForSubject(subject).filter(entry => entry.status === "open" || entry.status === "in_progress");
       return active.sort((left, right) => compare(right.updated_at, left.updated_at) || compare(left.entry_id, right.entry_id))[0] ?? null;
     },
-    getWaiting(entryId) {
-      const found: PluginAttentionEntryRecord[] = [];
-      for (const owner of owners) {
-        if (!owner.declaration.waiting?.length) continue;
-        const rows = withOwnerRows(owner, projectId, main, rows => [rows.entry(entryId)].filter(row => row !== undefined), []);
-        for (const row of rows ?? []) {
-          const record = recordOf(owner, row);
-          if (record && waiting(record, owner)) found.push(record);
-        }
-      }
-      if (found.length > 1) reportOnce("waiting_id_ambiguous", found.map(entry => entry.owner_plugin_uuid).join(","), entryId);
-      if (found.length !== 1) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
-      return found[0]!;
+    getWaiting(reference) {
+      const owner = ownerOf(reference.owner_plugin_uuid);
+      const found = reader.get(reference);
+      if (!waiting(found, owner)) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
+      return found;
     },
   };
   return reader;

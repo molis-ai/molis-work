@@ -76,7 +76,7 @@ Coding 的固定 `coding.plan.v1` 可携带计划、原任务和会话/轮次引
 
 `ProjectReplicaDefinition.contentRefs` 仅返回本 owner 验证过的确切证据正文引用。Feed/Signal 消费此端口：Host 将选定引用的原字节交给共同 JSON/R2 codec，下载完整校验并复查账号后，使用目标 Home 自己的密钥重加密。密钥与本机密文不上传；不扫描文件或任意 JSON 猜附件，未知引用、缺原件和坏摘要保留原内容并报错。`validateProjectReplicaRows` 是公共 Storage 的字段/归属检查（缺列拒绝、多出的列忽略），不授予读取权限。带本机合并投影的 section 写入必须先在同事务 clear 捕获目标状态。
 
-Attention entries sync with their owner's library: an owner lists `ATTENTION_SYNC_COLLECTION` in `sync.collections` and returns `attentionSyncBindings` from `partitionSync` (see [partitions.md](partitions.md#attention-entries-items-that-wait-on-the-person)). A received entry never lowers the local revision: different content moves past it, the same content keeps it. The person's handling syncs separately, with the platform identity `system.attention`; restoring never resolves the subject, judges or executes anything.
+Attention entries sync with their owner's library: an owner lists `ATTENTION_SYNC_COLLECTION` in `sync.collections` and the platform gives the binding (see [partitions.md](partitions.md#attention-entries-items-that-wait-on-the-person)). A received entry never lowers the local revision: different content moves past it, the same content keeps it. The person's handling syncs separately, with the platform identity `system.attention`; restoring never resolves the subject, judges or executes anything.
 
 内置 Module 内容在唯一目录用 `scope:'project-sections'`、`owners`、`kind`、`namespace` 描述，不把业务 Module 实现引入工作台。Host 的现有项目库组合根解析公开 owner 身份，公共 Storage `createProjectContentReplicaFactory` 负责事务技术；日志安装也从同一目录派生，不另建逐插件名单。
 

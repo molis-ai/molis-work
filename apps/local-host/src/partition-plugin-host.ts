@@ -1,4 +1,5 @@
-import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PartitionSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionSyncBindings, declaresAttentionSync } from "./attention-sync.js";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
@@ -271,9 +272,11 @@ export class PartitionPluginHost {
 
   syncOwner(pluginId: string) {
     const definition = this.entries.get(pluginId)?.definition;
-    if (!definition?.partitionSync || definition.execution === "sandbox") return null;
+    // The owner's own collections, and the platform's for its attention entries when it lists that collection (batch 113 item 20).
+    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest)) || definition.execution === "sandbox") return null;
     const installId = installIdentity(definition.manifest);
-    return { definition, bindings: definition.partitionSync, installId,
+    const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
+    return { definition, bindings, installId,
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 

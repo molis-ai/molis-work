@@ -1,6 +1,6 @@
-import { assertAttentionTransition, isAttentionId, parseJson } from "@molis-ai/molis-work-plugin-sdk";
-import { attentionErrors, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { ATTENTION_ENTRIES_TABLE, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { assertAttentionTransition, attentionErrors, isAttentionId, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandling, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash, randomUUID } from "node:crypto";
 
 import type {
@@ -42,7 +42,6 @@ export interface AttentionModuleOptions {
   eventSink?: (event: AttentionJournalEvent) => void;
 }
 
-export { assertAttentionTransition };
 
 /**
  * What the person did with each entry (batch 113 item 20): the platform's own table in the partition's main database, written only by
@@ -55,6 +54,7 @@ export const ATTENTION_DISPOSITIONS_SQL = `
       entry_id TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
       seen_revision INTEGER NOT NULL CHECK (seen_revision >= 1),
+      seen_incarnation TEXT NOT NULL,
       content_digest TEXT NOT NULL,
       by_actor TEXT NOT NULL,
       at TEXT NOT NULL,
@@ -77,6 +77,7 @@ export const ATTENTION_SCHEMA_SQL = `
       status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
       detail_json TEXT NOT NULL DEFAULT '{}',
       revision INTEGER NOT NULL DEFAULT 1,
+      incarnation TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       completed_at TEXT,
@@ -183,16 +184,16 @@ export class AttentionModule implements AttentionApi {
       const entry: AttentionEntryRecord = {
         project_id: input.project_id, entry_id: input.entry_id ?? `inboxentry-${randomUUID()}`, owner_plugin_uuid: owner,
         subject_type: input.subject_type, subject_id: input.subject_id, reason: input.reason, status: "open", detail: input.detail ?? {},
-        revision: 1, created_at: at, updated_at: at, completed_at: null,
+        revision: 1, incarnation: randomUUID(), created_at: at, updated_at: at, completed_at: null,
       };
       assertShape(entry);
       this.db.prepare(`
         INSERT INTO attention_entries (
           project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status,
-          detail_json, revision, created_at, updated_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          detail_json, revision, incarnation, created_at, updated_at, completed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(entry.project_id, entry.entry_id, entry.owner_plugin_uuid, entry.subject_type, entry.subject_id, entry.reason, entry.status,
-        JSON.stringify(entry.detail), entry.revision, entry.created_at, entry.updated_at, entry.completed_at);
+        JSON.stringify(entry.detail), entry.revision, entry.incarnation, entry.created_at, entry.updated_at, entry.completed_at);
       this.appendEvent(entry, "attention_entry.created", at, "对象已加入 Inbox");
       return { entry, created: true };
     }).immediate();
@@ -256,7 +257,7 @@ export class AttentionModule implements AttentionApi {
   }
 }
 
-const OWNED_COLUMNS = "entry_id, subject_type, subject_id, reason, status, detail_json, revision, created_at, updated_at, completed_at";
+const OWNED_COLUMNS = ATTENTION_ENTRY_COLUMNS.join(", ");
 
 /**
  * One owner's entries as the merged read takes them (batch 113 item 20): raw rows, each checked again by the caller against the owner's
@@ -294,8 +295,10 @@ export function sharedAttentionRows(db: Pick<AttentionSqliteDatabase, "prepare">
   };
 }
 
-/** A recorded handling, with the digest of the entry's content as the person saw it. */
+/** A recorded handling, with the entry's creation and the digest of its content as the person saw them. */
 export interface AttentionDisposition extends AttentionHandling {
+  /** The entry's `incarnation` the person acted on: an entry deleted and created again under the same id is another one, with no handling. */
+  readonly seen_incarnation: string;
   readonly content_digest: string;
 }
 
@@ -304,18 +307,22 @@ export class AttentionDispositions {
   constructor(private readonly db: Pick<AttentionSqliteDatabase, "prepare">) {}
 
   get(projectId: string, owner: string, entryId: string): AttentionDisposition | null {
-    const row = this.db.prepare(`SELECT status, seen_revision, content_digest, by_actor, at FROM attention_dispositions
+    const row = this.db.prepare(`SELECT status, seen_revision, seen_incarnation, content_digest, by_actor, at FROM attention_dispositions
       WHERE project_id = ? AND owner_plugin_uuid = ? AND entry_id = ?`).get(projectId, owner, entryId) as Row | undefined;
-    return row ? { status: text(row.status) as AttentionStatus, seen_revision: Number(row.seen_revision), content_digest: text(row.content_digest),
+    return row ? { status: text(row.status) as AttentionStatus, seen_revision: Number(row.seen_revision), seen_incarnation: text(row.seen_incarnation),
+      content_digest: text(row.content_digest),
       by: text(row.by_actor), at: text(row.at) } : null;
   }
 
   record(projectId: string, owner: string, entryId: string, disposition: AttentionDisposition): void {
     if (!Number.isSafeInteger(disposition.seen_revision) || disposition.seen_revision < 1) throw attentionErrors.revision_conflict("处理所对应的修订号无效");
-    this.db.prepare(`INSERT INTO attention_dispositions (project_id, owner_plugin_uuid, entry_id, status, seen_revision, content_digest, by_actor, at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, owner_plugin_uuid, entry_id) DO UPDATE SET status = excluded.status,
-      seen_revision = excluded.seen_revision, content_digest = excluded.content_digest, by_actor = excluded.by_actor, at = excluded.at`)
-      .run(projectId, owner, entryId, disposition.status, disposition.seen_revision, disposition.content_digest, disposition.by, disposition.at);
+    if (!isAttentionId(disposition.seen_incarnation)) throw attentionErrors.revision_conflict("处理所对应的条目创建号无效");
+    this.db.prepare(`INSERT INTO attention_dispositions (project_id, owner_plugin_uuid, entry_id, status, seen_revision, seen_incarnation,
+      content_digest, by_actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, owner_plugin_uuid, entry_id) DO UPDATE SET
+      status = excluded.status, seen_revision = excluded.seen_revision, seen_incarnation = excluded.seen_incarnation,
+      content_digest = excluded.content_digest, by_actor = excluded.by_actor, at = excluded.at`)
+      .run(projectId, owner, entryId, disposition.status, disposition.seen_revision, disposition.seen_incarnation, disposition.content_digest,
+        disposition.by, disposition.at);
   }
 
   /** An uninstalled owner's handling records go with it. */
@@ -330,8 +337,9 @@ export function attentionContentDigest(entry: Pick<AttentionOwnedEntry, "subject
 }
 
 /**
- * The entry with the status in effect (batch 113 item 20), decided by revision and never by a time the owner wrote: the person's handling
- * holds while the owner's revision is not past the one they saw; a later revision is the owner's new state and is shown. `drift` is set when
+ * The entry with the status in effect (batch 113 item 20), decided by creation and revision and never by a time the owner wrote: the
+ * person's handling holds while the entry is the one they acted on (same `incarnation`) and the owner's revision is not past the one they
+ * saw; a later revision is the owner's new state and is shown, and an entry created again under the same id has no handling at all. `drift` is set when
  * the owner changed the entry's content without a new revision: the person's handling still holds, and the caller logs it without content.
  */
 export function effectiveAttention(projectId: string, owner: string, entry: AttentionOwnedEntry, disposition: AttentionDisposition | null): {
@@ -339,7 +347,8 @@ export function effectiveAttention(projectId: string, owner: string, entry: Atte
   readonly drift: boolean;
 } {
   const base = { ...entry, project_id: projectId, owner_plugin_uuid: owner, owner_status: entry.status };
-  if (!disposition || entry.revision > disposition.seen_revision) return { record: { ...base, handling: disposition && handlingOf(disposition) }, drift: false };
+  if (!disposition || disposition.seen_incarnation !== entry.incarnation) return { record: { ...base, handling: null }, drift: false };
+  if (entry.revision > disposition.seen_revision) return { record: { ...base, handling: handlingOf(disposition) }, drift: false };
   const closed = disposition.status === "done" || disposition.status === "dismissed";
   return {
     record: { ...base, status: disposition.status, completed_at: closed ? disposition.at : null, handling: handlingOf(disposition) },
@@ -365,6 +374,7 @@ function mapAttentionEntry(row: Row): AttentionEntryRecord {
     status: text(row.status) as AttentionStatus,
     detail: parseJson<Record<string, unknown>>(row.detail_json, {}),
     revision: Number(row.revision ?? 0),
+    incarnation: text(row.incarnation),
     created_at: text(row.created_at),
     updated_at: text(row.updated_at),
     completed_at: optionalText(row.completed_at),

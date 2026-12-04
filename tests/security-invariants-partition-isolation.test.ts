@@ -1330,17 +1330,22 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
   let inaccessible: string | undefined;
   const home = await openTestHome(t, { host: { overviewProjectAccess: (_caller, id) => id !== inaccessible } });
-  const a = await home.createProject("总览 A", ["todo"]), b = await home.createProject("总览 B", ["todo"]);
+  const a = await home.createProject("总览 A", ["todo", "goals"]), b = await home.createProject("总览 B", ["todo", "goals"]);
   for (const project of [a, b]) await home.host.actionClient(project.reference).invoke(
     runtimePerson(TODO_ACTION_PERMISSIONS, project.project_id), todoActions.create, { title: project.project_id });
-  // Two "waiting on you" entries written where the platform keeps them, one per project, and one already done that is not shown.
+  // Two "waiting on you" entries of the kind Goals declares, written where it keeps them (the shared table), one per project, and one
+  // already done that is not shown.
+  const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   for (const [project, entry, status] of [[a, "wait-a", "open"], [b, "wait-b", "in_progress"], [a, "done-a", "done"]] as const) {
     const db = new DatabaseSync(project.database_path);
     try {
-      db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_id, subject_type, subject_id, reason, status, detail_json, revision, created_at, updated_at)
-        VALUES (?, ?, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', 'goal', ?, 'needs_decision', ?, '{}', 1, '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z')`).run(project.project_id, entry, `subject-${entry}`, status);
+      db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, detail_json, revision, incarnation, created_at, updated_at, completed_at)
+        VALUES (?, ?, ?, 'goal_decision', ?, 'goal_decision', ?, '{}', 1, 'incarnation-1', '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z', ?)`)
+        .run(project.project_id, entry, goals, `subject-${entry}`, status, status === "done" ? "2026-11-26T09:00:00.000Z" : null);
     } finally { db.close(); }
   }
+  // Written past the owner, so the overview is told as an owner's write tells it.
+  for (const project of [a, b]) partitionChanged(home.home, project.project_id, ATTENTION_OVERVIEW_SOURCE);
   const client = home.host.homeActionClient(), read = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
   const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
@@ -1348,15 +1353,15 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => [row.partition_id, row.row_id, row.fields] as const).sort();
 
   const byPerson = await rows(person);
-  assert.deepEqual(byPerson.map(([partition, id]) => [partition, id]), [[a.project_id, "wait-a"], [b.project_id, "wait-b"]].sort(),
+  assert.deepEqual(byPerson.map(([partition, id]) => [partition, id]), [[a.project_id, `${goals}:wait-a`], [b.project_id, `${goals}:wait-b`]].sort(),
     "the person reads both projects' open entries; a done one is not listed");
-  assert.equal(byPerson[0]![2].title, "needs_decision", "the row carries the owner's reason word, not a copy of the object");
+  assert.equal(byPerson[0]![2].title, "goal_decision", "the row carries the owner's reason word, not a copy of the object");
   assert.deepEqual(await rows(assistant), [], "the assistant reads nothing until the person grants it a project");
 
   const write = (expected_revision: string, grants: unknown) => client.invoke(person, { ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id },
     { key: "assistant.overview_grants", layer: "personal", expected_revision, change: { set: { grants } }, request_id: `grant-${expected_revision}` });
   await write("0", [{ partition_id: a.project_id, fields: ["title"] }]);
-  assert.deepEqual(await rows(assistant), [[a.project_id, "wait-a", { title: "needs_decision" }]], "granted A's titles: A's entry, only its title, nothing of B");
+  assert.deepEqual(await rows(assistant), [[a.project_id, `${goals}:wait-a`, { title: "goal_decision" }]], "granted A's titles: A's entry, only its title, nothing of B");
   await write("1", []);
   assert.deepEqual(await rows(assistant), [], "a withdrawn grant takes effect on the next read");
 
@@ -1382,8 +1387,8 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
   const dbBPath = join(partitionRoot(home, b), "molis-work.db");
   const dbB = new LocalProjectDatabase(dbBPath);
   try {
-    dbB.db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_id, subject_type, subject_id, reason, status, detail_json, revision, created_at, updated_at)
-      VALUES (?, 'secret-b', '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', 'goal', 'g-b', 'needs_decision', 'open', '{}', 1, '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z')`).run(b);
+    dbB.db.prepare(`INSERT INTO attention_entries (project_id, entry_id, owner_plugin_uuid, subject_type, subject_id, reason, status, detail_json, revision, incarnation, created_at, updated_at)
+      VALUES (?, 'secret-b', '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', 'goal', 'g-b', 'needs_decision', 'open', '{}', 1, 'incarnation-1', '2026-11-26T09:00:00.000Z', '2026-11-26T09:00:00.000Z')`).run(b);
     dbB.db.prepare(`INSERT INTO plugin_overview_rows (install_id, kind, row_id, title, state, waiting, updated_at)
       VALUES ('coding-install', 'background_task', 's-b', 'B 的秘密任务', 'running', 0, '2026-11-26T09:00:00.000Z')`).run();
   } finally { dbB.close(); }

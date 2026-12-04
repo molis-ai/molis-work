@@ -107,8 +107,15 @@ export function createInboxPlugin(): PluginDefinition {
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */
     const asInbox = (error: unknown): unknown =>
       error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox Entry 不存在") : error;
+    /**
+     * The entry by Inbox's id for it, which is the owner's `entry_id`: Inbox finds the owner in its own list, then reads the entry from that
+     * owner. An id two owners both hold is not one Inbox can name, so it is not found; Inbox's move to its own library (batch 113 item 20)
+     * settles how Inbox names an entry across owners.
+     */
     const entryOf = (entryId: string): AttentionEntryRecord => {
-      try { return attention.getWaiting(entryId); } catch (error) { throw asInbox(error); }
+      const owners = new Set(waitingEntries().filter(entry => entry.entry_id === entryId).map(entry => entry.owner_plugin_uuid));
+      if (owners.size !== 1) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
+      try { return attention.getWaiting({ owner_plugin_uuid: [...owners][0]!, entry_id: entryId }); } catch (error) { throw asInbox(error); }
     };
     const bindings = new InboxSceneBindings({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
       run: () => { throw new ActionError("actions.execution_failed", "读取绑定不写入"); } });

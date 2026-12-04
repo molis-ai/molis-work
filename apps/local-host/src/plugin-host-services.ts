@@ -2,7 +2,7 @@ import { givenService } from "./plugin-declared-services.js";
 import { realpathSync } from "node:fs";
 import { pluginOverviewFor } from "./plugin-overview-service.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
-import { mainOverviewLibrary, runningPartitionPlatformServices } from "./partition-platform-services.js";
+import { mainOverviewLibrary, overviewWriteJoiner } from "./partition-platform-services.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { combinePluginSyncLibraries } from './plugin-sync-library.js';
 import { savedHistoryFor } from "./saved-history-host.js";
@@ -312,9 +312,10 @@ function projectServices(options: PluginHostExecutorOptions, manifest: PluginMan
   const attention = pluginAttentionFor(manifest, context, database, ports, assertActive, record);
   const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   const home = options.home?.directory;
-  const overview = pluginOverviewFor(manifest, context, database, ports.connection, assertActive, record, installId => {
-    if (home) runningPartitionPlatformServices(home)?.partitionChanged(options.project_id, installId, [mainOverviewLibrary(home, options.project_id, installId, manifest)]);
-  });
+  // The rows are the instance's own installation's (`pluginOverviewFor` checks it on every write), so one joiner serves them all.
+  const joiner = home ? overviewWriteJoiner(home, options.project_id, context.install_id,
+    () => mainOverviewLibrary(home, options.project_id, context.install_id, manifest)) : undefined;
+  const overview = pluginOverviewFor(manifest, context, database, ports.connection, assertActive, record, hooks => joiner?.(hooks));
   return { ...(attention ? { attention } : {}), ...(contextLedger ? { contextLedger } : {}), ...(overview ? { overview } : {}) };
 }
 

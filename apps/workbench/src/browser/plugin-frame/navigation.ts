@@ -75,15 +75,58 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // The channel keeps focus after the visibility message, including a previously hidden side view.
   // Hand DOM and WindowProxy focus into the opaque child iframe only after it reports ready so an
   // uncommitted OOPIF swap never drops focus while Chromium 158+ still allows its internal .focus() call.
+  // This document may have lost the focus while its side frame is still the shell's focus target: the plugin frame below was
+  // mounted again, or the window was not focused when it got ready. The handoff follows the target, so a frame mounted again
+  // gets the focus back, and a focus the person moved anywhere else is never taken back. An unreachable shell is no target.
+  const targeted = () => {
+    if (document.hasFocus()) return true;
+    try { return frameElement !== null && parent.document.activeElement === frameElement; } catch { return false; }
+  };
   const focus = () => {
-    if (!side || !scope.visible || !isReady() || !document.hasFocus()) return;
+    if (!side || !scope.visible || !isReady() || !targeted()) return;
     if (frame && frame.isConnected) {
       if (document.activeElement !== frame) frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }
     port.postMessage({ type: "focus" } satisfies FrameDown);
   };
-  scope.listen(window, "focus", focus);
+  // The shell focuses its side frame from script, and this window's focus event and the shell's focusin both run inside that call,
+  // before the browser hears that the side frame holds the focus. A handoff made there reaches a plugin frame in another process
+  // first, and the browser then puts the focus back on this frame. So the handoff runs in the next task, after that call, and checks
+  // everything again then. When the shell's focus has not reached the side frame yet, it first waits for that focusin. Whatever it
+  // waits for is dropped when it hands over, on the next focus, or when hidden; it never waits on time.
+  let pending: (() => void) | null = null;
+  const settle = () => {
+    const stop = pending;
+    pending = null;
+    stop?.();
+  };
+  scope.own(settle);
+  const handOver = () => {
+    const timer = setTimeout(() => {
+      pending = null;
+      focus();
+    });
+    pending = () => clearTimeout(timer);
+  };
+  scope.listen(window, "focus", () => {
+    settle();
+    if (!side || !scope.visible) return;
+    let shell: Document | null = null;
+    try { if (frameElement !== null) shell = parent.document; } catch { /* An unreachable shell is no target. */ }
+    if (!shell || shell.activeElement === frameElement) return handOver();
+    const landed = (event: Event) => {
+      if (event.target !== frameElement) return;
+      settle();
+      handOver();
+    };
+    shell.addEventListener("focusin", landed, true);
+    const hidden = scope.whenVisible(() => settle);
+    pending = () => {
+      shell.removeEventListener("focusin", landed, true);
+      hidden();
+    };
+  });
   return { shortcuts, focus, receive(message: Extract<FrameUp, { type: "shortcut" | "close-side" }>) {
     if (!scope.visible) return;
     if (message.type === "close-side") {

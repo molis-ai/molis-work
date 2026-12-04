@@ -5,6 +5,8 @@ import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-co
 import { finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
+import { hostLog } from './host-log.js';
+import { installationChanged } from './partition-plugin-host.js';
 
 /** Runtime owns the version switch, and the confirmed permissions with it; this Host operation owns its exposure of the new release. */
 export async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
@@ -45,7 +47,11 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);
   try { await switchVersion(); }
-  finally { await c.afterInstallationChange?.(pluginId); }
+  finally {
+    // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2).
+    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+    await c.afterInstallationChange?.(pluginId);
+  }
 
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;

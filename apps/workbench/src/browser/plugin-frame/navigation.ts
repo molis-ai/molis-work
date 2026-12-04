@@ -94,7 +94,11 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // focus has not reached the frame yet, the handoff waits for that focusin (once, dropped when handed over or hidden) and checks
   // everything again then; it never waits on time.
   let pending: (() => void) | null = null;
-  const settle = () => { const stop = pending; pending = null; stop?.(); };
+  const settle = () => {
+    const stop = pending;
+    pending = null;
+    stop?.();
+  };
   scope.own(settle);
   scope.listen(window, "focus", () => {
     settle();
@@ -102,10 +106,17 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     let shell: Document | null = null;
     try { if (frameElement !== null) shell = parent.document; } catch { /* An unreachable shell is no target. */ }
     if (!shell || shell.activeElement === frameElement) return focus();
-    const landed = (event: Event) => { if (event.target === frameElement) { settle(); focus(); } };
+    const landed = (event: Event) => {
+      if (event.target !== frameElement) return;
+      settle();
+      focus();
+    };
     shell.addEventListener("focusin", landed, true);
     const hidden = scope.whenVisible(() => settle);
-    pending = () => { shell.removeEventListener("focusin", landed, true); hidden(); };
+    pending = () => {
+      shell.removeEventListener("focusin", landed, true);
+      hidden();
+    };
   });
   return { shortcuts, focus, receive(message: Extract<FrameUp, { type: "shortcut" | "close-side" }>) {
     if (!scope.visible) return;

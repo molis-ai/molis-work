@@ -284,7 +284,8 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
       remember(payload.function);
     } catch (error) {
       if (sel?.id === previewId) {
-        if (error.code === "functions.invalid" && !promptInput.value.trim()) setStep("fn", true);
+        // The trial runs only on what is saved: a draft that cannot be saved is not tried, and the step that lacks something opens again.
+        if (error.code === "functions.would_become_incomplete" || (error.code === "functions.invalid" && !promptInput.value.trim())) setStep("fn", true);
         showNote(error, true);
         if (error.code === "functions.provider_not_configured" || error.code === "actions.connection_required") {
           const link = document.createElement("a");

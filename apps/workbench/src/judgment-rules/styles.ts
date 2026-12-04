@@ -19,7 +19,8 @@ export const FUNCTIONS_STYLES = `
   .functions-section-heading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .functions-editor-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding: 16px 24px; background: var(--paper); }
   .functions-feedback { min-width: 0; display: grid; gap: 4px; }
-  .functions-save-status { font-size: 12px; color: var(--muted); }
+  .functions-save-status { justify-self: start; font-size: 12px; color: var(--muted); }
+  .functions-save-status.mw-status { color: var(--status-tone); }
   /* A deleted rule's undo sits above the list; empty, the live region stays in the tree and takes no room. */
   .functions-undo:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .functions-undo { margin: 0 0 12px; }

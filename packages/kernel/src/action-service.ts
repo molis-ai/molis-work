@@ -448,7 +448,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // Read only after the first ordinary binding callback, using the original caller's current authority.
         const directory = scene.definition.recommendation_source === "subject-offers" ? known ??= this.discover(context) : undefined;
         const fn = directory ? (first ??= actionDirectoryLookup(directory))(binding.function) : this.discoverForProviderCheck(context, binding.function);
-        const mismatch = this.storedBindingMismatch(context, scene, fn, binding.function, directory);
+        // A switched-off binding says only that; its judgment is judged again when it is switched back on.
+        const mismatch = binding.enabled ? this.storedBindingMismatch(context, scene, fn, binding.function, directory) : undefined;
         const state = scene.availability(context);
         const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
           : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
@@ -490,7 +491,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       (definition, provider) => metadataVisible(definition, provider, context));
     const fn = metadata ? { ...metadata, availability: this.registry.metadataAvailability(context, target) }
       : directory?.find(value => value.capability_id === reference.capability_id && value.version === reference.version && value.provider.provider_id === reference.provider_id);
-    const mismatch = this.storedBindingMismatch(context, scene, fn, reference, directory), state = scene.availability(context);
+    const mismatch = binding.enabled ? this.storedBindingMismatch(context, scene, fn, reference, directory) : undefined, state = scene.availability(context);
     const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
       : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
     check();
@@ -609,12 +610,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const scene = this.requireScene(context, named);
     const storedBinding = (await scene.handler.bindings(context)).find(b => b.binding_id === bindingId && bindingBelongsTo(b, scene, context));
     if (!storedBinding || !storedBinding.enabled) throw new ActionError("actions.binding_missing", "未找到启用的场景绑定");
-    if (!storedBinding.function.provider_id) assertAvailable(sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_provider_changed" }));
-    if (!this.discoverForProviderCheck(context, storedBinding.function) && this.ownerDeleted(context, storedBinding.function)) {
-      assertAvailable(storedBindingUnavailable({ code: "judgment_deleted" }));
-    }
     const binding = structuredClone(storedBinding);
-    this.requireCompatible(context, scene, binding.function);
+    this.requireCompatible(context, scene, binding.function, true);
     const functionDefinition = this.actionDefinition(context, binding.function);
     const functionRegistration = this.registry.registrationToken(functionDefinition);
     if (scene.definition.event_schema) event = withoutUndeclared(scene.definition.event_schema, event);
@@ -633,7 +630,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       if (!current?.enabled || actionKey(current.function) !== actionKey(binding.function) || current.revision !== binding.revision) {
         throw new ActionError("actions.binding_changed", "判断期间场景绑定已变化");
       }
-      this.requireCompatible(context, scene, current.function);
+      this.requireCompatible(context, scene, current.function, true);
       assertSceneCurrent();
     };
     const effect = { reference: binding.function, permissions: scene.definition.permissions, assertCurrent: assertSceneCurrent,
@@ -774,16 +771,20 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   private ownerDeleted(context: ActionCallContext, reference: ActionReference): boolean {
     for (const { provider, deleted } of this.deletionOwners) {
       if (provider.provider_id !== reference.provider_id || (provider.project_id && provider.project_id !== context.project_id)) continue;
-      if (requireSynchronous(deleted(structuredClone(reference), context), "删除查询必须同步完成") === true) return true;
+      // A read-only question about one binding: an owner that throws or answers late counts as not deleted, so the binding stays
+      // `judgment_missing` and the other bindings in the same list or run are unaffected.
+      try { if (requireSynchronous(deleted(structuredClone(reference), context), "删除查询必须同步完成") === true) return true; } catch { /* not deleted */ }
     }
     return false;
   }
 
-  private requireCompatible(context: ActionCallContext, scene: RegisteredScene, ref: ActionReference): ActionView {
+  /** `stored` names a saved binding being run: judged by `storedBindingMismatch`, the one place usages and describe judge it too. */
+  private requireCompatible(context: ActionCallContext, scene: RegisteredScene, ref: ActionReference, stored = false): ActionView {
     const directory = scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = directory ? actionDirectoryLookup(directory)(ref) : this.discoverForProviderCheck(context, ref);
-    const mismatch = actionSceneMismatch(scene.definition, fn, ref, directory, scene.provider);
-    if (mismatch) assertAvailable(sceneMismatchUnavailable("actions.scene_incompatible", mismatch));
+    const mismatch = stored ? this.storedBindingMismatch(context, scene, fn, ref, directory) : actionSceneMismatch(scene.definition, fn, ref, directory, scene.provider);
+    if (mismatch) assertAvailable(sceneMismatchUnavailable(mismatch.code === "judgment_deleted" ? "actions.judgment_deleted"
+      : stored && !ref.provider_id ? "actions.binding_invalid" : "actions.scene_incompatible", mismatch));
     assertAvailable(fn!.availability);
     return fn!;
   }

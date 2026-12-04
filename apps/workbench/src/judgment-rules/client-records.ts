@@ -4,6 +4,28 @@
  */
 export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last filled from, or saved to, the selected rule: a save sends only what differs from it, so an edit made elsewhere to another field stays. */
   let savedBody = null;
+  /** What the usages panel last drew from: the rule as saved, not the form being edited. */
+  let savedUses = null;
+  const SCENE_FIELDS = ["scene_id", "scene_version", "scene_provider_id"];
+  /** The save status. Saving and saved are said quietly; an edit that was not saved wears the attention mark, so the two never look alike. */
+  const sayStatus = (key, unsaved = false) => {
+    saveStatus.classList.toggle("mw-status", unsaved);
+    saveStatus.classList.toggle("mw-status--attention", unsaved);
+    const label = document.createElement("span");
+    label.textContent = globalThis.t.text(key);
+    saveStatus.replaceChildren(label);
+  };
+  /** The inputs a rule needs before it can decide (saysWhatItDecides): the instructions, and each option's description or level. */
+  const neededInputs = () => [promptInput, ...critEl.querySelectorAll("[data-choice-description], [data-score-level]")];
+  const clearUnfilled = () => neededInputs().forEach((input) => input.removeAttribute("aria-invalid"));
+  /** Marks what the form still lacks and says which part, for a save refused because the rule would no longer decide anything. */
+  const unfilledNote = () => {
+    const empty = neededInputs().filter((input) => !input.value.trim());
+    clearUnfilled();
+    empty.forEach((input) => input.setAttribute("aria-invalid", "true"));
+    return globalThis.t.text(empty.includes(promptInput) ? "workbench.client-records.unfilled-instructions"
+      : prim(sel) === "score" ? "workbench.client-records.unfilled-levels" : "workbench.client-records.unfilled-option-descriptions");
+  };
   const fillEditor = (rec) => {
     const switching = sel?.id !== rec.id;
     sel = rec;
@@ -15,7 +37,8 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       paletteFind.value = "";
     }
     const fixed = Boolean(rec.declared_by);
-    saveStatus.textContent = globalThis.t.text(fixed ? "workbench.client-records.plugin-rule-read-only" : "workbench.client-records.saves-automatically");
+    sayStatus(fixed ? "workbench.client-records.plugin-rule-read-only" : "workbench.client-records.saves-automatically");
+    clearUnfilled();
     bench.querySelector("[data-functions-kind-description]").textContent = prim(rec) === "noul"
       ? globalThis.t.text("workbench.client-records.yes-no-returns-probability-statement-such-whether-material")
       : prim(rec) === "score" ? globalThis.t.text("workbench.client-records.rating-returns-score-scale-such-urgency")
@@ -45,6 +68,7 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       row.setAttribute("aria-selected", String(on));
     });
     savedBody = draftBody();
+    savedUses = usageShape(rec);
   };
   const closeEditor = () => {
     sel = null;
@@ -150,7 +174,10 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     const rec = sel, revision = editRevision;
     if (!rec) return rec;
     const form = draftBody();
-    const body = Object.fromEntries(Object.entries(form).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(savedBody?.[field])));
+    const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(savedBody?.[field]);
+    // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
+    const sceneChanged = SCENE_FIELDS.some(changed);
+    const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
       if (prev) await prev.catch(() => null);
@@ -164,25 +191,32 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
       if (saving === operation) saving = savingById.values().next().value || null;
     }
   };
+  /** What "where it is used" depends on: whether the rule is in effect, its key, its use and what it can answer. Wording alone does not. */
+  const usageShape = (rec) => JSON.stringify(rec && [saysWhatItDecides(rec), rec.function_key, rec.scene_id, rec.scene_version, rec.scene_provider_id,
+    rec.primitive, rec.subject_kinds, rec.scene_map, rec.action_map, rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria]);
   const persistDraft = async (savingId, body, revision) => {
-    if (sel?.id === savingId) saveStatus.textContent = globalThis.t.text("workbench.client-records.saving");
+    if (sel?.id === savingId) sayStatus("workbench.client-records.saving");
     try {
       const payload = await write("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
       rememberRecord(saved);
       if (sel?.id !== savingId) return saved;
+      const usesChanged = savedUses !== usageShape(saved);
+      savedUses = usageShape(saved);
       sel = saved;
       savedBody = { ...savedBody, ...body };
       if (revision === editRevision) dirty = false;
-      saveStatus.textContent = dirty ? globalThis.t.text("workbench.client-records.changes-waiting-save") : globalThis.t.text("workbench.client-records.saved");
+      sayStatus(dirty ? "workbench.client-records.changes-waiting-save" : "workbench.client-records.saved");
+      clearUnfilled();
       titleEl.textContent = sel.name;
       // What the rule can now be used for follows what was saved: the save that finishes a rule is the one that makes it usable.
-      renderPreview(sel); paintTrial(sel); void paintUses(sel);
+      renderPreview(sel); paintTrial(sel);
+      if (usesChanged) void paintUses(sel);
       showNote("", false);
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {
-        saveStatus.textContent = globalThis.t.text(error?.code === "functions.would_become_incomplete" ? "workbench.client-records.not-saved-until-filled" : "workbench.client-records.not-saved-fix-issue-retry");
+        sayStatus(error?.code === "functions.would_become_incomplete" ? "workbench.client-records.not-saved-unfilled" : "workbench.client-records.not-saved-fix-issue-retry", true);
         await loadList({ preserveForm: true }).catch(() => {});
       }
       throw error;
@@ -193,13 +227,10 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     const savingId = sel.id;
     dirty = true;
     editRevision++;
-    saveStatus.textContent = globalThis.t.text("workbench.client-records.changes-waiting-save");
+    sayStatus("workbench.client-records.changes-waiting-save");
     clearTimeout(saveTick);
     saveTick = setTimeout(() => {
-      void saveDraft().catch((error) => {
-        // An edit that would leave a finished rule unfinished is said in the save status; the last saved rule stays in effect.
-        if (sel?.id === savingId && error?.code !== "functions.would_become_incomplete") showNote(error, true);
-      });
+      void saveDraft().catch((error) => { if (sel?.id === savingId) showNote(error, true); });
     }, 280);
   };
   const remember = (rec, origin) => {

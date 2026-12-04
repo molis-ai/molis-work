@@ -143,7 +143,10 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     await waitFor("!!document.querySelector('[data-functions-step=\"fn\"]')");
     await click('[data-functions-step="fn"]');
     await fill('[data-functions-instructions]', "");
-    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '还没填完，先不保存，生效的仍是上次保存的内容'");
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 还没填完'");
+    // The note says which part is missing, and that input is marked.
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-functions-note]').textContent, document.querySelector('[data-functions-instructions]').getAttribute('aria-invalid')]`),
+      ["判断说明还没填，生效的仍是上次保存的内容。", "true"]);
     assert.deepEqual(record(), published);
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
@@ -265,6 +268,68 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     assert.equal(activated.function.version, 1);
     assert.deepEqual(record(), earlier, "the rule the binding had before is left as it was");
     assert.deepEqual(await scenes.runScene(caller, scene, activated.binding_id, { note_id: "note-1" }), { content: "真实插件待审笔记", state: "ack" });
+
+    // A rule in use is not moved to another scene by a save: the pick stays on the page with the reason, and the rule as saved stays in effect.
+    // Making it unfinished first is refused the same way, so there is no way round in steps; turning the use off first is how it moves.
+    const inUse = withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions);
+    const otherButton = `[data-functions-destination="${sceneId}.other"]`;
+    const page = () => evaluate<{ status: string; note: string; picked: string | undefined }>(`({ status: document.querySelector('[data-functions-save-status]')?.textContent ?? '',
+      note: document.querySelector('[data-functions-note]')?.hidden ? '' : document.querySelector('[data-functions-note]')?.textContent ?? '',
+      picked: document.querySelector('[data-functions-destination].is-current')?.dataset.functionsDestination })`);
+    await click('[data-functions-step="look"]');
+    await click(otherButton);
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 请修正后重试'");
+    const moved = await page();
+    assert.match(moved.note, /正在别的用途里使用/, "the reason is said");
+    assert.equal(moved.picked, sceneId + ".other", "the pick stays on the page");
+    assert.deepEqual(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions), inUse, "the rule as saved stays in effect");
+    assert.equal(current(scene)?.revision, activated.revision);
+    await click('[data-functions-step="fn"]');
+    await fill('[data-functions-instructions]', "");
+    await waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '未保存 · 还没填完'");
+    assert.deepEqual(await page(), { status: "未保存 · 还没填完", note: "判断说明还没填，生效的仍是上次保存的内容。", picked: sceneId + ".other" });
+    assert.deepEqual(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions), inUse);
+    await reloadPage(); await waitFor(`!!document.querySelector('${disableButton}')`);
+    await click('[data-functions-step="use"]');
+    await click(disableButton); await waitFor(`!!document.querySelector('${enableButton}')`);
+    await click('[data-functions-step="look"]');
+    await click(otherButton); await saved();
+    assert.equal(withFunctionsService(homeDirectory, service => service.get(oneStep.id), functions).scene_id, sceneId + ".other", "with its use off, the rule moves");
+    await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`); await saved();
+    await click('[data-functions-step="use"]');
+    // The panel is redrawn from the saved rule: back in this scene, the use can be switched on again.
+    await waitFor(`document.querySelector('${enableButton}')?.disabled === false`);
+    await click(enableButton); await waitFor(`!!document.querySelector('${disableButton}')`);
+    assert.equal(current(scene)?.enabled, true); assert.equal(current(scene)?.function.capability_id, "functions.published.review_note_one_step");
+
+    // Opened from a project, the page creates, saves and deletes through that project: the scene is found among the project's own, which
+    // the Home's rules page cannot see.
+    const writes: { method: string; path: string }[] = [];
+    t.after(browser.on("Network.requestWillBeSent", ({ request }, session) => {
+      if (session !== sessionId) return;
+      const { url, method } = request as { url: string; method: string };
+      const path = new URL(url).pathname;
+      if (method !== "GET" && path.includes("/api/functions")) writes.push({ method, path });
+    }));
+    await command("Network.enable", {}, sessionId);
+    const before = new Set(withFunctionsService(homeDirectory, service => service.list(), functions).map(rule => rule.id));
+    await click("[data-functions-back]"); await waitFor("document.querySelector('[data-functions=workbench]').dataset.expanded === 'false'");
+    await click("[data-functions-new]");
+    await click('[data-functions-create-form] button[value="noul"]');
+    await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]') && !document.querySelector('[data-functions-create-dialog]').open`);
+    const created = withFunctionsService(homeDirectory, service => service.list(), functions).find(rule => !before.has(rule.id))!;
+    assert.ok(created);
+    await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`); await saved();
+    assert.equal(withFunctionsService(homeDirectory, service => service.get(created.id), functions).scene_provider_id, install.plugin_id, "pinned to the scene this project has");
+    await click("[data-functions-delete]");
+    await waitFor("!!document.querySelector('[data-functions-undo-act]')");
+    assert.equal(withFunctionsService(homeDirectory, service => service.list(), functions).some(rule => rule.id === created.id), false);
+    const projectPath = `/projects/${projectId}/api/functions`;
+    assert.deepEqual(writes, [
+      { method: "POST", path: projectPath },
+      { method: "POST", path: `${projectPath}/${created.id}` },
+      { method: "POST", path: `${projectPath}/${created.id}/delete` },
+    ], "every write goes through the project");
 
     // User decision 94: another plugin offers a scene of the same id, version and name. The editor offers both; the title stays the scene's name and
     // version, a line under it says which plugin each is from, and the choice keeps the plugin the person picked.

@@ -349,9 +349,10 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     if (!usagesEl) return;
     const sequence = ++usagesSeq;
     const current = () => sel?.id === rec.id && sequence === usagesSeq;
-    usagesEl.replaceChildren();
-    const head = document.createElement("strong"); head.textContent = say("workbench.client-render.usage-status"); usagesEl.append(head);
-    const line = (text) => { const p = document.createElement("p"); p.textContent = say(text); usagesEl.append(p); return p; };
+    // Built aside and swapped in whole, so a redraw never blanks the panel while its two reads are on the way.
+    const box = document.createDocumentFragment();
+    const head = document.createElement("strong"); head.textContent = say("workbench.client-render.usage-status"); box.append(head);
+    const line = (text) => { const p = document.createElement("p"); p.textContent = say(text); box.append(p); return p; };
     try {
       const [uses, locations] = await Promise.all([ruleRequest(rec, "usages"), ruleRequest(rec, "targets")]);
       if (!current()) return;
@@ -390,7 +391,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         btnEl.disabled = !availability.available;
         configReads.set(btnEl, { id: rec.id, scene_id: aim.scene_id, scene_version: aim.scene_version,
           provider_id: aim.provider_id, binding_id: aim.binding_id, expected_revision: aim.revision, enabled: !active });
-        section.append(btnEl); usagesEl.append(section);
+        section.append(btnEl); box.append(section);
         if (own) shown.add(targetKey(aim));
       });
       usages.filter(row => !shown.has(targetKey(row))).forEach(row => {
@@ -402,14 +403,15 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
           if (unavailable && !row.availability.text_key) badge.translate = false;
           summary.append(" · ", badge);
         }
-        usagesEl.append(summary);
+        box.append(summary);
       });
       if (!targets.length && !usages.length) line(rec.scene_id === "agent.mcp"
         ? "workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"
         : rec.scene_id ? "workbench.client-render.scope-has-no-places-configure-create-rule-matching"
         : "workbench.client-render.no-consuming-scene-bound-scope-so-can-be");
+      usagesEl.replaceChildren(box);
     } catch (error) {
-      if(current()) { const status=document.createElement("p");molisWorkRequest.show(status,error,say("workbench.client-render.couldn-t-load-where-actually-used-please-retry"));usagesEl.append(status); }
+      if(current()) { const status=document.createElement("p");molisWorkRequest.show(status,error,say("workbench.client-render.couldn-t-load-where-actually-used-please-retry"));usagesEl.replaceChildren(head, status); }
     }
   };
 `;

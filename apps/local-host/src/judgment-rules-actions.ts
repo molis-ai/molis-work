@@ -113,7 +113,7 @@ export class SystemFunctionsActions {
       // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
       deleted: reference => {
         const key = publishedFunctionKey(reference);
-        return key !== null && !this.ports.read(service => service.list()).some(rule => rule.function_key === key);
+        return key !== null && this.ports.read(service => service.getByKey(key)) === null;
       },
       definitions: [...management.definitions, ...Object.values(functionContextActions)],
       handlers: [...management.handlers,

@@ -688,7 +688,12 @@ export interface ActionProviderRegistration {
    * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
    * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
    * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
-   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only.
+   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only; an answer that
+   * throws or is not synchronous counts as not deleted. The answer tells only whether the owner's store holds this key, never what it holds,
+   * and does not depend on what the caller can see. Bindings saved through `ActionService` cannot carry a key the caller could not resolve,
+   * but a scene provider keeps its own bindings, so it can learn this one bit for a key it writes into its own store. Today only the Home's
+   * judgment rules answer; plugin capabilities come from their Manifest and do not use it, so it reaches the plugin SDK together with dynamic
+   * plugin capabilities, if those come.
    */
   deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }

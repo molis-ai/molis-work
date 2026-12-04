@@ -268,6 +268,8 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   // re-checked against are the ones in the space it comes from.
   const write = (method, path, body) => api ? api(path, method, body) : req(method, path, body);
   const showNote = (text, isError) => {
+    // An edit that would leave a finished rule unfinished is not an error: the note says which part is missing, and the last saved rule stays in effect.
+    if (text?.code === "functions.would_become_incomplete") { text = unfilledNote(); isError = false; }
     const aim = workspace.hidden ? bench.querySelector("[data-functions-list-note]") : note;
     if (!aim) return;
     aim.hidden = !text;

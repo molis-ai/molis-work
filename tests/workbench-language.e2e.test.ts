@@ -180,7 +180,10 @@ test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedde
   const words = "[t.text('git.commit.plain'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
   assert.deepEqual(await child.evaluate(words), ["提交", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
   await chooseEnglishInSettings(t, b);
-  await child.waitFor("document.documentElement.lang === 'en'", 25000);
+  // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
+  // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
+  await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
+  await child.clientReady(25000);
   assert.deepEqual(await child.evaluate(words), ["Commit", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
   await child.evaluate("document.querySelector('[data-coding-face=files]').click()");
   await child.waitFor("!document.querySelector('[data-git-browser]').hidden && !document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-coding-files-face]').hidden");

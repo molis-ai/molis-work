@@ -1,6 +1,7 @@
 import { bindPluginTransaction } from "./plugin-transaction.js";
 import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runLibraryTransaction } from "@molis-ai/molis-work-storage";
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginProjectDatabase, PluginProjectDatabaseTransaction,
   PluginSqlRow, PluginSqlValue,
@@ -108,8 +109,6 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       const decision = projectReviewForWrite(connections.projectId, instance);
       if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
       const decisionControl = decision && projectReviewCommitControl(instance);
-      // Outside the `try`: a writer already in someone else's transaction refuses this one and is not rolled back for it.
-      writer.exec("BEGIN IMMEDIATE");
       let active = true;
       const check = () => {
         if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
@@ -119,9 +118,11 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
         permitWrite();
       };
       // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
-      let savepoints = 0, wrote = false;
+      let wrote = false;
       let record: ProjectTrustedDecision | undefined;
-      const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
+      let binding: ReturnType<typeof bindPluginTransaction> | undefined;
+      const result = runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
+        const handle: PluginDatabaseTransaction | PluginProjectDatabaseTransaction = Object.freeze({ ...reads(writer, check),
           ...(journal ? { journal: journal.writer(check) } : {}),
           get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
           run(sql: string, parameters: readonly PluginSqlValue[] = []) {
@@ -132,44 +133,25 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
             if (Number(result.changes) > 0) wrote = true;
             return result;
           },
-          // The point's name is the platform's: nothing the plugin passes reaches the SQL text.
-          savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
+          savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
             check();
-            const name = `plugin_savepoint_${++savepoints}`, effects = binding.mark();
-            writer.exec(`SAVEPOINT ${name}`);
-            const undo = () => { binding.rewind(effects); writer.exec(`ROLLBACK TO ${name}`); };
-            try {
-              const result = body();
-              requireSynchronous(result, "插件数据库保存点必须同步完成，不能包含异步等待");
-              check();
-              if (!result.keep) undo();
-              writer.exec(`RELEASE ${name}`);
-              return result.value;
-            } catch (error) {
-              try {
-                if (connections.inTransaction()) { undo(); writer.exec(`RELEASE ${name}`); }
-              } catch (rollbackError) { hostLog.error("plugin_database", "savepoint_rollback_failed", rollbackError); }
-              throw error;
-            }
+            return hooks.savepoint(body);
           },
         });
-      const binding = bindPluginTransaction(handle, client, check);
-      let result: T;
-      try {
+        binding = bindPluginTransaction(handle, client, check, hooks.afterCommit);
         if (decision) record = connections.joinProjectDecision!(decision, check);
-        result = write(handle as PluginProjectDatabaseTransaction);
-        requireSynchronous(result, "插件数据库事务必须同步完成，不能包含异步等待");
+        const value = requireSynchronous(write(handle as PluginProjectDatabaseTransaction), "插件数据库事务必须同步完成，不能包含异步等待");
         if (record) connections.freezeProjectOutcome?.(record);
-        check();
-        writer.exec("COMMIT");
-        if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
-      } catch (error) {
-        try { if (connections.inTransaction()) writer.exec("ROLLBACK"); }
-        catch (rollbackError) { hostLog.error("plugin_database", "rollback_failed", rollbackError); }
-        throw error;
-      } finally { active = false; binding.close(); }
-      decisionControl?.submit();
-      binding.committed();
+        return value;
+      }, {
+        check,
+        rollbackFailed: error => hostLog.error("plugin_database", "rollback_failed", error),
+        ended: () => { active = false; binding?.close(); },
+        committed: () => {
+          if (wrote || record) try { connections.committed?.(); } catch { /* the write is done */ }
+          decisionControl?.submit();
+        },
+      });
       return result;
     },
   });

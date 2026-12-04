@@ -110,6 +110,11 @@ export const JELLY_STYLES = `
   .jelly-form-error { margin: 0; color: var(--red); font-size: 12px; }
   .jelly-cats { list-style: none; margin: 0; padding: 8px 20px; display: grid; gap: 8px; overflow: auto; }
   .jelly-cat-row, .jelly-cat-new { display: flex; align-items: center; gap: 8px; }
+  .jelly-cat-row:has(.jelly-cat-other) { flex-wrap: wrap; }
+  .jelly-cat-other { flex-basis: 100%; margin: 0; }
+  .jelly-note-marks:empty { display: none; }
+  .jelly-note-marks { display: grid; gap: 4px; }
+  .jelly-other-edit > span { white-space: pre-line; overflow-wrap: anywhere; }
   .jelly-cat-new { padding: 12px 20px; border-top: 1px solid var(--line); }
   .jelly-swatches { display: flex; gap: 3px; }
   .jelly-swatch { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--jelly-c); cursor: pointer; }

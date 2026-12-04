@@ -111,6 +111,11 @@ export interface TodoState {
   saveTimer: number;
   saving: Promise<void> | null;
   dirtyKeys: Set<string>;
+  /**
+   * What the open todo's title and notes were typed against: sent with each save so Todo merges by line what another
+   * writer changed since (roadmap item 75). Moves on only once a save lands with nothing typed meanwhile.
+   */
+  read: { revision: number; title: string; notes: string } | null;
   busy: boolean;
   quickAttempt: { fingerprint: string; request_id: string } | null;
   dropped: Set<string>;
@@ -170,6 +175,8 @@ export interface TodoPage {
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
   candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void;
+  /** Repaints the notes kept beside the title and notes about what another writer changed (after the notes are edited). */
+  paintOtherEdits(): void;
   material(item: TodoItem): { title: string; text: string };
   /** Draws what follows from the editor's current values: status, key dates, the side block, and which buttons show. */
   paintDraft(): void;

@@ -133,6 +133,16 @@ export const PAGES_STYLES = `
     outline: none; background: var(--nav-hover);
   }
   .pages-editor-host .ProseMirror p { margin: 0 0 0.55em; }
+  /* A block a save kept beside the person's because another writer changed it too (roadmap item 75): a quiet rule and its label. */
+  .pages-editor-host .ProseMirror .pages-block-copy {
+    position: relative; border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .pages-editor-host .ProseMirror .pages-block-copy:not(.is-empty)::before {
+    content: attr(data-pages-copy-label); position: absolute; inset-inline-end: 0; inset-block-start: 0; transform: translateY(-100%);
+    font-size: 11px; font-weight: 400; line-height: 1.4; letter-spacing: 0; color: var(--ink-soft); pointer-events: none; white-space: nowrap;
+  }
   .pages-editor-host .ProseMirror :is(p, h1, h2, h3, code, pre.pages-code).is-empty::before {
     content: attr(data-placeholder); color: var(--faint); pointer-events: none; float: left; height: 0;
     font-weight: inherit;

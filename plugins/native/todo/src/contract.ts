@@ -1,3 +1,4 @@
+import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
 /** Todo's organizer reads at most this much of one material; a caller with longer text sends it in parts of this size. */
@@ -83,6 +84,13 @@ export interface TodoItem {
   readonly created_at: string;
   readonly updated_at: string;
   readonly revision: number;
+  /**
+   * The title another writer gave it after the person read it, when the person's save changed the title differently (roadmap item 75):
+   * the person's stays in `title`, this one is shown below it. Cleared the next time the title is saved.
+   */
+  readonly other_title: string | null;
+  /** Lines another writer put in `notes` after the person's read, kept right after the person's version (`mergeLines`); kept in step by `liveMarks`. */
+  readonly notes_marks: readonly OtherEditMark[];
 }
 
 /** Who made a change: the person themself, the Assistant for them, or another caller. */

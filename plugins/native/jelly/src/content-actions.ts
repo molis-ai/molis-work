@@ -28,7 +28,7 @@ export function createJellyContentHandlers(stores: JellyStores): ActionHandlerBi
         const sourceLine = url ? (tryUiText("jelly.content.source-url", { value: url }) ?? `来源：${url}`) : "";
         const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `来自：${source}`) : "";
         const text = [body, sourceLine, fromLine].filter(part => part?.trim()).join("\n\n");
-        return store.insert("note", { id, title: [...title].slice(0, 500).join(""), body: [...text].slice(0, 200_000).join(""), day: null, revision: 1, created_at: now, updated_at: now });
+        return store.insert("note", { id, title: [...title].slice(0, 500).join(""), body: [...text].slice(0, 200_000).join(""), day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
       })();
       return { subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, title: jellyNoteTitle(note) };
     }),

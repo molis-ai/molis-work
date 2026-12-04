@@ -1,6 +1,6 @@
 import { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { FORM_ARTIFACT_SCHEMA_VERSION, FORM_ARTIFACT_TYPE_ID, type FormRecord } from "./contract.js";
+import { FORM_ARTIFACT_SCHEMA_VERSION, FORM_ARTIFACT_TYPE_ID, questionContent, type FormRecord } from "./contract.js";
 import { fromRow } from "./store.js";
 import { formManifest } from "./manifest.js";
 import { formErrors } from "./error.js";
@@ -23,7 +23,7 @@ export async function promoteForm(database: PluginDatabase, artifacts: PluginArt
       const changes = { updated_at: new Date().toISOString() };
       const { artifact: pinned } = writer.publish({ artifact_id: artifactId, version,
         artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION,
-        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, status, questions })) },
+        content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, status, questions: questions.map(questionContent) })) },
         metadata: { form_id: id, title }, origin: { kind: "pinned", subject: { kind: "form", id }, revision: String(current.version) },
         title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
       if (!row.compareAndSet(current.version, changes)) throw formErrors.conflict("固定成果时问卷已变化，请重新读取");

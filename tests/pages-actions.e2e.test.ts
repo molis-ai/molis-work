@@ -116,7 +116,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
 });
 
 for (const width of [1440, 390]) {
-  test(`Pages ${width}px: real create/edit, model candidate, restart and conflicting save`, { timeout: 90_000 }, async t => {
+  test(`Pages ${width}px: real create/edit, model candidate, restart and a save merged over another window's change`, { timeout: 90_000 }, async t => {
     const prompts: string[] = [];
     const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
@@ -180,15 +180,23 @@ for (const width of [1440, 390]) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     const output = reviewEvidenceUrl("action-service/"); await mkdir(output, { recursive: true });
     await writeFile(new URL(`pages-actions-${width}.png`, output), Buffer.from((await command<{data:string}>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+    // Roadmap item 75 (保存合并): this save on an older read was refused ("其他窗口修改") and the person's title left unsaved;
+    // it now lands on the other window's version, the title as the person typed it and the body as it was.
     const other = openPagesStore(homeDirectory, projectId!);
     try { const page = other.list()[0]!; other.update(page.id, { title: "另一窗口的新标题" }); } finally { other.close(); }
     await evaluate(`(() => { const title = document.querySelector('[data-pages-title]'); title.value = '当前未保存的草稿'; title.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
-    await waitFor("document.querySelector('[data-pages-note]').textContent.includes('其他窗口修改')");
+    await waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
+    assert.equal(await evaluate("document.querySelector('[data-pages-note]')?.textContent ?? ''"), "");
     assert.equal(await evaluate("document.querySelector('[data-pages-title]').value"), "当前未保存的草稿");
+    // Nothing is left unsaved, so 返回 closes the document (a refused save used to keep it open).
     await click('[data-pages-back]');
-    assert.equal(await evaluate("document.querySelector('[data-pages-stage-workspace]').hidden"), false);
+    await waitFor("document.querySelector('[data-pages-stage-workspace]').hidden === true");
     const final = openPagesStore(homeDirectory, projectId!);
-    try { assert.equal(final.list()[0]!.title, "另一窗口的新标题"); } finally { final.close(); }
+    try {
+      const stored = final.list()[0]!;
+      assert.equal(stored.title, "当前未保存的草稿");
+      assert.match(JSON.stringify(final.get(stored.id).body), /整理后的文稿/);
+    } finally { final.close(); }
   });
 }
 

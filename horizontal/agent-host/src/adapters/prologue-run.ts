@@ -521,7 +521,11 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   if (at.projectDirectory) {
     state.liveSessions.set(session.ref.id, started.run.ref.id);
     const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
-    await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
+    // The scope carries the task's text: it is written only while the round's caller is still current (C-09).
+    const registered = state.activeRuns.get(started.run.ref.id);
+    const current = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
+    if (current) await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) },
+      () => registered.assertAuthority())
       .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
   }
 }
@@ -532,11 +536,13 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const { state } = deps;
   const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
-  if (type === "cancelled" || type === "tripped") onAborted();
-  // Asked before the round's controls go: a round stopped, or whose caller is no longer current, writes no more (C-09); one
-  // no longer registered has no caller to ask, and counts as withdrawn.
+  // Asked before the round's controls go, and before an abort marks it stopping (which every later ask would refuse): a
+  // round whose caller is no longer current writes no more (C-09); one no longer registered has no caller to ask, and
+  // counts as withdrawn. A stopped round also leaves its conversation's cell as it was.
   const registered = state.activeRuns.get(started.run.ref.id);
-  const current = end !== "stopped" && registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
+  const authorized = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
+  if (type === "cancelled" || type === "tripped") onAborted();
+  const current = end !== "stopped" && authorized;
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.permissions.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
@@ -552,10 +558,11 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   void surface.release(end).catch(() => undefined);
   surfaceHost?.releaseRun(started.run.ref); state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
   // A round that finished normally saw every message given to it; unanswered requests are settled.
-  if (at.projectDirectory && type === "completed") void deps.messages.settle(session.ref.id).catch(() => undefined);
+  if (at.projectDirectory && type === "completed" && current) void deps.messages.settle(session.ref.id).catch(() => undefined);
   // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
-  // A person's cancellation stays on its existing wait-cancellation path.
-  if (at.projectDirectory && type !== "completed" && type !== "cancelled") void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
+  // A person's cancellation stays on its existing wait-cancellation path. A caller withdrawn by now writes neither (C-09):
+  // its requests stay open, as a cancelled round's do, and its next round is reminded of them.
+  if (at.projectDirectory && type !== "completed" && type !== "cancelled" && authorized) void deps.messages.endUnanswered(session.ref.id, type).catch(() => undefined);
 }
 
 interface RoundLifecycle {
@@ -796,9 +803,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
-    // stopped by now leaves the queue as it was: the start's check comes first, because the settling's last write drops the
-    // queue from the conversation's scope, a Host record no runtime write guards, and a cell already ended (its conversation
-    // ended) goes straight to it.
+    // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that
+    // does not go ahead. Each write of the settling (the cell, then the queue dropped from the conversation's scope, all a
+    // cell already ended goes to) passes the same fence again just before it is written.
     const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
     if (queuedCell) {
       await surfaceControl.beforeEffect();

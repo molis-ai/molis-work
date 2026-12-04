@@ -3,7 +3,7 @@ import { formDraft } from "./draft.js";
 import { collectAnswers, missingRequired } from "./fields.js";
 import { closeEditor, listFailed, loadList } from "./list.js";
 import { type FormPage, formPage, hasUnsaved } from "./page.js";
-import { fillOptions } from "./questions.js";
+import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
@@ -24,12 +24,14 @@ const listen = (page: FormPage) => {
     const target = event.target as Element;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
     if (target.closest("[data-form-ai-prompt]")) return;
+    clearCopyMark(target.closest<HTMLElement>("[data-form-question]"));
     if (target.closest("[data-form-title], [data-form-description], [data-form-question]")) queueSave(page);
   });
   bench.addEventListener("change", (event) => {
     if (page.busy) return;
     const target = event.target as HTMLSelectElement;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
+    clearCopyMark(target.closest<HTMLElement>("[data-form-question]"));
     if (target.closest("[data-form-question]")) queueSave(page);
     if (target.matches("[data-question-type]")) {
       const row = target.closest("[data-form-question]")!;

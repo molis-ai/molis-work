@@ -127,6 +127,8 @@ export interface TodoItem {
     readonly created_at: string;
     readonly updated_at: string;
     readonly revision: number;
+    readonly other_title: string | null;
+    readonly notes_marks: readonly OtherEditMark[];
 }
 
 export interface TodoLink {

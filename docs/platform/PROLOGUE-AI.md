@@ -436,7 +436,7 @@ prompt 和执行机制「好」，是看得见的：
 
 **改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改完用第 16 节的真实模型小评测。
 
-**改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。
+**改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。例外：子代理角色的版本与同名提示词绑定（`run-start.ts:456` 要求两者相等），工具集变化由展开它的父角色升版本体现，子代理自身不单独升（统筹 2026-12-04 裁定；如助理的 `assistant-delegated`）。
 
 ### 13.2 Skill：可复用的方法与资料
 

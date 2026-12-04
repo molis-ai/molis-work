@@ -501,10 +501,37 @@ const marks = {
   } satisfies MarkSpec,
 };
 
-export const pagesSchema = new Schema({ nodes, marks });
+/**
+ * Every block may carry its identity (`id`) and, on a copy a save kept because two writers changed one block, the block it
+ * copies (`copy_of`): a save made on an older read then merges by block instead of replacing the document (roadmap item 75).
+ * Values are set on top-level blocks only, by the editor (`editor-block-ids.ts`) and the store (`withBlockIds`). They are not
+ * written to the DOM, so Markdown, HTML and the clipboard never carry them, and a pasted block is given a new one.
+ */
+const BLOCK_IDENTITY = {
+  id: { default: null, validate: "string|null" },
+  copy_of: { default: null, validate: "string|null" },
+} satisfies NodeSpec["attrs"];
+
+function identified<T extends Record<string, NodeSpec>>(specs: T): T {
+  return Object.fromEntries(Object.entries(specs).map(([name, spec]) => [name, spec.group === "block" ? { ...spec, attrs: { ...spec.attrs, ...BLOCK_IDENTITY } } : spec])) as T;
+}
+
+export const pagesSchema = new Schema({ nodes: identified(nodes), marks });
+
+/** A node's JSON as Pages writes it: a block's `id` and `copy_of` only when it has them, so an unset identity adds nothing. */
+export function pagesNodeJSON(node: Node): Record<string, unknown> {
+  return withoutUnsetIdentity(node.toJSON()) as Record<string, unknown>;
+}
+
+function withoutUnsetIdentity(json: unknown): unknown {
+  if (!json || typeof json !== "object") return json;
+  const { attrs, content, ...rest } = json as { attrs?: Record<string, unknown>; content?: unknown };
+  const kept = attrs && Object.fromEntries(Object.entries(attrs).filter(([key, value]) => !((key === "id" || key === "copy_of") && value === null)));
+  return { ...rest, ...(kept ? { attrs: kept } : {}), ...(Array.isArray(content) ? { content: content.map(withoutUnsetIdentity) } : {}) };
+}
 
 export function emptyDoc(): unknown {
-  return pagesSchema.nodeFromJSON(EMPTY_PAGES_BODY).toJSON();
+  return pagesNodeJSON(pagesSchema.nodeFromJSON(EMPTY_PAGES_BODY));
 }
 
 export function nodeFromUnknown(value: unknown) {

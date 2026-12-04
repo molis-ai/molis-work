@@ -124,7 +124,7 @@ export class FunctionsStore {
 
   /**
    * The rule as a save of `patch` would leave it, without writing: what a caller checks before saving (the scene it names, whether a rule
-   * in use stays complete). `next` is `current` itself when the save changes nothing.
+   * that evaluates now still does). `next` is `current` itself when the save changes nothing.
    */
   planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
     const current = this.requireOwn(id);

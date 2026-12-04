@@ -88,8 +88,8 @@ export interface FunctionsActionPorts {
   /**
    * Run before a rule is saved, on the rule as stored (`null` for a new one) and as it would be saved; refuses by throwing. What
    * publishing checked moved here with D-16: the scene a rule names exists, the caller may see it and it is not ambiguous, and the
-   * answer pins that scene's version and provider. It also says whether a scene binding uses the rule, so a save that would leave a
-   * rule in use unable to evaluate is refused and the last saved content stays in effect.
+   * answer pins that scene's version and provider. A rule that evaluates now and keeps evaluating is also checked against the bindings
+   * in the caller's own space that use it; other spaces are not searched, and their users show the reason code if it no longer fits.
    */
   checkSave?(current: JudgmentRuleRecord | null, next: JudgmentRuleRecord, caller: ActionCallContext): Promise<JudgmentRuleSaveCheck>;
   /**

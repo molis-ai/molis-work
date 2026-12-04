@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { pluginErrors, type PluginDatabaseVersionSwitch, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { advanceReadCheckGeneration, pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { isPluginUuid } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertStorageOwner, atomicWriteFileSync, discardUnarmedInstalledUpgradeSnapshot, discardUpgradeSnapshot, homeSqlitePath, readDatabaseSpace, readSnapshotFile,
@@ -71,6 +71,8 @@ export function recoverArmedInstalledHomeUpgrade(unit: UpgradeSnapshotUnit): voi
   if (!pending || pending.run_id !== unit.runId) throw refused();
   try { recoverPending(unit, pending); }
   catch (error) { recoveryFailures.set(unit.home, pending.install); throw error; }
+  // The install row was put back from disk, not through a repository save: listings must read it again.
+  finally { advanceReadCheckGeneration(); }
 }
 
 export function recordInstalledHomeUpgrade(unit: UpgradeSnapshotUnit, digest: string, { current, next }: PluginDatabaseVersionSwitch): void {
@@ -174,7 +176,7 @@ export function recoverInstalledHomeUpgrade(home: string, owner: StorageOwner): 
     installedLibrarySnapshots(home, homeStores());
     assertStorageOwner(lock.lockDirectory, owner);
     recoveryFailures.set(home, pending.install);
-  }
+  } finally { advanceReadCheckGeneration(); }
   return { run_id: pending.run_id, unavailable: recoveryFailures.has(home) ? 1 : 0 };
 }
 

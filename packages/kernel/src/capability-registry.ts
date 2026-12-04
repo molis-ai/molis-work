@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inDirectoryPass } from "./directory-pass.js";
 import { freezeActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
@@ -216,7 +216,7 @@ export class CapabilityRegistry<Context> {
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
     }
-    const availability = requireSynchronous(inDirectoryPass(() => registered.availability?.(context)));
+    const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
     if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
     return registered;
   }

@@ -99,6 +99,9 @@ export const scheduleActions = {
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、不早于现在、在一年以内", "local_write",
     object({ job_id: { type: "string", minLength: 1 }, at: { type: "string" } }), object({ job }), write),
+  deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
+    "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。还会按时提醒的不在这里删除", "destructive",
+    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write),
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
     "先读取原功能、输入、当前安装与执行记录，再决定恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次；只交给页面上看到的那个安装；不会直接执行插件代码，保留原排期与历史", "local_write",
     object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, expected_installation_id: id, expected_generation: id, occurrence_due_at: text },
@@ -116,6 +119,7 @@ export interface ScheduleActionPorts {
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   recoverReminder(input: RecoverScheduleReminderInput): ScheduleJobView;
   rescheduleReminder?(input: RescheduleScheduleReminderInput): ScheduleJobView;
+  deleteReminder?(input: { job_id: string }): { deleted: true };
   listOperations?(): ScheduledOperationView[];
   recoverOperation?(input: RecoverScheduledOperationInput): ScheduledOperationView;
   listTasks(subject?: ScheduleTaskSubject): readonly ScheduleConversationTaskView[];
@@ -216,6 +220,10 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.rescheduleReminder, input => {
       if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
       return { job: ports.rescheduleReminder(input) };
+    }),
+    bind(scheduleActions.deleteReminder, input => {
+      if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒删除入口");
+      return ports.deleteReminder(input);
     }),
     bind(scheduleActions.recoverOperation, input => {
       if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "当前宿主未提供定时操作恢复入口");

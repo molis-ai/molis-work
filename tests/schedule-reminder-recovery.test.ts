@@ -223,8 +223,13 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
     await click(row);
     await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")})?.getClientRects().length > 0`);
     assert.deepEqual(await evaluate(`(() => { const d = document.querySelector(${JSON.stringify(detail)});
-      return [d.querySelector('[data-schedule-detail-status]').textContent, Boolean(d.querySelector('[data-schedule-reminder-skipped]')), Boolean(d.querySelector('[data-schedule-enabled-action]'))]; })()`),
-    [skipped, true, false], "the detail offers a new time in place of resume");
+      return [d.querySelector('[data-schedule-detail-status]').textContent, Boolean(d.querySelector('[data-schedule-reminder-delete]')), Boolean(d.querySelector('[data-schedule-enabled-action]'))]; })()`),
+    [skipped, true, false], "the detail offers a new time or deleting it, in place of resume");
+    assert.deepEqual(await evaluate(`(() => { const d = document.querySelector(${JSON.stringify(detail)}), note = d.querySelector('[data-schedule-reminder-skipped]');
+      const box = d.querySelector('[data-schedule-reschedule-at]'), text = d.querySelector('[data-schedule-reminder-text]');
+      return [Boolean(note.closest('.mw-reference-footer')), box.getAttribute('aria-describedby') === note.id,
+        note.getBoundingClientRect().bottom <= box.getBoundingClientRect().top, getComputedStyle(note).color !== getComputedStyle(text).color]; })()`),
+    [true, true, true, true], "the note sits right above the time it explains, is read with it, and is quieter than the reminder");
     await shoot(`detail-${lang}-${theme}`);
   }
 
@@ -238,4 +243,19 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
   await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-detail-status]")})?.dataset.mwState === 'ready'`);
   assert.deepEqual([schedule.get(record.jobId)?.enabled, schedule.get(record.jobId)?.next_due_at], [true, at], "the same alarm, on again at the new time");
   assert.equal(getScheduleReminder(store.db, reminderId)?.skippedAt, undefined, "and no longer marked skipped");
+
+  // Another one, skipped and no longer wanted: 删除 takes it off the list at once, with no second question.
+  const { reminderId: unwanted } = await ownerPlugin.actions(projectId!).invoke(reminderActions.add, { at: new Date(Date.now() + 86_400_000).toISOString(), text: "不要了" });
+  const gone = getScheduleReminder(store.db, unwanted)!;
+  await person.invoke(scheduleActions.setJobEnabled, { job_id: gone.jobId, enabled: false });
+  store.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...gone, skippedAt: new Date().toISOString() }), unwanted);
+  const goneRow = `[data-schedule-row][data-schedule-job-id="${gone.jobId}"]`;
+  await open("en", "light");
+  if (await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail)}))`)) await click("[data-schedule-collapse]");
+  await waitFor(`document.querySelector(${JSON.stringify(goneRow)})?.getClientRects().length > 0`);
+  await click(goneRow);
+  await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-delete]")})?.getClientRects().length > 0`);
+  await click(`${detail} [data-schedule-reminder-delete]`);
+  await waitFor(`!document.querySelector(${JSON.stringify(goneRow)})`);
+  assert.deepEqual([getScheduleReminder(store.db, unwanted), schedule.get(gone.jobId)], [null, null], "the skipped reminder and its alarm are deleted");
 });

@@ -70,6 +70,7 @@ export const scheduleManifest: PluginManifest = {
     { route_id: "schedule.job.enabled", method: "POST", path: "/jobs/:job_id/enabled", permission: "schedule:write" },
     { route_id: "schedule.reminder.recover", method: "POST", path: "/jobs/:job_id/recover-reminder", permission: "schedule:write" },
     { route_id: "schedule.reminder.reschedule", method: "POST", path: "/jobs/:job_id/reschedule-reminder", permission: "schedule:write" },
+    { route_id: "schedule.reminder.delete", method: "POST", path: "/jobs/:job_id/delete-reminder", permission: "schedule:write" },
     { route_id: "schedule.operation.recover", method: "POST", path: "/operations/:operation_id/recover", permission: "schedule:write" },
   ],
   artifacts: { produces: [], consumes: [] },

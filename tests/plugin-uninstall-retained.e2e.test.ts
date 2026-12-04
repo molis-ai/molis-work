@@ -8,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -48,7 +49,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     const bundle = signedPackage(newPublisher(), undefined, { pluginId });
     const installId = await installHere(bundle);
     withConnectorConnections(h.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: installId }), pluginId, slotId: "account", serviceId: "github", connectionId: connection.connection_id }));
-    return { name: bundle.payload.manifest.name, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
+    return { name: bundle.payload.manifest.name, version: bundle.payload.manifest.version, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
   };
   /** The Home's install table cannot be opened afresh until the uninstall has asked who still holds the installation (the running Host's own connection stays). */
   const holdersUnreadable = () => {
@@ -103,23 +104,26 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
 
   await open(kept.name);
   // B47-K3: switch the same open Settings page across all three languages without replacing either row.
-  const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
-  const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
+  const { plugins } = await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${trust}/overview`);
+  const shipped = plugins.find(row => !row.uninstall_target && (row.state === "running" || row.state === "installed"));
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
+  // Batch 113 X-1a removed publisher pins from Settings. Installed packages show their own name and state.
+  assert.ok(signed.uninstall_target);
+  assert.deepEqual([signed.name, signed.version, signed.state, signed.publisher_label], [kept.name, kept.version, "running", null]);
   await page.evaluate(`window.projectStatus = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)}).querySelector("span");
     window.keptSummary = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)}).closest('summary'); window.keptSummary.focus();`);
-  for (const [lang, host, pinned, running, installed] of [
-    ["en", "Shipped with Molis Work", "A publisher you pinned", "Running", "Installed"],
-    ["ja", "Molis Work同梱", "固定済みの公開者", "実行中", "インストール済み"],
-    ["zh", "随 Molis Work 提供", "你固定的发布者", "运行中", "已安装"],
+  for (const [lang, host, running, installed] of [
+    ["en", "Shipped with Molis Work", "Running", "Installed"],
+    ["ja", "Molis Work同梱", "実行中", "インストール済み"],
+    ["zh", "随 Molis Work 提供", "运行中", "已安装"],
   ] as const) {
     await switchSettingsLanguage(page, lang);
     const projectText = host + " · " + (shipped.state === "running" ? running : installed);
-    const signedText = pinned + " · Test publisher · " + running;
-    await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && window.projectStatus.isConnected &&
+    await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && window.projectStatus.isConnected && window.keptSummary.isConnected &&
       window.projectStatus.textContent === ${JSON.stringify(projectText)} &&
-      window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
+      window.keptSummary.querySelector(".setting-copy > strong").textContent === ${JSON.stringify(kept.name + " · " + kept.version)} &&
+      window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(running)}`,
       { describe: '[window.projectStatus?.textContent, window.keptSummary?.textContent, document.documentElement.lang]' });
     assert.ok(await page.evaluate("document.activeElement === window.keptSummary && window.keptSummary.closest('details').open"));
   }

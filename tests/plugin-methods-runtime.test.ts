@@ -2,6 +2,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -385,6 +386,12 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
 test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
   let host = h.host;
+  const reopen = () => {
+    const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
+    // A fresh Host needs the same persisted partition catalog that Web startup binds.
+    next.configurePersonalPlanning(h.home, next.ensureWebCatalog(h.home, openMolisWorkProjectCatalog).withCatalog);
+    return next;
+  };
   const initial = signedAgentPackage(publisher, { version: "1.1.0" });
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);
@@ -433,9 +440,11 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     await h.close(); await host.close();
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+      import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
       const [home, reference, promptKey] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
       try {
+        host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
         const ref = JSON.parse(reference);
         await host.inspectActions({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id, permissions: [] }, ref);
         const registry = homeAgentDefinitions(home);
@@ -445,7 +454,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     const persisted = JSON.parse(cold.split("\n").find(line => line.startsWith('{"recovered":'))!);
     assert.equal(persisted.project.body, "我的角色修订"); assert.equal(persisted.project.default_ref.source.plugin_version, "1.2.0");
     assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
+    host = reopen();
     await host.inspectActions(person(a.project_id), a.reference); complete(PACKAGE_PLUGIN_ID);
     const recovered = homeAgentDefinitions(h.home);
     assert.equal(recovered.prompt(prompt.key).body, "我的角色修订"); assert.equal(recovered.prompt(prompt.key).default_ref!.source.plugin_version, "1.2.0");
@@ -455,7 +464,7 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "agent/role.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
-    host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); await host.inspectActions(person(a.project_id), a.reference);
+    host = reopen(); await host.inspectActions(person(a.project_id), a.reference);
     assert.equal((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), false, "a tampered kept package offers no role");
   } finally { await host.close(); }
 });

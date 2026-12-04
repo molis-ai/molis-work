@@ -203,7 +203,7 @@ test('T3 ignore and cursor dispositions advance the stream before attachment wor
 });
 
 test('T3 sync writers use WAL and NORMAL on existing and reopened connections', async t => {
-  const {openSyncDatabase} = await import('../modules/sync-replication/dist/database.js');
+  const {openSyncDatabase} = await import('@molis-ai/molis-work-module-sync-replication/testing');
   const home = mkdtempSync(join(tmpdir(), 'sync-wal-'));
   t.after(() => rmSync(home, {recursive:true, force:true}));
   ensureStorageSpace(home, personalStorageSpace('https://auth.example.test', 'work', 'alice'));

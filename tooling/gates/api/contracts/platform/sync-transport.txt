@@ -89,6 +89,10 @@ export interface SyncContentCodec {
         value: unknown;
         blobs: SyncBlobSource[];
     };
+    encodeAsync?(key: string, value: unknown): Promise<{
+        value: unknown;
+        blobs: SyncBlobSource[];
+    }>;
     decode(key: string, value: unknown, read: (reference: SyncBlobReference) => Promise<Uint8Array>): Promise<unknown>;
 }
 

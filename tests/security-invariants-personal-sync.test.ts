@@ -230,8 +230,7 @@ for (const outcome of ['accepted', 'still unauthorized', 'refresh failed'] as co
 }
 
 test('T3 simultaneous binary 401s share recovery and replay the same chunk once', async () => {
-  const {syncTransport} = await import('../modules/sync-replication/dist/transport.js');
-  const {syncTransportBackoff} = await import('../modules/sync-replication/dist/transport-backoff.js');
+  const {syncTransport, syncTransportBackoff} = await import('@molis-ai/molis-work-module-sync-replication/testing');
   const signal = new AbortController().signal;
   const recovering = Promise.withResolvers<void>();
   let refreshes = 0;

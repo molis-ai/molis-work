@@ -190,7 +190,9 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
 
     // Observe the actual SDK encoder under the production wrappers. The plugin finishes its
     // projection even in the stale-result cases, so the caller must independently revalidate.
-    const codec=f.ownerContent(),encode=codec.encodeAsync!.bind(codec);
+    const codec=f.ownerContent();
+    assert.ok(codec.encodeAsync);
+    const encode=codec.encodeAsync.bind(codec);
     let replies=0,ownerCompletions=0;
     const asyncCall=t.mock.method(codec,'encodeAsync',async(key:string,value:unknown)=>{
       const pending=encode(key,value);
@@ -216,7 +218,7 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
       ownerCompletions++;
       if(scenario==='instance-stopped')f.supervisor.revoke(f.manifest.plugin_uuid);
       return result;
-    });
+    }, {}); // The mock overload for optional methods takes explicit options.
     await client.run();
     assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
     assert.equal(ownerCompletions,1);

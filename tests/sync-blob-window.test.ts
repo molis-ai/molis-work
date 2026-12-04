@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-import {blobPartsDigest,blobTransfer,type BlobChannel} from '../modules/sync-replication/dist/blob-transfer.js';
+import {blobPartsDigest,blobTransfer,type BlobChannel} from '@molis-ai/molis-work-module-sync-replication/testing';
 
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 const chunk=4*1024*1024;

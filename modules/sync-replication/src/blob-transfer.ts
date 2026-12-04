@@ -1,4 +1,4 @@
-import {transferSyncParts} from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import {transferSyncParts} from '@molis-ai/molis-work-plugin-sdk';
 import {createHash} from 'node:crypto';
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import type {SyncBlobReference,SyncBlobSource,SyncLocalProtection} from '@molis-ai/molis-work-contracts/platform/sync-transport';

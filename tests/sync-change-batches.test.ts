@@ -6,8 +6,7 @@ import {join} from 'node:path';
 import {PersonalSync, syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
 import type {SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import {syncTransport} from '../modules/sync-replication/dist/transport.js';
-import {syncTransportBackoff} from '../modules/sync-replication/dist/transport-backoff.js';
+import {syncTransport, syncTransportBackoff} from '@molis-ai/molis-work-module-sync-replication/testing';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 
 const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',publisher_id:'example',publisher_signature:'synthetic',collection_id:'notes',schema_version:1};

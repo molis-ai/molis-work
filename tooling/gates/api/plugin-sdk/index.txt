@@ -1215,6 +1215,8 @@ export declare function textDiffRow(op: DiffOp): TextDiffRow;
 
 export declare function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T>;
 
+export declare function transferSyncParts(count: number, transfer: (part: number, signal: AbortSignal) => Promise<void>, parent?: AbortSignal): Promise<void>;
+
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;
     readonly actions?: unknown;

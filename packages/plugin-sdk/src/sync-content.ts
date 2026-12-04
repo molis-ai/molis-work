@@ -1,4 +1,4 @@
-import {transferSyncParts} from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import {transferSyncParts} from './sync-parts.js';
 import { createHash } from 'node:crypto';
 import { deflateRaw, deflateRawSync, inflateRaw } from 'node:zlib';
 import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';

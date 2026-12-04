@@ -1964,6 +1964,7 @@ export interface AgentSessionLifecycleCapability {
     unarchive(session: AgentSessionRef): Promise<AgentSessionLifecycleView>;
     end(session: AgentSessionRef): Promise<AgentConversationEnded>;
     remove(session: AgentSessionRef): Promise<AgentConversationEnded>;
+    removeProject?(projectId: string): Promise<void>;
 }
 
 export interface AgentSessionLifecycleView {

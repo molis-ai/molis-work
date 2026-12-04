@@ -64,7 +64,9 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     [/MODEL_HTTP_ERROR|MODEL_NOT_FOUND|MODEL_PROTOCOL_UNSUPPORTED|MODEL_PARAM_UNSUPPORTED/i, "provider"],
     [/MODEL_CONTEXT_OVERFLOW|MODEL_REQUEST_TOO_LARGE|CONTEXT_BUDGET_EXCEEDED/i, "context"],
     [/CONTEXT_COMPACTION_INVALID/i, "compaction"],
-    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED|RESOURCE_LIMIT_EXCEEDED/i, "budget"],
+    // What the Home is handling at once has filled the shared room: not this round's own limit.
+    [/RESOURCE_LIMIT_EXCEEDED/i, "room"],
+    [/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED/i, "budget"],
     [/too many tool turns/i, "turns"],
     [/MODEL_RESPONSE_INVALID|MODEL_STRUCTURED_INVALID|MODEL_TOOL_NOT_DECLARED/i, "response"],
     [/MODEL_REFUSED/i, "refused"],
@@ -79,6 +81,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     return code === "WORKSPACE_SECRET_DETECTED" ? uiText.text("coding.tool-hint.secret")
       : code === "PATCH_BASE_CHANGED" || code === "WORKSPACE_NOT_OBSERVED" ? uiText.text("coding.tool-hint.stale")
       : code === "COMMAND_DENIED" ? uiText.text("coding.tool-hint.denied")
+      : code === "RESOURCE_LIMIT_EXCEEDED" ? uiText.text("coding.tool-hint.room")
       : "";
   };
   return { KIND, FAILURES, toolHint, other, named, tally, t: readText };

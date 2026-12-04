@@ -164,8 +164,13 @@ export interface AgentSessionLifecycleCapability {
    * of its board is cancelled and its cell on the project board taken down. Opening it again goes on as usual.
    */
   end(session: AgentSessionRef): Promise<AgentConversationEnded>;
-  /** The conversation is deleted: it ends, and its board goes with its cell on the project board. */
+  /**
+   * The conversation is deleted for good: it ends, its board goes with its cell on the project board, and the conversation
+   * itself goes with its sub-tasks and what it stored for reading later (command receipts, large tool outputs, reviews).
+   */
   remove(session: AgentSessionRef): Promise<AgentConversationEnded>;
+  /** A project is deleted: every conversation it holds goes as with `remove`, then the project board. Running it again is fine. */
+  removeProject?(projectId: string): Promise<void>;
 }
 
 /** What ending a conversation stopped: the cells it cancelled (none when nothing was unfinished). */

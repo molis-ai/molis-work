@@ -67,6 +67,10 @@ export interface SessionIndexStore {
   update(id: string, change: (index: SessionIndex) => void): Promise<void>;
   /** The index already loaded in this process, read synchronously (a board rule asks in a synchronous step); not loaded → undefined. */
   peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
+  /** Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged. */
+  ownedBy(projectId: string): Promise<SessionIndex[]>;
+  /** The session was purged: its index goes too. One already gone is fine. */
+  remove(id: string): Promise<void>;
 }
 
 /** Two sessions have one owner: the same project, plugin, installation and person. */
@@ -142,7 +146,28 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     }
     return undefined;
   };
-  return { save, read, update, peek };
+  const ownedBy = async (projectId: string): Promise<SessionIndex[]> => {
+    const owned: SessionIndex[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
+      for (const record of page.records) {
+        if (record.tombstoned) continue;
+        // An index that cannot be read names no owner to match: it is not this project's to purge.
+        const index = await read(record.id).catch(() => undefined);
+        if (index?.owner.project_id === projectId) owned.push(index);
+      }
+      cursor = page.cursor;
+    } while (cursor);
+    return owned;
+  };
+  const remove = async (id: string): Promise<void> => {
+    const record = await host.storage.get({ kind: indexKind, id });
+    if (record && !record.tombstoned) await host.storage.remove({ kind: indexKind, id, expectedVersion: record.version });
+    if (record) await host.storage.purge({ kind: indexKind, id });
+    indexes.delete(id);
+  };
+  return { save, read, update, peek, ownedBy, remove };
 }
 
 function validRunTiming(value: unknown): value is PrologueRunTiming {

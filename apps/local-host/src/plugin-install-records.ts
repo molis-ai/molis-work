@@ -18,7 +18,11 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-/** Whether the connection is still open (`node:sqlite`'s `isOpen`, the storage connection's `open`); one that says neither counts as open. */
+/**
+ * Whether the connection is still open (`node:sqlite`'s `isOpen`, the storage connection's `open`); one that says neither counts as open.
+ * That is safe only because what is kept here feeds listings: the gate reads the install row itself, so a closed connection that does not
+ * say so still refuses the call there.
+ */
 const connectionOpen = (db: PluginRuntimeDatabase) => {
   const { open, isOpen } = db as { readonly open?: unknown; readonly isOpen?: unknown };
   return open !== false && isOpen !== false;

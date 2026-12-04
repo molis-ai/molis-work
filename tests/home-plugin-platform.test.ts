@@ -10,7 +10,7 @@ import { type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-wo
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inListingPass } from "@molis-ai/molis-work-kernel";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { currentReadCheckGeneration, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
@@ -227,7 +227,7 @@ test("AVC-1 AVC-3 AVC-8 a listing made before a revoke, an uninstall or a reinst
   const { platform, install, regrant } = await partitionInstallation(host, one, probe.id);
   await regrant(install.grants.filter(permission => permission !== "avcprobe:write"));
   assert.equal(await inOne.listed(), false, "the next listing sees the revoke");
-  await assert.rejects(inOne.call("after revoke"));
+  await assert.rejects(inOne.call("after revoke"), { code: "actions.plugin_permission" });
   // AVC-8: the same plugin in another project lists what its own installation now holds, not what the warm listing there kept.
   assert.equal(await inTwo.listed(), await writableInTwo(), "another project's listing reads the row as it is now");
   await regrant(install.grants);
@@ -238,7 +238,7 @@ test("AVC-1 AVC-3 AVC-8 a listing made before a revoke, an uninstall or a reinst
   await platform.runtime.stop(install.install_id);
   await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
   assert.equal(await inOne.listed(), false, "the next listing sees the uninstall");
-  await assert.rejects(inOne.call("after uninstall"));
+  await assert.rejects(inOne.call("after uninstall"), { code: "actions.missing" });
 
   // AVC-8: installed again under the same UUID (a new installation of the same plugin): the listing after it offers it again, and the call
   // goes to the new installation; the listings warmed while it was gone keep nothing past the install.
@@ -247,6 +247,32 @@ test("AVC-1 AVC-3 AVC-8 a listing made before a revoke, an uninstall or a reinst
   assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
   assert.equal(await inOne.listed(), true, "the next listing sees the reinstall");
   await inOne.call("after reinstall");
+});
+
+// AVC-1 (P line, 113; coordinator ruling 12-03): a kept listing is only a listing. A revoke written straight into the Home's install table,
+// through no repository and so moving no stamp, leaves the warm listing offering what it kept; the call is still refused, because the gate
+// reads the installation's grants as they are now and never what a listing kept.
+test("AVC-1 a revoke that moves no stamp still offers in the kept listing and is refused at the gate", { timeout: 90_000 }, async t => {
+  const probe = homeProbe("avcprobe", "1.0.0", "project");
+  const { home, host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const one = await project("Unstamped revoke");
+  assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200);
+  const client = host.actionClient(one.reference), caller = person(probe.permissions, one.project_id);
+  const listed = async () => (await client.discover(caller)).find(view => view.capability_id === probe.save.capability_id)?.availability.available === true;
+  assert.equal(await listed(), true); assert.equal(await listed(), true);
+  const { install } = await partitionInstallation(host, one, probe.id);
+  const store = openHomePluginStore(home);
+  try {
+    const stamp = currentReadCheckGeneration();
+    const row = store.db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").get(install.install_id) as { record_json: string };
+    const stored = JSON.parse(row.record_json) as PluginInstanceRecord;
+    assert.ok(stored.grants.includes("avcprobe:write"));
+    store.db.prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?")
+      .run(JSON.stringify({ ...stored, grants: stored.grants.filter(permission => permission !== "avcprobe:write") }), install.install_id);
+    assert.equal(currentReadCheckGeneration(), stamp, "the write went through no repository and moved no stamp");
+    assert.equal(await listed(), true, "the warm listing still offers what it kept");
+    await assert.rejects(client.invoke(caller, probe.save, { text: "unstamped revoke" }), { code: "actions.plugin_permission" });
+  } finally { store.db.close(); }
 });
 
 // AVC-7 (P line, 113): what a listing keeps of the install table is handed out frozen, the list copied, so no caller changes it for the next; a

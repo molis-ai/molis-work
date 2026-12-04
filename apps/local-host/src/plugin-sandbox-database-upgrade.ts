@@ -35,8 +35,8 @@ export async function commitInstalledDatabaseUpgrade(request: DatabaseUpgradeCal
     });
     if (!result.ok) throw result.error;
   } finally {
-    await worker.close();
-    advanceReadCheckGeneration();
+    // A close that throws still moves the stamp; it moves only once the Worker can write no more.
+    try { await worker.close(); } finally { advanceReadCheckGeneration(); }
   }
 }
 

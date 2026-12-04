@@ -205,11 +205,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       }) : [];
       return { items, overlaps };
     },
-    /** A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand. */
-    async begin(session: string, round: { run_id: string; title?: string; task: string; directory: string; paths: string[] }): Promise<void> {
+    /**
+     * A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand.
+     * The scope carries the task's text, so `stillCurrent` (it throws once the round's caller is no longer current, C-09)
+     * is checked again in the project's queue right before the write: waiting behind another write can take any time.
+     */
+    async begin(session: string, round: { run_id: string; title?: string; task: string; directory: string; paths: string[] }, stillCurrent: () => void): Promise<void> {
       const projectId = (await indexOf(session)).owner.project_id;
       await serial(projectId, async () => {
         const held = await scopesOf(projectId), before = held[session];
+        stillCurrent();
         const title = round.title ?? before?.title;
         held[session] = { run_id: round.run_id, ...(title ? { title } : {}), task: round.task.slice(0, 200), directory: round.directory, paths: round.paths.slice(0, MAX_PATHS),
           touched: before?.directory === round.directory ? before.touched : [] };

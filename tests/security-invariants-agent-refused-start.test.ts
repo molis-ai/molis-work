@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { type NodeHost, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createNodeRuntime, type NodeHost, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // A real Node Host whose storage the test replaces with an in-memory one, so each write the effects layer lets through is seen.
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -278,17 +278,19 @@ interface TestRuntime {
   readonly boards: {
     open(input: { key: string; keepFinished: number }): Promise<{ ref: unknown; version: number }>;
     add(input: { ref: unknown; expectedVersion: number; nodes: readonly { id: string; title: string; dependsOn: readonly string[]; onFailure: string }[] }): Promise<{ ref: unknown; version: number }>;
+    remove(ref: unknown): Promise<unknown>;
   };
   shutdown(): Promise<void>;
 }
 
-test("S-18 C-09 on the Runtime's own write path (its storage guard, over the host the adapter gives it), a refused start's board write carrying text is refused and stores none of it", { timeout: 15_000 }, async () => {
-  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk")) as { createRuntime: (options: Record<string, unknown>) => Promise<TestRuntime> };
+test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over the host it gives it), a refused start's board write carrying text, or taking a board away, is refused and changes none of it", { timeout: 15_000 }, async () => {
   const nodeHost = createNodeHost({ storageRoot: join(root, "runtime-path") });
   const app = { appId: "5b2f0f53-3d5e-4f0e-9c55-0d7b6a8e2c11", appVersion: "1.0.0" };
-  // As the adapter builds it: the Runtime is given `runtimeHost` and `storageGuard`, Work's own writes go through `host`.
   const effects = prologueEffects(nodeHost);
-  const runtime = await createRuntime({ app, host: effects.runtimeHost, storageGuard: effects.storageGuard, preset: "local-agent" });
+  // The Runtime the adapter builds (`createNodeRuntime`, prologue-node.ts): given the effects, it runs on their `runtimeHost` and `storageGuard`.
+  const none = () => undefined;
+  const runtime: TestRuntime = await createNodeRuntime({ app } as never, effects, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
+    new Set() as never, { current: none } as never, () => false, () => false) as never;
   const stored = async () => {
     const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
     return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));
@@ -297,11 +299,17 @@ test("S-18 C-09 on the Runtime's own write path (its storage guard, over the hos
     const opened = await runtime.boards.open({ key: "refused-start", keepFinished: 5 });
     const board = await runtime.boards.add({ ref: opened.ref, expectedVersion: opened.version, nodes: [{ id: "n1", title: "写周报", dependsOn: [], onFailure: "block-for-human" }] });
     const before = await stored();
+    assert.ok(before.some(body => body.includes("写周报")), "this reading sees a board's text, so the checks below are not empty");
     let revoked = false;
     await effects.start({ beforeStart: async () => { if (revoked) throw new Error("授权已撤回"); }, assertBeforeStart: () => undefined }, async () => {
       revoked = true;
       await assert.rejects(effects.beforeEffect(), /授权已撤回/);
       await assert.rejects(runtime.boards.add({ ref: board.ref, expectedVersion: board.version, nodes: [{ id: "n2", title: "把周报发给全组", dependsOn: [], onFailure: "block-for-human" }] }), /授权已撤回/);
+      // Taking a board away carries no rows to judge: it meets the start's authority like any other write.
+      await assert.rejects(runtime.boards.remove(board.ref), /授权已撤回/);
+      for (const operation of ["remove", "purge", "discard"] as const) {
+        await assert.rejects(Promise.resolve(effects.storageGuard.beforeWrite!({ operation, entries: [{ kind: "taskboards", id: "row" }] } as never)), /授权已撤回/, operation);
+      }
     });
     const after = await stored();
     assert.deepEqual(after, before, "the refused write left the board's rows as they were");

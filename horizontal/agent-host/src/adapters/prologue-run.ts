@@ -518,7 +518,8 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
     // The scope carries the task's text: it is written only while the round's caller is still current (C-09).
     const registered = state.activeRuns.get(started.run.ref.id);
     const current = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
-    if (current) await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) })
+    if (current) await deps.conversationBoards.project.begin(session.ref.id, { run_id: started.run.ref.id, ...(input.session_title ? { title: input.session_title } : {}), task: input.task, directory: at.projectDirectory, paths: workPaths(named) },
+      () => registered.assertAuthority())
       .catch(() => { /* the scope is a courtesy to the other conversations; a failed save leaves the round running */ });
   }
 }

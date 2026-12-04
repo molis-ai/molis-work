@@ -202,8 +202,9 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
       const frame = calls.getStore();
       const trackMemory = memoryTrackers.get(context);
       if (!frame?.active) return trackMemory ? () => { trackMemory(); } : undefined;
-      // A refused start's board write is judged whole where its rows are visible (`commitRuntime`, `refusalOnly`).
-      if (refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
+      // A refused start's board commit is judged whole where its rows are visible (`commitRuntime`, `refusalOnly`);
+      // its removals, purges and discards carry no rows to judge and meet the start's authority here like any other write.
+      if ((context.operation === "commit" || context.operation === "commitBatch") && refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
       // Only Memory's put/remove follows its canonical authorization without reopening an asynchronous window.
       if (frame.memory && (context.operation === "commit" || context.operation === "remove")) {
         assertCurrent();

@@ -1,4 +1,4 @@
-import { attachStartedRound, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
+import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -133,4 +133,26 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
     assert.equal(credentialCalls, 1, "setup progressed past roundGateway and roundSurface before failing at credential exchange");
     assert.deepEqual((await adapter.readSession(session)).runs, [], "failed setup leaves no run and cleanly tears down round extensions");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("C-09 a round's scope, carrying its task's text, is not written when its caller stops being current while it waits behind another save of its project", async () => {
+  const saves: Record<string, { task: string }>[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
+  const index = { read: async () => ({ owner: { project_id: "p" } }) };
+  // Past the scope only the project cell's sync follows; this Runtime has no boards, so a begin that got that far fails there.
+  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, index as never, store, () => true);
+  const round = (task: string) => ({ run_id: `run-${task}`, task, directory: "/w", paths: [] });
+  const first = boards.project.begin("a", round("first"), () => undefined);
+  let current = true;
+  const second = boards.project.begin("b", round("把周报发给全组"), () => { if (!current) throw new Error("授权已撤回"); });
+  // The second waits behind the first save; its caller is withdrawn meanwhile.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  current = false;
+  release();
+  await assert.rejects(first, /no boards here/);
+  await assert.rejects(second, /授权已撤回/);
+  assert.equal(saves.length, 1, "only the first round's scope was saved");
+  assert.ok(saves.every(scopes => !JSON.stringify(scopes).includes("把周报发给全组")), "the withdrawn round's task text is stored nowhere");
 });

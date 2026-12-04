@@ -22,6 +22,7 @@ import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plug
 import * as feedPlugin from "@molis-ai/molis-work-plugin-feed";
 import * as inboxPlugin from "@molis-ai/molis-work-plugin-inbox";
 import * as schedulePlugin from "@molis-ai/molis-work-plugin-schedule";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // specs/archive/repository-anti-corruption W3-02-E: Feed, Inbox and Schedule lose their route-error mappers and their error classes. Their failures are
@@ -224,6 +225,38 @@ test("FAS-01: Attention maps only its current declared refusals at the Feed edge
     error instanceof ActionError && error.code === code && error.message === failure.message && actionHttpStatus(error) === status);
   for (const failure of [new ActionError("attention.unlisted", "外部原因"), new ActionError("actions.forbidden", "外部拒绝")]) {
     assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) => error === failure);
+  }
+});
+
+test("Schedule's person-facing refusals name words under its own prefix, and each of its languages has them", async () => {
+  // Batch 113 B2 (coordinator 12-04 option A): the Host's plugin-route exit reads these keys from Schedule's own packs, so an English or Japanese
+  // page no longer gets a Chinese sentence. Driven through Schedule's real route handlers and clock parser, not by scanning its source.
+  const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => ({}) as never };
+  const handlers = schedulePlugin.createScheduleRouteHandlers({ actions, changed: () => undefined });
+  const refusal = async (run: () => unknown): Promise<ActionError> => {
+    try { await run(); } catch (error) { assert.ok(error instanceof ActionError); return error; }
+    assert.fail("expected a refusal");
+  };
+  const call = (name: string, params: Record<string, string>, body: Record<string, unknown>) =>
+    () => handlers[name]!({ params, request: { body } } as never);
+  const refusals = [
+    await refusal(() => schedulePlugin.parseClockTime("later")),
+    await refusal(call("schedule.task.enabled", { task_id: "t1" }, {})),
+    await refusal(call("schedule.task.open", {}, {})),
+    await refusal(call("schedule.job.enabled", {}, { enabled: true })),
+  ];
+  const reader = pluginLocaleReader(schedulePlugin.scheduleManifest, path => {
+    try { return readFileSync(join(REPOSITORY, "plugins/native/schedule", path), "utf8"); } catch { return null; }
+  });
+  assert.ok(reader);
+  for (const error of refusals) {
+    assert.match(error.text_key ?? "", /^schedule\.error\./u, `${error.message}: a key under Schedule's own prefix`);
+    for (const locale of reader.available) {
+      const words = reader.pack(locale)?.messages[error.text_key!];
+      assert.equal(typeof words, "string", `${error.text_key} in ${locale}`);
+      if (locale === "en") assert.doesNotMatch(words as string, /[\u3040-\u30ff\u4e00-\u9fff]/u, `${error.text_key} in en has no CJK`);
+      if (locale === "ja") assert.match(words as string, /[\u3040-\u30ff]/u, `${error.text_key} in ja is Japanese`);
+    }
   }
 });
 

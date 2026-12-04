@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { presentActionResult, type ActionDefinition, type ActionResultView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionDotPathValue, declaredUndo, presentActionResult, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
@@ -60,4 +60,19 @@ test("ASC-69: a pending connection is declared by pointer and presented only as 
   for (const pending_connection of [{ authorization_pointer: "" }, { authorization_pointer: "authorization_id" }, { authorization_pointer: "/bad~escape" }, {}, "/authorization_id"]) {
     assert.ok(inspectActionDeclarations([definition({ summary: "结果", pending_connection })], undefined).length, JSON.stringify(pending_connection));
   }
+});
+
+test("a declared undo reads its input from the output by dot path, and offers nothing it cannot fill", () => {
+  assert.equal(actionDotPathValue({ spark: { id: "s1" } }, "spark.id"), "s1");
+  assert.equal(actionDotPathValue({ spark: null }, "spark.id"), undefined);
+  assert.equal(actionDotPathValue("text", "length"), undefined);
+  const undoing = (undo: unknown, operation: "command" | "query" = "command") => ({ capability_id: "sample.create", version: 1, operation,
+    provider: { provider_id: "sample-provider" }, action: { ...definition(undefined).action, undo } }) as unknown as ActionView;
+  const undo = { capability_id: "sample.discard", version: 1, input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
+  assert.deepEqual(declaredUndo(undoing(undo), { item: { id: "a1", revision: 3 } }),
+    { reference: { capability_id: "sample.discard", version: 1, provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
+  for (const missing of [{ item: { id: "a1" } }, { item: { id: "", revision: 3 } }, { item: { id: null, revision: 3 } }, null])
+    assert.equal(declaredUndo(undoing(undo), missing), null, "an output that does not say what to undo offers no undo");
+  assert.equal(declaredUndo(undoing(undefined), { item: { id: "a1" } }), null);
+  assert.equal(declaredUndo(undoing(undo, "query"), { item: { id: "a1", revision: 3 } }), null);
 });

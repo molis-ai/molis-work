@@ -53,19 +53,19 @@ export function createScheduleReminderManagement(options: {
     assertCanEnable(job: ScheduleJobRecord): void {
       const record = recordFor(job);
       // Its time is over: turned back on it would sit on a past time and never ring. A new time comes only through `reschedule`.
-      if (record?.skippedAt) throw scheduleErrors.job_invalid("这条提醒已跳过，请给它重新定时");
+      if (record?.skippedAt) throw scheduleErrors.job_invalid("这条提醒已跳过，请给它重新定时", undefined, { key: "schedule.error.reminder-skipped" });
       if (record && !matches(record, options.currentInstallation(record.pluginId))) {
-        throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再恢复这条提醒");
+        throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再恢复这条提醒", undefined, { key: "schedule.error.reminder-confirm-restore" });
       }
     },
     recover(input: RecoverScheduleReminderInput): ScheduleJobView {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
-        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表");
+        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", undefined, { key: "schedule.error.reminder-missing" });
         const installation = options.currentInstallation(record.pluginId);
-        if (!installation) throw scheduleErrors.job_invalid("请先安装并启用对应插件，再刷新查看当前安装");
+        if (!installation) throw scheduleErrors.job_invalid("请先安装并启用对应插件，再刷新查看当前安装", undefined, { key: "schedule.error.plugin-install-first" });
         if (installation.installation_id !== input.expected_installation_id || installation.generation !== input.expected_generation) {
-          throw scheduleErrors.job_invalid("插件安装已变更，请刷新查看并重新确认");
+          throw scheduleErrors.job_invalid("插件安装已变更，请刷新查看并重新确认", undefined, { key: "schedule.error.plugin-changed" });
         }
         // A repeated confirmation must not undo a later pause or rearm a consumed one-shot job.
         if (!needsConfirmation(job, record, installation)) return view(job);
@@ -83,10 +83,10 @@ export function createScheduleReminderManagement(options: {
     reschedule(input: RescheduleScheduleReminderInput): ScheduleJobView {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
-        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表");
-        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒没有跳过，不用重新定时");
+        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", undefined, { key: "schedule.error.reminder-missing" });
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒没有跳过，不用重新定时", undefined, { key: "schedule.error.reminder-not-skipped" });
         // A new time is not a confirmation: a stale binding is handed over only through `recover`, which the person confirms.
-        if (needsConfirmation(job, record, options.currentInstallation(record.pluginId))) throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再重新定时");
+        if (needsConfirmation(job, record, options.currentInstallation(record.pluginId))) throw scheduleErrors.job_invalid("请先在提醒详情确认当前插件，再重新定时", undefined, { key: "schedule.error.reminder-confirm-reschedule" });
         const due = reminderDueAt(input.at, options.now?.() ?? Date.now());
         const { skippedAt: _skipped, ...kept } = record;
         db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...kept, at: due }), record.id);
@@ -98,8 +98,8 @@ export function createScheduleReminderManagement(options: {
     remove(input: { job_id: string }): { deleted: true } {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
-        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表");
-        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒还会按时提醒，不能在这里删除");
+        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", undefined, { key: "schedule.error.reminder-missing" });
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒还会按时提醒，不能在这里删除", undefined, { key: "schedule.error.reminder-still-scheduled" });
         cancelReminderRecord(db, schedule, record);
         return { deleted: true as const };
       }).immediate();

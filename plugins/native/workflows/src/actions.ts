@@ -116,6 +116,9 @@ export const workflowsActions = {
   usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
   stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
     object({ id }), object({ instance }), write),
+  undoStep: define<{ id: string; step: number }, { instance: WorkflowInstance }>("runs.undo-step", 1, "撤销一步",
+    "用这一步所调动作的主人自己的撤销命令，撤回这一步做的事；后面的步骤不受影响", "local_write",
+    object({ id, step: { type: "integer", minimum: 0 } }), object({ instance }), write),
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,
 };
@@ -222,6 +225,25 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
     bind(workflowsActions.stop, async (input, _content, caller) => {
       const instance = await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; });
+      return changed({ instance });
+    }),
+    // Only the person's own click undoes a step: the owner's undo command is found and checked again now, and the owner decides whether it still applies.
+    bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
+      const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
+      const step = current.steps[input.step];
+      if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果");
+      if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了");
+      const { reference, input: undoInput } = step.undo;
+      if (!await reach.find(reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了");
+      await reach.check(reference, undoInput);
+      await reach.invoke(reference, undoInput);
+      await caller.beforeEffect();
+      const instance = await commit(caller, store => {
+        const latest = store.instance(input.id);
+        const at = new Date().toISOString();
+        return store.saveInstance(latest, { ...latest, updated_at: at,
+          steps: latest.steps.map((item, index) => index === input.step ? { ...item, undone_at: item.undone_at ?? at } : item) });
+      });
       return changed({ instance });
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.

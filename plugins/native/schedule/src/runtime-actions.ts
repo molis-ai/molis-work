@@ -29,7 +29,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   const link = (pluginId: string) => `/projects/${encodeURIComponent(projectId)}/plugins/${encodeURIComponent(pluginId)}`;
   const reminders = createScheduleReminders({ db, projectId, schedule, describe: identity => {
     const current = owners.reminder(identity.pluginId);
-    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行");
+    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行", undefined, { key: "schedule.error.reminder-plugin-not-running" });
     return { title: current.title, link: link(identity.pluginId), generation: current.generation };
   } });
   const operations = createScheduledOperations({ db, projectId, schedule, describe: identity => {

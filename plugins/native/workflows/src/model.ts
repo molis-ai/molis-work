@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
-import type { ActionAvailability, ActionResultPresentation, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -132,6 +132,18 @@ export interface WorkflowStep {
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
   readonly result_presentation?: ActionResultPresentation;
+  /** The owner's own undo command for what this action did, kept only when the caller could reach that command when it ran. */
+  readonly undo?: DeclaredUndo;
+  /** Set once the person undid this step from the run page; later steps are not touched. */
+  readonly undone_at?: string;
+}
+
+/** What an action step brings to the station it arrives at. */
+export interface WorkflowArrival {
+  readonly payload?: WorkflowPayload;
+  readonly result?: unknown;
+  readonly result_presentation?: ActionResultPresentation;
+  readonly undo?: DeclaredUndo;
 }
 
 export function handoffKey(instance: Pick<WorkflowInstance, "instance_id">, from: number): string {
@@ -435,7 +447,7 @@ export function advanceInstance(
   handoff: WorkflowHandoff,
   arrived: WorkflowStepItem,
   at: string,
-  arrival: { readonly payload?: WorkflowPayload; readonly result?: unknown; readonly result_presentation?: ActionResultPresentation } = {},
+  arrival: WorkflowArrival = {},
 ): WorkflowInstance {
   if (instance.status !== "active") throw workflowsErrors.invalid("这一次已经结束");
   if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
@@ -445,7 +457,7 @@ export function advanceInstance(
     if (index === from) { const { pending: _pending, ...rest } = step; return { ...rest, status: "done", handoff }; }
     if (index === next) return { ...step, status: next === instance.steps.length - 1 ? "done" : "current", item: arrived, arrived_at: at,
       ...(arrival.payload ? { payload: arrival.payload } : {}), ...(arrival.result !== undefined ? { result: arrival.result } : {}),
-      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}) };
+      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}), ...(arrival.undo ? { undo: arrival.undo } : {}) };
     return step;
   });
   const finished = next === instance.steps.length - 1;

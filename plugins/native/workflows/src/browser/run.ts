@@ -118,13 +118,29 @@ function patchInstance(page: WorkflowsPage, article: HTMLElement) {
   if (handoffBox.dataset.key !== key) { handoffBox.dataset.key = key; settle(handoffBox.firstElementChild); }
   if (actionFocus) handoffBox.querySelector<HTMLElement>(`[data-wf-action="${actionFocus}"]`)?.focus({ preventScroll: true });
 
-  syncFrame(page, required(article, "[data-wf-frame-slot]"), step, run.chain.stations[index]);
+  syncFrame(page, required(article, "[data-wf-frame-slot]"), run, index);
+}
+
+/** Open what the action made, and take it back with the owner's own undo when the action declared one. */
+function resultActionsHtml(step: WorkflowStep, index: number, laterRan: boolean): string {
+  const link = step.result_presentation?.link;
+  const open = link ? `<a class="mw-btn mw-btn--secondary" data-wf-result-link translate="no" href="${esc(link.href)}">${esc(link.label)}</a>` : "";
+  const undo = step.undone_at
+    ? `<span class="wf-result-undone" data-wf-undone>${ico("check")}<span>${esc(uiText.text("workflows.result.undone"))}</span></span>`
+      + (laterRan ? `<span class="wf-muted" data-wf-undone-later>${esc(uiText.text("workflows.result.undone-later-steps"))}</span>` : "")
+    : step.undo ? `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="undo-step" data-index="${index}">${ico("undo")}<span>${esc(uiText.text("common.control.undo"))}</span></button>` : "";
+  return open || undo ? `<div class="wf-result-actions">${open}${undo}</div>` : "";
 }
 
 /** The part of the stage that shows the step: what an action returned, or the plugin's own page for the item. */
-function syncFrame(page: WorkflowsPage, slot: HTMLElement, step: WorkflowStep, station: Station | undefined) {
+function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: number) {
+  const step = run.steps[index]!;
+  const station: Station | undefined = run.chain.stations[index];
   if (station?.action) {
-    const key = "action:" + (step.item ? step.item.item_id : "pending") + ":" + (step.result === undefined ? "" : "done");
+    // Undoing this step leaves the later ones as they are; the note says so only when one of them has already run.
+    const laterRan = step.undone_at ? run.steps.slice(index + 1).some(later => later.arrived_at) : false;
+    const key = "action:" + (step.item ? step.item.item_id : "pending") + ":" + (step.result === undefined ? "" : "done")
+      + ":" + (step.undone_at ? (laterRan ? "undone-later" : "undone") : step.undo ? "undo" : "");
     if (slot.dataset.src === key) return;
     slot.dataset.src = key; slot.className = "wf-stage__frame is-empty";
     const result = step.result_presentation;
@@ -133,7 +149,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, step: WorkflowStep, s
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
         + (result?.text_truncated ? `<p class="wf-muted">${esc(uiText.text("workflows.result.excerpt-full"))}</p>` : "")
-        + (result?.link ? `<a class="mw-btn mw-btn--secondary" data-wf-result-link translate="no" href="${esc(result.link.href)}">${esc(result.link.label)}</a>` : "") + "</div>"
+        + resultActionsHtml(step, index, laterRan) + "</div>"
         + `<details class="wf-result-details" data-wf-result-technical><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
         + `<pre class="wf-rule"></pre>` + "</details>"
         + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.input"))}</summary>${dataHtml(step.payload || { title: "", body: "" })}</details></div>`

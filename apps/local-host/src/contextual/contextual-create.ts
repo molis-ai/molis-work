@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { actionResultSubject, isDeliveredIntake, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultSubject, declaredUndo, isDeliveredIntake, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
-import { declaredUndo } from "../action-undo.js";
 import { directEligible } from "../assistant/assistant-authority.js";
 import { draftChosen, type DraftRequestContext } from "./contextual-draft.js";
 import { contextualErrors } from "./contextual-request.js";

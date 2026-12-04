@@ -3,8 +3,8 @@
  * resolved to what it is now, the content of a step read back, and an action step run with the handoff mapped into its fields.
  * `createWorkflowsActionHandlers` binds these to the actions; they hold no state of their own.
  */
-import { presentActionResult, type ActionExecutionContext, type ActionReference, type ActionResultPresentation, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isActionStation, mapActionInput, type WorkflowActionStep, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
+import { declaredUndo, presentActionResult, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionStation, mapActionInput, type WorkflowActionStep, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
 import type { WorkflowsStore } from "./store.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { withPending } from "./continuation.js";
@@ -130,13 +130,13 @@ export async function readStep(content: WorkflowContentPorts, current: WorkflowI
  * was never confirmed is not repeated unless the person says so; the attempt is recorded before the call.
  */
 export async function runActionStep(scope: RunScope, caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending, target: WorkflowStation & { action: WorkflowActionStep },
-  retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: { payload: WorkflowPayload; result: unknown; result_presentation?: ActionResultPresentation } }> {
+  retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: WorkflowArrival }> {
   if (pending.attempted_at && !retry) {
     throw workflowsErrors.uncertain(`上次执行「${target.action.title}」${pending.attempt_error ? `时出错（${pending.attempt_error}）` : "没有确认结果"}；请先到${target.action.group ?? "对应插件"}确认是否已经生效，再决定是否重试`);
   }
   const choice = await resolveAction(reach, target);
   const mapped = mapActionInput(target.action, pending.output);
-  const definition = (await reach.find(choice.ref))!.action;
+  const view = (await reach.find(choice.ref))!;
   // The target's own refusal of this input comes before an attempt is recorded, so a bad mapping is fixed and run again without a retry.
   await reach.check(choice.ref, mapped);
   const attempt: Pending = { ...pending, attempted_at: new Date().toISOString() };
@@ -153,7 +153,10 @@ export async function runActionStep(scope: RunScope, caller: ActionExecutionCont
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
     throw error;
   }
-  const presentation = presentActionResult(definition.result_view, result, scope.projectId);
+  const presentation = presentActionResult(view.action.result_view, result, scope.projectId);
+  // The undo is offered only when its command is in this caller's directory now; running it is checked again then.
+  const declared = declaredUndo(view, result);
+  const undo = declared && await reach.find(declared.reference) ? declared : null;
   return { instance, arrived: { plugin: "action", item_id: `${choice.ref.capability_id}@${choice.ref.version}:${attempt.key}`, title: target.action.title },
-    arrival: { payload: attempt.output, result: result ?? null, ...(presentation ? { result_presentation: presentation } : {}) } };
+    arrival: { payload: attempt.output, result: result ?? null, ...(presentation ? { result_presentation: presentation } : {}), ...(undo ? { undo } : {}) } };
 }

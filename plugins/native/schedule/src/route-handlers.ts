@@ -31,8 +31,8 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.grants": async () => ({ status: 200, body: { tasks: scheduleTaskReads(await options.actions.invoke(agentTaskGrantActions.list, {})) } }),
     "schedule.job.enabled": ({ params, request }) => {
       const value = enabled(request.body);
-      if (value === null) throw scheduleErrors.job_invalid("请指定是否启用");
-      if (!params.job_id) throw scheduleErrors.job_not_found("定时任务不存在");
+      if (value === null) throw scheduleErrors.job_invalid("请指定是否启用", undefined, { key: "schedule.error.enabled-missing" });
+      if (!params.job_id) throw scheduleErrors.job_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return run(scheduleActions.setJobEnabled, { job_id: params.job_id, enabled: value });
     },
     "schedule.reminder.recover": ({ params, request }) => run(scheduleActions.recoverReminder, {
@@ -54,12 +54,12 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.task.archive": ({ params }) => run(scheduleActions.archiveTask, { task_id: params.task_id ?? "" }),
     "schedule.task.enabled": ({ params, request }) => {
       const value = enabled(request.body);
-      if (value === null) throw scheduleErrors.task_invalid("请指定是否启用");
-      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在");
+      if (value === null) throw scheduleErrors.task_invalid("请指定是否启用", undefined, { key: "schedule.error.enabled-missing" });
+      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return run(scheduleActions.setTaskEnabled, { task_id: params.task_id, enabled: value });
     },
     "schedule.task.open": ({ params }) => {
-      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在");
+      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return run(scheduleActions.openTask, { task_id: params.task_id });
     },
   };

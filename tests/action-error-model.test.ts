@@ -24,6 +24,7 @@ import {
   actionHttpStatus,
   bindPluginActionRoute,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -306,6 +307,73 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     assert.deepEqual([answer.status, body.code], [status, code], name);
     assert.equal(typeof body.error, "string", name);
   }
+});
+
+// Batch 113 B2 (coordinator 12-04, option A): a plugin route's refusal may name the plugin's own words. Who refused is the plugin whose route
+// the Host called, never what the body says; only its declared prefix and its own file for the current language count, else the kind's shared words.
+test("a Runtime route refuses in its plugin's own words in that plugin's languages, and in no other owner's words", { timeout: 60_000 }, async t => {
+  const ownId = "7d0f3c52-41a6-4f0e-9a0b-2c7f5e1d9a11", otherId = "b8a1e6c4-0f2d-4e37-8c55-91d3a7b2e604";
+  const own = "refusing.error.too-late";
+  const words: Record<string, Record<string, string>> = {
+    zh: { [own]: "请选一个比 {when} 晚的时间", "refusing.error.zh-only": "只有中文" },
+    en: { [own]: "Pick a time later than {when}" },
+  };
+  const probe = (id: string, prefix: string) => {
+    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
+      action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
+        input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
+    const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
+      publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+      permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
+      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
+      routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
+    const definition: PluginDefinition = { manifest,
+      async start(context) {
+        return { kind: "app", actions: [{ ...run, handle: (_caller, input) => {
+          // A forged identity rides in the failure itself: an `owner` and a `plugin_uuid` naming the other plugin.
+          throw new ActionError("actions.input_invalid", "时间已经过了", { details: { ...(input.owner ? { owner: input.owner, plugin_uuid: input.owner } : {}) },
+            text_key: input.key, text_args: { when: "9:00" } });
+        } }], routes: [bindPluginActionRoute(context, run, request => request.body as { key: string; owner?: string }, "run")] };
+      } };
+    const files = prefix === "refusing" ? words : { zh: { [`${prefix}.error.other`]: "别的插件" }, en: { [`${prefix}.error.other`]: "Another plugin" } };
+    return { definition, localePacks: () => pluginLocaleReader(manifest, path => {
+      const locale = /locales\/(\w+)\.json$/u.exec(path)?.[1];
+      return locale && files[locale] ? JSON.stringify({ format_version: 1, owner: id, locale, messages: files[locale] }) : null;
+    }) };
+  };
+  const { request, grant } = await servePartition(t, [probe(ownId, "refusing"), probe(otherId, "forging")] as never, {}, "Refusing");
+  await grant({ id: ownId, permissions: ["storage:private", "refusing:write"] });
+  await grant({ id: otherId, permissions: ["storage:private", "forging:write"] });
+  const refuse = async (id: string, locale: string, body: { key: string; owner?: string }) => {
+    const answer = await request(`/api/plugins/${id}/run`, { method: "POST", body, headers: { "accept-language": locale } });
+    const read = await answer.json() as { code: string; error: string; text_key?: string };
+    assert.equal(answer.status, 400);
+    assert.equal(read.code, "actions.input_invalid");
+    return read.error;
+  };
+  const han = /\p{Script=Han}/u;
+  assert.equal(await refuse(ownId, "en", { key: own }), "Pick a time later than 9:00", "its own words, in the page's language, with the argument set in");
+  assert.equal(await refuse(ownId, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  assert.equal(await refuse(ownId, "en", { key: ` ${own} ` }), "Pick a time later than 9:00", "the key is read trimmed");
+  const sharedEn = await refuse(ownId, "en", { key: "common.error.forbidden" });
+  assert.notEqual(sharedEn, "时间已经过了", "the shared error words read as before");
+  // A language its files lack, or a word its file for this language lacks, falls back to the kind's shared words: never another language's.
+  const ja = await refuse(ownId, "ja", { key: own });
+  assert.doesNotMatch(ja, /Pick a time|请选一个/u);
+  assert.match(ja, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  const zhOnly = await refuse(ownId, "en", { key: "refusing.error.zh-only" });
+  assert.doesNotMatch(zhOnly, han, "a word only its Chinese file has is not shown on an English page");
+  assert.notEqual(zhOnly, "只有中文");
+  // Refused: another owner's words, the platform's own, a prefix it did not declare, and the other plugin's words with a forged identity.
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing", "notdeclared.error.too-late"]) {
+    const answer = await refuse(ownId, "en", { key });
+    assert.doesNotMatch(answer, /Another plugin|Pick a time/u, key);
+    assert.doesNotMatch(answer, han, key);
+  }
+  const forged = await refuse(otherId, "en", { key: own, owner: ownId });
+  assert.doesNotMatch(forged, /Pick a time/u, "naming the other plugin in the failure does not make its words this plugin's");
+  assert.equal(await refuse(otherId, "en", { key: "forging.error.other" }), "Another plugin", "the forging plugin's own words are its to use");
 });
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {

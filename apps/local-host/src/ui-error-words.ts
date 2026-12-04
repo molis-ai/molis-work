@@ -2,6 +2,7 @@ import { platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-co
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
 
@@ -504,6 +505,34 @@ const PLUGIN_BODY_TEXT_PREFIXES = ["common.scene-mismatch.", "common.error."] as
 export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
   const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
   return PLUGIN_BODY_TEXT_PREFIXES.some(prefix => key.startsWith(prefix)) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
+}
+
+/**
+ * The refusal words a plugin names by `text_key` from its own language files (batch 113 B2, coordinator 12-04 option A). `reader` is the
+ * running activation's reader of the plugin whose route or action the Host itself called: who refused comes from that call, never from the
+ * body. Only a key under that reader's own prefix (its Manifest `ui.locales.text_prefix`) that its file for the current language has counts;
+ * a language its files lack, another owner's key, a platform key or free text answers null, and the caller falls back as before (the kind's
+ * shared words, never another language). Arguments are plain strings and numbers, set in as text.
+ */
+export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, reader: PluginTextReader | null | undefined,
+  localeOverride?: string | null): string | null {
+  if (!reader) return null;
+  const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
+  if (!key.startsWith(`${reader.textOwner.prefix}.`)) return null;
+  const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE).trim();
+  const tag = [requested, requested.toLowerCase(), requested.toLowerCase().split("-")[0]!].find(candidate => candidate && reader.pack(candidate));
+  const pack = tag ? reader.pack(tag) : null;
+  if (!tag || !pack || !Object.hasOwn(pack.messages, key)) return null;
+  const args = actionErrorTextArgs(body.text_args);
+  return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => webLanguage(value)?.intl })
+    .text({ owner: reader.owner, key, ...(args?.length ? { args } : {}) });
+}
+
+/** A refusal body (status 400 and up) of the plugin `reader` reads for, with its own words when it names them (`pluginRefusalWords`). */
+export function withPluginRefusalWords(status: number, body: unknown, reader: PluginTextReader | null | undefined, localeOverride?: string | null): unknown {
+  if (status < 400 || !reader || typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  const words = pluginRefusalWords(body as { text_key?: unknown; text_args?: unknown }, reader, localeOverride);
+  return words === null ? body : { ...(body as Record<string, unknown>), error: words };
 }
 
 /** Resolve an optional structured `text_key` (+ `text_args`) carried by an `ActionError` (or cross-realm error shape). */

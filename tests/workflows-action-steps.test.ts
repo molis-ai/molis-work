@@ -33,12 +33,17 @@ test("a workflow step runs any registered action — even one the Host never hea
   let failNext = false;
   let pauseTicket: (() => Promise<void>) | undefined;
   let failAfterWrite: string | undefined;
+  // The owner's own undo: the ticket it took back, and a refusal when the ticket changed since.
+  const discarded: number[] = [];
+  let refuseDiscard = false;
+  const notes: string[] = [];
   const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", version: 1, operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
         link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
-      output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] } } },
+      output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] },
+      undo: { capability_id: "fixture.tickets.discard", version: 1, input: { ticket_id: "ticket_id" } } } },
     async (_context, input) => {
       await pauseTicket?.();
       if (failNext) { failNext = false; throw new Error("工单系统超时"); }
@@ -46,10 +51,32 @@ test("a workflow step runs any registered action — even one the Host never hea
       if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败"); }
       return { ticket_id: tickets.length, ...(tickets.length === 1 ? { note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) } : {}) };
     });
+  const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", version: 1, operation: "command",
+    action: { title: "撤回工单", description: "撤回刚建的工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
+      subject_kinds: ["ticket"], input_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
+      output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
+    async (_context, input) => {
+      if (refuseDiscard) throw new ActionError("fixture.tickets.changed", "工单之后又改过，不能撤回");
+      discarded.push(input.ticket_id);
+      return { ok: true as const };
+    });
+  // An undo a workflow cannot reach: its command is not offered to the workflow audience, so the step keeps no undo.
+  const note = defineAction<{ title: string }, { note_id: number }>({ capability_id: "fixture.tickets.note", version: 1, operation: "command",
+    action: { title: "记一笔", description: "在工单插件里记一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["tickets:write"],
+      subject_kinds: ["ticket"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
+      output_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
+      undo: { capability_id: "fixture.tickets.unnote", version: 1, input: { note_id: "note_id" } } } },
+    async (_context, input) => { notes.push(input.title); return { note_id: notes.length }; });
+  const unnote = defineAction<{ note_id: number }, { ok: true }>({ capability_id: "fixture.tickets.unnote", version: 1, operation: "command",
+    action: { title: "撤回记录", description: "撤回刚记的一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["tickets:write"],
+      subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
+      output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
+    async () => ({ ok: true as const }));
   const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", version: "1.0.0", name: "工单", kind: "app",
     publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [], consumes: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition] }, async start() { return { kind: "app", actions: [create.handler] }; } });
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition, discard.definition, note.definition, unnote.definition] },
+    async start() { return { kind: "app", actions: [create.handler, discard.handler, note.handler, unnote.handler] }; } });
   // Its release is archived as a real install keeps one: a presentation check reads every installed plugin's declared actions and
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
   const runtime = await host.withProject(reference, project => {
@@ -99,6 +126,22 @@ test("a workflow step runs any registered action — even one the Host never hea
     const tasks = (await actions.invoke(scheduleActions.list, {})).tasks;
     assert.deepEqual(tasks.map(task => [task.title, task.instructions, task.clock_label]), [["工单：导出失败", "客户的周报导出一直失败。", "09:00"]]);
 
+    // The ticket step keeps its owner's undo, read from what it returned; the schedule step declares none and keeps none.
+    assert.equal(done.steps[1]!.undo?.reference.capability_id, "fixture.tickets.discard");
+    assert.deepEqual(done.steps[1]!.undo?.input, { ticket_id: 1 });
+    assert.equal(done.steps[2]!.undo, undefined);
+    await assert.rejects(actions.invoke(w.undoStep, { id: run.instance_id, step: 2 }), { code: "workflows.invalid" });
+    // Undoing calls the owner's own command with that input and marks only this step; the later step and its result stay.
+    const undone = (await actions.invoke(w.undoStep, { id: run.instance_id, step: 1 })).instance;
+    assert.deepEqual(discarded, [1]);
+    assert.ok(undone.steps[1]!.undone_at);
+    assert.equal(undone.status, "done");
+    assert.deepEqual(undone.steps[2]!.result, done.steps[2]!.result);
+    assert.equal(undone.steps[2]!.undone_at, undefined);
+    assert.ok((await actions.invoke(w.instance, { id: run.instance_id })).instance.steps[1]!.undone_at, "a reload reads it undone");
+    await assert.rejects(actions.invoke(w.undoStep, { id: run.instance_id, step: 1 }), { code: "workflows.conflict" });
+    assert.deepEqual(discarded, [1], "a second undo does not reach the owner");
+
     // A run that stopped while the action was being called: nothing is repeated until the person says so.
     const second = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
     const preview = await actions.invoke(w.preview, { id: second.instance_id });
@@ -112,6 +155,19 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.equal(tickets.length, 1);
     await actions.invoke(w.continue, { id: second.instance_id, retry_action: true });
     assert.equal(tickets.length, 2);
+    // The owner decides whether its undo still applies: its refusal comes back as it is and the step is not marked.
+    refuseDiscard = true;
+    await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1 }), { code: "fixture.tickets.changed" });
+    refuseDiscard = false;
+    assert.equal((await actions.invoke(w.instance, { id: second.instance_id })).instance.steps[1]!.undone_at, undefined);
+    assert.deepEqual(discarded, [1]);
+
+    // An undo command this caller cannot reach through the workflow is not kept, so the run page offers nothing.
+    const noteStep = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.tickets.note")!;
+    const { workflow: noting } = await actions.invoke(w.create, { title: "记一笔", chain: { stations: [{ plugin: "feed" }, station(noteStep, { title: { from: "title" } })], links: [pass] } });
+    const noted = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: noting.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    assert.deepEqual(noted.steps[1]!.result, { note_id: 1 });
+    assert.equal(noted.steps[1]!.undo, undefined);
 
     // The provider failed after the call reached it: the step says what it said and still waits for the person.
     failNext = true;

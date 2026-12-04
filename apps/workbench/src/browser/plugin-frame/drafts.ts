@@ -1,9 +1,10 @@
 import { pageDraftStore } from "../page-drafts.js";
-import { editedInputs } from "../unsaved-inputs.js";
+import { editedInputs, watchTypedInputs } from "../unsaved-inputs.js";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts {
+  watchTypedInputs();
   let sequence = 0;
   const pending = new Map<number, { key: string; write: boolean; resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void }>();
   const saved = new Set<() => void>(), failures = new Set<string>();

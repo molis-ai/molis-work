@@ -43,7 +43,7 @@ test("VUX-40: every section of Settings fits in English and in Chinese, at a des
   assert.deepEqual(found, []);
 });
 
-test("VUX-40: switching the language from Settings keeps the split window and lands back where the person was", { timeout: 240_000 }, async (t) => {
+test("VUX-40: switching the language from Settings reloads in place with the split window and lands back where the person was", { timeout: 240_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, click, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -70,21 +70,13 @@ test("VUX-40: switching the language from Settings keeps the split window and la
     })()`);
     assert.deepEqual(option, { name, lang: htmlLang, href: `/locale?lang=${tag}&next=${fallback}` });
 
-    await evaluate(`window.splitLanguageBefore = {
-      body: document.body, settings: document.querySelector('${settings}'), panes: [...document.querySelectorAll('${paneSelector}')]
-    }`);
-    await click(control);
-    await waitFor(`document.documentElement.lang === '${htmlLang}' && document.querySelector('${control}')?.getAttribute('aria-current') === 'true'`, 20_000);
+    // The choice saves and reloads in place (总规范第 93 条): Settings and the split come back as they were.
+    await navigate(() => evaluate(`setTimeout(() => document.querySelector('${control}').click())`));
+    await waitFor(`document.documentElement.lang === '${htmlLang}' && document.querySelector('${control}')?.getAttribute('aria-current') === 'true'
+      && document.body.dataset.desktopSurface === 'settings' && document.querySelector('${settings}')`, 20_000);
     assert.equal(await evaluate("location.pathname + location.search"), where, "Settings stays open where the switch was made");
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('${choices}[aria-current=true]')].map(link => [link.dataset.uiLanguage, link.lang])`), [[tag, htmlLang]]);
-    assert.deepEqual(await evaluate(`(() => {
-      const before = window.splitLanguageBefore, panes = [...document.querySelectorAll('${paneSelector}')];
-      return {
-        body: document.body === before?.body,
-        settings: document.body.dataset.desktopSurface === 'settings' && document.querySelector('${settings}') === before?.settings,
-        panes: panes.length === 2 && panes.every((pane, i) => pane === before?.panes[i]),
-      };
-    })()`), { body: true, settings: true, panes: true }, `${tag}: Settings and both panes stay mounted`);
+    await waitFor(`document.querySelectorAll('${paneSelector}').length === 2`, 20_000);
 
     await navigate(() => command("Page.navigate", { url: project }, sessionId));
     await waitFor(`location.pathname === '${projectPath}' && document.documentElement.lang === '${htmlLang}'
@@ -94,6 +86,6 @@ test("VUX-40: switching the language from Settings keeps the split window and la
     const layout = (await layoutFindings(evaluate)).filter((finding) => finding.kind !== "tiny-target");
     const spills = (await evaluate<TextWrapIssue[]>(TEXT_WRAP_AUDIT)).filter((issue) => issue.kind === "spill");
     assert.deepEqual([...layout, ...spills], [], `${tag}: the split window fits after the switch`);
-    t.diagnostic(`${name} (${htmlLang}): Settings and both panes stayed mounted, and the returned project layout fits`);
+    t.diagnostic(`${name} (${htmlLang}): Settings and both panes came back after the reload, and the returned project layout fits`);
   }
 });

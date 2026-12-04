@@ -3833,7 +3833,7 @@
     "workbench.language.project-closed": "プロジェクトを開き直してから表示言語を変更してください。",
     "workbench.language.reload-unsaved": "保存していない入力があります。言語を切り替えるとページが再読み込みされ、入力が失われる可能性があります。切り替えますか？",
     "workbench.language.retry": "もう一度試す",
-    "workbench.language.save-failed": "表示言語の設定を保存できませんでした。",
+    "workbench.language.save-failed": "表示言語は切り替わらず、ページはそのまま使えます。",
     "workbench.language.window-failed": "言語設定は保存されました。このウィンドウへの反映を再試行してください。",
     "workbench.mcp-access.access-revoked": "権限を取り消しました",
     "workbench.mcp-access.access-saved": "権限を保存しました",

@@ -4301,7 +4301,7 @@
     "workbench.language.project-closed": "Open this project again to change its interface language.",
     "workbench.language.reload-unsaved": "Some of what you typed isn’t saved yet. Switching the language reloads the page, and that text may be lost. Switch anyway?",
     "workbench.language.retry": "Try again",
-    "workbench.language.save-failed": "The interface language preference could not be saved.",
+    "workbench.language.save-failed": "The language didn’t change; the page is as it was.",
     "workbench.language.window-failed": "The preference was saved. Retry applying it in this window.",
     "workbench.mcp-access.access-revoked": "Access revoked",
     "workbench.mcp-access.access-saved": "Access saved",

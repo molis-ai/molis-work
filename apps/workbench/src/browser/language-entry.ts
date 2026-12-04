@@ -5,7 +5,7 @@ import { installLanguageText } from "./language-text.js";
 import { surfaceTextState } from "./surface-text.js";
 import { installLanguageAssets } from "./language-asset.js";
 import { nativeLanguagePublisher } from "./native-language.js";
-import { editedInputs } from "./unsaved-inputs.js";
+import { editedInputs, watchTypedInputs } from "./unsaved-inputs.js";
 import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
 import type {} from "./plugin-frame/types.js";
 
@@ -97,6 +97,7 @@ const declaredUnsaved = () => [...document.querySelectorAll("[data-assistant-con
  * language, and each view reads its drafts back (总规范第 93 条).
  */
 function documentLanguage(initial: LanguageAsset) {
+  watchTypedInputs();
   const tag = initial.pack.locale, inline = viewPacks(document);
   const settingsText = new Map<HTMLElement, readonly InlinePageText[]>();
   const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog));
@@ -127,16 +128,18 @@ function documentLanguage(initial: LanguageAsset) {
     location.reload();
   }
 
-  /** Saves drafts and settles typed text before the page goes. False when the person kept the page as it is. */
+  /**
+   * Saves drafts and settles typed text before the page goes, then unlocks it again: the preference is saved through the page's
+   * usual requests, and a save that fails leaves the page as it was. Text typed in the moment between this and the reload is not
+   * drafted. False when the person kept the page as it is.
+   */
   async function leave(ask: boolean): Promise<boolean> {
     const transition = globalThis.molisWorkAccountTransition;
     if (transition?.preparing) return false;
     const edited = transition ? await transition.prepare() : false;
-    if ((edited || editedInputs(document) || declaredUnsaved()) && (!ask || !confirm(t.text("workbench.language.reload-unsaved")))) {
-      transition?.resume();
-      return false;
-    }
-    return true;
+    const go = !(edited || editedInputs(document) || declaredUnsaved()) || (ask && confirm(t.text("workbench.language.reload-unsaved")));
+    transition?.resume();
+    return go;
   }
 
   async function choose(choice: Request, anchor?: Element) {
@@ -152,11 +155,7 @@ function documentLanguage(initial: LanguageAsset) {
           if (!saved(reply)) throw new Error(t.text("workbench.language.save-failed"));
         } catch {
           const found = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
-          if (!found || !saved(found)) {
-            globalThis.molisWorkAccountTransition?.resume();
-            retry("workbench.language.save-failed", again, anchor);
-            return;
-          }
+          if (!found || !saved(found)) { retry("workbench.language.save-failed", again, anchor); return; }
         }
         broadcast?.postMessage(null);
       }

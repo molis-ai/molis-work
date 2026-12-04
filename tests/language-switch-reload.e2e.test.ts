@@ -76,6 +76,35 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
   assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
 });
 
+test("FSS-35 a preference the Host does not save leaves the page unlocked in its language with the text, says so plainly and can be tried again", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
+  await waitFor("typeof molisWorkRequest === 'function' && document.querySelector('a[data-ui-language=en]') && document.readyState === 'complete'");
+  await evaluate(`(() => {
+    const draft = window.languageDraft = document.createElement('textarea');
+    document.querySelector('.settings-content').append(draft);
+    draft.value = '还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
+    window.confirm = () => true;
+    const original = window.restoreFetch = window.fetch;
+    window.fetch = (input, init) => new URL(String(input?.url || input), location.href).pathname === '/api/ui/locale' && init?.method === 'POST'
+      ? Promise.resolve(Response.json({ message: 'unavailable' }, { status: 503 })) : original(input, init);
+  })()`);
+  await evaluate(choose("en"));
+  await waitFor("document.querySelector('[data-ui-language-status]')?.checkVisibility()");
+  assert.deepEqual(await evaluate(`[window.beforeLanguageSwitch, document.documentElement.lang, Boolean(globalThis.molisWorkAccountTransition?.preparing),
+    document.querySelector('.settings-content').inert, languageDraft.value, document.querySelector('[data-ui-language-status]').firstChild.textContent,
+    document.querySelector('[data-ui-language-status] button').textContent]`),
+  [true, "zh-CN", false, false, "还没保存的正文", "界面语言没切换成，页面照旧可用。", "再试一次"], "nothing reloads; the page stays unlocked with the text");
+  assert.notEqual(await evaluate<string>("molisWorkRequest('/api/ui/locale', { control: true }).then(value => value.preference)"), "en", "the preference is not saved");
+  assert.equal(await evaluate<string>("(languageDraft.value += '，接着写', languageDraft.value)"), "还没保存的正文，接着写", "the field can still be typed in");
+  // The Host answers again; the person presses 再试一次 and the page reloads in English.
+  await evaluate("window.fetch = window.restoreFetch");
+  await b.navigate(() => evaluate("setTimeout(() => document.querySelector('[data-ui-language-status] button').click())"));
+  await waitFor(reloadedIn("en"), 30_000);
+  assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
+});
+
 test("FSS-35 another window of the same Home reloads in the language chosen in the first", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
   const { command, sessionId, origin, waitFor, evaluate } = b;

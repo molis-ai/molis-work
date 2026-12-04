@@ -9,7 +9,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
-test("FSS-35 an open Form response retitles its seconds and preserves the original answer", { timeout: 90_000 }, async t => {
+test("FSS-35 an open Form response is shown again in the chosen language with the original answer", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
   const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>";
   const store = openFormStore(browser.homeDirectory, project);
@@ -21,27 +21,28 @@ test("FSS-35 an open Form response retitles its seconds and preserves the origin
   })();
   const child = await pluginFrameBrowser(t, browser, "form");
   const next = `/projects/${project}/?openPlugin=form`;
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=en&next=" + encodeURIComponent(next) }, browser.sessionId));
-  await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
-  await child.click("[data-form-tab=results]");
-  await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
-  await child.evaluate(`(() => {
-    window.responseRow = document.querySelector('[data-form-result-list] .form-result'); window.responseText = responseRow.querySelector('strong').firstChild;
-    window.responseReads = []; const request = window.molisWorkRequest;
-    window.molisWorkRequest = Object.assign((url, init) => { responseReads.push([url, init?.method || 'GET']); return request(url, init); }, request);
-  })()`);
   const seconds = new Date(submission.submitted_at).getUTCSeconds().toString().padStart(2, "0");
-  const english = await child.evaluate<string>("responseText.data");
+  // Opens the response and returns its heading and its question and answer as drawn.
+  const response = async () => {
+    await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
+    await child.click("[data-form-tab=results]");
+    await child.waitFor("document.querySelector('[data-form-result-list] .form-result strong')");
+    return child.evaluate<[string, string[]]>(`(() => { const row = document.querySelector('[data-form-result-list] .form-result');
+      return [row.querySelector('strong').firstChild.data, Array.from(row.querySelectorAll('p span'), node => node.textContent)]; })()`);
+  };
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=en&next=" + encodeURIComponent(next) }, browser.sessionId));
+  const [english, original] = await response();
   assert.match(english, new RegExp(`^Response 1 · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
+  assert.deepEqual(original, [question, answer]);
+  // Choosing a language loads the workbench again in it; the response reads in that language and the answer stays as written.
   for (const [tag, locale] of [["zh", "zh-CN"], ["en", "en"]] as const) {
-    await browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`);
+    await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
+      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`));
     await child.waitFor(`document.documentElement.lang === '${locale}'`);
-    const heading = await child.evaluate<string>("responseText.data");
+    const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);
     else assert.match(heading, new RegExp(`^答卷 1 · .*:\\d\\d:${seconds}`, "u"));
-    assert.deepEqual(await child.evaluate(`[responseRow===document.querySelector('[data-form-result-list] .form-result'), responseText===responseRow.querySelector('strong').firstChild,
-      Array.from(responseRow.querySelectorAll('p span'), node=>node.textContent), responseReads]`), [true, true, [question, answer], []]);
+    assert.deepEqual(shown, [question, answer]);
   }
 });
 

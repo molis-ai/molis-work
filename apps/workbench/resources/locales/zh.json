@@ -3973,7 +3973,7 @@
     "workbench.language.project-closed": "请重新打开项目，再切换界面语言。",
     "workbench.language.reload-unsaved": "有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？",
     "workbench.language.retry": "再试一次",
-    "workbench.language.save-failed": "未能保存界面语言偏好。",
+    "workbench.language.save-failed": "界面语言没切换成，页面照旧可用。",
     "workbench.language.window-failed": "语言偏好已保存，请重试更新这个窗口。",
     "workbench.mcp-access.access-revoked": "授权已撤销",
     "workbench.mcp-access.access-saved": "授权已保存",

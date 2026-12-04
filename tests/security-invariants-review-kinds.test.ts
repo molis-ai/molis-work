@@ -18,6 +18,8 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
@@ -29,10 +31,14 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // plugin, so the generic proofs ask through a plugin's own `services.reviews`; the Git proofs ask through Git's actions.
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
-const refused = { code: "agent.review_not_permitted" }, notHeld = { code: "plugin.grant_denied" };
+const refused = { code: "agent.review_not_permitted" };
 const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
 const READ = "workspace:read";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
+/** PW-4: the person denies a plugin one action in the project's space, through the Host's permission service (batch 113 P 0a). */
+const denyAction = (host: MolisWorkLocalHost, projectId: string, plugin_uuid: string, capability_id: string) => host.permissions!.service.recordGrant(
+  { principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+  { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${plugin_uuid}`, capability: capability.action(capability_id), origin: "explicit_grant", effect: "deny" });
 
 /** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
@@ -68,6 +74,8 @@ async function openHost(t: TestContext) {
       await composition.ready;
       return composition.agentHost.adapter("prologue").createSession({ ...owner, directory: { canonical_path: repo, realpath_verified: true }, title: "owned session" });
     },
+    /** PW-4: the person denies `name` one action in the project. */
+    deny: (name: string, capability_id: string) => denyAction(host, projectId, pluginId(name), capability_id),
     /** `name` asks Git for a writer's worktree through Git's plugin-only action, as Coding does. */
     prepare(name: string, operation_id: string) {
       return plugins.actions(pluginId(name)).invoke(gitActions.writersPrepare, { workspace_id: workspaceId, operation_id });
@@ -154,19 +162,27 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
   }
 });
 
-test("S-50 PG-009 a writer's worktree review is Git's: a caller without what git.writers.prepare declares is refused, the review names Git's installation, and nothing is made before a person approves", { timeout: 60_000 }, async t => {
+test("S-50 PG-009 PW-6 PW-4 a writer's worktree review is Git's: a caller the permission service lets through reaches git.writers.prepare whatever it holds, the review names Git's installation, nothing is made before a person approves, and a caller the person denied is refused", { timeout: 60_000 }, async t => {
   const host = await openHost(t);
   try {
-    // W5-01-CODING-41/42 since batch 109-2: the caller needs what Git's action declares (the folder read), never a review kind. Not
-    // declared, and declared but not granted: the plugin's own client refuses before Git runs; the gateway's refusal is PG035-WRITER-01's.
+    // W5-01-CODING-41/42 since batch 109-2, batch 113 P 0a: whether a plugin may call Git's action is the Host's permission service's,
+    // never a review kind nor the permission strings the action lists. PW-4: the person denied this caller the action, so Git never runs.
+    await host.start("denied", reader, [READ]);
+    await host.deny("denied", gitActions.writersPrepare.capability_id);
+    await assert.rejects(host.prepare("denied", "operation-denied"), { code: "actions.plugin_permission" });
+    assert.deepEqual(host.reviews.list(host.projectId), [], "the refused call left no review");
+    // PW-6: a caller that does not declare the folder read, declares it ungranted, or claims Git's review kind reaches the action by the
+    // scope default; Git asks for the review as itself, and a person rejects each before the next is asked for (one waits at a time).
     await host.start("undeclared", [], []);
-    await assert.rejects(host.prepare("undeclared", "operation-undeclared"), notHeld);
     await host.start("ungranted", reader, []);
-    await assert.rejects(host.prepare("ungranted", "operation-ungranted"), notHeld);
-    // Holding a review kind gives a caller nothing: Git, not the caller, holds the kind.
     await host.start("claims-kind", [...reader, { permission: "review:git-worktree", reason: "A kind the caller does not start" }], ["review:git-worktree"]);
-    await assert.rejects(host.prepare("claims-kind", "operation-claimed"), notHeld);
-    assert.deepEqual(host.reviews.list(host.projectId), []);
+    for (const name of ["undeclared", "ungranted", "claims-kind"]) {
+      const asked = await host.prepare(name, `operation-${name}`), waiting = host.reviews.get(asked.review_id)!;
+      assert.equal(waiting.plugin_id, GIT, `${name}: the review is Git's`);
+      assert.equal(host.worktrees(), 1, `${name}: nothing is created before a person approves`);
+      assert.equal((await host.reviews.respond({ review_id: asked.review_id, version: waiting.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
+    }
+    assert.equal(host.worktrees(), 1, "nothing was made for a rejected review");
     // The same call from a caller holding the read: Git asks for the review as itself, and nothing is created before a person approves.
     const caller = await host.start("caller", reader, [READ]);
     const prepared = await host.prepare("caller", "operation-held");
@@ -270,26 +286,43 @@ async function openGitHost(t: TestContext, clean = false) {
     },
     /** Runs `action` inside the `after`-th read of the project's folders from now. */
     duringRead(after: number, action: () => Promise<unknown>) { hookAt = reads + after; hook = async () => { await action(); }; },
+    /** PW-4: the person denies `plugin` each of `actions` in the project. */
+    async deny(plugin: { readonly id: string }, ...actions: readonly { readonly capability_id: string }[]) {
+      for (const action of actions) await denyAction(host, projectId, plugin.id, action.capability_id);
+    },
+    /** The person rejects a waiting review, so the folder's next Git review may be asked for. */
+    async reject(review_id: string) {
+      const reviews = f.agent.agentHost.reviews;
+      assert.equal((await reviews.respond({ review_id, version: reviews.get(review_id)!.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
+    },
   };
 }
 
-test("S-50 S-15 PG035-GIT-01 a staging or Git operation review is started by Git for a caller holding what Git's action declares: a caller that does not is refused before Git runs", { timeout: 60_000 }, async t => {
+test("S-50 S-15 PG035-GIT-01 PW-6 PW-4 a staging or Git operation review is started by Git for a caller the permission service lets through, whatever it holds: one the person denied is refused before Git runs, whatever it claims", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t);
-  const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]), lacking = await h.start("lacking", [READ]);
+  const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]), lacking = await h.start("lacking", [READ]), denied = await h.start("denied", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
-  // Consumed, declared, not granted: the plugin's own client refuses before Git is asked.
-  await assert.rejects(lacking.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-lacking")), notHeld);
-  await assert.rejects(lacking.actions.invoke(gitActions.prepareOperation, h.branch(revision.operation, "operation-lacking")), notHeld);
-  // Its issued caller presented at the gateway, claiming nothing, Git's review kinds, or what the actions need: the Host checks what it holds.
-  const issued = await issuedCaller(h.probe, lacking.plugin, h.projectId);
+  // PW-4 (batch 113 P 0a): the person denied this caller both review-starting actions; its own client is refused before Git is asked.
+  await h.deny(denied.plugin, gitActions.prepareIndex, gitActions.prepareOperation);
+  await assert.rejects(denied.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-denied")), { code: "actions.plugin_permission" });
+  await assert.rejects(denied.actions.invoke(gitActions.prepareOperation, h.branch(revision.operation, "operation-denied")), { code: "actions.plugin_permission" });
+  // Its issued caller presented at the gateway, claiming nothing, Git's review kinds, or what the actions list: no claim outweighs the deny.
+  const issued = await issuedCaller(h.probe, denied.plugin, h.projectId);
   const gateway = h.host.actionClient(h.reference);
   for (const claimed of [[], [INDEX, OPERATION], GIT_ACTION_GRANTS]) {
     await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.prepareIndex, h.stage(revision.index, "index-claimed")), { code: "actions.plugin_permission" });
     await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.prepareOperation, h.branch(revision.operation, "operation-claimed")), { code: "actions.plugin_permission" });
   }
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused call left a review");
-  // The same calls from the caller holding what the actions declare start the reviews, as Git's: the refusals above are the check, not
-  // the fixture. A folder has one Git review waiting at a time, so the person rejects the first before the second is asked for.
+  // PW-6: the permission strings Git's actions list no longer decide a plugin's call. A caller holding only the folder read reaches both by
+  // the scope default, and Git starts each review as itself; a folder has one Git review waiting at a time, so the person rejects each.
+  const lackingStaged = await lacking.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-lacking"));
+  assert.equal(h.reviews.get(lackingStaged.review_id)?.plugin_id, GIT, "the review is Git's, not the caller's");
+  await h.reject(lackingStaged.review_id);
+  const lackingBranched = await lacking.actions.invoke(gitActions.prepareOperation, h.branch(revision.operation, "operation-lacking"));
+  assert.equal(h.reviews.get(lackingBranched.review_id)?.plugin_id, GIT);
+  await h.reject(lackingBranched.review_id);
+  // The same calls from the caller holding what the actions list start the reviews the same way.
   const staged = await holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-held"));
   const stagedReview = h.reviews.get(staged.review_id)!;
   assert.equal(stagedReview.plugin_id, GIT, "the review names the installation holding its kind: Git's, not the caller's");
@@ -389,31 +422,45 @@ test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an a
     assert.equal(plugin.actions.availability(projectSettingsCapabilities.selectRuntime).available, false);
   }
   const revision = await h.revisions(holder.actions);
-  await assert.rejects(lacking.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-ready-not-held")), notHeld);
-  assert.deepEqual(h.reviews.list(h.projectId), []);
+  // PW-6 (batch 113 P 0a): the call is the permission service's, whose scope default lets the caller holding nothing through.
+  const staged = await lacking.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-ready-not-held"));
+  assert.equal(h.reviews.get(staged.review_id)?.plugin_id, GIT);
+  await h.reject(staged.review_id);
+  // PW-4: once the person denies it the action, the call is refused before Git runs; the dependency check still answers as for the holder.
+  await h.deny(lacking.plugin, gitActions.prepareIndex);
+  await assert.rejects(lacking.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-denied")), { code: "actions.plugin_permission" });
+  assert.deepEqual(lacking.actions.availability(gitActions.prepareIndex), holder.actions.availability(gitActions.prepareIndex));
+  assert.deepEqual(h.reviews.list(h.projectId).map(review => review.review_id), [staged.review_id], "the refused call left no review");
 });
 
 const childResult = { session_id: "no-such-session", run_id: "no-such-run", subagent_id: "no-such-child" }, choice = { path: ["README.md"], revision: "fixture" };
 const integrate = (operation_id: string) => ({ ...childResult, operation_id, files: [choice] });
 
-test("S-50 S-15 PG035-WRITER-01 a writer's worktree or integration review is started by Git for a caller holding the folder read: one that does not is refused before Git runs", { timeout: 60_000 }, async t => {
+test("S-50 S-15 PG035-WRITER-01 PW-6 PW-4 a writer's worktree or integration review is started by Git for a caller the permission service lets through, whatever it holds: one the person denied is refused before Git runs", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t, true);
-  const holder = await h.start("holder", [READ]), lacking = await h.start("lacking", []);
-  // Consumed, declared, not granted: the plugin's own client refuses before Git is asked; a listing too, since it reads the folder.
-  await assert.rejects(lacking.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-lacking")), notHeld);
-  await assert.rejects(lacking.actions.invoke(gitActions.integrationPrepare, integrate("integration-lacking")), notHeld);
-  await assert.rejects(lacking.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), notHeld);
-  // Its issued caller presented at the gateway, claiming nothing or Git's review kinds: the Host checks what it holds.
-  const issued = await issuedCaller(h.probe, lacking.plugin, h.projectId);
+  const holder = await h.start("holder", [READ]), lacking = await h.start("lacking", []), denied = await h.start("denied", [READ]);
+  // PW-4 (batch 113 P 0a): the person denied this caller the writers' actions; its own client is refused before Git is asked.
+  await h.deny(denied.plugin, gitActions.writersPrepare, gitActions.integrationPrepare, gitActions.writersList);
+  await assert.rejects(denied.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-denied")), { code: "actions.plugin_permission" });
+  await assert.rejects(denied.actions.invoke(gitActions.integrationPrepare, integrate("integration-denied")), { code: "actions.plugin_permission" });
+  await assert.rejects(denied.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), { code: "actions.plugin_permission" });
+  // Its issued caller presented at the gateway, claiming nothing, Git's review kinds or the folder read: no claim outweighs the deny.
+  const issued = await issuedCaller(h.probe, denied.plugin, h.projectId);
   const gateway = h.host.actionClient(h.reference);
   for (const claimed of [[], [WORKTREE, INTEGRATION], [READ]]) {
     await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.writersPrepare, h.worktree("worktree-claimed")), { code: "actions.plugin_permission" });
     await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.integrationPrepare, integrate("integration-claimed")), { code: "actions.plugin_permission" });
   }
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused call left a review");
-  // Listing the writers' directories is a read: holding the folder read is enough.
+  // PW-6: the folder read Git's actions list no longer decides a plugin's call. A caller holding nothing lists the writers' directories
+  // and asks for a worktree by the scope default; Git starts the review as itself, and the person rejects it.
+  assert.deepEqual(await lacking.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
+  const asked = await lacking.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-lacking"));
+  assert.equal(h.reviews.get(asked.review_id)?.plugin_id, GIT, "the review is Git's, not the caller's");
+  await h.reject(asked.review_id);
+  assert.equal(h.worktrees(), 1, "nothing is created for a rejected review");
+  // The caller holding the read lists and asks the same way.
   assert.deepEqual(await holder.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
-  // The same call from the caller holding it starts the review, as Git's: the refusals above are the check, not the fixture.
   const prepared = await holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-held"));
   assert.equal(h.reviews.get(prepared.review_id)?.plugin_id, GIT, "the review names the installation holding its kind: Git's");
   assert.equal(h.reviews.receipt(prepared.review_id)?.status, "pending");

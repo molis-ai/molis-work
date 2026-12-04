@@ -139,7 +139,7 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
   }));
 
 test("a PluginRuntime works a provider id out from the install record alone: code in the process registers under its plugin_id, owned or not", async () => {
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
@@ -237,7 +237,8 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
     assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "an exact owner pin stays usable");
     await assert.rejects(client.invoke({ ...DEPENDENCY, provider_id: "forged-provider" }, {}), { code: "actions.dependency_missing" });
     await assert.rejects(client.invoke({ ...DEPENDENCY, version: 2 }, {}), { code: "actions.dependency_missing" });
-    await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.forbidden" });
+    // 113 P 0a: what a plugin's Manifest lists no longer decides; an action nobody registered is simply not there.
+    await assert.rejects(client.invoke({ ...DEPENDENCY, capability_id: "undeclared.dependency" }, {}), { code: "actions.dependency_missing" });
     // W1-f: plugins may share a name with one another, but a system provider's identity is the platform's alone in its scope.
     assert.throws(() => host.actions.registry.registerProvider({ provider: { provider_id: "second-owner", title: "Duplicate", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "incorrect second owner" }] }), { code: "kernel.capability_duplicate" }, "a real overlapping provider cannot be registered");

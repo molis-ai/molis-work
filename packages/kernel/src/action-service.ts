@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertReadOnlyEffects, callerSees, captureActionRegistration, visibleAction } from "./action-execution-context.js";
+import { assertReadOnlyEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
 import { inDirectoryPass, inListingPass, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
@@ -112,7 +112,17 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     private readonly effects: CallReports & ActionExecutionEffects & {
       /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
       admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
+      /**
+       * Whether the plugin calling as itself (`pluginPrincipalCall`) may call this action now: the Host's one permission service, asked
+       * synchronously on admission and again before every effect (C-09). Only `true` lets the call through; a Host that gives no answer
+       * refuses every such call, and an answer that throws is a refusal (batch 113 P 0a).
+       */
+      pluginPermits?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
     } = {}) {}
+
+  private pluginPermits(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean {
+    try { return this.effects.pluginPermits?.(context, definition, provider) === true; } catch { return false; }
+  }
 
   /**
    * Scene identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f (B)), as
@@ -183,6 +193,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
+          if (!metadata && pluginPrincipalCall(context) && !this.pluginPermits(context, definition, provider)) {
+            return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
+          }
           const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
           if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");

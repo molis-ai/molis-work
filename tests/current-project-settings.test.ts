@@ -17,11 +17,12 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 
 import { hostOwnCall, hostOwnClient } from "./fixtures/principals.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 const workspace = (id: string) => ({ workspace_id: id, canonical_path: "/test/" + id, realpath_verified: true, display_name: id });
 
 // SSC-05: the browsing position is in no contract — its actions and table are gone; a plugin reads the project's folders with
 // `projects.directories.get@1`, declared in its Manifest, for the project of its call only.
-test("Manifest gates the project's directories; host scopes them to the call's project, rejects injected selectors, and keeps no browsing choice", async () => {
+test("113 P 0a PW-6 PW-4 the permission service, not the Manifest, gates the project's directories; host scopes them to the call's project, rejects injected selectors, and keeps no browsing choice", async () => {
   const home = await mkdtemp(join(tmpdir(), "project-settings-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const [projectA, projectB] = [await catalog.createProject({ display_name: "A", actor_id: "user" }), await catalog.createProject({ display_name: "B", actor_id: "user" })];
@@ -33,8 +34,10 @@ test("Manifest gates the project's directories; host scopes them to the call's p
   const a = projectA.project_id, b = projectB.project_id;
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   // A plugin consuming `consumes`, started through the Host's plugin executor; its `services.actions` is what a plugin calls.
+  const plugins = new Map<string, ReturnType<typeof callerPlugin>>();
   const consumer = async (name: string, consumes: readonly string[], projectId = a) => {
     const plugin = callerPlugin(name, "project", {}, consumes);
+    plugins.set(name, plugin);
     await startPlugin(host, reference(projectId), store, plugin);
     return plugin.actions(projectId);
   };
@@ -55,9 +58,15 @@ test("Manifest gates the project's directories; host scopes them to the call's p
       assert.ok(manifest.capabilities.consumes.includes(get.capability_id), manifest.plugin_uuid);
       assert.ok(!manifest.capabilities.consumes.some(id => id.startsWith("projects.settings.workspaces") || id.startsWith("projects.settings.browsing-workspace")), manifest.plugin_uuid);
     }
+    // PW-6: in its own space an enabled plugin reads the folders whether or not its Manifest lists the read.
     const none = await consumer("none", []);
-    await assert.rejects(none.invoke(get, {}, control), /没有声明/);
+    assert.deepEqual(await none.invoke(get, {}, control), own);
     const files = await consumer("files", [get.capability_id]);
+    assert.deepEqual(await files.invoke(get, {}, control), own);
+    // PW-4: the person denies one plugin the read; it is refused, the other plugin is not.
+    await host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: a },
+      { scope: { kind: "partition", partitionId: a }, subjectKey: `plugin:${plugins.get("none")!.id}`, capability: capability.action(get.capability_id), origin: "explicit_grant", effect: "deny" });
+    await assert.rejects(none.invoke(get, {}, control), { code: "actions.plugin_permission" });
     assert.deepEqual(await files.invoke(get, {}, control), own);
     const ofB = await consumer("files-b", [get.capability_id], b);
     const theirs = await ofB.invoke(get, {}, control);
@@ -75,7 +84,7 @@ test("Manifest gates the project's directories; host scopes them to the call's p
   } finally { store.close(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("RAC-454 the project's Runtime pick is the person's own setting: Coding reads it by its declaration, nothing else picks it, a project that never picked has no selection row, and another project does not see it", async () => {
+test("113 P 0a PW-6 PW-4 RAC-454 the project's Runtime pick is the person's own setting: a plugin in the project reads it unless the person denies it, no plugin picks it, a project that never picked has no selection row, and another project does not see it", async () => {
   const home = await mkdtemp(join(tmpdir(), "project-runtime-pick-"));
   const host = new MolisWorkLocalHost({ workspacesFor: id => [workspace(id)] });
   const reference = (projectId: string) => molisWorkHostProjectReference({ databasePath: join(home, projectId + ".db"), projectId });
@@ -84,8 +93,10 @@ test("RAC-454 the project's Runtime pick is the person's own setting: Coding rea
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   // A plugin started in `projectId` through the Host's plugin executor, consuming what `manifest` declares of the Runtime pick.
   const pick = [settings.runtime, settings.selectRuntime].map(item => item.capability_id);
+  const plugins = new Map<string, ReturnType<typeof callerPlugin>>();
   const consumer = async (name: string, manifest: { capabilities: { consumes: readonly string[] } }, projectId: string, permissions: Readonly<Record<string, boolean>> = {}) => {
     const plugin = callerPlugin(name, "project", permissions, manifest.capabilities.consumes.filter(id => pick.includes(id)));
+    plugins.set(name, plugin);
     await startPlugin(host, reference(projectId), store, plugin);
     return plugin.actions(projectId);
   };
@@ -102,10 +113,16 @@ test("RAC-454 the project's Runtime pick is the person's own setting: Coding rea
     assert.equal(await coding.invoke(settings.runtime, [], control), "engine-b");
     assert.equal(hasSelection("a"), true);
     assert.equal(await codingOfB.invoke(settings.runtime, [], control), null, "another project does not see it");
-    await assert.rejects((await consumer("diff", diffManifest, "a")).invoke(settings.runtime, [], control), /没有声明/);
-    await assert.rejects(coding.invoke(settings.selectRuntime, ["engine-c"], control), { code: "plugin.grant_denied" }, "Coding has no grant to choose the person's Runtime");
+    // PW-6: a plugin whose Manifest does not list the read still reads it in its own space; PW-4: once the person denies it, it does not.
+    const diff = await consumer("diff", diffManifest, "a");
+    assert.equal(await diff.invoke(settings.runtime, [], control), "engine-b");
+    await host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: "a" },
+      { scope: { kind: "partition", partitionId: "a" }, subjectKey: `plugin:${plugins.get("diff")!.id}`, capability: capability.action(settings.runtime.capability_id), origin: "explicit_grant", effect: "deny" });
+    await assert.rejects(diff.invoke(settings.runtime, [], control), { code: "actions.plugin_permission" });
+    // Picking is the person's alone (the action's audience is the user): no plugin reaches it, whatever it lists or holds.
+    await assert.rejects(coding.invoke(settings.selectRuntime, ["engine-c"], control), { code: "actions.dependency_missing" }, "Coding cannot choose the person's Runtime");
     const granted = await consumer("granted-unconsumed", codingManifest, "a", { "projects:settings": true });
-    await assert.rejects(granted.invoke(settings.selectRuntime, ["engine-c"], control), { code: "actions.forbidden", message: /没有声明/ }, "a granted plugin must still declare the specific action");
+    await assert.rejects(granted.invoke(settings.selectRuntime, ["engine-c"], control), { code: "actions.dependency_missing" }, "holding projects:settings does not open it to a plugin");
     assert.equal(await coding.invoke(settings.runtime, [], control), "engine-b", "both refusals retain the person's existing pick");
     for (const input of [[], [5], ["x", "y"], [""]]) await assert.rejects(host.actionClient(a).invoke(user, settings.selectRuntime, input as never), { code: "actions.input_invalid" });
     assert.equal(await host.actionClient(a).invoke(user, settings.selectRuntime, [null]), null);

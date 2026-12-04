@@ -112,7 +112,7 @@ node scripts/run-tests.mjs tests/local-host.test.ts
 
 动作的读取版本字段（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）内核不再强制（D-29，113 kernel 补修整删 `version-precondition.ts` 与 `actions.version_required`）：哪个入口调用都只按动作自己的 Schema 校验一次，Schema 写成可选的不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`）。助理 preflight 复用 `assertActionInput`，与派发同一份校验。回归：`tests/action-service.test.ts`「D-29」。
 
-后台动作所有者可在处理器仍存活时调用 `ActionExecutionContext.retainAuthority(references)`，保留已有动作的授权和注册实例检查。返回的函数不延长 `beforeEffect`，不授予新能力；后台开始新调用之前应执行它，并在新调用的可信 `validate_authority` 中继续执行。原提供方重新注册、外部撤权或原入口取消均拒绝旧结果。它不持久化：宿主重启后恢复投递需要新的显式用户请求。第二个参数 `{ audience: "workflow" }` 只改看目标时用的受众：接纳和每次复核时，目标见不见得到、可不可用，都按工作流受众看，不按调用者自己的受众；注册实例、原调用的授权与权限、取消照原调用者检查，也不授予任何东西。这是给宿主替原调用者以工作流受众调目标时用的，即插件的动作目录委托（S-43）。验证：`node scripts/run-tests.mjs tests/action-retained-authority.test.ts`。
+后台动作所有者可在处理器仍存活时调用 `ActionExecutionContext.retainAuthority(references)`，保留已有动作的授权和注册实例检查。返回的函数不延长 `beforeEffect`，不授予新能力；后台开始新调用之前应执行它，并在新调用的可信 `validate_authority` 中继续执行。原提供方重新注册、外部撤权或原入口取消均拒绝旧结果。它不持久化：宿主重启后恢复投递需要新的显式用户请求。第二个参数 `{ audience: "workflow" }` 只改看目标时用的受众：接纳和每次复核时，目标见不见得到、可不可用，都按工作流受众看，不按调用者自己的受众；注册实例、原调用的授权与权限、取消照原调用者检查，也不授予任何东西。这是给宿主替原调用者以工作流受众调目标时用的，即插件的动作目录委托（S-43）。`{ own_call: true }` 只给插件以自己身份发起的调用（plugin audience、principal 是插件）：每个目标按这个插件对它的一次新调用来看，只钉住这个目标、不受原调用钉住的那项动作限制，能不能调仍由宿主的权限服务判断（第 113 批 P 0a）；别的调用者用它直接被拒。验证：`node scripts/run-tests.mjs tests/action-retained-authority.test.ts`。
 
 返回的临时 `RetainedActionAuthority` 同时提供 `assertCurrent()`：新调用者须在 `validate_authority` 里执行原异步guard，并把它的同步断言与自己的断言合成到 `assert_authority_current`，覆盖下游最后一次权限等待；不复用已结束处理器的 `beforeEffect`。同步断言不得返回Promise。真实Host/Pages交错回归见 `tests/assistant-thread-reply.test.ts` 的S-18-102-02/03。
 

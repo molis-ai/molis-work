@@ -98,6 +98,8 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: () => true,
   });
   const obsBound = layer.actions(() => {
     if (!shellPass) throw new Error("shell door closed");

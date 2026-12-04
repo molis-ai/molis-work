@@ -15,7 +15,6 @@ export function snapshotCaller(caller: ActionCallContext): ActionCallContext {
   return { ...caller, permissions: Object.isFrozen(caller.permissions) ? caller.permissions : Object.freeze([...caller.permissions]),
     ...(caller.page_context ? { page_context: { ...caller.page_context } } : {}),
     ...(caller.user_action ? { user_action: snapshotHostUserAction(caller.user_action) } : {}),
-    ...(caller.allowed_capability_ids ? { allowed_capability_ids: Object.isFrozen(caller.allowed_capability_ids) ? caller.allowed_capability_ids : Object.freeze([...caller.allowed_capability_ids]) } : {}),
     ...(caller.allowed_actions ? { allowed_actions: snapshotRefs(caller.allowed_actions) } : {}),
   };
 }

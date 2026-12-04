@@ -69,6 +69,38 @@ test("PAS-10 S-43: a guard retained as workflow admits a target only workflow re
   } finally { holder(); targets(); }
 });
 
+test("PAS-10 PW-6 S-15: a plugin calling as itself retains a target outside its call's pin only as its own new call, which the Host's permission service decides; any other caller asking for that is refused", async () => {
+  const allowed = new Set([action.capability_id, "fixture.plugin_target"]);
+  const service = new ActionService(undefined, { pluginPermits: (_context, definition) => allowed.has(definition.capability_id) });
+  const holderAction: ActionDefinition = { ...action, action: { ...action.action, audiences: ["user", "plugin"] } };
+  const pluginTarget: ActionDefinition = { ...action, capability_id: "fixture.plugin_target", action: { ...action.action, audiences: ["plugin"] } };
+  const targets = service.registerProvider({ provider: { provider_id: "targets", title: "Targets", kind: "system", project_id: "a" },
+    definitions: [pluginTarget], handlers: [{ ...pluginTarget, handle: () => null }] });
+  const seen: unknown[] = [];
+  let guard: RetainedActionAuthority | undefined;
+  const holder = service.registerProvider({ provider: { provider_id: "holder", title: "Holder", kind: "system", project_id: "a" }, definitions: [holderAction],
+    handlers: [{ ...holderAction, handle: context => {
+      for (const attempt of [() => context.retainAuthority!([pluginTarget]), () => context.retainAuthority!([pluginTarget], { own_call: true })]) {
+        try { guard = attempt(); seen.push(null); } catch (error) { seen.push((error as ActionError).code); }
+      }
+      return null;
+    } }] });
+  const plugin = { actor_id: "owner", audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: "a2f0c1de-0000-4000-8000-000000000001" }, project_id: "a", permissions: [],
+    allowed_actions: [{ ...holderAction, provider_id: "holder" }] };
+  try {
+    await service.invoke(plugin, holderAction, {});
+    // Without the option the call's own pin refuses the target; with it the target is pinned on its own and the Host's answer decides.
+    assert.deepEqual(seen, ["actions.forbidden", null]);
+    await guard!(); guard!.assertCurrent();
+    allowed.delete(pluginTarget.capability_id);
+    await assert.rejects(guard!(), { code: "actions.plugin_permission" });
+    // A person's call cannot ask for it: it is not a plugin's own call.
+    seen.length = 0; guard = undefined;
+    await service.invoke(caller, holderAction, {});
+    assert.deepEqual(seen, ["actions.forbidden", "actions.forbidden"]);
+  } finally { holder(); targets(); }
+});
+
 test("PAS-10: retaining another project's or provider's action never grants authority", async () => {
   const service = new ActionService();
   const other = { ...action, capability_id: "fixture.private" };

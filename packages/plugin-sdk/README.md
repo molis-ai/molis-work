@@ -32,7 +32,7 @@ definePlugin 校验定义；definePollingIntegrationPlugin 把 Provider port 组
 
 `context.services.artifacts.publish/read` 是同步接口，由 Host 根据 Manifest 自动注册到同一动作 Kernel；作者只提交成果正文和固定版本。项目、用户、生产者签名及安装身份均由 Host 绑定，不能通过参数覆盖。声明所需 `artifact:read/write` 和 `artifacts.produces/consumes` 后，Runtime 授权才使接口可用；停止或崩溃后的旧客户端不能继续操作。Inputs/Outputs 同样经这个接口交换固定版本，无需另注册一套成果读写或维护 Host 名单。 `artifacts.listConsumable()` 返回当前安装可消费的所有固定版本摘要，每行带平台记下的生产插件 `producer_plugin_id`；传 `{ producer_plugin_id }` 或 `{ artifact_type_id }` 只取某一家或某一类（几个插件可以声明同一种过程项类型，成果类型仍只有一个属主），条件只缩小名单；`processItems.head/readOwn` 读取本插件同签名、同个人 owner 的过程版本供恢复使用，即使归档或内容失效也可读取自己的记录。这些项目服务需要 `artifact:read`，Home 执行器尚不提供。
 
-公开业务能力放入 Manifest `actions`，从 `start` 返回对应 `actions` 处理器。已有 HTTP 入口可用 `bindPluginActionRoute(context, definition, request => input, routeId?)` 转发；仍需声明原 `routes`。这个适配器只转换参数/HTTP 结果，实际执行经过同一 Kernel 的 schema、项目策略和权限检查，禁止缺少动作服务时直调业务兜底。`context.services.actions` 调本插件声明的公开动作时绑定当前本地入口用户；另外，Manifest 在 `capabilities.consumes` 里写了宿主自己登记的动作 id 时（现在是工作区的两个读 `projects.workspace.files.read` 与 `projects.workspace.git.inspect`），它也能调这一个动作：按插件受众、用插件自己的 grant（要在 Manifest 里声明并持有该动作的权限，这两个是 `workspace:read`）、只放行写明的那个动作，受众、可用性与入参 schema 照常检查；别的插件的动作、没写进 `consumes` 的动作一律拒绝。`consumes` 非空的插件就有这个客户端，自己没有动作的插件也一样；`consumes` 为空而又没有自己的动作时没有。整份文件（`kind: "bytes"`，图片与 PDF 预览）只给宿主运行的这类插件：宿主按调用里由它确认的插件身份判断，生成（沙箱）插件以插件受众调用也没有这个身份，会被拒绝。它在停止、崩溃或启动失败后失效；外部 MCP 使用自己的逐客户端授权，不能借用此客户端冒充本地用户。私有同步成果 SDK 不通过这个异步入口递归调用。
+公开业务能力放入 Manifest `actions`，从 `start` 返回对应 `actions` 处理器。已有 HTTP 入口可用 `bindPluginActionRoute(context, definition, request => input, routeId?)` 转发；仍需声明原 `routes`。这个适配器只转换参数/HTTP 结果，实际执行经过同一 Kernel 的 schema、项目策略和权限检查，禁止缺少动作服务时直调业务兜底。`context.services.actions` 调本插件声明的公开动作时绑定当前本地入口用户；它也能调宿主或别的插件登记的动作：按插件受众、以插件自己的身份调那一个确切的动作，能不能调由宿主的统一权限服务判断（同一分区里已启用插件之间的读和普通写默认放行，命令、外发与删除要授权），不必在 Manifest 里列出对方或申报对方要的权限；受众、可用性与入参 schema 照常检查。每个插件都有这个客户端。整份文件（`kind: "bytes"`，图片与 PDF 预览）只给宿主运行的这类插件：宿主按调用里由它确认的插件身份判断，生成（沙箱）插件以插件受众调用也没有这个身份，会被拒绝。它在停止、崩溃或启动失败后失效；外部 MCP 使用自己的逐客户端授权，不能借用此客户端冒充本地用户。私有同步成果 SDK 不通过这个异步入口递归调用。
 
 存量处理器仍依赖固定用户的私人存储/成果 SDK 时，可用 `bindOwnerPluginAction` 明确限制真实调用者与 owner 一致。它返回可解释的不可用原因，不把 MCP/Agent 身份改为启动用户。处理器拿到 `beforeWrite()`，必须在外部等待后、保存之前调用；它重查原授权、项目启停、Runtime grant 和取消，并复用原 invocation 的 `beforeEffect` 与同步尾检，目录中的新登记不能替旧调用授权。此适配用于渐进迁移，不能据此宣称跨调用者接线完成；新业务处理器应直接以可信 `ActionCallContext` 处理归属。
 
@@ -42,7 +42,7 @@ definePlugin 校验定义；definePollingIntegrationPlugin 把 Provider port 组
 
 嵌入其他插件的界面时，在 `ui.embedded_plugins` 声明其完整 Plugin ID。已启用父插件和其传递嵌入关系共用目录可用性规则，移除最后一个父入口后子能力也变为不可用；单独启用子插件仍有效。声明只表明使用关系，不安装新导航项、不授予调用权限，也不猜缺失插件。不要在 Host 再维护嵌入白名单。当前内置项目组合已使用该声明；第三方加载、通用场景和全部旧路由迁移仍以总迁移清单为准。
 
-`services.actions.invokeQuery(reference, input)` 是正在执行的 Runtime 动作读取另一个插件 query 的入口。Host 从当前动作获取原 actor、项目、audience、精确 allowed refs 与动态权限，再与来源插件的 consumes、Manifest 权限和当前 grants 取交集；不借本机 owner 身份补权。引用带 capability_id/version，可固定 provider_id；缺失、歧义、command、结束后的 scope、另一安装及等待中撤权/停用均拒绝。目标的内部 query 仍需原 caller 授权，后代不能转 command。只在需要该内容的分支调用，不用 required_actions 把文本分支也绑到另一个插件；本插件普通 invoke 仍保留原自主消费语义。模型返回的 text/数据写入前仍须执行该返回值的 validateResult（如有），query 委托不替代模型结果检查。
+`services.actions.invokeQuery(reference, input)` 是正在执行的 Runtime 动作读取另一个插件 query 的入口。Host 从当前动作获取原 actor、项目、audience、精确 allowed refs 与动态权限，再与来源插件的 Manifest 权限和当前 grants 取交集；不借本机 owner 身份补权。引用带 capability_id/version，可固定 provider_id；缺失、歧义、command、结束后的 scope、另一安装及等待中撤权/停用均拒绝。目标的内部 query 仍需原 caller 授权，后代不能转 command。只在需要该内容的分支调用，不用 required_actions 把文本分支也绑到另一个插件；本插件普通 invoke 仍保留原自主消费语义。模型返回的 text/数据写入前仍须执行该返回值的 validateResult（如有），query 委托不替代模型结果检查。
 
 根入口的 `projectRouteFields` 核对查询与正文中传入的项目与绑定项目一致，返回移除 `project_id` 后的正文副本。调用方提供原路由的拒绝文案。时间工具 `zonedParts` 在指定时区创建可重复使用的部件读取器，`isTimeZone` 检查本机 Intl 是否接受时区值。
 
@@ -148,11 +148,11 @@ Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes
 
 依赖其他动作的组合能力可声明 `action.required_actions: [{ capability_id, version, provider_id? }]`。Kernel 在同一注册目录递归检查依赖，LocalHost 补充实际安装和连接状态；发现与执行共用这些检查。固定版本和提供方不会静默替换，缺失、权限不足和循环依赖均不可执行。声明不会自动授予依赖权限，也不会替你调用依赖：处理器仍通过同作用域 ActionClient 使用原调用者上下文。只声明执行必需的能力，不把可选增强列成强制依赖。
 
-授权上下文由可信 Host 传入。除权限集合外，`allowed_actions` 可以将调用限制到准确的能力 ID、版本和提供方；旧 `allowed_capability_ids` 不能扩大该限制。组合处理器调用其他能力时保留原上下文，不重新拼一份权限更大的 context。`validate_authority` 是 Host 在实际分发前调用的授权检查回调，处理器不能删除或替换它来绕过撤权；它不是业务输入，也不写入任务 JSON。长期后台任务仍需由业务 owner 接入自己的取消和生命周期规则。
+授权上下文由可信 Host 传入。除权限集合外，`allowed_actions` 可以将调用限制到准确的能力 ID、版本和提供方。组合处理器调用其他能力时保留原上下文，不重新拼一份权限更大的 context。`validate_authority` 是 Host 在实际分发前调用的授权检查回调，处理器不能删除或替换它来绕过撤权；它不是业务输入，也不写入任务 JSON。长期后台任务仍需由业务 owner 接入自己的取消和生命周期规则。
 
 组合能力触发嵌套动作或场景时，可使用 contracts 的 `retainActionAuthority(caller, ownDefinition, caller.beforeEffect)` 保留发起动作的精确授权校验与副作用检查。正在执行的动作可省略 `provider_id`，平台使用本次分发解析出的提供方；其他动作必须明确提供方。它原样保留项目、调用者、权限和取消信号，不授予权限。等待后的副作用边界仍需调用该上下文的 `validate_authority`；共同场景在消费结果前执行此校验。事件队列必须只消费本次操作拥有的事件，不能拿当前调用者去排空其他来源的待处理事件。
 
-`user_action` 由受保护 Host 渠道注入，表示真实用户操作的出处，不能由插件或模型根据文本构造。它不单独授予操作权限。Goals 决定只走现行动作与独立用户权限，插件开发不提供 typed 入口。SDK 的依赖检查与调用始终保留真实插件身份；Manifest consumes、复制的描述符或调用选项不能恢复已删除入口，用户决定交给产品的受保护入口。
+`user_action` 由受保护 Host 渠道注入，表示真实用户操作的出处，不能由插件或模型根据文本构造。它不单独授予操作权限。Goals 决定只走现行动作与独立用户权限，插件开发不提供 typed 入口。SDK 的依赖检查与调用始终保留真实插件身份；复制的描述符或调用选项不能恢复已删除入口，用户决定交给产品的受保护入口。
 
 生产 MCP 的动作由用户在「能力 → 对外接入」按客户端与范围授权。界面从同一注册表读取名称、合同、权限和状态，新插件不需修改该页白名单。版本、提供方或权限变化不能继承旧授权；移除插件后保留原记录供撤销。默认开放的系统查询可以被单独撤销。目录注册不等于授权，也不自动授予组合动作的依赖。
 

@@ -38,7 +38,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   // Home does (`homelessInstallDatabase`). The installs here are the bare Runtime's own, so it reads none of them.
   homelessInstallDatabase(store.db);
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} } });
+  const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
   const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,

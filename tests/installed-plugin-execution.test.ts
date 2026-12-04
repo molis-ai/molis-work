@@ -28,7 +28,8 @@ const gate = () => Promise.withResolvers<void>();
 for (const mode of ['cancelled', 'revoked', 'withdrawn'] as const) test(`installed plugin ${mode} during nested Action wait cannot write SQLite or external effects; a fresh authorized call recovers`, mac, async t => {
   const home = await mkdtemp(join(tmpdir(), 'installed-execution-'));
   const store = new LocalProjectDatabase(join(home, 'project.sqlite'));
-  const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true }), actions = { registry: service, client: service, project_id: 'p' };
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const platform = createPluginPlatform({ project_id: 'p', actor_id: 'owner', db: store.db, actions, ui: new UiHost(), home: null,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
@@ -146,6 +147,8 @@ test('W3-07-8-02 PG-006 a real sandbox reaches the Goal actions through the prod
       const own=await sdk.capability.call('goals.progress.record',{goal_id:input.goal_id,based_on_cursor:latest,summary:'own progress',idempotency_key:'own'});
       return {listed:listed.goals.some(goal=>goal.goal_id===input.goal_id),calls,forgedActor,actor:own.progress_summary.actor_id};}};`);
     const identity = { projectId: DEMO_PROJECT_ID, installationId: 'real-sandbox-install', pluginId: '6137c695-09d3-4efc-8ef2-ebd9ff7dbe92', namespace: 'installed' as const };
+    // This sandbox runs beside the Host, not in a project's supervisor; installed, it would count as enabled there (113 P 0a, C-09).
+    host.runsPluginsBeside(DEMO_PROJECT_ID, { enabledPluginIds: () => [identity.pluginId] });
     const contract: SandboxPluginContract = { version: 1, pluginId: identity.pluginId, revision: 'one', entities: [], pages: [], acceptance: [],
       operations: [{ id: 'run', kind: 'command', effect: 'local_write', input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 } }, required: ['goal_id', 'cursor'] },
         output: { type: 'object', properties: { listed: { type: 'boolean' }, actor: { type: 'string' }, forgedActor: { type: 'string' },
@@ -212,6 +215,8 @@ test('PG006-01 PG006-02 PG006-03 PG006-04 PG006-05 S-15 a sandbox reaches a Goal
     const bundlePath = join(directory, 'plugin.mjs');
     await writeFile(bundlePath, `const call=${call};export const operations={record:call,undeclared:call,hidden:call};`);
     const identity = { projectId: DEMO_PROJECT_ID, installationId: 'granted-install', pluginId: '341f9f8c-c2a6-422e-bf8a-236c7634b4b2', namespace: 'installed' as const };
+    // This sandbox runs beside the Host, not in a project's supervisor; installed, it would count as enabled there (113 P 0a, C-09).
+    host.runsPluginsBeside(DEMO_PROJECT_ID, { enabledPluginIds: () => [identity.pluginId] });
     const operation = (id: string, effects: SandboxEffects) => ({ id, kind: 'command' as const, effect: 'local_write' as const, effects, errors: [],
       input: { type: 'object', properties: { goal_id: { type: 'string' }, cursor: { type: 'integer', minimum: 0 }, key: { type: 'string' }, id: { type: 'string' } }, required: ['goal_id', 'cursor', 'key'] },
       output: { type: 'object', properties: { actor: { type: 'string' }, refused: { type: 'string' }, message: { type: 'string' } }, required: [] },
@@ -274,7 +279,8 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   const home = await mkdtemp(join(tmpdir(), 'installed-project-database-')), file = join(home, 'project.db');
   seedBoard(file);
   const store = new LocalProjectDatabase(file);
-  const service = new ActionService(), actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true }), actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: 'owner', db: store.db, actions, ui: new UiHost(), home: null,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),

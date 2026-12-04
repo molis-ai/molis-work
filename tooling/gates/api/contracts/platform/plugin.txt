@@ -440,7 +440,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly query_only?: true;
     readonly read_only_effects?: true;
     readonly permissions: readonly string[];
-    readonly allowed_capability_ids?: readonly string[];
     readonly allowed_actions?: readonly ActionReference[];
     readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
     readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
@@ -553,6 +552,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
     readonly parent_action?: ExactActionReference;
     readonly retainAuthority?: (references: readonly ActionReference[], options?: {
         readonly audience?: "workflow";
+        readonly own_call?: true;
     }) => RetainedActionAuthority;
     readonly retainBackgroundAuthority?: (additionalPermissions?: readonly string[]) => RetainedActionAuthority;
 }

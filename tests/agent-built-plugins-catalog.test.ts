@@ -12,6 +12,7 @@ import { openTestHome } from './fixtures/test-home.js';
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
+import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const schema = { type: 'object', properties: {} };
 /** What a generated plugin declared to the Host; these bare-kernel cases only need it to name the plugin. */
@@ -21,7 +22,7 @@ const goals = (capability_id: string, effect: EffectClass, output: object = { ty
   action: { title: capability_id, description: capability_id, kind: effect === 'read' ? 'query' : 'operation', effect, scope: 'project', audiences: ['user', 'agent', 'mcp'], permissions: ['goals:read'], subject_kinds: [], input_schema: schema, output_schema: output },
 });
 function project() {
-  const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
+  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true }), actions = { registry: service, client: service, project_id: 'p' };
   const calls: Array<{ id: string; actor: string; audit?: string }> = [];
   const definitions = [goals('goals.list', 'read', { type: 'object', properties: { goals: { type: 'array' } }, required: ['goals'] }), goals('goals.note', 'local_write'), goals('goals.trash', 'destructive')];
   service.registerProvider({ provider: { provider_id: 'goals', title: '目标', kind: 'plugin', plugin_id: 'goals', project_id: 'p' }, definitions,
@@ -150,7 +151,7 @@ test('an action that only answers its own installation is on the board but not o
 
 test('an installed plugin\'s functions are actions of the directory: people, the Home AI, MCP clients and other plugins can call them; uninstalling withdraws them', async () => {
   const { exposeInstalledPlugin, exposedActionId } = await import('../apps/local-host/dist/installed-plugin-exposed-actions.js');
-  const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
+  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true }), actions = { registry: service, client: service, project_id: 'p' };
   const contract = { version: 1, pluginId: 'words', revision: 'r', entities: [], pages: [], acceptance: [], operations: [
     { id: 'words.list', kind: 'query', description: '列出生词', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: { storage: ['read'] }, examples: [] },
     { id: 'words.add', kind: 'command', effect: 'local_write', description: '记一个生词', input: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
@@ -226,6 +227,8 @@ async function hostProject(t: import('node:test').TestContext, approve?: readonl
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference), project_id: project.project_id,
     inspect: (caller: ActionCallContext) => home.host.inspectActions(caller, project.reference) };
   const plugins = new Set(['probe']);
+  // The probe runs beside the project's supervisors, as a sandboxed plugin does; it counts as enabled there while the test runs (113 P 0a, C-09).
+  t.after(home.host.runsPluginsBeside(project.project_id, { enabledPluginIds: () => [...plugins] }));
   // What the person approved for the probe plugin: unless the test says otherwise, the probe and the Goal actions it calls.
   const approved = new Set(approve ?? ['callers.sandbox.peek', ...Object.values(goalPluginActions).map(definition => definition.capability_id)]);
   const service = catalogCapabilities({ actions, catalog: () => capabilityCatalog(actions, 'web-user'), live: () => true,
@@ -305,9 +308,11 @@ test('PG110-10 PG-006 Goals keeps no builtin list: the board offers its plugin a
     'a read of a goal that is not there is Goals\' own answer, not a refusal of the caller');
 });
 
-test('PG006-02 PG006-04 S-15 behind the board, the gateway itself refuses a Goal write the sandbox caller was not approved for, before the approval and after it is withdrawn, and neither writes', async t => {
+test('PG006-02 PG006-04 S-15 PW-4 the board refuses a Goal write the sandbox caller was not approved for, before the approval and after it is withdrawn; behind it the gateway refuses the write the person denied; no refusal writes', async t => {
   // The macOS case (installed-plugin-execution, PG006-02 and PG006-04) goes through the real sandbox, whose broker and board refuse first;
-  // here the caller the Host issued for a held sandbox call is presented to the gateway as it is, so the gateway's own refusal is what is asserted.
+  // here the caller the Host issued for a held sandbox call is also presented to the gateway as it is. The gateway decides a plugin's call by
+  // the Host's permission service alone (113 P 0a): inside its own space an enabled plugin's write passes by scope default, and the person's
+  // deny of it there is refused (PW-4).
   const progress = goalPluginActions.progress;
   const { actions, service, context, project, approved, host } = await hostProject(t, ['callers.sandbox.peek']);
   const { peek, seen, holdNext } = heldPeek(actions);
@@ -330,8 +335,6 @@ test('PG006-02 PG006-04 S-15 behind the board, the gateway itself refuses a Goal
     } finally { held.release(); await pending; }
   };
   const initial = await cursor();
-  assert.equal((await presented('unapproved', initial) as { code?: string }).code, 'actions.plugin_permission',
-    'PG006-02 not approved: the caller the Host issued does not hold the permission, so the gateway refuses the write');
   await assert.rejects(service.call(context(), progress.capability_id, write('unapproved-board', initial)), missing, 'PG006-02 and the board refuses it before the gateway');
   assert.equal(await cursor(), initial, 'PG006-02 no refusal wrote');
 
@@ -341,9 +344,11 @@ test('PG006-02 PG006-04 S-15 behind the board, the gateway itself refuses a Goal
   assert.equal(recorded, initial + 1, 'approved, the same write is recorded');
 
   approved.delete(progress.capability_id);
-  assert.equal((await presented('withdrawn', recorded) as { code?: string }).code, 'actions.plugin_permission',
-    'PG006-04 withdrawn: a caller the Host issues after it no longer holds the permission, so the gateway refuses the write');
-  await assert.rejects(service.call(context(), progress.capability_id, write('withdrawn-board', recorded)), missing, 'PG006-04 and the board refuses it before the gateway');
+  await assert.rejects(service.call(context(), progress.capability_id, write('withdrawn-board', recorded)), missing, 'PG006-04 withdrawn, the board refuses it before the gateway');
+  await host.permissions!.service.recordGrant({ principal: { kind: 'human', entry: 'workbench' }, project_id: project.project_id },
+    { scope: { kind: 'partition', partitionId: project.project_id }, subjectKey: 'plugin:probe', capability: capability.action(progress.capability_id), origin: 'explicit_grant', effect: 'deny' });
+  assert.equal((await presented('denied', recorded) as { code?: string }).code, 'actions.plugin_permission',
+    'PG006-04 PW-4 the person denied the write: a caller the Host issues for the plugin is refused at the gateway');
   assert.equal(await cursor(), recorded, 'PG006-04 no refusal wrote');
 });
 

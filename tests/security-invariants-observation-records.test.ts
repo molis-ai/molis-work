@@ -29,7 +29,8 @@ const facts = (...names: string[]) => ({ facts: names.map(fact => ({ fact, outco
 function home(t: test.TestContext, ports?: HostObservationPorts) {
   const directory = mkdtempSync(join(tmpdir(), "observation-records-"));
   let observation: HostObservation | undefined;
-  const service = new ActionService(undefined, { observed: (caller, action, value) => observation?.observed(caller, action, value) });
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true, observed: (caller, action, value) => observation?.observed(caller, action, value) });
   observation = createHostObservation(directory, ports);
   service.registerProvider(observation.provider);
   t.after(() => { observation?.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -140,7 +141,7 @@ test("S-observation-records 5: a reporter past its day's quota is turned down wh
   observed(observation.layer, db => db.prepare("UPDATE report_quota SET facts = ? WHERE reporter = ? AND day = ?")
     .run(OBSERVATION_LIMITS.facts_per_reporter_day, "install:notes-install", new Date().toISOString().slice(0, 10)));
   observation.close();
-  const reopened = createHostObservation(directory), next = new ActionService(undefined, {});
+  const reopened = createHostObservation(directory), next = new ActionService(undefined, { pluginPermits: () => true });
   t.after(() => reopened.close());
   next.registerProvider(reopened.provider);
   await assert.rejects(next.invoke(plugin("notes"), observationActions.report, facts("notes.second")), refused("observation.report_quota_exceeded"));

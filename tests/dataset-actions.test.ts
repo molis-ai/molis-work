@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -196,9 +196,10 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
 
 test("Dataset AI availability follows all required grants and the caller capability allowlist", async t => {
   const f = await fixture(t, async () => "列名");
+  const listed = (await f.client.discover(f.caller)).find((view: ActionView) => view.capability_id === actions.list.capability_id)!;
   for (const caller of [
     { ...f.caller, permissions: ["dataset:read", "model:invoke"] },
-    { ...f.caller, allowed_capability_ids: [actions.list.capability_id] },
+    { ...f.caller, allowed_actions: [{ capability_id: listed.capability_id, version: listed.version, provider_id: listed.provider.provider_id }] },
   ]) {
     const result = await f.client.invoke(caller, actions.list, {});
     assert.equal(result.ai_available, false); assert.match(result.ai_unavailable_reason!, /权限/);

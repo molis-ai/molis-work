@@ -14,6 +14,13 @@ const definition: ActionDefinition = { capability_id: "fixture.sync", version: 1
   action: { title: "事务内写入", description: "同步保存数据", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"],
     permissions: ["data:write"], subject_kinds: [], input_schema: { type: "integer", minimum: 1 }, output_schema: { type: "integer", minimum: 1 } } };
 const provider = { provider_id: "data", kind: "system" as const, title: "Data", project_id: "project" };
+/**
+ * The permission port these dispatch tests stand in for: same-space calls pass, as the Host's `check()` lets them (113 P 0a PW-6), except a
+ * plugin the person denied (PW-4).
+ */
+const DENIED_PLUGIN = "00000000-0000-4000-8000-00000000d0e1";
+const pluginPermits = (context: ActionCallContext) => !(context.principal?.kind === "plugin" && context.principal.plugin_uuid === DENIED_PLUGIN);
+const deniedCaller: ActionCallContext = { ...caller, principal: { kind: "plugin", plugin_uuid: DENIED_PLUGIN } };
 const errorCode = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
 /** A plugin that holds `data:write`, started in the bare Host's project: the call context it presents is one the Host issued it. */
@@ -23,8 +30,8 @@ async function pluginCaller(host: LocalHost, reference: { project_id: string; st
   return callAs(await issuedCaller(probe, plugin, reference.project_id), ["data:write"]);
 }
 
-test("sync and async dispatch share registration, schemas, grants and exact provider lifecycle", async () => {
-  const service = new ActionService(); let writes = 0;
+test("113 P 0a PW-4 sync and async dispatch share registration, schemas, the permission answer and exact provider lifecycle", async () => {
+  const service = new ActionService(undefined, { pluginPermits }); let writes = 0;
   const register = () => service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition,
     execution: "sync", handle: (_context, input) => { writes++; return input; } }] });
   let dispose = register();
@@ -32,7 +39,7 @@ test("sync and async dispatch share registration, schemas, grants and exact prov
   assert.equal(service.invokeSync(caller, definition, 2), 2);
   assert.equal(await service.invoke(caller, definition, 3), 3);
   assert.throws(() => service.invokeSync(caller, definition, 0), errorCode("actions.input_invalid"));
-  assert.throws(() => service.invokeSync({ ...caller, permissions: [] }, definition, 1), errorCode("actions.forbidden"));
+  assert.throws(() => service.invokeSync(deniedCaller, definition, 1), errorCode("actions.plugin_permission"));
   assert.throws(() => service.invokeSync({ ...caller, project_id: "other" }, definition, 1));
   assert.throws(() => service.invokeSync(caller, { ...definition, provider_id: "replacement" }, 1), errorCode("actions.provider_changed"));
   assert.throws(() => service.invokeSync({ ...caller, validate_authority: async () => { throw new Error("revoked"); } }, definition, 1), errorCode("actions.async_required"));
@@ -44,9 +51,9 @@ test("sync and async dispatch share registration, schemas, grants and exact prov
 
 // OCL-01 OCL-03: the two settlement paths (async `invoke` and `invokeSync`) tell the collection exit once each, with the call's own
 // number, input and result; a refusal before the handler is told too, and only the exit decides what content may be kept.
-test("both dispatch paths tell the collection exit once, with the input and result, refusals included", async () => {
+test("113 P 0a PW-4 both dispatch paths tell the collection exit once, with the input and result, refusals included", async () => {
   const seen: { call_id: string; capability_id: string; invocation_id: string; parent?: string; started: boolean; ok: boolean; input: unknown; result: unknown }[] = [];
-  const service = new ActionService(undefined, { observed: (call, action, observation) => {
+  const service = new ActionService(undefined, { pluginPermits, observed: (call, action, observation) => {
     seen.push({ call_id: call.call_id, capability_id: action.capability_id, invocation_id: observation.invocation_id,
       ...(observation.parent_invocation_id ? { parent: observation.parent_invocation_id } : {}), started: observation.handler_started,
       ok: observation.outcome.ok, input: observation.input, result: observation.result });
@@ -55,7 +62,7 @@ test("both dispatch paths tell the collection exit once, with the input and resu
     execution: "sync", handle: (_context, input) => input }] });
   assert.equal(service.invokeSync({ ...caller, call_id: "sync-op" }, definition, 2), 2);
   assert.equal(await service.invoke({ ...caller, call_id: "async-op" }, definition, 3), 3);
-  await assert.rejects(service.invoke({ ...caller, call_id: "refused-op", permissions: [] }, definition, 4), errorCode("actions.forbidden"));
+  await assert.rejects(service.invoke({ ...deniedCaller, call_id: "refused-op" }, definition, 4), errorCode("actions.plugin_permission"));
   assert.deepEqual(seen.map(entry => [entry.call_id, entry.capability_id, entry.started, entry.ok, entry.input, entry.result]), [
     ["sync-op", "fixture.sync", true, true, 2, 2],
     ["async-op", "fixture.sync", true, true, 3, 3],
@@ -67,7 +74,7 @@ test("both dispatch paths tell the collection exit once, with the input and resu
 });
 
 test("unmarked handlers never start synchronously; declared synchronous output is checked", async () => {
-  const service = new ActionService(); let entered = 0;
+  const service = new ActionService(undefined, { pluginPermits }); let entered = 0;
   let dispose = service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: async () => { entered++; return 1; } }] });
   assert.throws(() => service.invokeSync(caller, definition, 1), errorCode("actions.async_required"));
   assert.equal(entered, 0);
@@ -82,7 +89,7 @@ test("unmarked handlers never start synchronously; declared synchronous output i
 
 test("Host sync dispatch cannot bypass policy, cancellation or project lifetime", async () => {
   let writes = 0, policy: ActionAvailability | Promise<ActionAvailability> = { available: true };
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits, actionAvailability: () => policy });
   const reference = { project_id: "project", storage_key: "memory:sync" };
   const directory = mkdtempSync(join(tmpdir(), "molis-action-sync-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   await host.withRuntime(reference, () => {});
@@ -113,7 +120,7 @@ test("sync SDK dispatch cannot enter public actions or skip an asynchronous depe
   const dependency: ActionDefinition = { ...definition, capability_id: "fixture.dependency" };
   const root: ActionDefinition = { ...definition, action: { ...definition.action, required_actions: [dependency] } };
   const shared: ActionDefinition = { ...definition, capability_id: "fixture.public", action: { ...definition.action, audiences: ["plugin", "user"] } };
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: (_context, view) =>
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits, actionAvailability: (_context, view) =>
     view.capability_id === dependency.capability_id ? Promise.resolve({ available: true as const }) : { available: true as const } });
   const reference = { project_id: "project", storage_key: "memory:dependencies" };
   const directory = mkdtempSync(join(tmpdir(), "molis-action-sync-")), store = new LocalProjectDatabase(join(directory, "project.db"));
@@ -134,7 +141,7 @@ test("sync SDK dispatch cannot enter public actions or skip an asynchronous depe
 
 test("a refused synchronous call is settled once, as not executed, with the call's id", () => {
   const rows: Array<[string, string | undefined, boolean | undefined, string]> = [];
-  const service = new ActionService(undefined, { settled: (call, action, outcome) => {
+  const service = new ActionService(undefined, { pluginPermits, settled: (call, action, outcome) => {
     rows.push([action.capability_id, outcome.ok ? undefined : outcome.code, outcome.ok ? undefined : outcome.refused, call.call_id]);
   } });
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, execution: "sync", handle: (_context, input) => input }] });

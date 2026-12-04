@@ -13,6 +13,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
 import { managementGoals } from "./goal-management-caller.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
@@ -63,6 +64,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     ui: new UiHost(), capabilities: home.host.client(project.reference),
     privateStorageFor: () => { throw new Error("This consumer declares no private storage"); },
   }), { owners: ISOLATED_OWNERS, actions }));
+  runsOutsideSupervisors(home.host, project.project_id, runtime);
   const installed = runtime.install({ definition, deployment: "local", grants: ["goals:write"] }).install;
   t.after(async () => { held = false; release.resolve(); await runtime.stop(installed.install_id); });
   await runtime.start(installed.install_id);
@@ -117,7 +119,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     };
     let held = true, allowed = true, returnsPromise = false, effects = 0;
     let captured: HostCapabilityInvocation | undefined;
-    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
     const handler = async (_runtime: object, _input: Record<string, never>, invocation: HostCapabilityInvocation) => {
       captured = invocation;
       await invocation.beforeEffect();

@@ -14,6 +14,8 @@ import type { PluginActionClient, PluginDefinition, PluginStartContext } from "@
 
 import { hostOwnClient } from "./fixtures/principals.js";
 const reference = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
+/** A bare LocalHost has no permission service (113 P 0a): this stands in for it, letting a plugin's same-space call through as its scope default does. */
+const pluginPermits = () => true;
 const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" } };
 /** A Host action a plugin may consume: offered to plugins, so its availability is asked as the plugin audience. */
 const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", version: 1, operation: "query",
@@ -57,7 +59,7 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
 }
 
 test("a plugin's call through services.actions reaches its Host action's cancellation and blocks a late write", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   const project = reference("cancelled");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
   let saved = 0;
@@ -72,7 +74,7 @@ test("a plugin's call through services.actions reaches its Host action's cancell
 });
 
 test("removing a dependency during a real nested call blocks the caller's write, and its page shows the action unavailable", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   const project = reference("waiting");
   const person = bindActionClient(host.actionClient(project), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }));
   let writes = 0, entered!: () => void, release!: () => void;
@@ -99,7 +101,7 @@ test("removing a dependency during a real nested call blocks the caller's write,
 });
 
 test("a plugin query does not discover every action on each read; a command confirms via discoverOne without full discovery", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   const project = reference("reads");
   const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const client = host.actionClient(project);
@@ -129,15 +131,16 @@ test("a plugin query does not discover every action on each read; a command conf
   } finally { await host.close(); }
 });
 
-test("services.actions.availability asks the live Host registry without opening or invoking, and never widens the Manifest", async () => {
+test("PW-6 services.actions.availability asks the live Host registry without opening or invoking, with no Manifest list in front of it", async () => {
   let opened = 0, calls = 0;
-  const host = new LocalHost({ runtimeFactory: { open: () => { opened++; return {}; }, close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => { opened++; return {}; }, close: () => {} }, pluginPermits });
   const project = reference("a");
   const plugin = await startPlugin(host, project, [backend.capability_id]);
   const opening = opened;
   try {
-    // Not consumed: refused before the Host is asked, so the Manifest stays a complete account of what the plugin reaches.
-    assert.deepEqual(plugin.actions.availability({ ...backend, capability_id: "undeclared" }), { available: false, code: "plugin.capability_denied", reason: "插件未声明消费此动作", kind: "invalid" });
+    // An action the Manifest does not list is the Host's to answer too (113 P 0a, R2A-1): what is missing is the action, not a declaration.
+    const undeclared = plugin.actions.availability({ ...backend, capability_id: "undeclared" });
+    assert.deepEqual([undeclared.available, !undeclared.available && undeclared.code], [false, "actions.dependency_missing"]);
     const missing = plugin.actions.availability(backend);
     assert.deepEqual([missing.available, !missing.available && missing.code], [false, "actions.dependency_missing"]);
     const stop = offerBackend(host, project, () => { calls++; return 3; });
@@ -155,7 +158,7 @@ test("services.actions.availability asks the live Host registry without opening 
 });
 
 test("services.actions.availability answers a stopping instance as stopped, and a Host with no check as unknown", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   const project = reference("stopping");
   offerBackend(host, project, () => 1);
   let whileStopping: unknown;
@@ -170,7 +173,7 @@ test("services.actions.availability answers a stopping instance as stopped, and 
 });
 
 test("dependency inspection cannot cross project or provider scope", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   try {
     const stop = offerBackend(host, reference("a"), () => 5);
     assert.equal(host.client(reference("a")).availability({ ...backend, provider_id: "example" }).available, true);
@@ -181,7 +184,7 @@ test("dependency inspection cannot cross project or provider scope", async () =>
 });
 
 test("W3-07-6-02: a removed developer protocol cannot be granted by a manifest or forged descriptor", async () => {
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits });
   const project = reference("protected");
   const raw = host.client(project);
   const protectedEntry = { ...backend, capability_id: "io.molis.work.local-host.plugin.development", operation: "command" as const };
@@ -198,7 +201,7 @@ test("W3-07-6-02: a removed developer protocol cannot be granted by a manifest o
 
 test("A4-K retained owner current re-enters a synchronous read-only plugin scope without extending the old effect", async () => {
   const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSubjectContextAction, defineSearchEntriesAction } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), project = reference("retained-state");
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits }), project = reference("retained-state");
   const reader = defineSubjectContextAction("owner.read", 1, "doc", "资料", []), source = defineSearchEntriesAction("owner.entries", 1, [{ kind: "doc", title: "资料", surface: "owner" }], "资料", []);
   const state: ActionDefinition = { ...reader, capability_id: "owner.state", version: 1, action: { ...reader.action, input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, input_schema: SUBJECT_STATE_INPUT_SCHEMA, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } };
   const write: ActionDefinition = { ...save, capability_id: "host.write", action: { ...save.action, audiences: ["user", "plugin"] } };

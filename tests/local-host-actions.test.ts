@@ -56,7 +56,7 @@ test("the Host's project client and action callers use one registration, one que
     assert.equal(opens, 1);
     await assert.rejects(client.invoke(context("a"), counter, { amount: "invalid" }), { code: "actions.input_invalid" });
     await assert.rejects(client.invoke(context("b"), counter, { amount: 10 }), { code: "actions.scope_mismatch" });
-    await assert.rejects(client.invoke({ ...context("a"), allowed_capability_ids: [] }, counter, { amount: 10 }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke({ ...context("a"), allowed_actions: [] }, counter, { amount: 10 }), { code: "actions.forbidden" });
     assert.equal(await host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), counter, { amount: 0 }), 3);
   } finally { release(); await host.close(); }
   assert.equal(closes, 1);
@@ -340,7 +340,8 @@ async function pluginCaller(host: Parameters<typeof startPlugin>[0], project: Re
 
 test("every route into an action is settled exactly once, each operation with its own id", async () => {
   const { rows, actionSettled } = settlements();
-  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled });
+  // A bare Host has no permission service: it stands in one that lets the plugin's calls through (batch 113 P 0a).
+  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled, pluginPermits: () => true });
   const project = ref("routes"), caller = context("routes"), noted: Array<string | undefined> = [];
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   const homeRead = { ...counter, capability_id: "host.home.read", action: { ...counter.action, title: "首页读取", scope: "home" as const } };
@@ -407,7 +408,7 @@ test("a project-client call made while an action is handled belongs to the same 
 test("the host's availability policy refuses before dispatch on every route into an action, and each refusal is settled", async () => {
   const { rows, actionSettled } = settlements();
   let policy: ActionAvailability = { available: true }, ran = 0;
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled });
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled, pluginPermits: () => true });
   const project = ref("policy"), homeRead = { ...counter, capability_id: "host.home.policy", action: { ...counter.action, scope: "home" as const } };
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   host.registerAction(counter, () => ++ran);

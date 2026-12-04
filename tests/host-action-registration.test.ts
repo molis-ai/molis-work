@@ -14,20 +14,27 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 import { simulatedPrincipal } from "./fixtures/principals.js";
 /*
  * PG-035: a Host capability is an action, with one seam on the Host (`registerAction`); there is no typed seam or typed client.
- * The model draft is one of the Host's actions: offered to plugins only, only while they hold `model:invoke`, reached through the
- * plugin's action client like every action it consumes, under the caller's own fence.
+ * The model draft is one of the Host's actions: offered to plugins only, reached through the plugin's action client like every action,
+ * as the Host's permission service decides (113 P 0a), under the caller's own fence.
  */
 
 const draft = agentHostCapabilities.draftText;
 const INPUT: AgentDraftTextRequest = { purpose: "起草提交说明", prompt: "fixture.commit-draft", material: "把归档补上" };
 const ANSWER: AgentDraftTextResult = { text: "补上归档", usage: { input: 10, output: 2 } };
 
-/** A bare Host with the draft registered on its action seam, and two plugins that consume it: one granted `model:invoke`, one not. */
+/**
+ * A bare Host with the draft registered on its action seam and three plugins. The Host's permission service is stood in for as it answers
+ * inside one space (113 P 0a): it passes a plugin's call by scope default (PW-6), except the draft for the one the person denied it
+ * (`muted`, PW-4).
+ */
 async function draftSetup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "host-action-registration-")), file = join(root, "project.sqlite");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const denied = new Set<string>();
+  const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} },
+    pluginPermits: (caller, definition) => caller.principal.kind === "plugin"
+      && !(denied.has(caller.principal.plugin_uuid) && definition.capability_id === draft.capability_id) });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
   const seen = { calls: [] as Array<{ plugin_id: string | undefined; input: AgentDraftTextRequest }>, model: 0, hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   host.registerAction(draft, async (_runtime, input, invocation) => {
@@ -41,6 +48,7 @@ async function draftSetup(t: TestContext) {
   const probe = registerProbe(host.actionRegistry(reference), "project");
   const drafter = callerPlugin("drafter", "project", { "model:invoke": false }, [draft.capability_id]);
   const muted = callerPlugin("muted", "project", { "model:invoke": false }, [draft.capability_id]);
+  denied.add(muted.id);
   const silent = callerPlugin("silent", "project", { "model:invoke": false });
   const typed = host.client(reference);
   const started = {
@@ -55,15 +63,15 @@ async function draftSetup(t: TestContext) {
 const person = (audience: ActionCallContext["audience"], permissions: readonly string[] = ["model:invoke"]): ActionCallContext =>
   ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions });
 
-test("PG035-01 S-15 a plugin drafts only while it holds model:invoke, and the draft sees the plugin the Host issued, never one from the input", async t => {
+test("PG035-01 S-15 PW-6 PW-4 a plugin drafts as the permission service decides, and the draft sees the plugin the Host issued, never one from the input", async t => {
   const { host, reference, seen, probe, drafter, muted } = await draftSetup(t);
   assert.deepEqual(await drafter.actions(DEMO_PROJECT_ID).invoke(draft, INPUT), ANSWER);
   assert.deepEqual(seen.calls.map(call => call.plugin_id), [drafter.id], "the instruction is looked up under the calling plugin");
   assert.equal(seen.model, 1);
 
-  // Consumed but not granted: the plugin's own client refuses before the Host is asked.
-  await assert.rejects(muted.actions(DEMO_PROJECT_ID).invoke(draft, INPUT), { code: "plugin.grant_denied" });
-  // Its issued caller presented at the gateway, with or without claiming the permission: the Host checks what it holds.
+  // The person denied it the draft: its own client's call is refused at the gateway (113 P 0a PW-4), and so is its issued caller presented
+  // there directly, with or without claiming the permission.
+  await assert.rejects(muted.actions(DEMO_PROJECT_ID).invoke(draft, INPUT), { code: "actions.plugin_permission" });
   const issued = await issuedCaller(probe, muted, DEMO_PROJECT_ID);
   for (const claimed of [[], ["model:invoke"]]) {
     await assert.rejects(host.actionClient(reference).invoke(callAs(issued, claimed), draft, INPUT), { code: "actions.plugin_permission" }, `claiming ${claimed.join(",") || "nothing"}`);
@@ -72,13 +80,14 @@ test("PG035-01 S-15 a plugin drafts only while it holds model:invoke, and the dr
   assert.equal(seen.model, 1);
 });
 
-test("PG035-02 S-15 there is no typed client: a plugin reaches the draft only as an action", async t => {
+test("PG035-02 S-15 PW-6 there is no typed client: a plugin reaches the draft only as an action", async t => {
   const { seen, drafter, muted, silent } = await draftSetup(t);
-  for (const plugin of [drafter, muted]) assert.equal(Reflect.get(plugin.context(DEMO_PROJECT_ID).services!, "capabilities"), undefined, plugin.id);
-  // A plugin holding the permission but not consuming the draft cannot reach it either way.
-  await assert.rejects(silent.actions(DEMO_PROJECT_ID).invoke(draft, INPUT), { code: "actions.forbidden" });
-  assert.equal(seen.calls.length, 0);
-  assert.equal(seen.model, 0);
+  for (const plugin of [drafter, muted, silent]) assert.equal(Reflect.get(plugin.context(DEMO_PROJECT_ID).services!, "capabilities"), undefined, plugin.id);
+  // A plugin that lists no dependency on the draft reaches it the one way there is, as an action, by scope default in its own space
+  // (113 P 0a PW-6): nothing in its Manifest is a second gate.
+  assert.deepEqual(await silent.actions(DEMO_PROJECT_ID).invoke(draft, INPUT), ANSWER);
+  assert.deepEqual(seen.calls.map(call => call.plugin_id), [silent.id]);
+  assert.equal(seen.model, 1);
 });
 
 test("PG035-03 the person, the Agent, workflows and MCP clients neither see nor call the draft, even holding model:invoke", async t => {

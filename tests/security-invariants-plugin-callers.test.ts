@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -13,8 +14,8 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 /*
  * S-15 / PG-110: the action gateway accepts a plugin's call only with a caller the Host issued to that session and has not withdrawn,
- * for the call's own person, project and installation, and only for what the plugin both declares and holds. Each refusal below is
- * asserted by its code, and the provider never runs for it.
+ * for the call's own person, project and installation; whether it may use another provider's action is then the Host's one permission
+ * service's answer (batch 113 P 0a). Each refusal below is asserted by its code, and the provider never runs for it.
  */
 
 /** A probe consumer. `write` is how its Manifest lists the write permission; a fixture is granted only what it requires. */
@@ -149,25 +150,30 @@ test("PG110-02 S-15 a project session's caller is refused in another project, ev
   assert.equal(await client.invoke(callAs(second, [READ]), two.probe.peek, {}), null, "project two's own caller passes");
 });
 
-test("PG110-03 PG110-04 PG110-05 S-15 a plugin reaches an action only with a permission it both declares and was granted", async t => {
+test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's action in its own space by the permission service's default, whatever it declares or holds; the person's explicit deny refuses it", async t => {
   const undeclared = consumer("callerundeclared", "project", "undeclared"), optional = consumer("calleroptional", "project", "optional");
   const granted = consumer("callergranted", "project", "required");
-  const { probe, space, client, installation } = await homeSetup(t, [undeclared, optional, granted]);
+  const { host, probe, space, client, installation } = await homeSetup(t, [undeclared, optional, granted]);
   assert.equal(installation(optional.id).grants.includes(WRITE), false, "the fixture gave its installation only what it holds (a product install holds all it declares, batch 109-3)");
   const claimed = [READ, WRITE];
-  for (const [label, plugin] of [["PG110-03 undeclared", undeclared], ["PG110-04 declared, not granted", optional]] as const) {
+  // Batch 113 P 0a: the action's permission strings and the caller's grants are not what decides a call to another provider's action; the
+  // Host's one permission service is, and an enabled plugin's local write in its own space is allowed by default (spec :228 step 3).
+  for (const [label, plugin] of [["undeclared", undeclared], ["declared, not granted", optional], ["declared and granted", granted]] as const) {
     const issued = await issuedCaller(probe, plugin, space.project_id);
-    await assert.rejects(client.invoke(callAs(issued, claimed), probe.note, { text: label }), { code: "actions.plugin_permission" }, label);
-    // A plugin's SDK checks its installation's current grants before its own: what it lacks is refused there, before the gateway (a partition
-    // instance refuses with the grant it does not hold, batch 109-3; the Home executor said actions.forbidden).
-    await assert.rejects(plugin.actions(space.project_id).invoke(probe.note, { text: label }), { code: "plugin.grant_denied" }, `${label}, through the SDK`);
+    assert.equal(await client.invoke(callAs(issued, claimed), probe.note, { text: label }), "stored", label);
+    assert.equal(probe.state.stored, label);
+    assert.equal(await plugin.actions(space.project_id).invoke(probe.note, { text: `${label}, through the SDK` }), "stored", `${label}, through the SDK`);
+    assert.equal(probe.state.stored, `${label}, through the SDK`);
   }
-  assert.equal(probe.state.stored, null, "no refused call wrote");
-  const issued = await issuedCaller(probe, granted, space.project_id);
-  assert.equal(await client.invoke(callAs(issued, claimed), probe.note, { text: "direct" }), "stored", "PG110-05 declared and granted");
-  assert.equal(probe.state.stored, "direct");
-  assert.equal(await granted.actions(space.project_id).invoke(probe.note, { text: "through the SDK" }), "stored", "PG110-05 through the SDK");
-  assert.equal(probe.state.stored, "through the SDK");
+  // PW-4: the person denies this one plugin this one action; it is refused at the gateway and through its SDK, and nothing is written.
+  await host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: `plugin:${optional.id}`, capability: capability.action(probe.note.capability_id), origin: "explicit_grant", effect: "deny" });
+  const denied = await issuedCaller(probe, optional, space.project_id);
+  await assert.rejects(client.invoke(callAs(denied, claimed), probe.note, { text: "denied" }), { code: "actions.plugin_permission" }, "denied");
+  await assert.rejects(optional.actions(space.project_id).invoke(probe.note, { text: "denied, through the SDK" }), { code: "actions.plugin_permission" }, "denied, through the SDK");
+  assert.equal(probe.state.stored, "declared and granted, through the SDK", "no refused call wrote");
+  const other = await issuedCaller(probe, granted, space.project_id);
+  assert.equal(await client.invoke(callAs(other, claimed), probe.note, { text: "the deny names one plugin" }), "stored");
   assert.deepEqual(probe.state.refusals, []);
 });
 
@@ -184,7 +190,7 @@ test("PG110-06 S-15 disabling a Home plugin withdraws its caller; enabling it ag
   await assert.rejects(client.invoke(callAs(old, [READ]), probe.peek, {}), { code: "host.plugin_caller_invalid" }, "the old caller stays withdrawn");
 });
 
-test("PG110-06 S-15 withdrawing a grant withdraws the caller that held it; the next session holds only what is granted", async t => {
+test("PG110-06 PW-6 S-15 withdrawing a grant withdraws the caller that held it; the next session is a new caller", async t => {
   const writer = consumer("callerregranted", "project", "optional");
   const { probe, platform, space, client, installation } = await homeSetup(t, [writer]);
   const install = () => installation(writer.id).install_id;
@@ -197,9 +203,11 @@ test("PG110-06 S-15 withdrawing a grant withdraws the caller that held it; the n
   platform.runtime.grant(install(), ["storage:private", READ]);
   await platform.supervisor.restart(writer.id);
   await assert.rejects(client.invoke(callAs(old, [READ, WRITE]), probe.note, { text: "old grant" }), { code: "host.plugin_caller_invalid" });
+  // PW-6: the new session's call to another provider's action is the permission service's, not the grant it no longer holds.
   const fresh = await issuedCaller(probe, writer, space.project_id);
-  await assert.rejects(client.invoke(callAs(fresh, [READ, WRITE]), probe.note, { text: "new session" }), { code: "actions.plugin_permission" });
-  assert.equal(probe.state.stored, "granted");
+  assert.equal(probe.state.stored, "granted", "the withdrawn caller wrote nothing");
+  assert.equal(await client.invoke(callAs(fresh, [READ, WRITE]), probe.note, { text: "new session" }), "stored");
+  assert.equal(probe.state.stored, "new session");
 });
 
 test("PG110-06 S-15 uninstalling a Home plugin withdraws its caller", async t => {

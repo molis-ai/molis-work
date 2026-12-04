@@ -50,7 +50,6 @@ export function homePagesPorts(
         audience: "plugin",
         permissions,
         allowed_actions: undefined,
-        allowed_capability_ids: undefined,
       });
     },
     openPreviewSession: (caller: ActionExecutionContext, version: HomePageVersion) => {

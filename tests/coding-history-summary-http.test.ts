@@ -116,7 +116,8 @@ test("a round whose digest the model is still writing runs beside the project's 
   const starts: AgentStartRequest[] = [];
   let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), modelFails = false;
   // The project's own line, as the Host has it: the plugin's actions run through it like every other action.
-  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  // A bare LocalHost has no permission service (113 P 0a): this stands in for it as it answers inside one space (PW-6), so Coding's draft call reaches the Host.
+  const localHost = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: () => true });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
   const ping = { capability_id: "fixture.queue.ping", version: 1, operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
     scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };

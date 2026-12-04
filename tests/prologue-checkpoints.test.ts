@@ -240,7 +240,8 @@ test("F-TEST-08 F-cf-08: real ActionService validates agent.checkpoints.prepare-
   const f = await fixture();
   try {
     const checkpointId = await f.edit("a.ts", "rewind-target\n");
-    const service = new ActionService();
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    const service = new ActionService(undefined, { pluginPermits: () => true });
     service.registerProvider({
       provider: { provider_id: "system.agent-host", title: "Agent Host", kind: "system", project_id: "board" },
       definitions: [agentHostCapabilities.prepareRewind],

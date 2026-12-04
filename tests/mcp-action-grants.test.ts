@@ -155,7 +155,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
   const grant = createMcpActionGrant(caller.actor_id, "a", action, true);
   await writeMcpActionGrant(home, grant, { host_reason: "fixture" });
   const authorized = resolveMcpActionContext(caller, [action, newer], await readMcpToolPreference(home));
-  await assert.rejects(client.invoke({ ...authorized, allowed_capability_ids: [action.capability_id] }, newer, {}), { code: "actions.forbidden" });
+  await assert.rejects(client.invoke({ ...authorized, allowed_actions: [{ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }] }, newer, {}), { code: "actions.forbidden" });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   t.after(() => release.resolve());
   // A Host action of the same project holds its queue, so the MCP call below waits behind it.

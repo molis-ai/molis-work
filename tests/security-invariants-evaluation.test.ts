@@ -89,7 +89,9 @@ function setupHarness(t: test.TestContext) {
   let cancelBeforeEffectCalls = 0;
   let beforeEffectAction: (() => void) | null = null;
   let beforeEffectHoldCounts: number[] = [];
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
   const service = new ActionService(undefined, {
+    pluginPermits: () => true,
     observed: (caller, action, value) => observation.observed(caller, action, value),
     beforeEffect: (_caller, reference) => {
       if (cancelBeforeEffectCapability !== null && reference.capability_id === cancelBeforeEffectCapability) {

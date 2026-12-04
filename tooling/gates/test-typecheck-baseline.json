@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3638,
+  "total": 3635,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -659,7 +659,7 @@
     "tests/security-invariants-plugin-background.test.ts": 1,
     "tests/security-invariants-plugin-callers.test.ts": 3,
     "tests/security-invariants-plugin-connections.test.ts": 5,
-    "tests/security-invariants-plugin-dependencies.test.ts": 3,
+    "tests/security-invariants-plugin-dependencies.test.ts": 2,
     "tests/security-invariants-plugin-install.test.ts": 2,
     "tests/security-invariants-plugin-interaction.test.ts": 1,
     "tests/security-invariants-plugin-judgments.test.ts": 2,
@@ -832,7 +832,7 @@
     "tests/workspace-git-index.test.ts": 35,
     "tests/workspace-production-events.test.ts": 1,
     "tests/workspace-read-actions.test.ts": 5,
-    "tests/workspace-read-one-id.test.ts": 9,
+    "tests/workspace-read-one-id.test.ts": 8,
     "tests/write-checkers-settings.e2e.test.ts": 3
   }
 }

@@ -27,7 +27,8 @@ const code = (expected: string) => (error: unknown) => (error as ActionError).co
 const reference = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });
 
 function serving(providerId: string, definitions: ActionDefinition[], handlers: ActionHandlerBinding[]) {
-  const service = new ActionService();
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true });
   service.registerProvider({ provider: { provider_id: providerId, title: "替身", kind: "system", project_id: "p" }, definitions, handlers });
   return service;
 }

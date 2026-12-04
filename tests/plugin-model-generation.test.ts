@@ -42,7 +42,8 @@ async function fixture(t: test.TestContext) {
   withConnectorConnections(home, store => store.assertTarget(connection.connection_id, 'model-api', origin));
   catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: 'fixture', display_name: 'Fixture', base_url: origin + '/v1', api_format: 'openai-chat-completions', models: [{ model_id: 'fixed-model', enabled: true }] });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: 'plugin-model-test', appVersion: '1.0.0' }, storageRoot: join(home, 'owner-runtime') });
-  const service = new ActionService();
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true });
   let beforeResolve = async () => {};
   let beforeDeclaration = async () => {};
   let selection = { provider_id: 'fixture', model_id: 'fixed-model' };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ActionService, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,7 +14,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -943,4 +943,73 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
   const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
   assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
+});
+
+test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", other = "7f1e2d3c-4b5a-4968-8776-655443322110";
+  const enabledAtHome = [uuid];
+  const permissions = createHostPermissions(hostHome(t), hostSources({ open: ["p1", "p2"], home: enabledAtHome }));
+  t.after(permissions.close);
+  const { service } = permissions, permits = actionPermission(() => service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: other };
+  const action = (capability_id: string, effect: EffectClass) => ({ capability_id, action: { effect } });
+  const calling = (project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+  const read = action("notes.read", "read"), write = action("notes.write", "local_write");
+  // PW-6: in its own space an enabled plugin reaches another provider's read and local_write actions with no grant and no declaration (scope_default).
+  assert.equal(permits(calling("p1"), read, provider), true);
+  assert.equal(permits(calling("p1"), write, provider), true);
+  assert.deepEqual(service.check(ask(p1, plugin, capability.action("notes.write"), "local_write")), { verdict: "allow", via: "scope_default" });
+  // Its own provider's actions are its installation's own grants, not this question.
+  assert.equal(permits(calling("p1"), action("notes.send", "external_send"), { ...provider, plugin_id: uuid }), true, "its own provider");
+  // PW-5: a command, a send or a deletion without a grant is a prompt, which a plugin's call cannot answer: refused.
+  for (const effect of ["exec", "external_send", "destructive"] as const) assert.equal(permits(calling("p1"), action(`notes.${effect}`, effect), provider), false, effect);
+  // PW-4: the person's explicit deny for this plugin and this action refuses it, and only it.
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.write"), origin: "explicit_grant", effect: "deny" });
+  assert.equal(permits(calling("p1"), write, provider), false, "explicitly denied");
+  assert.equal(permits(calling("p1"), read, provider), true, "the other action is unaffected");
+  // PW-2: the space asked is always the caller's own; where the plugin does not run, it is refused.
+  const elsewhere = createHostPermissions(hostHome(t), hostSources({ open: ["p2"] }));
+  t.after(elsewhere.close);
+  assert.equal(actionPermission(() => elsewhere.service)(calling("p2"), read, provider), false, "a space the plugin does not run in");
+  // PW-3: disabled now, refused at the next question with nothing cached (C-09); enabled again, allowed again.
+  enabledAtHome.length = 0;
+  assert.equal(permits(calling("p1"), read, provider), false, "disabled");
+  enabledAtHome.push(uuid);
+  assert.equal(permits(calling("p1"), read, provider), true, "enabled again");
+  permissions.notePluginLeftPartition("p1", uuid);
+  assert.equal(permits(calling("p1"), read, provider), false, "a Home-level plugin taken out of the partition");
+  permissions.notePluginJoinedPartition("p1", uuid);
+  assert.equal(permits(calling("p1"), read, provider), true, "added back");
+  // PW-7: no service in this process is a refusal; so is any call that is not a plugin's own.
+  assert.equal(actionPermission(() => undefined)(calling("p1"), read, provider), false, "no permission service");
+  assert.equal(permits({ ...calling("p1"), principal: { kind: "assistant" } }, read, provider), false, "not a plugin principal");
+});
+
+test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const permits = actionPermission(() => host.permissions?.service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
+  const calling = (project_id: string): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid: uuid }, project_id, permissions: [] });
+  const read = { capability_id: "notes.read", action: { effect: "read" as const } };
+  assert.equal(permits(calling("p1"), read, provider), false, "run nowhere: not enabled");
+  const running = [uuid];
+  const release = host.runsPluginsBeside("p1", { enabledPluginIds: () => running });
+  assert.equal(permits(calling("p1"), read, provider), true, "PW-6 listed beside p1: enabled there");
+  // PW-2: only in the partition it was registered for.
+  assert.equal(permits(calling("p2"), read, provider), false, "another partition");
+  // PW-5: being run beside widens nothing: a send without a grant is still a prompt, refused.
+  assert.equal(permits(calling("p1"), { capability_id: "notes.send", action: { effect: "external_send" } }, provider), false, "external_send");
+  // PW-3 (C-09): stopped, disabled or uninstalled, the set no longer lists it and the next question is refused, with nothing cached.
+  running.length = 0;
+  assert.equal(permits(calling("p1"), read, provider), false, "no longer listed");
+  running.push(uuid);
+  assert.equal(permits(calling("p1"), read, provider), true, "listed again");
+  release();
+  assert.equal(permits(calling("p1"), read, provider), false, "released");
+  release();
+  assert.equal(permits(calling("p1"), read, provider), false, "a second release changes nothing");
 });

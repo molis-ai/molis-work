@@ -53,12 +53,13 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
   };
 
   let layer: ObservationLayer | undefined;
-  let service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  let service = new ActionService(undefined, { pluginPermits: () => true, observed: (caller, action, value) => layer?.observed(caller, action, value) });
 
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = new ActionService(undefined, { pluginPermits: () => true, observed: (caller, action, value) => layer?.observed(caller, action, value) });
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,

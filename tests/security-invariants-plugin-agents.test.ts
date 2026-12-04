@@ -12,6 +12,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
 const run: ActionDefinition = { capability_id: "awaited-agent.run", version: 1, operation: "command", action: {
@@ -52,6 +53,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
     home: { directory: f.home, stores: homeStores(), completeText: () => null },
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+  runsOutsideSupervisors(f.host, project.project_id, platform.runtime);
   let context: PluginStartContext, borrowed: PluginAgentClient | undefined;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "awaited-agent" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

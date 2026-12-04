@@ -23,7 +23,8 @@ import { exposedActionId, exposeInstalledPlugin } from '../apps/local-host/dist/
 const mac = { skip: process.platform !== 'darwin', timeout: 15_000 };
 async function fixture(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'installed-policy-')), store = new LocalProjectDatabase(join(directory, 'project.db'));
-  const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  const service = new ActionService(undefined, { pluginPermits: () => true }), actions = { registry: service, client: service, project_id: 'p' };
   const storage = new SqlitePluginPrivateStorage(store.db);
   const platform = createPluginPlatform({ project_id: 'p', actor_id: 'owner', db: store.db, actions, ui: new UiHost(), home: null,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),

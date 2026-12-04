@@ -761,7 +761,8 @@ test("kernel fix C4 a role is filled when any of a provider's actions of that sh
 // schema, it may be left out by AI and page alike; given, the owner holds it to the current version by its own rule; required by the
 // owner's schema, leaving it out is an input mistake for everyone.
 test("D-29 no caller is made to send a read version: left out it goes through, given and stale the owner refuses it, required by the owner's schema it is an input mistake for all", async () => {
-  const service = new ActionService();
+  // The plugin audience calls as a plugin; this Host's permission service lets it through, so only the version question is asked.
+  const service = new ActionService(undefined, { pluginPermits: () => true });
   let current = 3;
   const saved: string[] = [];
   const save = (field: string, required = false): ActionDefinition => ({ capability_id: `fixture.version.${field}${required ? ".required" : ""}`, version: 1, operation: "command",
@@ -787,6 +788,46 @@ test("D-29 no caller is made to send a read version: left out it goes through, g
   for (const audience of ["agent", "mcp", "user"] as const)
     await assert.rejects(service.invoke(as(audience), required, { value: "缺必填版本" }), { code: "actions.input_invalid" }, audience);
   assert.equal(saved.length, before, "an input mistake writes nothing");
+});
+
+test("113 P 0a PW-7 S-15 a plugin calling as itself is let through only on the Host's `true`: no answer, an answer that throws or anything else refuses, and a refusal before the effect writes nothing", async () => {
+  const write: ActionDefinition = { capability_id: "other.write", version: 1, operation: "command", action: { title: "写", description: "写一条", kind: "operation",
+    effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"], permissions: ["other:write"], subject_kinds: [],
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
+  const written: string[] = [];
+  let hold: Promise<void> | undefined, entered: (() => void) | undefined;
+  const serve = (pluginPermits?: () => unknown) => {
+    const service = new ActionService(undefined, pluginPermits ? { pluginPermits: pluginPermits as () => boolean } : {});
+    service.registerProvider({ provider: { provider_id: "other", title: "Other", kind: "plugin", plugin_id: "a2f0c1de-0b7e-4c55-9d1f-3a6b8c2e4f10" }, definitions: [write],
+      handlers: [{ ...write, async handle(caller, input) {
+        entered?.();
+        if (hold) await hold;
+        await caller.beforeEffect();
+        written.push((input as { text: string }).text);
+        return null;
+      } }] });
+    return service;
+  };
+  // The caller holds no permission the action names: its own grants are not what decides another provider's action.
+  const plugin: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "plugin", principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" }, permissions: [] };
+  for (const [label, answer] of [["no permission service", undefined], ["an answer that throws", () => { throw new Error("library unreadable"); }],
+    ["a prompt is not an allow", () => "prompt"], ["false", () => false]] as const) {
+    await assert.rejects(serve(answer).invoke(plugin, write, { text: label }), { code: "actions.plugin_permission" }, label);
+  }
+  assert.deepEqual(written, [], "no refused call ran its effect");
+  assert.equal(await serve(() => true).invoke(plugin, write, { text: "allowed" }), null);
+  assert.deepEqual(written, ["allowed"]);
+  // Revoked while the call waits: the question is asked again before the effect, and the effect does not happen (C-09).
+  let allowed = true;
+  const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  entered = reached.resolve; hold = release.promise;
+  const pending = serve(() => allowed).invoke(plugin, write, { text: "late" });
+  const refused = assert.rejects(pending, { code: "actions.plugin_permission" });
+  await reached.promise;
+  allowed = false;
+  release.resolve();
+  await refused;
+  assert.deepEqual(written, ["allowed"], "the revoked call wrote nothing");
 });
 
 // Batch 113 W1-f: one capability id and version from two providers is two registrations, and every path reads the same answer through

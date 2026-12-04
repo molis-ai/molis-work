@@ -28,6 +28,14 @@ async function home(t: test.TestContext) {
 }
 
 const texts = (found: readonly PromptCommandFile[]) => JSON.stringify(found);
+/**
+ * A bare LocalHost has no permission service (batch 113 P 0a): this stands in for it, letting a plugin's call in its own space through as
+ * the service's scope default does (PW-6), unless the person denied plugins the action (PW-4).
+ */
+const permissionService = () => {
+  const denied = new Set<string>();
+  return { denied, pluginPermits: (_caller: ActionCallContext, definition: { readonly capability_id: string }) => !denied.has(definition.capability_id) };
+};
 
 test("S-prompt-commands: a link is listed as unreadable and never followed", async t => {
   const { root, molis, outside } = await home(t);
@@ -69,12 +77,13 @@ test("S-prompt-commands: only plain .md files one folder down, at most 100 a pla
   assert.equal((await personalPromptCommands(root)).filter(one => one.location === ".molis/commands").length, 100);
 });
 
-test("S-prompt-commands: a plugin without commands:read, a person and an agent are refused", async t => {
+test("S-prompt-commands: PW-4 PW-6 a plugin the person denied the read, a person and an agent are refused; a plugin without commands:read is not", async t => {
   const { root, molis } = await home(t);
   await writeFile(join(molis, "tests.md"), "Add tests");
   const prior = process.env.HOME; process.env.HOME = root;
   t.after(() => { if (prior === undefined) delete process.env.HOME; else process.env.HOME = prior; });
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined } });
+  const permissions = permissionService();
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, pluginPermits: permissions.pluginPermits });
   registerProjectCapabilities(host as never, { workspacesFor: async () => [] });
   const client = host.actionClient({ project_id: "project-a", storage_key: join(root, "project.db") });
   // A plugin the Host issued an identity holding these permissions, as every plugin call carries (S-15).
@@ -84,13 +93,19 @@ test("S-prompt-commands: a plugin without commands:read, a person and an agent a
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
   };
-  await assert.rejects(client.invoke(plugin([]), personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "claiming the permission is not holding it");
+  const holding = plugin([PROMPT_COMMANDS_READ_PERMISSION]), bare = plugin([]);
+  // PW-4: the person denied plugins this read, so holding commands:read lets none through.
+  permissions.denied.add(personalPromptCommandsCapability.capability_id);
+  await assert.rejects(client.invoke(holding, personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
+  permissions.denied.clear();
   for (const audience of ["user", "agent"] as const) {
     await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: [PROMPT_COMMANDS_READ_PERMISSION] }, personalPromptCommandsCapability, {}),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered the person's own commands`);
   }
-  const allowed = await client.invoke(plugin([PROMPT_COMMANDS_READ_PERMISSION]), personalPromptCommandsCapability, {});
+  const allowed = await client.invoke(holding, personalPromptCommandsCapability, {});
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
+  // PW-6 (batch 113 P 0a): the permission the action lists no longer decides a plugin's call; one not holding it reads by the scope default.
+  assert.deepEqual(((await client.invoke(bare, personalPromptCommandsCapability, {})) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);
 });
 
 test("S-prompt-commands: a project folder's command folder that links out of it is not read", async t => {
@@ -109,12 +124,13 @@ test("S-prompt-commands: a project folder's command folder that links out of it 
   assert.ok(!texts(found).includes(SECRET), "nothing outside the project folder reaches the plugin");
 });
 
-test("S-prompt-commands: a project's commands go only to a plugin with workspace:read, and only from the current project's folder", async t => {
+test("S-prompt-commands: PW-4 PW-6 a project's commands go only to a plugin the person has not denied them, and only from the current project's folder", async t => {
   const { root } = await home(t);
   const folder = join(root, "repo");
   await mkdir(join(folder, ".molis", "commands"), { recursive: true });
   await writeFile(join(folder, ".molis", "commands", "tests.md"), "Add tests");
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined } });
+  const permissions = permissionService();
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, pluginPermits: permissions.pluginPermits });
   const [provider] = registerProjectCapabilities(host as never, { workspacesFor: async () => [{ workspace_id: "work", canonical_path: folder, realpath_verified: true, display_name: "repo" }] });
   // The Host lists these with its other platform providers; here they stand alone, beside the Host's own registered actions.
   host.actionRegistry().registerProvider({ ...provider!, provider: { ...provider!.provider, provider_id: "host-workspace-reads" } });
@@ -125,12 +141,18 @@ test("S-prompt-commands: a project's commands go only to a plugin with workspace
     t.after(issuePluginCaller(host_plugin, permissions));
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: ["workspace:read"], plugin_install_id: host_plugin.install_id, host_plugin };
   };
-  await assert.rejects(client.invoke(plugin([]), projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" }, "claiming workspace:read is not holding it");
+  const holding = plugin(["workspace:read"]), bare = plugin([]);
+  // PW-4: the person denied plugins this read, so holding workspace:read lets none through.
+  permissions.denied.add(projectPromptCommandsCapability.capability_id);
+  await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" }), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
+  permissions.denied.clear();
   for (const audience of ["user", "agent"] as const) {
     await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: ["workspace:read"] }, projectPromptCommandsCapability, { workspace_id: "work" }),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered a project's commands`);
   }
-  await assert.rejects(client.invoke(plugin(["workspace:read"]), projectPromptCommandsCapability, { workspace_id: "elsewhere" }), { code: "actions.forbidden" }, "a folder that is not the current project's is refused");
-  const allowed = await client.invoke(plugin(["workspace:read"]), projectPromptCommandsCapability, { workspace_id: "work" });
+  await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "elsewhere" }), { code: "actions.forbidden" }, "a folder that is not the current project's is refused");
+  const allowed = await client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" });
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
+  // PW-6 (batch 113 P 0a): the permission the action lists no longer decides a plugin's call; one not holding it reads by the scope default.
+  assert.deepEqual(((await client.invoke(bare, projectPromptCommandsCapability, { workspace_id: "work" })) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);
 });

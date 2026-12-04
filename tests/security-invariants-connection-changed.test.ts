@@ -9,6 +9,7 @@ import {
   HOST_CONNECTION_CHANGED_EVENT, HOST_CONNECTIONS_OBSERVE_PERMISSION, HOST_EVENT_SOURCE, HOST_EVENT_TYPES, HOST_WORKSPACE_CHANGED_EVENT,
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -182,7 +183,7 @@ function asker(name: string, permissions: string[]) {
   return { id, action, definition };
 }
 
-test("RAC-493a S-54 connectors.connection.availability answers a plugin that holds connections:observe yes or no and nothing else", async t => {
+test("RAC-493a PW-6 PW-4 S-54 connectors.connection.availability answers a plugin in the project yes or no and nothing else, unless the person denies it", async t => {
   const holder = asker("connholder", [HOST_CONNECTIONS_OBSERVE_PERMISSION]), without = asker("connwithout", []);
   // Both run in a project's partition (batch 109-3), each granted everything it declares.
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [holder.definition, without.definition] } } });
@@ -199,7 +200,13 @@ test("RAC-493a S-54 connectors.connection.availability answers a plugin that hol
   assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false });
   assert.deepEqual(await ask(holder, "no-such-connection"), { connection_id: "no-such-connection", available: false }, "an unknown connection is not told apart from an unusable one");
   await assert.rejects(ask(holder, "Bad Id!"), { code: "actions.input_invalid" });
-  await assert.rejects(ask(without, account.connection_id), { code: "actions.dependency_missing" }, "a plugin without connections:observe is not shown the action at all");
+  // 113 P 0a: the Host's permission service decides, not the permission the Manifest names. PW-6: in its own project a plugin that never
+  // declared connections:observe is answered the same yes or no; PW-4: once the person denies it the action, it is refused and the action does not run.
+  assert.deepEqual(await ask(without, account.connection_id), { connection_id: account.connection_id, available: false });
+  await served.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${without.id}`, capability: capability.action(connectorManagementActions.availability.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(ask(without, account.connection_id), { code: "actions.plugin_permission" }, "PW-4 a plugin the person denied is refused");
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "the other plugin is not");
   // Nobody but a plugin is an audience of the action, and a plugin's identity is the Host's to issue.
   const direct = (context: ActionCallContext) => client.invoke(context, connectorManagementActions.availability as ActionDefinition<{ connection_id: string }, unknown>, { connection_id: account.connection_id });
   for (const audience of ["user", "agent", "mcp", "workflow"] as const) {

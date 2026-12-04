@@ -22,7 +22,7 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
   const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; await evaluate?.(record);
     return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
   const rules: FunctionsService = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true }));
   t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = (action: ActionDefinition, input: unknown, audience: ActionCallContext["audience"] = "user") => service.invoke(caller(audience), action, input);

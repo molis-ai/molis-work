@@ -18,7 +18,7 @@ const context = (audience: ActionCallContext["audience"], permissions: string[] 
 const person = context("user", ["projects:settings"]);
 
 function serving(answer: (capabilityId: string) => unknown = () => ({})) {
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   const calls: string[] = [], seen: unknown[] = [];
   service.registerProvider({ provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system", project_id: "p" }, definitions: declared,
     handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });

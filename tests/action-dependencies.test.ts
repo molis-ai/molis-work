@@ -29,7 +29,7 @@ test("registered dependency graph enforces permissions, versions, source identit
   let stop = start();
   assert.equal(state().available, true); assert.equal(reads, 0, "discovery must not execute a handler");
   assert.equal(await service.invoke(caller, root, {}), 7); assert.equal(reads, 1);
-  for (const denied of [{ ...caller, permissions: [] }, { ...caller, allowed_capability_ids: [root.capability_id, middle.capability_id] }]) {
+  for (const denied of [{ ...caller, permissions: [] }, { ...caller, allowed_actions: [root, middle].map(({ capability_id, version }) => ({ capability_id, version, provider_id: "consumer" })) }]) {
     assert.equal(state(denied).available, false);
     await assert.rejects(service.invoke(denied, root, {}), { code: "actions.forbidden" });
   }

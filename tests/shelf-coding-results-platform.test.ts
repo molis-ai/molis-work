@@ -12,9 +12,11 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 /**
- * What the real platform lets Shelf have of Coding's text: the project's own action directory, the Manifest's `consumes` and the plugin's
- * grant decide, and nothing else (specs/coding-plugin 验收 W5-01-CODING-13..14). The consumers below are fixtures that declare what Shelf declares.
+ * What the real platform lets Shelf have of Coding's text: the project's own action directory and the Host's one permission service
+ * decide, and nothing else (specs/coding-plugin 验收 W5-01-CODING-13..14; batch 113 P 0a). The consumers below are fixtures that declare what Shelf declares.
  */
 
 const REPORT = { artifact_id: "coding-report:session-a:run-1", version: 1 };
@@ -45,6 +47,7 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
     publisher: { publisher_id: "fixture", signature: declared.name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...declared.permissions], capabilities: { provides: [], consumes: [...declared.consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { client = context.services?.actions; return { kind: "app" }; } };
+  runsOutsideSupervisors(home.host, project.project_id, runtime);
   const install = runtime.install({ definition, deployment: "local", grants: [...declared.grants] }).install;
   t.after(() => runtime.stop(install.install_id));
   await runtime.start(install.install_id);
@@ -64,15 +67,21 @@ test("W5-01-CODING-13 a plugin that declares what Shelf declares and holds the g
   await assert.rejects(shelfLike.invoke(codingResultDocument, { reference: { ...REPORT, version: 2 } }), refused("coding.shelf_material_invalid"));
 });
 
-test("W5-01-CODING-14 without the declaration, without the grant, without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
+test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin in the project reads the text whatever it lists or holds, until the person denies it; without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Coding text refused", ["coding"]), without = await home.createProject("No Coding", ["schedule"]);
   await seed(home, project);
   const input = { reference: REPORT };
-  // It consumes another Coding action, so the client exists, but not this one.
+  // PW-6: a read in its own space passes by the permission service's default, whether or not the Manifest lists it or the install holds artifact:read.
   const undeclared = await consumer(t, home, project, { name: "undeclared", consumes: ["coding.artifacts.preview"], permissions: shelfPermission, grants: ["artifact:read"] });
-  await assert.rejects(undeclared.invoke(codingResultDocument, input), refused("actions.forbidden"));
+  assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
   const ungranted = await consumer(t, home, project, { name: "ungranted", consumes: [codingResultDocument.capability_id], permissions: shelfPermission.map(row => ({ ...row })), grants: [] });
-  await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("plugin.grant_denied"));
+  assert.equal((await ungranted.invoke(codingResultDocument, input)).markdown, BODY);
+  // PW-4: the person denies one plugin the text; it is refused, the other is not.
+  await home.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${testPluginUuid("com.example.fixture.ungranted")}`,
+      capability: capability.action(codingResultDocument.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("actions.plugin_permission"));
+  assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
   const elsewhere = await consumer(t, home, without, { name: "elsewhere", consumes: [codingResultDocument.capability_id], permissions: shelfPermission, grants: ["artifact:read"] });
   await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.dependency_missing"), "a project that has not installed Coding does not offer its text");
   // Not an action a person, an Agent, a workflow or an MCP client can pick.

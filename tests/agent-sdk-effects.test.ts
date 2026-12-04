@@ -123,7 +123,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); const agentHost = new AgentHost(); agentHost.register(adapter);
-  const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} } });
+  const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   const finished = Promise.withResolvers<void>(); let originalSession = "";
   registerAgentHostCapabilities({ register: (definition, inner) => {
     const handler: typeof inner = async (source, input, invocation) => {
@@ -249,7 +249,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         return "fixture-only";
       } });
     const host = new AgentHost(); host.register(adapter);
-    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } });
+    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project", authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }) });
     const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = local.actionClient(reference);
     // Controlling a round is a plugin's own action (R8 batch 3): the round is started and switched by a plugin the Host started.
@@ -328,7 +328,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const characterVersion = () => { if (!characterAvailable) throw new Error("Character version removed"); return structuredClone(character); };
     const host = new AgentHost(); host.register(adapter);
-    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } });
+    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
       authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], resolveCharacter, characterVersion }) });
     const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = local.actionClient(reference);

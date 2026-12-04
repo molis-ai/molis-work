@@ -126,8 +126,8 @@
 10. **W5-01-CODING-10** Shelf 的列表来自平台，按 Shelf 自己 Manifest 里的类型和端口筛选；Coding 不肯转成文字的版本不列出。
 11. **W5-01-CODING-11** 平台或 Coding 的拒绝带着自己的错误码到达使用者；找不到的版本是 Shelf 自己的 `shelf.unavailable`。
 12. **W5-01-CODING-12** 宿主不再拼这条边界：没有 `coding-shelf-material.ts`，`project-plugins.ts` 里没有 Coding 的三个列表端口，`ShelfResultPorts` 只剩 `projectPath` 和 `receive`。
-13. **W5-01-CODING-13** 在真实宿主上，声明了 Shelf 所声明的、持有授权的插件拿到 Coding 的 Markdown；项目里没有的版本得到 Coding 自己的拒绝。
-14. **W5-01-CODING-14** 在真实宿主上：没声明消费得 `actions.forbidden`，没有授权得 `plugin.grant_denied`，项目没装 Coding 得 `actions.plugin_disabled`；人、Agent、工作流、MCP 的调用得 `actions.forbidden`，MCP 的动作目录里看不到这一项。
+13. **W5-01-CODING-13** 在真实宿主上，项目里的插件拿到 Coding 的 Markdown；项目里没有的版本得到 Coding 自己的拒绝。
+14. **W5-01-CODING-14** 在真实宿主上（第 113 批 P 0a 改，PW-6 / PW-4）：同一项目里已启用的插件，清单列没列、持没持 `artifact:read` 都读得到；本人对它显式拒绝后得 `actions.plugin_permission`；项目没装 Coding 得 `actions.dependency_missing`；人、Agent、工作流、MCP 的调用得 `actions.forbidden`，MCP 的动作目录里看不到这一项。
 
 ### G. 会话库走平台服务（2026-10-21，V-14，C1）
 
@@ -160,8 +160,8 @@ Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、
 4. **W5-01-CODING-26** 会话关联的 Goal 标题，经 Goals 的公开列表动作、以插件受众（`host_plugin` 是 Coding）读到；读之前目录首屏给 id，读之后目录显示标题；Goals 读不到了标题保持，插件重启后目录里仍是这个标题。测试：`tests/coding-input-ports.test.ts`、`tests/coding-surface.test.ts`（20）。
 5. **W5-01-CODING-27** 目录不列的 Goal（归档、丢弃）按 id 经 `goals.contract.read` 读一次；读不到的 Goal 没有标题，这不是错误；已知的标题不重复读。测试：`tests/coding-input-ports.test.ts`。
 6. **W5-01-CODING-28** 角色列表与「能不能选」经 `characters.roles.list`，以插件受众、Coding 的身份调用；不能选的角色带 Characters 给的原因（`availability.available: false` 与 `reason`，不是失败的调用）。测试：`tests/coding-input-ports.test.ts`、`tests/coding-characters-http.test.ts`（真实 Characters 的整条链）。
-7. **W5-01-CODING-29** S-15：清单没有把 `characters.roles.resolve` 列进 `consumes` 的插件，调它得 `actions.forbidden`，Characters 不被问到；列了的才够得到。只给本人的 `characters.execution`，插件就是列进 `consumes`、持有 `artifact:read` 也够不到（`actions.dependency_missing`：这个动作不对插件开放，在插件看来它不存在）。测试：`tests/coding-input-ports.test.ts`。
-8. **W5-01-CODING-30** S-15（第 36 批按 role-service-design §5 改）：角色读取不需要授权；人撤回插件的授权（停用后收回再启动）不打开也不关上 `characters.roles.list`／`resolve`，只有 `consumes` 决定够不够得到；没列的插件仍得 `actions.forbidden`。测试：`tests/coding-input-ports.test.ts`。
+7. **W5-01-CODING-29** S-15（第 113 批 P 0a 改，PW-6 / PW-4）：同一空间里已启用的插件读 `characters.roles.list`／`resolve`，列没列进 `consumes` 都放行（`scope_default`）；本人对这个插件显式拒绝后得 `actions.plugin_permission`，Characters 不被问到。只给本人的 `characters.execution` 与各版全文，插件列不列、持有什么都够不到（`actions.dependency_missing`：这个动作不对插件开放，在插件看来它不存在）。测试：`tests/coding-input-ports.test.ts`。
+8. **W5-01-CODING-30** S-15（第 36 批按 role-service-design §5 改，第 113 批 P 0a 再改）：角色读取不需要安装授权；人撤回插件的授权（停用后收回再启动）不打开也不关上 `characters.roles.list`／`resolve`；关上它们的是本人的显式拒绝（`actions.plugin_permission`）。测试：`tests/coding-input-ports.test.ts`。
 9. **W5-01-CODING-31** 重启后第一次 Agent 读就失败的恢复循环只试一次就结束，不每 5 秒重试；之后的 `coding.state` 读会再起一个。测试：`tests/coding-input-ports.test.ts`；启动时 Agent 服务未接上、没有 `ready` 可等：`tests/project-plugin-startup.test.ts`（第一次能力调用得「能力未注册」，之后同一实例读到 Home 里新配的模型）。
 
 说明：助理（`assistant-http.ts`）读角色的那半原是 C2b（2026-10-24，[slices/pg086-c2b-assistant-characters.md](../archive/repository-anti-corruption/slices/pg086-c2b-assistant-characters.md)）。第 36 批起助理与 Coding 一样以本人身份读 `characters.roles.list@1`／`characters.roles.resolve@1`，`characters.list@1` 与 `characters.runnable@1` 已删除。

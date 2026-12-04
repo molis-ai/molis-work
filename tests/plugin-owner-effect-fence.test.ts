@@ -16,7 +16,7 @@ import { PluginHostExecutor, LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_I
 test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead of adopting a replacement directory entry", { timeout: 15_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "sdk-owner-effect-")), file = join(home, "project.sqlite");
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), service = new ActionService();
+  const store = new LocalProjectDatabase(file), service = new ActionService(undefined, { pluginPermits: /* the Host's permission service as it answers inside one space (113 P 0a PW-6) */ () => true });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const contexts: PluginStartContext[] = [];
   let registration: ActionProviderRegistration | undefined, withdraw: (() => void) | undefined, replacement: (() => void) | undefined, held = true;

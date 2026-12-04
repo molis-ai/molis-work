@@ -29,7 +29,7 @@ export function installFileImport(page: DatasetPage): void {
       if (!current() || !target) return;
       const text = (await file.text()).replace(/^\uFEFF/, "");
       if (!current()) return;
-      const body = { csv: text, expected_version: target.version };
+      const body = { csv: text };
       if (bodyBytes(body) > DATASET_TABLE_BODY_BYTES) throw new Error(uiText.text("dataset.error.too-large"));
       const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(target.id)}/import-csv`, body);
       if (!current()) return;

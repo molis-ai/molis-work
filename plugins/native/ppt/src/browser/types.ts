@@ -12,7 +12,7 @@ export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "
 /** A failed request: the Host's plain Error with its `code`. */
 export type Failure = Error & { code?: string };
 
-/** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx?expected_version=3`). */
+/** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx`). */
 export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What the person has typed into the editor: the deck's title, description, colors and slides as the fields hold them. */

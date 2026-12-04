@@ -23,6 +23,8 @@
     "jelly.cap.item-create.title": "Add an event",
     "jelly.cap.item-delete.description": "Delete a one-off event; this can be undone",
     "jelly.cap.item-delete.title": "Delete an event",
+    "jelly.cap.item-discard.description": "Take back an event just added; if it has changed since, it is kept",
+    "jelly.cap.item-discard.title": "Undo adding an event",
     "jelly.cap.item-get.description": "Read a one-off event, or a repeating event with its rule",
     "jelly.cap.item-get.title": "Read an event",
     "jelly.cap.item-subject-read.description": "Read an event’s title, dates and notes",

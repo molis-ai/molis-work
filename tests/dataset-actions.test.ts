@@ -33,10 +33,11 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   assert.equal((await invoke("get", { id: claimed.id })).dataset.id, claimed.id);
   await invoke("delete", { id: claimed.id });
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, columns: ["bad"] } as never), { code: "actions.input_invalid" });
-  const updated = (await invoke("update", { id: dataset.id, title: "Edited", expected_version: dataset.version })).dataset;
+  await invoke("update", { id: dataset.id, title: "Edited", expected_version: dataset.version });
+  // The page's whole-table save still carries the version it read until saving merges what it has not seen.
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, title: "Stale", expected_version: dataset.version }), { code: "dataset.conflict" });
   assert.equal((await invoke("get", { id: dataset.id })).dataset.title, "Edited");
-  await invoke("generate", { id: dataset.id, prompt: "Local column", expected_version: updated.version });
+  await invoke("generate", { id: dataset.id, prompt: "Local column" });
   const csv = '姓名,说明,日期\r\n一骏,"a,b\nline ""quoted""",2026-09-25\r\n小陈,"",2026-09-26';
   const imported = (await invoke("import", { id: dataset.id, csv })).dataset;
   assert.equal(imported.rows.length, 2); assert.equal(imported.rows[0].cells[imported.columns[1].id], 'a,b\nline "quoted"');
@@ -80,9 +81,9 @@ test("BSH-03 Dataset refuses the joined row write and the next pin uses the edit
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "dataset-" + id)), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
-  const edited = (await bound.invoke(actions.update, { id, title: "Later edit", expected_version: dataset.version })).dataset;
+  await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id, expected_version: edited.version });
+  const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.artifact.version, 1);
   assert.equal(pinned.dataset.title, "Later edit");
@@ -200,7 +201,7 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
   const csv = "col\n" + Array.from({ length: 1_400 }, () => filler).join("\n");
   assert.ok(Buffer.byteLength(csv) > 1_000_000 && Buffer.byteLength(csv) < 2_000_000);
   const imported = await web.post<{ dataset: { rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, {
-    csv, expected_version: created.dataset.version,
+    csv,
   });
   assert.equal(imported.dataset.rows.length, 1_400);
 });
@@ -215,7 +216,7 @@ test("B2-G5-M1: a CSV that fits the import but whose table would not fit its sav
   const cell = "x".repeat(10);
   const csv = "a,b,c,d,e\n" + Array.from({ length: 60_000 }, () => [cell, cell, cell, cell, cell].join(",")).join("\n");
   assert.ok(Buffer.byteLength(csv) > 3_000_000 && Buffer.byteLength(csv) < 4_000_000);
-  await assert.rejects(web.post(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, { csv, expected_version: created.dataset.version }),
+  await assert.rejects(web.post(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, { csv }),
     { status: 413, code: "dataset.too_large" });
   const after = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
   assert.deepEqual(after.dataset, before.dataset);

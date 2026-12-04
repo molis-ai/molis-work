@@ -173,7 +173,8 @@ export function installDetail(page: TodoPage): void {
     state.dirtyKeys = new Set();
     const run = async () => {
       try {
-        const payload = await page.post(target, "", patch);
+        // Carries the revision the fields were typed against: Todo refuses a title or notes rewrite if the todo changed since.
+        const payload = await page.post(target, "", { ...patch, expected_revision: target.revision });
         const detail = await page.request<DetailPayload>("GET", `/items/${encodeURIComponent(target.id)}`);
         if (!state.selected || state.selected.id !== target.id) return;
         state.selected = payload.item;
@@ -214,8 +215,8 @@ export function installDetail(page: TodoPage): void {
     el.rowsEl.querySelectorAll(".is-selected").forEach((row) => row.classList.remove("is-selected"));
     page.publishContext();
   };
-  page.setStatus = async (id, status, revision) => {
-    const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status, expected_revision: revision });
+  page.setStatus = async (id, status) => {
+    const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
     await page.load();
     if (state.selected && state.selected.id === id) await page.openDetail(id, true);
     const title = payload.item.title;

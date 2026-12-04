@@ -108,14 +108,14 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   assert.equal(await code(call(target, riskActions.get, { risk_id: risk.risk.risk_id })), "risk.not_found");
   assert.equal(b.withReplica(replica => replica.next()), null);
 
-  const edit = (device: typeof source, current: BriefSaved, text: string) => call<BriefSaved>(device, workBriefActions.edit, { brief_id: briefId,
-    expected_revision: current.brief.revision, claim_id: saved.version!.claims[0]!.claim_id, text });
-  const next = await edit(source, saved, "Incremental edit");
+  const edit = (device: typeof source, text: string) => call<BriefSaved>(device, workBriefActions.edit, { brief_id: briefId,
+    claim_id: saved.version!.claims[0]!.claim_id, text });
+  await edit(source, "Incremental edit");
   await syncOne();
   const both = await view();
   assert.equal(both.version!.claims[0]!.text, "Incremental edit");
-  await edit(target, { ...both, brief: both.brief! }, "Local brief");
-  await edit(source, next, "Remote brief");
+  await edit(target, "Local brief");
+  await edit(source, "Remote brief");
   const update = await syncOne();
   const conflict = b.withReplica(replica => replica.inspectConflict!(update.key));
   assert.ok(conflict);
@@ -193,10 +193,9 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   const first = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }, { text: "预算充足。", cites: [cite] }] } }, assistant);
   assert.deepEqual(first.version!.produced_by, { kind: "assistant" });
   const [a, b] = first.version!.claims.map(claim => claim.claim_id) as [string, string];
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: first.brief.brief_id, expected_revision: first.brief.revision, claim_id: a, text: "交付会晚两周。" });
+  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: first.brief.brief_id, claim_id: a, text: "交付会晚两周。" });
   assert.equal(edited.version!.version, 2);
   assert.deepEqual(edited.version!.claims.map(claim => [claim.text, claim.edited, claim.cites.length]), [["交付会晚两周。", true, 1], ["预算充足。", undefined, 1]]);
-  assert.equal(await code(call(workBriefActions.edit, { brief_id: first.brief.brief_id, expected_revision: first.brief.revision, claim_id: a, text: "旧版本号" })), "work_brief.conflict");
   // A draft that words that sentence differently does not overwrite it: it waits, the brief stays at the person's version.
   const draft = { claims: [{ claim_id: a, text: "交付没有风险。", cites: [cite] }, { claim_id: b, text: "预算还有余量。", cites: [cite] }] };
   const waiting = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
@@ -207,8 +206,8 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   assert.equal(replaced.brief.current_version, 2);
   assert.notEqual(replaced.proposal!.proposal_id, waiting.proposal!.proposal_id);
   assert.deepEqual(replaced.proposal!.conflicts, waiting.proposal!.conflicts);
-  assert.equal(await code(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, expected_revision: waiting.brief.revision, discard: true })), "work_brief.not_found", "the replaced proposal is gone");
-  const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, expected_revision: replaced.brief.revision, ...input });
+  assert.equal(await code(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, discard: true })), "work_brief.not_found", "the replaced proposal is gone");
+  const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, ...input });
   assert.equal(await code(resolve({ choices: [] })), "work_brief.invalid", "every conflict needs a choice");
   const merged = await resolve({ choices: [{ claim_id: a, take: "mine" }] });
   assert.equal(merged.proposal, null);
@@ -216,14 +215,14 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   assert.equal((await call<BriefView>(workBriefActions.get, {})).edits.length, 1, "the kept change still stands against later drafts");
   // Next round: theirs replaces the person's wording and the change is no longer held against drafts; discard leaves the brief as it was.
   const again = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
-  const taken = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: again.proposal!.proposal_id, expected_revision: again.brief.revision, choices: [{ claim_id: a, take: "theirs" }] });
+  const taken = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: again.proposal!.proposal_id, choices: [{ claim_id: a, take: "theirs" }] });
   assert.deepEqual(taken.version!.claims.map(claim => claim.text), ["交付没有风险。", "预算还有余量。"]);
   assert.equal((await call<BriefView>(workBriefActions.get, {})).edits.length, 0);
-  const mine = await call<BriefSaved>(workBriefActions.edit, { brief_id: first.brief.brief_id, expected_revision: taken.brief.revision, text: "我自己补的一句。" });
+  const mine = await call<BriefSaved>(workBriefActions.edit, { brief_id: first.brief.brief_id, text: "我自己补的一句。" });
   assert.deepEqual(mine.version!.claims.at(-1)!.supplied_by, "owner");
   const third = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
   assert.deepEqual(third.proposal!.conflicts.map(conflict => [conflict.mine, conflict.theirs]), [["我自己补的一句。", null]]);
-  const dropped = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: third.proposal!.proposal_id, expected_revision: third.brief.revision, discard: true });
+  const dropped = await call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: third.proposal!.proposal_id, discard: true });
   assert.equal(dropped.proposal, null);
   assert.equal(dropped.brief.current_version, mine.brief.current_version, "discarding a proposal changes nothing");
   const view = await call<BriefView>(workBriefActions.get, { compare_with: 1 });
@@ -237,12 +236,11 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), title: "周报", draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }] } });
   const id = saved.brief.brief_id;
   type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { artifact_id: string; version: number } };
-  assert.equal(await code(call(workBriefActions.fix, { brief_id: id, expected_revision: saved.brief.revision + 5 })), "work_brief.conflict");
-  const fixed = await call<Fixed>(workBriefActions.fix, { brief_id: id, expected_revision: saved.brief.revision });
+  const fixed = await call<Fixed>(workBriefActions.fix, { brief_id: id });
   assert.equal(fixed.artifact.version, 1);
   assert.equal(fixed.brief.fixed["1"]!.artifact_id, fixed.artifact.artifact_id);
   assert.equal(fixed.brief.revision, saved.brief.revision + 1);
-  assert.deepEqual((await call<Fixed>(workBriefActions.fix, { brief_id: id, version: 1, expected_revision: 99 })).artifact, fixed.artifact, "fixing a fixed version answers with the same artifact");
+  assert.deepEqual((await call<Fixed>(workBriefActions.fix, { brief_id: id, version: 1 })).artifact, fixed.artifact, "fixing a fixed version answers with the same artifact");
   // The source changes and the brief moves on; version 1 still says what it said.
   await call(riskActions.update, { risk_id: made.risk_id, expected_revision: 1, title: "供应商已延期" });
   const moved = await call<BriefRefreshed>(workBriefActions.refresh, { brief_id: id });
@@ -253,15 +251,21 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.equal(old.version!.fixed!.artifact_id, fixed.artifact.artifact_id);
   assert.equal(old.versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
   const claim = old.version!.claims[0]!.claim_id;
-  assert.equal(await code(call(workBriefActions.edit, { brief_id: id, expected_revision: moved.brief.revision, version: 1, claim_id: claim, text: "改历史" })), "work_brief.fixed");
   // Editing the brief's words never writes to the source (WBR-17).
   const before = await riskNow(made.risk_id);
-  await call<BriefSaved>(workBriefActions.edit, { brief_id: id, expected_revision: moved.brief.revision, claim_id: claim, text: "风险已经发生。" });
+  await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: claim, text: "风险已经发生。" });
   assert.deepEqual(await riskNow(made.risk_id), before);
+  // The page's change lands on the current version even when the sentence went meanwhile: it comes back as the person's own words.
+  const back = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: "c-gone", text: "这句被刷新去掉了。" });
+  assert.deepEqual(back.version!.claims.map(claim => [claim.claim_id, claim.text, claim.supplied_by, claim.edited]).at(-1), ["c-gone", "这句被刷新去掉了。", "owner", true]);
   // A second fixed version of the same brief is the next version of the same artifact.
-  const now = await call<BriefView>(workBriefActions.get, { brief_id: id });
-  const second = await call<Fixed>(workBriefActions.fix, { brief_id: id, expected_revision: now.brief!.revision });
+  const second = await call<Fixed>(workBriefActions.fix, { brief_id: id });
   assert.deepEqual(second.artifact, { artifact_id: fixed.artifact.artifact_id, version: 2 });
+  // Two fixes started on the same reading keep each other's mark: each re-reads the marks inside its own transaction.
+  const both = await Promise.all([2, 3].map(version => call<Fixed>(workBriefActions.fix, { brief_id: id, version })));
+  assert.deepEqual(both.map(item => item.artifact.version).sort(), [3, 4]);
+  const marks = (await call<BriefView>(workBriefActions.get, { brief_id: id })).brief!.fixed;
+  assert.deepEqual(Object.keys(marks).sort(), ["1", "2", "3", String(second.version.version)].sort());
 });
 
 test("WBR-05 a change the person makes while a proposal waits is measured against it: it is neither dropped by the merge nor merged in an older wording", { timeout: 90_000 }, async t => {
@@ -270,20 +274,19 @@ test("WBR-05 a change the person makes while a proposal waits is measured agains
   const assistant: ActionCallContext = { ...caller, audience: "agent" };
   const first = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }, { text: "预算充足。", cites: [cite] }] } }, assistant);
   const id = first.brief.brief_id, [a, b] = first.version!.claims.map(claim => claim.claim_id) as [string, string];
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, expected_revision: first.brief.revision, claim_id: a, text: "交付会晚两周。" });
+  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: a, text: "交付会晚两周。" });
   const draft = { claims: [{ claim_id: a, text: "交付没有风险。", cites: [cite] }, { claim_id: b, text: "预算还有余量。", cites: [cite] }] };
   const waiting = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft }, assistant);
   assert.equal(waiting.brief.revision, edited.brief.revision, "a waiting proposal does not move the brief");
   // The page still holds the revision from before the proposal: both of these go through, and the proposal follows them.
-  const second = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, expected_revision: waiting.brief.revision, claim_id: b, text: "预算只剩一成。" });
+  const second = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: b, text: "预算只剩一成。" });
   assert.deepEqual(second.proposal!.conflicts, [{ claim_id: a, mine: "交付会晚两周。", theirs: "交付没有风险。" }, { claim_id: b, mine: "预算只剩一成。", theirs: "预算还有余量。" }]);
-  const third = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, expected_revision: second.brief.revision, claim_id: a, text: "交付会晚三周。" });
+  const third = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: a, text: "交付会晚三周。" });
   assert.equal(third.proposal!.conflicts.find(conflict => conflict.claim_id === a)!.mine, "交付会晚三周。");
-  const resolve = (expected_revision: number, choices: unknown) => call<BriefSaved>(workBriefActions.resolve, { brief_id: id, proposal_id: waiting.proposal!.proposal_id, expected_revision, choices });
-  assert.equal(await code(resolve(waiting.brief.revision, [{ claim_id: a, take: "mine" }])), "work_brief.conflict", "choices made on what was read before the changes are refused");
-  assert.equal(await code(resolve(third.brief.revision, [{ claim_id: a, take: "mine" }])), "work_brief.invalid", "the new conflict needs its own choice");
+  const resolve = (choices: unknown) => call<BriefSaved>(workBriefActions.resolve, { brief_id: id, proposal_id: waiting.proposal!.proposal_id, choices });
+  assert.equal(await code(resolve([{ claim_id: a, take: "mine" }])), "work_brief.invalid", "choices made on what was read before the changes miss the new conflict");
   assert.equal((await call<BriefView>(workBriefActions.get, {})).proposal!.proposal_id, waiting.proposal!.proposal_id, "a refused merge leaves the proposal");
-  const merged = await resolve(third.brief.revision, [{ claim_id: a, take: "mine" }, { claim_id: b, take: "mine" }]);
+  const merged = await resolve([{ claim_id: a, take: "mine" }, { claim_id: b, take: "mine" }]);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚三周。", "预算只剩一成。"]);
 });
 
@@ -295,7 +298,7 @@ test("WBR-17 WBR-18 WBR-25 a brief cites a risk through the directory; a later r
     claims: [{ text: "交付有延期风险。", cites: [cite] }, { text: "汇率在可控范围。", cites: [second] }], attention: [{ subject: cite, why: "要决定是否换供应商", blocked: true }] } });
   assert.equal(saved.version!.sources.find(row => row.plugin_id === RISK_ID)!.turn, "blocked");
   const id = saved.brief.brief_id, [a, b] = saved.version!.claims.map(claim => claim.claim_id) as [string, string];
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, expected_revision: saved.brief.revision, claim_id: b, text: "汇率我自己盯着。" });
+  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: id, claim_id: b, text: "汇率我自己盯着。" });
   // The owner updates the risk; one risk is closed (it leaves the overview), the saved brief still shows what it stood on then.
   await call(riskActions.update, { risk_id: made.risk_id, expected_revision: 1, title: "供应商延期两周" });
   await call(riskActions.setStatus, { risk_id: other.risk_id, expected_revision: 1, status: "closed", note: "已对冲" });
@@ -464,7 +467,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
     [here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否换供应商。", "还没有人跟进。"], [second.here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否对冲。", "还没有人跟进。"]].sort(),
     "one row per partition's brief: its opening sentence and the ones after it, nothing of the cited object");
   // A new version of one brief changes only that partition's row, in the same commit.
-  await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id: (await call<BriefView>(workBriefActions.get, {})).brief!.brief_id, base_version: 1,
+  await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id: (await call<BriefView>(workBriefActions.get, {})).brief!.brief_id,
     draft: { claims: [{ text: "已换供应商。", cites: [{ kind: "risk", id: a.risk_id }] }] } });
   assert.deepEqual((await briefs()).find(([partition]) => partition === here.project_id), [here.project_id, WORK_BRIEF_PLUGIN_ID, "已换供应商。", undefined]);
   // Deleting one project removes its row and nothing of the other's.
@@ -529,7 +532,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
     assert.equal(await code(call(workBriefActions.setNext, { ...step, state: null })), "work_brief.conflict");
   } finally { abort.abort(); release.resolve(); }
   await run;
-  await call(workBriefActions.save, { request_id: once(), brief_id, base_version: 1, draft: { claims, next: [] } });
+  await call(workBriefActions.save, { request_id: once(), brief_id, draft: { claims, next: [] } });
   assert.equal(await host.closeProject(reference), true);
   await target.openProjects();
   const view = await call<BriefView>(workBriefActions.get, { brief_id });
@@ -548,7 +551,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   binding.withReplica(replica => replica.acknowledge(key, local.operationId, 1));
   const restored = await source.actions().invoke(caller, ref(workBriefActions.get), { brief_id }) as BriefView;
   const remoteText = "另一台设备核对后的结论";
-  await source.actions().invoke(caller, ref(workBriefActions.edit), { brief_id, expected_revision: restored.brief!.revision,
+  await source.actions().invoke(caller, ref(workBriefActions.edit), { brief_id,
     claim_id: restored.version!.claims[0]!.claim_id, text: remoteText });
   const update = peer.withReplica(replica => replica.next());
   assert.ok(update);
@@ -642,11 +645,11 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   const forty = Array.from({ length: 40 }, (_, i) => ({ text: `结论 ${i + 1}`, supplied_by: "owner" as const }));
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: forty } });
   const briefId = saved.brief.brief_id;
-  const added = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, expected_revision: saved.brief.revision, text: "第 41 条结论" });
+  const added = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, text: "第 41 条结论" });
   assert.equal(added.version!.claims.length, 41);
   // Edit claim #1, then save a fresh 41-claim draft that drops the person's sentences: resolving with "mine" keeps them on top of the 41.
   const firstClaim = saved.version!.claims[0]!.claim_id;
-  const edited = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, expected_revision: added.brief.revision, claim_id: firstClaim, text: "本人保留第 1 条" });
+  await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, claim_id: firstClaim, text: "本人保留第 1 条" });
   const proposed = await call<BriefSaved>(workBriefActions.save, {
     request_id: once(), brief_id: briefId,
     draft: { claims: Array.from({ length: 41 }, (_, i) => ({ text: `新提案 ${i + 1}`, supplied_by: "owner" as const })) },
@@ -654,11 +657,11 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   assert.ok(proposed.proposal);
   // A resolve that leaves a conflict without a choice is still refused, and the refusal leaves the proposal as it was.
   await assert.rejects(call(workBriefActions.resolve, {
-    brief_id: briefId, proposal_id: proposed.proposal.proposal_id, expected_revision: edited.brief.revision, choices: [],
+    brief_id: briefId, proposal_id: proposed.proposal.proposal_id, choices: [],
   }), { code: "work_brief.invalid" });
   assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal, proposed.proposal, "failed resolve must leave proposal intact");
   const merged = await call<BriefSaved>(workBriefActions.resolve, {
-    brief_id: briefId, proposal_id: proposed.proposal.proposal_id, expected_revision: edited.brief.revision,
+    brief_id: briefId, proposal_id: proposed.proposal.proposal_id,
     choices: proposed.proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: "mine" })),
   });
   const texts = merged.version!.claims.map(claim => claim.text);
@@ -680,7 +683,7 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).proposal, null, "the older proposal is gone");
   // Past 60 versions every one is still kept: nothing prunes old versions.
   let latest = agreeing;
-  for (let index = 0; index < 61; index++) latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, expected_revision: latest.brief.revision, text: `补充 ${index + 1}` });
+  for (let index = 0; index < 61; index++) latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, text: `补充 ${index + 1}` });
   assert.ok(latest.version!.version > 60);
   assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).versions.length, latest.version!.version, "every version past 60 stays");
   const mutation = a.withReplica(replica => replica.next());

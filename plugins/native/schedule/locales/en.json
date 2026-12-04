@@ -171,7 +171,7 @@
     "schedule.actions.reminders-recover.title": "Confirm and restore reminder",
     "schedule.actions.reminders-recover.description": "After you review the reminder and current plugin install, restores it to the current schedule and delivers once if overdue.",
     "schedule.actions.operations-recover.title": "Review and recover scheduled operation",
-    "schedule.actions.operations-recover.description": "Reviews the original operation, input, and history before you choose to restore its schedule, retry an unconfirmed run, or skip it.",
+    "schedule.actions.operations-recover.description": "Reviews the original operation, input, and history before you choose to restore its schedule, retry an unconfirmed run, or skip it. The choice applies only to the run you reviewed; a later unconfirmed run needs its own review.",
     "schedule.actions.search-entries.title": "List searchable scheduled tasks",
     "schedule.actions.search-entries.description": "Lists project scheduled tasks in batches for search indexing. Read-only and doesn’t modify data.",
     "schedule.actions.subject-read.title": "Read task details and links",

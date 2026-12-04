@@ -370,7 +370,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let flushSequence = 0;
   let draftsPrepared = false;
   const draftWork = new Set<Promise<void>>();
-  const flushes = new Map<number, {resolve(edited: boolean): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>}>();
+  // How long the page waits for a view is decided once, by the page's preparation (account-transition.ts): a late answer is ignored.
+  const flushes = new Map<number, {resolve(edited: boolean): void; reject(error: Error): void}>();
   // Until its document is connected the view holds no drafts, and it cannot answer a flush (its port is not handed over yet).
   let childConnected = false;
   const flush = () => new Promise<boolean>((resolve, reject) => {
@@ -381,11 +382,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     const id = ++flushSequence;
-    const timer = setTimeout(() => { flushes.delete(id); reject(new Error(uiText.text("common.parent.draft-could-not-be-saved-return-page-try"))); }, 10000);
-    flushes.set(id, {resolve, reject, timer}); port.postMessage({type: "draft-flush", id});
+    flushes.set(id, {resolve, reject}); port.postMessage({type: "draft-flush", id});
   });
-  scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; port.postMessage({type: "draft-resume"}); }));
-  scope.own(() => { for (const pending of flushes.values()) { clearTimeout(pending.timer); pending.reject(new Error("View closed")); } flushes.clear(); });
+  scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({type: "draft-resume"}); }));
+  scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); });
   const documentReads = new Map<number, AbortController>();
   const cancelDocuments = () => { for (const controller of documentReads.values()) controller.abort(); documentReads.clear(); };
   scope.own(cancelDocuments);
@@ -471,7 +471,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (!scope.alive || !message || typeof message.type !== "string") return;
     if (message.type === "draft-flushed") {
       const pending = flushes.get(message.id); if (!pending) return;
-      flushes.delete(message.id); clearTimeout(pending.timer);
+      flushes.delete(message.id);
       draftsPrepared = true;
       if (message.error) pending.reject(new Error(uiText.text("common.parent.draft-could-not-be-saved-return-page-try")));
       else void Promise.all([...draftWork]).then(() => pending.resolve(message.edited === true), error => pending.reject(error));

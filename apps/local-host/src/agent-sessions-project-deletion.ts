@@ -6,7 +6,7 @@ import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./projec
 
 /**
  * A deleted project's AI conversations go from the Agent runtime with what they stored (command receipts, large outputs,
- * reviews), which would otherwise hold their room in the runtime's pool for good. Only the process that runs the runtime
+ * reviews), which would otherwise stay on the disk for good. Only the process that runs the runtime
  * clears them (as memory, `memory-project-deletion.ts`); any other leaves the step pending for it.
  */
 export function registerAgentSessionsProjectDeletion(ports: {

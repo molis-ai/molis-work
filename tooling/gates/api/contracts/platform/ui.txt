@@ -769,6 +769,10 @@ export interface UiDevicePreferences {
     readonly reduced_motion: boolean;
 }
 
+export interface UiDraftFlushDetail {
+    waitUntil(promise: Promise<unknown>): void;
+}
+
 export interface UiEnvironmentProblem {
     readonly code: string;
     readonly subject: string;

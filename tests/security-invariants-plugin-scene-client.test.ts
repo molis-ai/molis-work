@@ -377,9 +377,9 @@ test("BRC-05 S-89 exact scene batches preserve order and refuse wrong providers,
     .some(row => row.definition.scene_id === restricted.scene_id), "the private scene is registered and its absence is a permission refusal");
   const own = batch.value as readonly (readonly ActionSceneView[])[];
   assert.deepEqual(own, raw.map(rows => rows.filter(row => row.provider.plugin_id === env.main.id)));
-  assert.deepEqual(own.map(rows => rows[0]?.reason), [
-    undefined, "判断能力的提供方已变化，原引用不能自动替换", "判断能力不存在或不可访问", "判断能力不存在或不可访问",
-    "判断能力不存在或不可访问", "此规则仅适用于选定的场景版本和提供方", "场景上下文不能满足函数输入", undefined,
+  assert.deepEqual(own.map(rows => rows[0]?.mismatch?.code), [
+    undefined, "judgment_provider_changed", "judgment_missing", "judgment_missing",
+    "judgment_missing", "other_scene", "input_schema", undefined,
   ]);
   assert.deepEqual(own.map(rows => rows[0]?.compatible), [true, false, false, false, false, false, false, true]);
   for (const ref of [{ ...judgmentRef, provider_id: undefined }, { ...judgmentRef, provider_id: " " }, { ...judgmentRef, version: 0 }]) {

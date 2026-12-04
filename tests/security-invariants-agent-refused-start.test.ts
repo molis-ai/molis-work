@@ -316,3 +316,17 @@ test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over
     assert.ok(after.length > 0 && after.every(body => !body.includes("把周报发给全组")), "no row holds the refused write's text");
   } finally { await runtime.shutdown(); await nodeHost.closeStorage(); }
 });
+
+test("S-18 C-09 the Runtime is given only the effects' own host: the bare Node host, built by hand or spread over the effects, does not type-check", () => {
+  const effects = prologueEffects(realHost);
+  // Each `@ts-expect-error` is TS2322 (`NodeHost` is not a `RuntimeHost`); were the bare host accepted, the unused directive fails the test typecheck.
+  type RuntimeEffects = Parameters<typeof createNodeRuntime>[1];
+  // @ts-expect-error a hand-built pair carrying the bare host
+  const byHand: RuntimeEffects = { runtimeHost: realHost, storageGuard: effects.storageGuard };
+  // @ts-expect-error the effects spread with the bare host over their own
+  const spread: RuntimeEffects = { ...effects, runtimeHost: realHost };
+  // What the types keep apart is real: the effects' host judges its writes in its own storage, not the bare host's.
+  assert.notEqual(effects.runtimeHost.storage, realHost.storage);
+  assert.equal(byHand.runtimeHost.storage, spread.runtimeHost.storage);
+  effects.close();
+});

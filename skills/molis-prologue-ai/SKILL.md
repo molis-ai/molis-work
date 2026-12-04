@@ -50,7 +50,7 @@ description: How to add or change an AI capability in Molis Work — anything th
   - **收尾核对与零多余模型税**：`ending_review` 仅在可写轮次回复中**显式声称完成了写入**且本轮零写工具调用时触发（普通问答 100% 零二次模型调用）；输出脱敏守卫只原地精准替换泄露 ID，绝不重跑整轮。
   - **Prologue 运行时宽松基线、长期授权与同名 AI 分辨（决定 70）**：不依赖写前强制全读整文件、假测试密钥正则硬拦、`.env.example` 永禁或误杀正常改测循环的过激熔断器；`probeModel` 连通性探测脱钩业务预算门、`cacheRead` 享折后计费、宽松默认阈值（`maxTurns: 20`、`maxTimeoutMs: 180_000`、`leaseWaitMs: 500`）；思考参数与结构化输出按 `best-effort` 降级、压缩偶发失败不杀 Run、HTTP 400 透出闭集零泄密 `providerReason`；纯只读子代理走轻快路径、事后观测 Hook 默认异步非阻塞；直接工具路径免去无意义的「暂停→加密→唤醒」空转仪式。
   - **默认长期授权 ＋ 行为即授权 ＋ 跨时间全收口**：审批与权限均默认长期有效（取消 10 分钟/24 小时倒计时判拒，记住规则与授权目录根持久化、不随 Run 结束或插件卸载重装清空，仅显式选「仅允许本次」或用户手动撤销 `C-09` 立即中止写入）；定时/后台/工作流/Coding 等跨时间等待与权限全部经极薄回调收口至 `UnifiedPermissionService`，无私有权限表、无环境 SHA/inode 作废。
-  - **插件唯一 UUID ＋ 同名全返交 AI 判断 ＋ 去冗余版本/Schema 锁**：插件无版本号（升级 = 新 UUID 插件）、无运行期签名与信任分级；能力发现（`find-capabilities`）与调用遇到同名插件或同名能力时，**绝不截断兄弟插件或硬抛歧义错**，一并返回全部候选（含唯一 UUID、显示名、可选官方标签、摘要与能力清单）由 AI 结合上下文判断；去除 `MCP_SHAPE_DRIFTED`、`additionalProperties: false` 硬锁、16 关键字 Schema 拒收、工具永久墓碑与运行期 `output_schema` 强拦。
+  - **插件唯一 UUID ＋ 同名全返交 AI 判断 ＋ 去冗余版本/Schema 锁**：插件无版本号（升级 = 新 UUID 插件）、无运行期签名与信任分级；能力发现（`find-capabilities`）遇到同名插件或同名能力时**绝不截断兄弟插件**，各提供方都列出、各带自己的 `provider_id`；调用没写 `provider_id` 而有多个提供方时，统一解析（kernel `resolveAction`）不替 AI 挑一个，回可见的 `actions.provider_ambiguous` 并带上全部候选（唯一 ID、显示名、摘要，只按 `provider_id` 排序，官方标签不影响先后）由 AI 结合上下文判断后写明 `provider_id` 再调；去除 `MCP_SHAPE_DRIFTED`、`additionalProperties: false` 硬锁、16 关键字 Schema 拒收、工具永久墓碑与运行期 `output_schema` 强拦。
 - **方法（Skill）**：摘要说清适合什么，正文写做法、判断线索、资料、工具用法和什么算好；必须的过程写出理由；正文改了即时生效（无需强升无意义版本号）；方法不放大工具权限（13.2）。
 - **上下文**：给来源、版本和状态；按需取用，不预载；省略了要说出来；压缩、交接和中途补充复用已有机制（13.3）。
 - **工具**：描述写清用途、影响和常见失败；回执说真实状态和下一步，「成功」不只是收下请求；不可用要给原因和去处（13.4）。

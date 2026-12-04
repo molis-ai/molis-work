@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -71,15 +71,8 @@ export class HostAvailability {
 
   async views(caller: ActionCallContext, views: readonly ActionView[], dependencySnapshot?: readonly ActionView[]): Promise<ActionView[]> {
     const policy = await this.options.actionAvailability?.snapshotForDiscovery?.(caller) ?? this.options.actionAvailability;
-    // Projecting the views reads every row once; when they are the dependency snapshot too, those same reads index it. Every
-    // dependency is looked up after the policy's await, by when the projection has read them all, so the snapshot is not read again.
-    const seen = dependencySnapshot === views ? new Map<string, ActionView>() : undefined;
-    let read = 0;
-    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot, seen && (() => seen.size > 0 && read === views.length ? seen : undefined));
-    return Promise.all(views.map(async view => {
-      if (seen) { read++; const key = actionKey(view); if (!seen.has(key)) seen.set(key, view); }
-      return { ...view, availability: await this.resolve(caller, view, new Set(), policy, pass) };
-    }));
+    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot);
+    return Promise.all(views.map(async view => ({ ...view, availability: await this.resolve(caller, view, new Set(), policy, pass) })));
   }
 
   async resolve(
@@ -98,12 +91,10 @@ export class HostAvailability {
     if (!state.available) return state;
     if (collector) {
       const descriptor = this.capabilities.descriptor(
-        { capability_id: view.capability_id, version: view.version },
+        { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
         caller.project_id,
       );
-      const token = descriptor && descriptor.action_provider?.provider_id === view.provider.provider_id
-        ? this.capabilities.registrationToken(descriptor)
-        : undefined;
+      const token = descriptor && this.capabilities.registrationToken(descriptor);
       if (!descriptor || !token) collector.untrackable = true;
       else if (!collector.actions.has(descriptor)) collector.actions.set(descriptor, { descriptor, token, view });
     }
@@ -111,7 +102,14 @@ export class HostAvailability {
     const dependencies = pass ?? dependencyDirectory(this.actionService, caller);
     const firstAction = dependencies.actions();
     for (const reference of view.action.required_actions ?? []) {
-      const dependency = firstAction(reference);
+      let dependency: ActionView | undefined;
+      try {
+        dependency = firstAction(reference);
+      } catch (error) {
+        // Named without its provider where several hold it: this row is unavailable, the directory still answers (W1-f).
+        if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+        throw error;
+      }
       if (!dependency) return { available: false, code: "actions.dependency_missing", reason: "所需能力不存在或不可访问" };
       if (reference.provider_id && dependency.provider.provider_id !== reference.provider_id) {
         return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化，原引用不能自动替换" };
@@ -172,7 +170,7 @@ export class HostAvailability {
         const keys = judgmentRecommendationKeys(fn) ?? [];
         const choices = dependencies.choices().filter(choice => keys.includes(choice.key));
         for (const choice of choices) for (const reference of [choice.source, choice.action]) {
-          // This caller's directory has at most one row for this id/version. The offer still pins its exact provider.
+          // The offer pins its exact provider, so this finds that provider's row or none.
           const dependency = firstAction(reference);
           if (!dependency || dependency.provider.provider_id !== reference.provider_id) return { available: false as const, code: "actions.binding_invalid", reason: "推荐动作已不可访问" };
           const available = await this.resolve(caller, dependency, path, policy, dependencies, subCollector);
@@ -196,9 +194,9 @@ export class HostAvailability {
   }
 
   /** Throws the reason when the Host's policy, or what the action needs, says the call cannot go ahead now. */
-  async check(caller: ActionCallContext, capability: Pick<HostCapabilityDescriptor, "capability_id" | "version">): Promise<void> {
+  async check(caller: ActionCallContext, capability: ActionReference): Promise<void> {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
-    const definition = this.capabilities.descriptor(capability, caller.project_id);
+    const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
     admitPluginCall(caller, definition.action);
     const availability = this.capabilities.availability(caller, definition);
@@ -209,7 +207,7 @@ export class HostAvailability {
       if (availability.code === "actions.plugin_disabled") throw new ActionError(availability.code, availability.reason);
       return;
     }
-    const cacheKey = actionKey(definition);
+    const cacheKey = actionKey({ ...capability, provider_id: definition.action_provider.provider_id });
     const callerPlans = this.verifiedChecks.get(caller);
     const existing = callerPlans?.get(cacheKey);
     if (existing && await this.verifyPlan(caller, definition, existing)) return;
@@ -283,12 +281,15 @@ function mergeCollector(target: VerifiedCheckCollector, source: VerifiedCheckCol
   target.scenes.push(...source.scenes);
 }
 
-/** The identity a dependency names: the first row with it in the caller's directory answers it (as `actionDirectoryLookup`). */
-const actionKey = (reference: ActionReference) => `${reference.capability_id}@${reference.version}`;
+/** The identity a dependency names, with its provider when it names one: two providers' same-named actions are two keys. */
+const actionKey = (reference: ActionReference) => JSON.stringify([reference.capability_id, reference.version, reference.provider_id ?? null]);
 
-/** Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. */
-function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[],
-  projected?: () => ReadonlyMap<string, ActionView> | undefined): DiscoveryPass {
+/**
+ * Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. A reference
+ * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheck`): by its provider, or as the only one of its
+ * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
+ */
+function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[]): DiscoveryPass {
   let actions = snapshot, first: ReturnType<typeof actionDirectoryLookup> | undefined;
   let choices: SubjectOfferChoiceView[] | undefined;
   const actionMatches = new Map<string, ActionView | undefined>();
@@ -296,12 +297,11 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
   const sceneMatches = new Map<string, ActionSceneView | undefined>();
   const directory = () => actions ??= service.discover(caller);
   return {
-    actions: () => first ??= ((index = projected?.()) => index ? (reference: ActionReference) => index.get(actionKey(reference))
-      : snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
-        const key = actionKey(reference);
-        if (!actionMatches.has(key)) actionMatches.set(key, service.discoverOne(caller, reference));
-        return actionMatches.get(key);
-      })(),
+    actions: () => first ??= snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
+      const key = actionKey(reference);
+      if (!actionMatches.has(key)) actionMatches.set(key, service.discoverForProviderCheck(caller, reference));
+      return actionMatches.get(key);
+    },
     all: () => directory(),
     scene: reference => {
       const key = sceneKey(reference.scene_id, reference.version);

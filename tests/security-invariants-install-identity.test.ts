@@ -171,7 +171,7 @@ test("P-13 S-reserved-host-prefix a release id is taken only as that folder's pa
   }
 });
 
-test("RAC-396 S-75 an installation's actions are registered as its package in the sandbox, and under its plugin id only when it runs in the Host's process", async () => {
+test("RAC-396 S-75 an installation's actions are registered under its bare plugin UUID wherever its code runs, and neither the embedder nor another spelling gives it another id", async () => {
   const id = "54b72863-5464-4221-bf2d-5fbae3fd2d8d";
   for (const { owned, execution } of [{ owned: false }, { owned: false, execution: "sandbox" as const }, { owned: true }]) {
     const service = new ActionService(), calls: string[] = [], fixture = actionable(id, "label", calls), owners = ownersOf();
@@ -179,23 +179,21 @@ test("RAC-396 S-75 an installation's actions are registered as its package in th
     const registry = { registerProvider: (r: ActionProviderRegistration) => { registered.push(r.provider.provider_id); return service.registerProvider(r); } };
     // The embedder has no say in the name: what it would answer is not read.
     const runtime = new PluginRuntime(undefined, undefined, { owners,
-      actions: { registry, project_id: "p", providerId: () => id } as NonNullable<ConstructorParameters<typeof PluginRuntime>[2]["actions"]> });
+      actions: { registry, project_id: "p", providerId: () => "embedder-chosen" } as NonNullable<ConstructorParameters<typeof PluginRuntime>[2]["actions"]> });
     const installing = { ...fixture.plugin, ...(execution ? { execution } : {}) };
     if (owned) owners.own(installing);
     const installed = runtime.install({ definition: installing, deployment: "local", grants: [] }).install;
-    const own = execution === "sandbox" ? `plugin:${id}` : id;
+    // Batch 113 W1-f: a plugin's provider is its UUID, in the sandbox as in the Host's process (no `plugin:` prefix).
     await runtime.start(installed.install_id);
-    assert.deepEqual(registered, [own]);
-    assert.equal(resolveActionProviderId(runtime.get(installed.install_id)), own);
-    if (execution === "sandbox") {
-      await assert.rejects(Promise.resolve(service.invoke(caller, { ...fixture.action, provider_id: id }, {})), code("actions.provider_changed"));
-      assert.deepEqual(calls, [`start:${id}`], "nothing answers under the plugin id");
-    }
-    assert.equal(await service.invoke(caller, { ...fixture.action, provider_id: own }, {}), id);
+    assert.deepEqual(registered, [id]);
+    assert.equal(resolveActionProviderId(runtime.get(installed.install_id)), id);
+    await assert.rejects(Promise.resolve(service.invoke(caller, { ...fixture.action, provider_id: "embedder-chosen" }, {})), code("actions.provider_changed"));
+    assert.deepEqual(calls, [`start:${id}`], "nothing answers under the id the embedder would have given");
+    assert.equal(await service.invoke(caller, { ...fixture.action, provider_id: id }, {}), id);
     await runtime.stop(installed.install_id);
   }
   const impostor = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
-  assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "no plugin id can be spelled as a package's provider");
+  assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "a plugin is its UUID: no other spelling installs, so none can pose as another provider");
 });
 
 test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes before activation in the same or a new Runtime", async () => {

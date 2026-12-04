@@ -1,5 +1,5 @@
-import { acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegatedAcceptance, AgentDelivery, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { assistantErrors } from "./assistant-errors.js";
@@ -7,6 +7,9 @@ import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+
+/** Acceptance's actions, pinned to their owner: a same-named plugin action never takes a delegated delivery (batch 113 W1-f). */
+const acceptanceActions = pinProvider(acceptanceContract, ACCEPTANCE_PROVIDER_ID);
 
 /**
  * What a delegated work delivers against the requirements it was handed (specs/proactive-assistant §7.3.1, PWA-144–147): where

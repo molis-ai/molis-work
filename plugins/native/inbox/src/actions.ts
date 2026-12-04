@@ -3,6 +3,8 @@ import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defin
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
+/** Required Feed actions name Feed as their provider, so a same-named action of another plugin is never allowed in its place. */
+import { FEED_PLUGIN_ID } from "./identity.js";
 import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js";
 import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
@@ -130,7 +132,7 @@ export const inboxActions = {
   }, { type: "object", properties: { document: documentSchema, replayed: { type: "boolean" }, request_id: text, entry_ids: strings },
     required: ["document", "replayed", "request_id", "entry_ids"] }, ["inbox:read", "pages:read", "pages:write", "model:invoke"], undefined,
     // The material is Feed's, read again before the document is written: a client granted the generation must be granted Feed's material read with it.
-    [{ capability_id: "feed.items.material", version: 1 }], { cost: "metered" },
+    [{ capability_id: "feed.items.material", version: 1, provider_id: FEED_PLUGIN_ID }], { cost: "metered" },
     Object.values(DOCUMENT_GENERATION_PROTOCOL)),
   readJudgment: action<Record<string, never>, InboxJudgmentState>("inbox.judgment.read", 1, "下一步判断规则", "读取绑定的判断规则及适用的已发布规则", "query", empty, {
     type: "object", properties: { summary: { type: "object", properties: { name: nullableText, enabled: { type: "boolean" }, available: { type: "boolean" }, reason: nullableText }, required: ["name", "enabled", "available", "reason"] }, function_key: functionKey, functions: { type: "array", items: { type: "object",
@@ -145,7 +147,7 @@ export const inboxActions = {
     type: "object", properties: { entry_ids: ids }, required: ["entry_ids"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read"], { scene_id: INBOX_NEXT_SCENE_ID, version: 1 },
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.
-    [{ capability_id: "feed.items.content", version: 1 }], { cost: "metered" }),
+    [{ capability_id: "feed.items.content", version: 1, provider_id: FEED_PLUGIN_ID }], { cost: "metered" }),
 } as const;
 
 export const INBOX_ACTIONS: readonly ActionDefinition[] = Object.values(inboxActions);

@@ -4,10 +4,12 @@ import test, { type TestContext } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
-import { PLUGIN_PACKAGE_FILES, type PluginDatabaseDeclaration, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, type PluginDatabaseDeclaration, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
@@ -49,13 +51,13 @@ async function hostWith(t: TestContext, projects: string[]) {
   };
   const rows = async (index = 0) => (await host.actionClient(refs[index]!).invoke(person(projects[index]!), ref(pluginInstallActions.installed), {}) as
     { plugins: ProjectPluginInstalledView[] }).plugins;
-  return { host, refs, install, rows };
+  return { host, refs, install, rows, directory };
 }
 
 interface PackageAction { body: string; operation?: 'query' | 'command'; permissions?: string[]; input_schema?: Record<string, unknown>; scheduling?: 'concurrent' }
 
 /** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`), consuming `consumes`. */
-function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; scope?: 'home'; code?: string }) {
+function codePackage(pluginId: string, options: { permissions: string[]; consumes: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; overview?: PluginManifest['overview_projection']; scope?: 'home'; code?: string }) {
   return signedPackage(newPublisher(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])), options.code);
     const common = { scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], subject_kinds: [] } as const;
@@ -63,6 +65,7 @@ function codePackage(pluginId: string, options: { permissions: string[]; consume
       permissions: options.permissions.map(permission => ({ permission, reason: 'fixture' })),
       capabilities: { provides: [], consumes: options.consumes },
       ...(options.databases ? { databases: options.databases } : {}),
+      ...(options.overview ? { overview_projection: options.overview } : {}),
       ...(options.scope ? { runtime: { scope: options.scope } } : {}),
       actions: Object.entries(options.actions).map(([capability_id, action]) => {
         const operation = action.operation ?? 'command';
@@ -349,4 +352,35 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
   for (const library of ['project_database', 'database']) assert.ok(report.services.includes(library), `the walk reached ${library} (${report.services.join(', ')})`);
   await assert.rejects(install(codePackage(HOME_SURFACE_ID, { permissions, consumes: [], code: SURFACE_WALK, scope: 'home', actions: walk })),
     (error: Error) => error instanceof ActionError, 'a package asking for the Home is not installed, so no Home executor hands it anything');
+});
+
+const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';
+// 113 item 20 S1: an installed code package writes its partition library only through the ExtensionHost's database bridge (`prepare`, then
+// `writeNow`), so that is where a write of its overview table must join the overview index, as a built-in plugin's in-process write does:
+// marked before it commits and read right after, with nothing asked of the plugin. A write the plugin's body throws in rolls back and
+// leaves the overview as it was.
+test('UPP-34 113 item 20 S1 an installed code package\'s write through the ExtensionHost bridge reaches the overview without a refresh; a rolled-back one leaves nothing', mac, async t => {
+  const { host, refs: [reference], install, directory } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const partition = { store_name: 'ovwpart', version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
+  const permissions = ['storage:private', partition.read_permission, partition.write_permission];
+  const insert = `tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-04T09:00:00.000Z')", [input.text, input.text])`;
+  await install(codePackage(OVERVIEW_ID, { permissions, consumes: [], databases: { partition }, overview: { kinds: ['task'] }, actions: {
+    'ovw.tasks.add': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; }); return true;` },
+    'ovw.tasks.fail': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; throw new Error("the body fails after its insert"); });` },
+  } }));
+  const client = host.actionClient(reference!), caller = { ...person(), permissions };
+  const views = await operationsOf(client, caller, OVERVIEW_ID);
+  const index = () => {
+    const search = new DatabaseSync(homeSqlitePath(realpathSync(directory), 'search'), { readOnly: true });
+    try {
+      return {
+        rows: search.prepare('SELECT partition_id, row_id FROM overview_rows WHERE plugin_id = ? ORDER BY row_id').all(OVERVIEW_ID).map(row => [row.partition_id, row.row_id]),
+        dirty: search.prepare('SELECT dirty FROM overview_libraries WHERE plugin_id = ?').all(OVERVIEW_ID).map(row => Number(row.dirty)),
+      };
+    } finally { search.close(); }
+  };
+  assert.equal(await operate(client, caller, views, 'tasks.add', { text: 'bridged' }), true);
+  assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'the bridged write was marked before its commit and read right after it');
+  await assert.rejects(operate(client, caller, views, 'tasks.fail', { text: 'rolled-back' }));
+  assert.deepEqual(index(), { rows: [[DEMO_PROJECT_ID, 'bridged']], dirty: [0] }, 'a rolled-back write marks nothing and adds no row');
 });

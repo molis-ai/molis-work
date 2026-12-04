@@ -35,16 +35,28 @@ test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired
   const expected = new Error("callback failure");
   await assert.rejects(run.write(writer => { escaped.push(writer); throw expected; }), error => error === expected);
   assert.throws(() => escaped[1]!.removeTree("catalog.json"), { code: "actions.expired" });
-  const release = deferred(), finished = deferred(); let late: unknown;
-  try {
-    await assert.rejects(run.write(async writer => {
-      writer.writeFile("documents/legal", Buffer.from("before promise"), "create");
-      await release.promise;
-      try { writer.removeTree("catalog.json"); } catch (error) { late = error; throw error; } finally { finished.resolve(); }
-    }), { code: "actions.async_required" });
-  } finally { release.resolve(); }
-  await finished.promise; await new Promise<void>(resolve => setImmediate(resolve));
-  assert.ok(late instanceof ActionError); assert.equal(late.code, "actions.expired"); assert.deepEqual(unhandled, []);
+  // A code package's callback answers across the ExtensionHost, so it may be async (X-2a ③): the writer lives until the callback settles
+  // and every call in it checks the original caller again. Written after its await while the caller stands, refused once the caller is cancelled
+  // during it (what it wrote before stays: nothing claims to roll that back), and gone once the callback has settled.
+  await run.write(async writer => {
+    escaped.push(writer); await Promise.resolve();
+    writer.writeFile("documents/after-await", Buffer.from("caller still stands"), "create");
+  });
+  assert.throws(() => escaped[2]!.removeTree("catalog.json"), { code: "actions.expired" });
+  const actions = f.host.actionClient(space.reference), paused = deferred(), release = deferred(), abort = new AbortController();
+  let late: unknown;
+  probe.behavior.write = client => client.write(async writer => {
+    escaped.push(writer);
+    writer.writeFile("documents/legal", Buffer.from("before promise"), "create");
+    paused.resolve(); await release.promise;
+    try { writer.removeTree("catalog.json"); } catch (error) { late = error; throw error; }
+  });
+  const refused = assert.rejects(actions.invoke({ ...probe.caller(space.project_id), signal: abort.signal }, probe.writeAction, {}));
+  try { await paused.promise; abort.abort(); } finally { release.resolve(); }
+  await refused; await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(late !== undefined, "the call after the await was refused");
+  assert.throws(() => escaped[3]!.removeTree("catalog.json"), { code: "actions.expired" });
+  assert.deepEqual(unhandled, []);
   const fire = deferred(), timerFinished = deferred(); let afterAction: unknown;
   probe.behavior.read = client => {
     void fire.promise.then(() => { try { client.read("catalog.json"); } catch (error) { afterAction = error; } finally { timerFinished.resolve(); } });
@@ -55,6 +67,7 @@ test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired
   assert.ok(afterAction instanceof ActionError); assert.equal(afterAction.code, "actions.expired");
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
   assert.equal(readFileSync(join(root, "documents/legal"), "utf8"), "before promise");
+  assert.equal(readFileSync(join(root, "documents/after-await"), "utf8"), "caller still stands");
 });
 
 test("SHF-IO-S04 every writer primitive rechecks the original signal inside a synchronous callback", async t => {

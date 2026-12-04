@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -43,19 +43,20 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 the real Host binds appearance invalida
       assert.equal(part.done, false);
       buffer += decoder.decode(part.value, { stream: true });
     }
-    const end = buffer.indexOf("\n\n"), data = buffer.slice(0, end);
+    const end = buffer.indexOf("\n\n"), block = buffer.slice(0, end);
     buffer = buffer.slice(end + 2);
-    assert.match(data, /^data: /u);
-    return JSON.parse(data.slice(6));
+    const event = /^event: (\w+)\ndata: (.*)$/u.exec(block);
+    assert.ok(event, block);
+    return { event: event[1], data: JSON.parse(event[2]!) };
   };
-  assert.deepEqual(await next(), { selection_revision: 0 });
+  // The stream says only that something changed; the page rereads through its own authorized request.
+  assert.deepEqual(await next(), { event: "ready", data: {} });
 
   const command = (path: string, body?: unknown, headers = second) => fetch(fixture.origin + path, {
     method: path === "/api/web-session" ? "DELETE" : "POST",
     headers: { ...headers, origin: fixture.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID() },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const request_id = "select-folio-from-another-page";
   const selection = { skin: { id: "folio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
   // A plugin page of the personal space (Issues runs there since batch 108), as the workbench grants it.
   const space = await fixture.personal(["issues"]);
@@ -71,27 +72,21 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 the real Host binds appearance invalida
       assert.equal(denied.status, 403);
       await denied.text();
     }
-    const forgedApply = await command(endpoint, { expected_revision: 0, request_id, choice: { kind: "selection", selection } }, framed);
+    const forgedApply = await command(endpoint, { choice: { kind: "selection", selection } }, framed);
     assert.equal(forgedApply.status, 403);
     await forgedApply.text();
-    const forgedUndo = await command(endpoint + "/undo", { expected_revision: 1, applied_request_id: request_id }, framed);
-    assert.equal(forgedUndo.status, 403);
-    await forgedUndo.text();
   }
-  const untouched = await fetch(fixture.origin + endpoint + "?request_id=" + request_id, { headers: second });
-  const before = await untouched.json();
-  assert.equal(before.current.selection_revision, 0);
-  assert.equal(before.recovery, undefined);
-  const apply = await command(endpoint, { expected_revision: 0, request_id, choice: { kind: "selection", selection } });
+  const untouched = await fetch(fixture.origin + endpoint, { headers: second });
+  assert.equal((await untouched.json()).current.selection.skin.id, "soft-workbench", "a refused frame wrote nothing");
+  const apply = await command(endpoint, { choice: { kind: "selection", selection } });
   assert.equal(apply.status, 200, (await apply.clone().text()).slice(0, 500));
-  const result = await apply.json();
-  assert.deepEqual(result.receipt, { selection_revision: 1, request_id, selection });
-  assert.deepEqual(await next(), { selection_revision: 1 });
-  const state = JSON.parse(await readFile(join(fixture.home, "interface", "state.json"), "utf8"));
-  assert.equal(state.selection_revision, 1);
-  assert.deepEqual(state.selection, selection);
-  const retry = await fetch(fixture.origin + endpoint + "?request_id=" + request_id, { headers: second });
-  assert.deepEqual((await retry.json()).recovery.applied, result.receipt);
+  assert.deepEqual((await apply.json()).current.selection, selection);
+  assert.deepEqual(await next(), { event: "changed", data: {} });
+  const db = new DatabaseSync(join(fixture.home, "home", "home.db"), { readOnly: true });
+  try {
+    const row = db.prepare("SELECT selection_json FROM appearance_selection WHERE id = 1").get() as { selection_json: string };
+    assert.deepEqual(JSON.parse(row.selection_json), selection);
+  } finally { db.close(); }
 
   const revoked = await command("/api/web-session", undefined, first);
   assert.equal(revoked.status, 200);
@@ -101,7 +96,8 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 the real Host binds appearance invalida
   const old = await fetch(streamPath, { headers: { ...second, [pageProof]: first[pageProof] }, signal: AbortSignal.timeout(2000) });
   assert.equal(old.status, 403);
   await old.text();
-  const undo = await command(endpoint + "/undo", { expected_revision: 1, applied_request_id: request_id });
-  assert.equal(undo.status, 200);
-  assert.equal((await undo.json()).receipt.selection.skin.id, "soft-workbench");
+  // The page that still holds a current proof puts the earlier look back by setting it again.
+  const back = await command(endpoint, { choice: { kind: "restore" } });
+  assert.equal(back.status, 200);
+  assert.equal((await back.json()).current.selection.skin.id, "soft-workbench");
 });

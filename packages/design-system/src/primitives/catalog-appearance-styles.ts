@@ -38,16 +38,16 @@ export const APPEARANCE_PARTS_STYLES = `
   .mw-look-card__name { min-width: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-control); overflow-wrap: anywhere; }
   .mw-look-card__meta { min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
   .mw-look-card__badges { display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; padding-inline: 6px; }
-  :is(.mw-look-card__trial, .mw-look-card__current):not([hidden]) { display: contents; }
+  .mw-look-card__current:not([hidden]) { display: contents; }
   /* The wrapper only holds the button and its menu together for the board's menu script; both are placed against the card, so the menu is as wide as the card. */
   .mw-look-card__more { display: contents; }
   .mw-look-card__more > .mw-btn { position: absolute; top: 12px; right: 12px; z-index: 1; background: color-mix(in srgb, var(--paper) 88%, transparent); }
   .mw-look-card__more .mw-compose__menu { top: 44px; right: 8px; left: 8px; }
   .mw-look-card__more .mw-menu { width: 100%; min-width: 0; }
 
-  /* 2 · Specimen card. The card is the page's; its canvas is drawn in another look (its tokens are the look's, in a theme the canvas can keep whatever the
-     page does), so what is chosen is seen before it is used. The page does not change; loading, a failure and a clash are said in the card's foot. The
-     canvas is a picture: inert, with one name for it. */
+  /* 2 · Specimen card. The card is the page's; its canvas is drawn in the look in use (its tokens are the look's, in a theme the canvas can keep whatever
+     the page does), over everything a look has to carry. A click on a card puts a look to use at once, so the card offers nothing; its foot says how it
+     works. The canvas is a picture: inert, with one name for it. */
   .mw-catalog .mw-look-proof.mw-card { --proof-r: var(--r-sheet); width: min(380px, 100%); }
   .mw-look-proof .mw-card__header { align-items: center; }
   .mw-look-proof .mw-card__header > div { min-width: 0; }
@@ -66,12 +66,7 @@ export const APPEARANCE_PARTS_STYLES = `
   .mw-look-proof__read { margin: 0; color: var(--ink-soft); font-family: var(--type-reading-font, var(--font)); font-size: var(--type-reading-size, 15px); line-height: var(--type-reading-line-height, 1.65); text-wrap: pretty; }
   .mw-look-proof__code { margin: 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--rail); color: var(--ink); font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-look-proof .mw-card__footer { display: grid; justify-items: stretch; gap: 12px; }
-  .mw-look-proof__status { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; overflow-wrap: anywhere; }
-  .mw-look-proof__status .mw-status { align-items: flex-start; gap: 6px; font-weight: var(--weight-body); line-height: 18px; white-space: normal; }
-  .mw-look-proof__status .mw-status > span:not(.mw-state-ring) { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .mw-look-proof__status .mw-state-ring { margin-top: 2px; }
-  .mw-look-proof__status ul { margin: 0; padding-inline-start: 18px; color: var(--ink-soft); }
-  .mw-look-proof__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .mw-look-proof__status { margin: 0; min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; overflow-wrap: anywhere; }
   .mw-look-sides { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
   .mw-look-sides > figure { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 340px; margin: 0; }
   .mw-look-sides figcaption { color: var(--muted); font-size: 12px; }

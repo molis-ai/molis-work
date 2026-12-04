@@ -198,10 +198,9 @@ test("FSS-06 FSS-07 QEA-169 three chooser windows keep their selected project an
   assert.ok(traffic.opened.every(source => source.pathname === "/" || source.pathname === project + "/"));
 
   const readsBeforeChange = traffic.reads.length;
-  const change = await fourth.evaluate<{ receipt: { selection_revision: number } }>(`molisWorkRequest('${appearance}', { body: {
-    request_id: 'chooser-window-folio', expected_revision: 0, choice: { kind: 'selection', selection: {
-      skin: { id: 'folio', revision: 1 }, font: { policy: 'follow-skin' }, mono: null } } } })`);
-  assert.equal(change.receipt.selection_revision, 1);
+  const change = await fourth.evaluate<{ current: { selection: { skin: { id: string } } } }>(`molisWorkRequest('${appearance}', { body: {
+    choice: { kind: 'selection', selection: { skin: { id: 'folio', revision: 1 }, font: { policy: 'follow-skin' }, mono: null } } } })`);
+  assert.equal(change.current.selection.skin.id, "folio");
   for (const chooser of choosers) {
     await chooser.wait(`${issueDocument}?.documentElement.dataset.uiSkin === 'folio@1'`);
     assert.equal(await chooser.evaluate(`${selected} && window.originalChooserSide === ${issueDocument}`), true);
@@ -260,14 +259,13 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   }));
   await b.command("Network.setCacheDisabled", { cacheDisabled: true }, b.sessionId);
   await b.command("Fetch.enable", { patterns: [{ urlPattern: b.origin + stylesheet, resourceType: "Stylesheet" }] }, b.sessionId);
-  const change = await direct.evaluate<{ receipt: { selection_revision: number } }>(`molisWorkRequest('${appearance}', { body: {
-    request_id: 'side-window-folio', expected_revision: 0, choice: { kind: 'selection', selection: {
-      skin: { id: 'folio', revision: 1 }, font: { policy: 'follow-skin' }, mono: null } } } })`);
-  assert.equal(change.receipt.selection_revision, 1);
+  const change = await direct.evaluate<{ current: { selection: { skin: { id: string } } } }>(`molisWorkRequest('${appearance}', { body: {
+    choice: { kind: 'selection', selection: { skin: { id: 'folio', revision: 1 }, font: { policy: 'follow-skin' }, mono: null } } } })`);
+  assert.equal(change.current.selection.skin.id, "folio");
   await b.waitFor("document.querySelector('[data-appearance-notice]')?.hidden === false");
   assert.equal(await b.evaluate("document.documentElement.dataset.uiSkin"), "soft-workbench@1");
   assert.ok(parentFailures > 0);
-  await b.waitFor(`${issueDocument}?.getElementById('ui-environment')?.dataset.selectionRevision === '1'`);
+  await b.waitFor(`JSON.parse(${issueDocument}?.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id === 'folio'`);
   await issue.until("d.documentElement.dataset.uiSkin === 'folio@1'");
   assert.equal(await b.evaluate(`window.originalAppearanceSide === ${issueDocument}`), true);
   assert.equal(await issue.frame.frameId(), frameId);
@@ -282,9 +280,9 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   assert.ok(traffic.reads.slice(readsBeforeRetry).some(({ source, status }) => source.pathname === topPath && status === 200));
   assert.equal(await issue.ask(`$('${issueInput}').value`), draft);
 
-  await b.evaluate(`molisWorkRequest('${appearance}', { body: { request_id: 'side-window-restore', expected_revision: 1, choice: { kind: 'restore' } } })`);
+  await b.evaluate(`molisWorkRequest('${appearance}', { body: { choice: { kind: 'restore' } } })`);
   await b.command("Target.activateTarget", { targetId: direct.targetId });
-  await direct.wait("document.getElementById('ui-environment').dataset.selectionRevision === '2' && document.documentElement.dataset.uiSkin === 'soft-workbench@1'");
+  await direct.wait("JSON.parse(document.getElementById('ui-environment').dataset.selection).skin.id === 'soft-workbench' && document.documentElement.dataset.uiSkin === 'soft-workbench@1'");
   assert.ok(traffic.reads.some(({ source, status }) => source.searchParams.has("standalone") && status === 200));
   t.diagnostic(JSON.stringify({ parentStreams: topStreams(), parentFailures, authorizedSideRead: true, sameIssueFrame: true, standaloneRead: true }));
 });

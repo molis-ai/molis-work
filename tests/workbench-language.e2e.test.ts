@@ -413,7 +413,8 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
     document.querySelector('[data-look-card=folio] .mw-look-card__pick').click();
     const until = Date.now() + 14000;
     while (Date.now() < until) {
-      if (document.querySelector('.mw-look-proof')?.dataset.state === 'ready') { document.querySelector('[data-look-apply]').click(); return true; }
+      // A click puts the look to use at once (113 ⑩); the card says so once the Home answers.
+      if (document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.getAttribute('aria-pressed') === 'true') return true;
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     return false;

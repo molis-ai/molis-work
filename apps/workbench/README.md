@@ -66,7 +66,7 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## Home 外观
 
-设置的候选只画在样张里。宽度随设置内容的容器变化，空间不足时同一张样张移入 Sheet。首次打开使用宿主提供的快照和样式引用。其后的外观选择变化沿本页证明订阅 Home 修订，插件隔离 frame 从已绑定的父页端口接收已准备的外观。终端按等宽字重测原会话。
+设置里点一张外观卡片或一个字体按钮就立即生效，共用提示条给「撤销」（再设一次原值）；样张画的是正在用的外观（113 ⑩）。首次打开使用宿主提供的快照和样式引用。顶层文档订阅 Home 的外观变化流（`/api/ui/appearance/events`，只发不带内容的 `ready`/`changed`），再经同源 `BroadcastChannel` 的「已过期」信号（`browser/stale-signal.ts`）告诉同源的框架各自用本页权限重读；信号不带内容，同源的插件 `srcdoc` 框架与创作台预览框架也能发，最多引起一次合并后的重读。终端按等宽字重测原会话。
 
 改动后用 `node scripts/run-tests.mjs --jobs 1 tests/appearance-settings.e2e.test.ts` 核对真实页面。外观及动作边界见 [B/C 运行合同](../../specs/font-and-skin-system/bc-runtime-contract.md)。
 

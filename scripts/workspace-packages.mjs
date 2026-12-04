@@ -537,7 +537,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
-    capabilities: ["appearance.selection.get.v1", "appearance.selection.apply.v1", "appearance.selection.undo.v1"],
+    capabilities: ["appearance.selection.get.v1", "appearance.selection.apply.v1"],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",

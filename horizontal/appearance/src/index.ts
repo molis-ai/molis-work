@@ -5,7 +5,7 @@ import { createLocaleMemory, type AppearanceLocaleOptions } from "./locale-memor
 import { createSelection } from "./selection.js";
 
 export { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH, type AppearanceLocaleOptions } from "./locale-memory.js";
-export { APPEARANCE_STATE_FILE, APPEARANCE_STATE_PATH } from "./state.js";
+export { APPEARANCE_HOME_TABLES } from "./state.js";
 
 /** The checked installation supplies the same definitions to the resource endpoint and to each Home. */
 export const installedAppearance = (selection: UiAppearanceSelection) => builtinAppearance().resolve(selection).appearance;
@@ -18,13 +18,13 @@ export interface AppearanceOptions<Locale extends string> {
 
 export function createAppearanceOwner<Locale extends string>(home: string, options: AppearanceOptions<Locale>) {
   let open = true;
-  const listeners = new Set<(revision: number) => void>();
+  const listeners = new Set<() => void>();
   const assertOpen = () => {
     if (!open) throw new ActionError("actions.host_closed", "Home 外观服务已关闭。");
   };
-  const selection = createSelection(home, assertOpen, revision => {
+  const selection = createSelection(home, assertOpen, () => {
     for (const listener of listeners) {
-      try { listener(revision); } catch (error) { options.listenerFailed(error); }
+      try { listener(); } catch (error) { options.listenerFailed(error); }
     }
   });
   const locale = createLocaleMemory(home, options.locale);
@@ -39,20 +39,19 @@ export function createAppearanceOwner<Locale extends string>(home: string, optio
     snapshot: selection.snapshot,
     preview: selection.preview,
     replica: selection.replica,
-    subscribe(listener: (revision: number) => void): () => void {
+    subscribe(listener: () => void): () => void {
       assertOpen();
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
     provider(): ActionProviderRegistration {
-      const { get, apply, undo } = appearanceSelectionActions;
+      const { get, apply } = appearanceSelectionActions;
       return {
         provider: { provider_id: APPEARANCE_PROVIDER_ID, kind: "system", title: "外观" },
-        definitions: [get, apply, undo],
+        definitions: [get, apply],
         handlers: [
-          bindActionHandler(get, (input, caller) => selection.get(caller.actor_id, input.request_id)),
+          bindActionHandler(get, () => selection.get()),
           bindActionHandler(apply, (input, caller) => selection.apply(input, caller)),
-          bindActionHandler(undo, (input, caller) => selection.undo(input, caller)),
         ],
       };
     },

@@ -43,7 +43,7 @@ const PRESERVED_PATHS = new Set([
   "agent-runtime/storage.key", "security/secrets.key", MCP_CLIENT_CREDENTIAL_DIRECTORY, "config/native-session-token", "config/web-control-token",
   "config/casebook.json", "browser/profile",
   // Rebuilt, reinstalled or temporary: logs, the running Host's address, program files and their installation records.
-  "logs", "agent-runtime/logs", "run", "bin", "releases", "upgrade", "backups", "runtime/connectors/runtimes", "browser/downloads", "browser/uploads",
+  "logs", "agent-runtime/logs", "run", "bin", "releases", "upgrade", "backups", "browser/downloads", "browser/uploads",
   "config/installation.json", "config/web-service.json", "config/uninstall.json", "config/rollback-hold.json",
   // This device's current agreement with the service (sync queues, cursors, the space's sync policy and payload modes): realigning after a
   // rollback belongs to the service sync to come. The files in each project's output directory stay as they are and are not backed up
@@ -73,8 +73,6 @@ const carried = (path: string) => {
 };
 const PRESERVED_PATTERNS = [
   /^agent-runtime\/\.molis-runtime-owner\.db(?:-journal|-wal|-shm)?$/u,
-  // A managed tool's private home holds its sign-in; its packages are reinstalled.
-  /^runtime\/connectors\/installs\/[^/]+\/(?:\.home|node_modules|\.venv|release)$/u,
   new RegExp(`^(?:${escape(STAGE)}|${escape(ORIGINALS)})[0-9a-f-]+$`, "u"),
 ];
 /** Belongs to one running process or is rebuilt on demand: not copied, and the Home's current copy goes with the replaced contents. */
@@ -82,7 +80,7 @@ const SKIPPED_PATTERNS = [
   /\.lock\.sqlite(?:-journal|-wal|-shm)?$/u,
   /^agent-runtime\/leases$/u,
   /^agent-image-intake$/u,
-  /^(?:cache|search|runtime\/connectors\/cache)$/u,
+  /^(?:cache|search)$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];
 function escape(text: string): string { return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"); }
@@ -121,13 +119,11 @@ function holdsPreserved(path: string): boolean {
   const folded = within(path);
   if (folded === null || folded === "spaces") return true;
   const prefix = folded + "/";
-  return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime"
-    || /^runtime(?:\/connectors(?:\/installs(?:\/[^/]+)?)?)?$/u.test(folded);
+  return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime";
 }
 /** The person's own files (plugin files, attachments, original materials) are copied byte for byte even when they happen to be SQLite files. */
 const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/|shelf\/files)/u;
 const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(within(path) ?? "") && isSnapshotSqlite(source);
-const INSTALLS = "runtime/connectors/installs";
 /** The names in one of the Home's own directories (none when it is missing or a link). */
 function namesIn(home: string, path: string): string[] {
   const info = lstatSync(join(home, path), { throwIfNoEntry: false });
@@ -610,16 +606,14 @@ function holdsSnapshot(root: string, path: string, entries: readonly HomeSnapsho
 }
 
 /**
- * Credentials and managed tools' sign-ins stay in place, while the records that point to them come back as the snapshot has them. One the
- * restored Home has no record for (an MCP client connected, or a managed tool installed, after the snapshot) is set aside with the replaced
- * contents, so it no longer answers for a connection the Home does not have (`C-02`, `C-09`). Kept for the person like the rest.
+ * Credentials stay in place, while the records that point to them come back as the snapshot has them. One the restored Home has no record
+ * for (an MCP client connected after the snapshot) is set aside with the replaced contents, so it no longer answers for a connection the
+ * Home does not have (`C-02`, `C-09`). Kept for the person like the rest.
  */
 function orphansOf(home: string, journal: RestoreJournal): string[] {
   const known = new Set(journal.client_credentials.map(fold));
-  return homeRoots(home).flatMap(prefix => [
-    ...namesIn(home, prefix + MCP_CLIENT_CREDENTIAL_DIRECTORY).map(name => `${prefix}${MCP_CLIENT_CREDENTIAL_DIRECTORY}/${name}`).filter(path => !known.has(fold(path))),
-    ...namesIn(home, prefix + INSTALLS).map(name => `${prefix}${INSTALLS}/${name}`).filter(path => !under(journal.entries, path).length),
-  ]);
+  return homeRoots(home).flatMap(prefix =>
+    namesIn(home, prefix + MCP_CLIENT_CREDENTIAL_DIRECTORY).map(name => `${prefix}${MCP_CLIENT_CREDENTIAL_DIRECTORY}/${name}`).filter(path => !known.has(fold(path))));
 }
 
 function moveAside(home: string, originals: string, path: string): void {
@@ -627,7 +621,7 @@ function moveAside(home: string, originals: string, path: string): void {
   if (!source) return;
   mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
   const target = lstatSync(to, { throwIfNoEntry: false });
-  // An orphan whose record the swap already set aside joins it there, item by item (a tool installed after the snapshot).
+  // An orphan whose record the swap already set aside joins it there, item by item.
   if (target?.isDirectory() && !target.isSymbolicLink() && source.isDirectory() && !source.isSymbolicLink()) {
     for (const name of readdirSync(from)) moveAside(home, originals, path + "/" + name);
     rmdirSync(from);

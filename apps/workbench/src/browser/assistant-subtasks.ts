@@ -27,7 +27,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
   const open = (event: Event) => {
     const input = (event as CustomEvent<AssistantTaskOpen>).detail;
     if (!alive || account.preparing || !input || !(input.signal instanceof AbortSignal) || input.signal.aborted || typeof input.interaction !== "function" || typeof input.base !== "string" || !/^\/(?:projects\/[^/]+\/)?api\/assistant$/.test(input.base) || typeof input.work_id !== "string" || !input.work_id || input.work_id.length > 1000
-      || typeof input.reviews?.mount !== "function" || typeof input.reviews.retitle !== "function"
+      || typeof input.reviews?.mount !== "function"
       || (input.parent_run_id === undefined) !== (input.child_id === undefined) || input.parent_run_id !== undefined && (typeof input.parent_run_id !== "string" || typeof input.child_id !== "string")) return;
     const base = input.base, target = JSON.stringify(input.child_id ? ["sdk", input.work_id, input.parent_run_id, input.child_id] : ["work", input.work_id]);
     let context = owners.get(base);

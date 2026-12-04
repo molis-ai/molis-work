@@ -287,7 +287,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     return operation;
   };
   paintRetained();
-  document.addEventListener('molis-work:language-changed', paintRetained);
   if (TOAST_KEY) {
     try {
       const pending = sessionStorage.getItem(TOAST_KEY);

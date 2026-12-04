@@ -56,6 +56,8 @@ export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type 
 export { hostBoardPermission } from "./board-permission.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
+export { recoverArmedInstalledHomeUpgrade } from "./installed-home-upgrade-recovery.js";
+export { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
 export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";
 export { configuredModelChoices } from "./configured-models.js";
 export { describePluginTablesRefusal, describeUnavailable, diagnosticId, dismissUpgradeNotice, rollbackHrefFor, upgradeNoticeFor, upgradeRefusal, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
@@ -159,7 +161,6 @@ export { withConnectorConnections } from "./connector-connection-store.js";
 export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { installManagedConnectorTool, removeManagedConnectorTool } from "./connector-tool-install.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
 export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";

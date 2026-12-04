@@ -89,7 +89,26 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   .settings-connector-copy { display: flex; align-items: center; gap: 12px; padding: 12px 12px; border-radius: 8px; background: var(--rail); }
   .settings-connector-copy code { overflow-wrap: anywhere; font: 12px/1.6 var(--font-mono, monospace); min-width: 0; flex: 1; }
   .settings-connector-copy button { flex: none; }
+  /* One command on one line (D5-04 缺模块): it scrolls sideways rather than breaking, so what is copied is what is read. */
+  .settings-connector-copy--line { min-width: 0; }
+  .settings-connector-copy--line code { white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
+  /* The official client's state on this machine (settings-connector-guide renderCliState): every state is in the markup, one shows. */
+  /* One column no wider than the card: a long command scrolls in its own box instead of widening the page. */
+  .settings-connector-cli { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+  .settings-connector-cli > * { margin: 0; }
+  .settings-connector-cli > [data-cli-when], .settings-connector-cli > [data-cli-checking] { display: none; justify-self: stretch; }
+  .settings-connector-cli > [data-cli-when] > p { margin: 0 0 8px; }
+  .settings-connector-cli > [data-cli-when] > [data-cli-detect] { margin-top: 4px; }
+  .settings-connector-cli[data-cli-state="unchecked"] > [data-cli-when="unchecked"], .settings-connector-cli[data-cli-state="missing_program"] > [data-cli-when="missing_program"],
+  .settings-connector-cli[data-cli-state="missing_module"] > [data-cli-when="missing_module"], .settings-connector-cli[data-cli-state="check_failed"] > [data-cli-when="check_failed"],
+  .settings-connector-cli[data-cli-state="ready"] > [data-cli-when="ready"] { display: block; }
+  /* Only while the person's check runs (its button is off meanwhile). */
+  .settings-connector-cli[data-cli-busy] > [data-cli-checking] { display: block; color: var(--muted); }
+  .settings-connector-cli__version { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .settings-connector-cli__version::before { content: "·"; margin-inline: 8px; }
+  .settings-connector-cli__version:empty { display: none; }
   .settings-connector-help { border-top: 1px solid var(--line); padding-top: 12px; }
+  .settings-connector-request__footer { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
   [data-connectors-settings] summary { cursor: pointer; min-height: 40px; align-content: center; font-size: 13px; color: var(--ink-soft); }
   .settings-connector-help[open] > :not(summary) { margin-top: 12px; }
   .settings-connector-pending { display: grid; gap: 8px; }
@@ -120,6 +139,7 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
     [data-connectors-settings] .mw-btn, [data-connectors-settings] summary { min-height: 44px; }
     .settings-connector-search { max-width: none; }
     .settings-connector-copy { align-items: start; flex-direction: column; }
+    .settings-connector-copy--line { align-items: center; flex-direction: row; }
     .settings-connector-alternative > summary small { display: block; margin: 4px 0 8px 16px; }
     [data-connectors-settings] .settings-connector-steps > li { padding-left: 24px; }
     [data-connectors-settings] .settings-connection-row:not(.settings-connection-item > *) { grid-template-columns: 40px minmax(0, 1fr); }

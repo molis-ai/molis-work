@@ -216,6 +216,10 @@ test("B47-K2 B47-K3 a signed package sheet keeps or discards real saved notes at
   for (const width of [1440, 1024, 390]) for (const lang of ["zh", "en", "ja"] as const) {
     await browser.setViewport(width, 960);
     const { next, saved, before } = await rig.uninstallKeepingNote();
+    // The language is chosen before the sheet is asked for: a change loads the page again (rule 93), and the plugin page with it.
+    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/?openPlugin=feed`)}` }, browser.sessionId));
+    await browser.waitFor(`document.documentElement.lang.startsWith(${JSON.stringify(lang)})`);
+    await p.child.waitFor("window.pageHost");
     for (const action of ["later", "discard"] as const) {
       await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
       await p.staged("review"); await p.ready(); await p.press(p.control("confirm")); await p.staged("discard");

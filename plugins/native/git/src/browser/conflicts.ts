@@ -130,12 +130,6 @@ export async function openConflict(page: GitPage, path: string, source: HTMLElem
   return selection;
 }
 
-export function refreshConflict(page: GitPage): void {
-  if (page.resultSelection?.kind !== "conflict" || !page.conflictDraft) return;
-  paintConflictHeader(page);
-  syncConflict(page);
-}
-
 /** Lists the files a merge stopped on, or hides the block when no merge is under way. */
 export function renderConflicts(page: GitPage): void {
   const { s, conflicts } = page, summary = page.summary;

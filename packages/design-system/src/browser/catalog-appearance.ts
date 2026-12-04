@@ -64,7 +64,6 @@ function wireFade(): void {
   };
   to.addEventListener("click", () => change(true));
   back.addEventListener("click", () => change(false));
-  document.addEventListener("molis-work:language-changed", label);
 }
 
 export function wireCatalogAppearance(): void {

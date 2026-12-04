@@ -49,7 +49,6 @@ export interface ChangesetClient {
   /** Opens the changes as they were fixed. */
   openFixed(runId: string): Promise<void>;
   active(): boolean;
-  retitle(): void;
 }
 
 type Layout = "unified" | "split";
@@ -487,11 +486,5 @@ export function changesetClient(ports: ChangesetPorts): ChangesetClient {
     close: () => close(r),
     openFixed: run => open(r, run, false, 0, true),
     active: () => Boolean(r.runId),
-    retitle() {
-      if (!r.runId || !r.value) return;
-      renderFiles(r, r.value.change.files, r.runId);
-      drawReference(r, r.value, false);
-      renderComments(r);
-    },
   };
 }

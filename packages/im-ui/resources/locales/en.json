@@ -54,6 +54,7 @@
     "im-ui.invitation.replacement-unconfirmed": "The replacement isn’t confirmed yet. Retry the original action.",
     "im-ui.invitation.retry-original": "Retry original action",
     "im-ui.invitation.shared-link-retained": "Your shared link is still active. For security, the link is only shown once when created; replacing it will deactivate the old one.",
+    "im-ui.language.reload-unsaved": "The language was changed in another window. Some of what you typed here isn’t saved yet and may be lost when the page reloads. Reload now?",
     "im-ui.member.creator": "Created by",
     "im-ui.member.dialog-title": "Group members · {count}",
     "im-ui.member.insert-name": "Insert a member name",

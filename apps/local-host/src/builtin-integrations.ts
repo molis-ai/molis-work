@@ -22,7 +22,7 @@ export function builtinIntegrationDefinitions(override?: IntegrationProviderFact
   });
 }
 
-export { builtinCliDrivers, builtinCliReleaseHosts, builtinPublicFeedDriver, type CliDriver, type CliNativeDistribution, type CliReleasePort } from "./builtin-drivers.js";
+export { builtinCliDrivers, builtinPublicFeedDriver, type CliDriver } from "./builtin-drivers.js";
 
 /** What a reader of the declarations may do: look, never declare. */
 export type IntegrationDeclarationsView = Pick<IntegrationDeclarations, "connectionServices" | "hasSource" | "integration" | "listIntegrations" | "pluginName">;

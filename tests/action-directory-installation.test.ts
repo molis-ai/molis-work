@@ -7,7 +7,9 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-test("directory reads installation once, while invocation and later discovery use current installation", async () => {
+// AVC-2 (P line, 113): the project's own snapshot of which plugins it runs (`projectActionAvailability`, read once per listing, never kept
+// across listings): after a switch-off the call is refused and the next listing reads the project again, whatever the listings before it read.
+test("AVC-2 directory reads installation once, while invocation and later discovery use current installation", async () => {
   const home = await mkdtemp(join(tmpdir(), "action-directory-install-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "Directory", actor_id: "owner" });
@@ -37,6 +39,7 @@ test("directory reads installation once, while invocation and later discovery us
     assert.equal(catalogReads, 2, "management inspection gets its own snapshot");
     await client.invoke(caller, write, {}); assert.equal(writes, 1);
     assert.ok(catalogReads > 2, "execution reads live policy rather than borrowing the directory snapshot");
+    assert.ok((await client.discover(caller)).every(view => view.availability.available), "a second listing before the switch-off");
     catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
     await assert.rejects(client.invoke(caller, write, {}), { code: "actions.plugin_disabled" });
     assert.equal(writes, 1);

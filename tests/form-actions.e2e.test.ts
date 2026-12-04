@@ -25,9 +25,22 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   const child = await pluginFrameBrowser(t, browser, "form");
   const next = `/projects/${project}/?openPlugin=form`;
   const seconds = new Date(submission.submitted_at).getUTCSeconds().toString().padStart(2, "0");
+  // An open form is its own page and the list sits behind it, so another form is reached through back (read once the reloaded
+  // client is connected); a row's form is open once the editor stands and the row is marked, and only then do its tabs belong to it.
+  const bench = "document.querySelector('[data-form=workbench]')";
+  const open = async (id: string) => {
+    await child.clientReady();
+    if (await child.evaluate<boolean>(`${bench}.dataset.expanded === 'true'`)) {
+      await child.click("[data-form-back]");
+      await child.waitFor(`${bench}.dataset.expanded === 'false'`);
+    }
+    await child.click(`[data-form-id=${JSON.stringify(id)}]`);
+    await child.waitFor(`${bench}.dataset.expanded === 'true'
+      && document.querySelector(${JSON.stringify(`[data-form-id=${JSON.stringify(id)}]`)})?.getAttribute('aria-selected') === 'true'`);
+  };
   // Opens the response and returns its heading and its question and answer as drawn.
   const response = async () => {
-    await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
+    await open(form.id);
     await child.click("[data-form-tab=results]");
     await child.waitFor("document.querySelector('[data-form-result-list] .form-result strong')");
     return child.evaluate<[string, string[]]>(`(() => { const row = document.querySelector('[data-form-result-list] .form-result');
@@ -35,7 +48,7 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   };
   // Opens the form with the kept copy and returns its mark as drawn; the mark is drawn when the question is, in the page's language.
   const copyMark = async () => {
-    await child.click(`[data-form-id=${JSON.stringify(kept.id)}]`);
+    await open(kept.id);
     await child.click("[data-form-tab=editor]");
     await child.waitFor("document.querySelector('[data-form-question][data-copy-of=mine] [data-question-copy]')");
     return child.evaluate<string>("document.querySelector('[data-form-question][data-copy-of=mine] [data-question-copy]').textContent");

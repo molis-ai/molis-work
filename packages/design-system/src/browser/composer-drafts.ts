@@ -2,6 +2,7 @@ import { composerLocalDraft } from "./composer-storage.js";
 import type { ComposerRetained } from "./composer-retained.js";
 import { formatMessage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Composer } from "./composer-state.js";
+import type { UiDraftFlushDetail } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Drafts (specs/unified-input-voice/implementation-plan.md §3.4): the platform's on this machine, keyed by project, installation,
@@ -31,15 +32,18 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
   const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };
   // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too, and
   // so does the page asking before a reload (`molis-work:draft-flush`).
-  const flush = () => {
+  const flush = (): Promise<void> | undefined => {
     clearTimeout(timer);
     if (pending === undefined) return;
     const text = pending; pending = undefined;
-    if (local) refused(!local.write(text));
-    else adapter?.write(text).then(() => refused(false), () => refused(true));
+    if (local) { refused(!local.write(text)); return; }
+    return adapter?.write(text).then(() => refused(false), () => refused(true));
   };
-  window.addEventListener("pagehide", flush, { signal });
-  document.addEventListener("molis-work:draft-flush", flush, { signal });
+  window.addEventListener("pagehide", () => { void flush(); }, { signal });
+  document.addEventListener("molis-work:draft-flush", (event) => {
+    const write = flush();
+    if (write) (event as CustomEvent<UiDraftFlushDetail | null>).detail?.waitUntil(write);
+  }, { signal });
   const clear = (sent = false) => {
     clearTimeout(timer); pending = undefined; edited = true; c.restored = ""; retained.edit();
     if (local) refused(!local.write(""));

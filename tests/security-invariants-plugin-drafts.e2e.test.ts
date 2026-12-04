@@ -103,6 +103,24 @@ test("FSS-35 ASR-04 words typed into a view's input within the typing pause are 
   await browser.evaluate("molisWorkAccountTransition.resume()");
   await child.waitFor("!document.body.inert");
   assert.equal(await child.evaluate("testPageDrafts.read('flush-composer')"),"切语言前刚敲的字","the flush saved the words before the typing pause ended");
+  // An input that saves to its owner's own store hands that save to waitUntil, in a view and in the shell alike; what is not kept is
+  // decided only after every handed save has settled, so a field its owner marks kept once the save lands is not reported as lost.
+  const ownSave = (name: string) => `(() => {
+    const field = document.body.appendChild(Object.assign(document.createElement('textarea'), { id: '${name}' }));
+    field.value = 'own store'; field.dispatchEvent(new Event('input', { bubbles: true }));
+    document.addEventListener('molis-work:draft-flush', event => { window.${name}Asked = true;
+      event.detail.waitUntil(new Promise(done => { window.${name}Release = () => { field.setAttribute('data-draft-kept', ''); done(); }; })); });
+  })()`;
+  await child.evaluate(ownSave("frameOwnSave"));await browser.evaluate(ownSave("shellOwnSave"));
+  await browser.evaluate("window.ownPrepared = undefined; void molisWorkAccountTransition.prepare('reload').then(edited => window.ownPrepared = edited)");
+  await child.waitFor("window.frameOwnSaveAsked");await browser.waitFor("window.shellOwnSaveAsked");
+  await child.evaluate("frameOwnSaveRelease()");
+  assert.equal(await browser.evaluate("new Promise(done => setTimeout(done, 200)).then(() => window.ownPrepared)"),undefined,"the shell's own save still holds the preparation");
+  await browser.evaluate("shellOwnSaveRelease()");
+  await browser.waitFor("window.ownPrepared !== undefined");
+  assert.equal(await browser.evaluate("window.ownPrepared"),false,"the view answered after its own save landed, so the kept field is not reported as lost");
+  assert.equal(await browser.evaluate("document.querySelector('#shellOwnSave').hasAttribute('data-draft-kept')"),true);
+  await browser.evaluate("molisWorkAccountTransition.resume()");
 });
 
 // The CI sign-out in scripts/account-installation.test.mjs failed when the person clicked 退出登录 while a side view was still

@@ -1,6 +1,7 @@
 import { installAccountCache } from './account-cache.js';
 import { accountCacheOwner, missingAccountCacheScope } from '../account-cache-owner.js';
 import { pageSessionScope } from '../account-cache-key.js';
+import { flushTypedDrafts } from './page-drafts.js';
 /** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
 export type TransitionPurpose = 'account' | 'reload';
 interface AccountTransition {
@@ -58,7 +59,9 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     async prepare(purpose = 'account') {
       if (invalidated) throw new Error('Account page has expired');
       lock(purpose);
-      return (await Promise.all([...pages.values()].map(page => page.flush(purpose)))).some(edited => edited === true);
+      // The shell's own inputs (composers, Shelf) write their drafts too; the caller reads what is still unsaved after this returns.
+      const [, ...edited] = await Promise.all([flushTypedDrafts(document), ...[...pages.values()].map(page => page.flush(purpose))]);
+      return edited.some(value => value === true);
     },
     resume() {
       if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();

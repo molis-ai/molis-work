@@ -1,4 +1,4 @@
-import { pageDraftStore } from "../page-drafts.js";
+import { flushTypedDrafts, pageDraftStore } from "../page-drafts.js";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -15,11 +15,12 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     if (event.data.type === "draft-resume") { if (preparing) document.body.inert = wasInert; preparing = false; return; }
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
-      // Inputs write what was typed within the last pause now; their writes join `pending` before drafts close to the view.
-      if (!preparing) document.dispatchEvent(new CustomEvent("molis-work:draft-flush"));
+      // Inputs write what was typed within the last pause now; their `host.drafts` writes join `pending` before drafts close to the
+      // view, and their own saves are handed back. What is not kept is reported only after both have settled.
+      const handed = preparing ? Promise.resolve() : flushTypedDrafts(document);
       if (!preparing) wasInert = document.body.inert;
       preparing = true; document.body.inert = true;
-      const finish = () => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); };
+      const finish = () => { void handed.then(() => { if (scope.alive) port.postMessage({type: "draft-flushed", id, ...(failures.size ? {error: "Draft save failed"} : {}), ...(editedInputs(document) ? {edited: true} : {})} satisfies FrameUp); }); };
       if (pending.size) saved.add(finish); else finish();
       return;
     }

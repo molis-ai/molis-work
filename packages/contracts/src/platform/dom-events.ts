@@ -261,8 +261,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:draft-flush", kind: "request", owner: "composer-draft", on: "document",
-    detail: "none",
-    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause. A plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), before it reports which typed text is not kept, so the draft writes it starts are counted in that report.",
+    detail: "UiDraftFlushDetail (platform/ui)",
+    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), before host.drafts closes, so the draft writes it starts are counted too. Either one reports which typed text is not kept only after the handed writes settle.",
   },
   {
     name: "molis-work:item-unreadable", kind: "request", owner: "context-actions", on: "element", bubbles: true,

@@ -1,4 +1,13 @@
-import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiDraftFlushDetail, UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+
+/** Asks the inputs of `target` to write their drafts now (`molis-work:draft-flush`); settles when every write they handed back has. */
+export function flushTypedDrafts(target: Document): Promise<void> {
+  const writes: Promise<unknown>[] = [];
+  let open = true;
+  target.dispatchEvent(new CustomEvent<UiDraftFlushDetail>("molis-work:draft-flush", { detail: { waitUntil: promise => { if (open) writes.push(promise); } } }));
+  open = false;
+  return Promise.allSettled(writes).then(() => {});
+}
 
 /** The browser draft owner. The caller supplies its trusted namespace and lifetime; pages supply only bounded local keys. */
 export function pageDraftStore(namespace: string, assertCurrent: () => void): UiPageDrafts {

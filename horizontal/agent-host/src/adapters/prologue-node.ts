@@ -24,6 +24,7 @@ import { createNodeConversationBoards, createNodeCoordination, createNodeInferen
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
+import { createRoundResourceExpiry } from "./prologue-round-resources.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
@@ -257,10 +258,12 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards);
   const closeInference = onFailureClose(stopInference);
+  const roundResources = createRoundResourceExpiry(runtime);
+  const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints });
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
-    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion,
+    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
     shutdown: async () => {
       await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
@@ -268,7 +271,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childActionControllers.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks,
-        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRuntime]);
+        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRoundResources, closeRuntime]);
     } });
 
   return Object.assign(new PrologueAgentAdapter({

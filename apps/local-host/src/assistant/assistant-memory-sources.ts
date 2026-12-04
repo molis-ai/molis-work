@@ -30,6 +30,8 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
   } finally { db.close(); }
 }
 
+const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
+
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */
 async function readSources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{ source: AssistantMemoryLearningRequest; request: MemoryLearningRequest } | null> {
   const body = object(task.payload);
@@ -46,7 +48,9 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       || (body.session_id !== undefined && body.session_id !== task.session_id)) return null;
     const projectId = work.project_ref?.project_id ?? null;
     if (caller && caller.project_id !== projectId) return null;
-    const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id });
+    // A conversation deleted since (by its owner, or with its project) has nothing left to learn from.
+    const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id })
+      .catch((error: unknown) => { if (sessionGone(error)) return undefined; throw error; });
     if (lifecycle?.view.state !== "active") return null;
     const session = await adapter.readSession({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id });
     if (session.owner.actor_id !== actor || session.owner.plugin_id !== ASSISTANT_PLUGIN_ID

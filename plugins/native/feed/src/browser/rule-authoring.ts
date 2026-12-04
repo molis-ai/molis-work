@@ -9,7 +9,8 @@ const uiText = globalThis.t;
 interface RuleDraft { mode?: string; fields?: Record<string, string>; function?: JudgmentRuleRecord; functionKey?: string; functionContent?: string; previewContent?: string }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
 interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
-interface Catalog { choices: Array<{ reference: ActionReference; title: string; available: boolean; reason?: string }>; usages: Array<{ binding_id: string; enabled: boolean; availability: { available: boolean; reason?: string } }> }
+type Words = { text_key?: string; text_args?: Readonly<Record<string, string | number>> };
+interface Catalog { choices: Array<{ reference: ActionReference; title: string; available: boolean; reason?: string } & Words>; usages: Array<{ binding_id: string; enabled: boolean; availability: { available: boolean; reason?: string } & Words }> }
 const fields = ["data-feed-out-rule-name", "data-feed-out-rule-contains", "data-feed-rule-instructions", "data-feed-out-rule-function-key", "data-feed-out-rule-admission"];
 
 /** Draft recovery and CAS stay with Functions; Feed consumes six exact, provider-pinned authoring actions. */
@@ -31,9 +32,9 @@ export function feedRules(page: FeedPage) {
       const result = await page.api<Catalog>("/out-rules/judgments"); check(); if (!select.isConnected || select.dataset.catalogRequest !== sequence) return;
       const selected = select.value || state(section).fields?.["data-feed-out-rule-function-key"] || "";
       select.replaceChildren(new Option(uiText.text("feed.rule-authoring.choose-judgment"), ""));
-      result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + choice.reason), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
+      result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + (choice.text_key ? uiText.text(choice.text_key, choice.text_args) : choice.reason)), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
       if (selected && ![...select.options].some(option => option.value === selected)) { const option = new Option(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again"), selected); option.disabled = true; select.append(option); } select.value = selected;
-      all("[data-feed-out-rule-row]", section).forEach(row => { const usage = result.usages.find(usage => usage.binding_id === "feed.capture:" + row.dataset.feedOutRuleRow), label = q("[data-feed-rule-binding-status]", row); if (label && usage) label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.reason || uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again"); });
+      all("[data-feed-out-rule-row]", section).forEach(row => { const usage = result.usages.find(usage => usage.binding_id === "feed.capture:" + row.dataset.feedOutRuleRow), label = q("[data-feed-rule-binding-status]", row); if (label && usage) label.textContent = !usage.enabled ? uiText.text("feed.rule-authoring.disabled") : usage.availability.available ? uiText.text("feed.rule-authoring.enabled") : usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason || uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-configure-again"); });
     } catch (error) { try { check(); status(section, error); } catch { /* Old editor. */ } }
   };
   const hydrate = () => all("[data-feed-out-rules]").forEach(section => {

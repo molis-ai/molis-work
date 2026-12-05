@@ -15,7 +15,7 @@ import {
 import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentDefinitionErrors, type SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions, kitErrors, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
-import { SKILL_BODY_READ_MAX_REFS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 type Json = Record<string, unknown>;
@@ -195,15 +195,17 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
   await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", skills: [{ ...ref, project_id: "other" }] });
   assert.deepEqual(calls.at(-1), { session_id: "s1", task: "整理纪要", skills: [ref] });
   assert.equal(calls.length, 5);
+  const selected = Array.from({ length: 23 }, (_, n) => ({ ...ref, skill_id: `skill-${n}` }));
+  await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", skills: selected });
+  assert.deepEqual(calls.at(-1), { session_id: "s1", task: "整理纪要", skills: selected });
   const refused: ReadonlyArray<readonly [string, Json]> = [
-    ["more Skills than one read takes", { skills: Array.from({ length: SKILL_BODY_READ_MAX_REFS + 1 }, (_, n) => ({ ...ref, skill_id: `skill-${n}` })) }],
     ["a reference without its installation", { skills: [{ ...ref, install_id: undefined }] }],
     ["a Skill named by id alone", { skills: [{ skill_id: "meeting-notes", version: 2 }] }],
   ];
   for (const [what, extra] of refused) {
     await assert.rejects(service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", ...extra }), code("actions.input_invalid"), `accepted ${what}`);
   }
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 });
 
 test("CPK-13: an instruction prompt may name the role it works for; only the id's form is checked where it is defined", () => {

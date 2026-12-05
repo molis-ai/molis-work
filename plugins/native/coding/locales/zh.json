@@ -1445,7 +1445,6 @@
     "coding.server.session-no-record": "这个会话没有执行记录",
     "coding.server.session-no-run": "这个会话还没有执行过",
     "coding.server.session-unreadable": "会话暂不可读",
-    "coding.server.skill-count": "一轮最多用 {max} 个技能",
     "coding.server.skill-ref": "技能引用无效",
     "coding.server.skill-repeat": "技能选择重复",
     "coding.server.skill-shape": "技能选择格式无效",

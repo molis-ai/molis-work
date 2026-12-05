@@ -2,9 +2,11 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingBackgroundSession, CodingSessionStore } from "./store.js";
 import { sessionTitleFor } from "./session-title.js";
+
+const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
 
 /**
  * Coding's part of the table of background tasks (PG-043, S-49, specs/work-line §6): the Host asks this query in every open

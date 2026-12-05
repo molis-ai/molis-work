@@ -1529,7 +1529,6 @@
     "coding.server.session-no-record": "This session has no run record",
     "coding.server.session-no-run": "This session hasn’t run yet",
     "coding.server.session-unreadable": "The session can’t be read right now",
-    "coding.server.skill-count": "A turn can use at most {max} skills",
     "coding.server.skill-ref": "The skill reference isn’t valid",
     "coding.server.skill-repeat": "A skill was chosen twice",
     "coding.server.skill-shape": "The skill choice isn’t valid",

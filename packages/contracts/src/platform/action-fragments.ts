@@ -109,8 +109,8 @@ export interface FragmentOfferChoice {
 }
 
 const id = { type: "string", minLength: 1 } as const;
-const text = { type: "string", maxLength: 4000 } as const;
-const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string", maxLength: 200 } }, required: ["kind", "id"] } as const;
+const text = { type: "string" } as const;
+const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string" } }, required: ["kind", "id"] } as const;
 const TARGET_SCHEMA = {
   type: "object",
   properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text, truncated: { type: "boolean" },
@@ -125,14 +125,14 @@ export const FRAGMENT_OFFERS_INPUT_SCHEMA = {
       properties: {
         object: OBJECT_REF_SCHEMA,
         granularity: { enum: [...FRAGMENT_GRANULARITIES] },
-        targets: { type: "array", minItems: 1, maxItems: 8, items: TARGET_SCHEMA },
-        heading_path: { type: "array", maxItems: 6, items: { type: "string", maxLength: 200 } },
-        belongs_to: { type: "object", properties: { plugin_id: { ...id, maxLength: 120 }, kind: { ...id, maxLength: 120 }, id: { ...id, maxLength: 200 }, title: { type: "string", maxLength: 200 } },
+        targets: { type: "array", minItems: 1, items: TARGET_SCHEMA },
+        heading_path: { type: "array", items: { type: "string" } },
+        belongs_to: { type: "object", properties: { plugin_id: id, kind: id, id: id, title: { type: "string" } },
           required: ["plugin_id", "kind", "id", "title"] },
       },
       required: ["object", "granularity", "targets"],
     },
-    request_id: { ...id, maxLength: 200 },
+    request_id: id,
   },
   required: ["fragment", "request_id"],
 } as const;
@@ -144,12 +144,12 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          offer_id: id, title: { ...id, maxLength: 120 },
+          offer_id: id, title: id,
           action: ACTION_REFERENCE_SCHEMA,
           input: {},
-          summary: { type: "string", maxLength: 600 },
-          editable: { type: "array", maxItems: 20, items: id },
-          missing: { type: "array", maxItems: 10, items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1, maxLength: 200 } }, required: ["field", "question"] } },
+          summary: { type: "string" },
+          editable: { type: "array", items: id },
+          missing: { type: "array", items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1 } }, required: ["field", "question"] } },
         },
         required: ["offer_id", "title", "action", "input"],
       },

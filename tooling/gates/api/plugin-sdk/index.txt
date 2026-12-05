@@ -462,20 +462,6 @@ export type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/service
 export type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
 
-export declare const QUESTION_LIMITS: Readonly<{
-    maxQuestions: 10;
-    maxOptionsPerQuestion: 20;
-    maxOtherChars: 500;
-    maxTextChars: 2000;
-    maxHelpChars: 500;
-    maxOptionDescriptionChars: 300;
-    maxRefKinds: 10;
-    maxRefKindChars: 64;
-    maxReferences: 20;
-    maxReferenceChars: 200;
-    maxUnitChars: 24;
-}>;
-
 export declare const QUESTION_REASK: Readonly<{
     task: "请按现在的情况重新问我刚才那个问题；我之前写的草稿附在后面，可以当默认值，但要我确认后再交。";
     title: "没交出去的回答草稿";

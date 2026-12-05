@@ -7,7 +7,6 @@ import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_END
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
 import * as codingPackage from "@molis-ai/molis-work-plugin-coding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { checkOverviewRow, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
@@ -53,7 +52,7 @@ test("SUP-09 Coding includes held reviews from both ends of a project with more 
   const { project_id, database_path } = project;
   // Coding reads newest first. Distinct update times put the first and last sessions in different batches.
   const start = Date.now();
-  const waiting = Array.from({ length: PENDING_REVIEW_SESSIONS_PER_QUERY + 1 }, (_, index) => ({
+  const waiting = Array.from({ length: 501 }, (_, index) => ({
     id: `coding-${index}`, runtimeId: `runtime-${index}`, at: new Date(start + index).toISOString(),
   }));
   const store = new LocalProjectDatabase(database_path);

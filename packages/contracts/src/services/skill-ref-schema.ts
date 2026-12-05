@@ -6,9 +6,6 @@ import { objectSchema as object } from "../platform/object-schema.js";
 // a cycle that reads the schema before it is made.
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 
-/** `SKILL_BODY_READ_MAX_REFS` (`services/skills`, where its reason is written): also the most a round may select. */
-export const SKILL_REFS_MAX = 20;
-
 export const skillRefSchema = object({
   source: object({ kind: { const: "plugin" }, plugin_id: id, plugin_version: id, publisher_signature: id }),
   skill_id: id, version: { type: "integer", minimum: 1 }, install_id: id, installation_generation: id,

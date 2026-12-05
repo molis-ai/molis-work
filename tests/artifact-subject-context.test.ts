@@ -130,7 +130,7 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   await assert.rejects(resolveActionSubject(f.actions, caller, subject()), { code: "actions.subject_unavailable" });
 });
 
-test("Artifact subject uses only exact explicit Goal relations and marks bounded projection truncation", async t => {
+test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {
   const f = fixture(t), first = f.publish();
   f.publish({ version: 2 });
   const scope = { kind: "personal" as const, id: projectId };
@@ -150,7 +150,8 @@ test("Artifact subject uses only exact explicit Goal relations and marks bounded
   assert.notEqual((await resolveActionSubject(f.actions, caller, subject())).context.revision, result.context.revision);
   const long = f.publish({ artifact_id: "long", content: { kind: "inline", payload: "x".repeat(40000) } });
   const context = (await resolveActionSubject(f.actions, caller, subject(long))).context;
-  assert.equal(context.content, "x".repeat(40000));
+  const projection = JSON.parse(context.content!);
+  assert.deepEqual([projection.artifact_id, projection.version, projection.payload], ["long", 1, "x".repeat(40000)]);
   assert.equal(context.truncated, false);
   const stored: ArtifactVersionRecord = f.artifacts.query.getArtifactVersion(projectId, long)!;
   assert.equal((stored.payload as string).length, 40000);

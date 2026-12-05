@@ -331,27 +331,18 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   } finally { gone.close(); }
 });
 
-// RAC-2168 and RAC-2169: after the Host has read what a page claims, it cuts again where it builds the draft and the input of an attach, by UTF-16 units; a cut between the two halves of a character drops the lone half.
-const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
-const fill = (count: number) => "a".repeat(count);
-const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // a half with no other half beside it
-const seen = (text: string, expected: string) => ({ units: text.length, same: text === expected, lone: LONE.test(text) });
 const parts = (...texts: string[]): SurfaceFocus["targets"] => texts.map(text => ({ kind: "block", role: "paragraph", text }));
 
-test("RAC-2168 the passage drafted from what is in hand is cut at 10000 units without leaving half a character, and the whole character that fits is kept", async () => {
+test("SLIM-20-L1 RAC-2168 the draft retains every selected passage", async () => {
   const views = directory();
   const { actions } = recorder(views);
   const key = keyOf(views, "idea");
   const kept = async (...texts: string[]) => (await draftRequest({ request_id: "r-2168", key, focus: hand({ targets: parts(...texts) }) }, views, { actions, ports: ports(), signal: live })).kept;
-  const two = `${fill(4000)}\n${fill(4000)}\n`; // the first two parts and their line breaks: 8002 units, so the third part starts at unit 8002
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1997) + PAIR + "z".repeat(10)), two + fill(1997)), { units: 9999, same: true, lone: false },
-    "unit 9999 is the first half of a pair: the cut at 10000 falls between the halves, the half goes");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "exactly 10000 units: untouched, the pair ends on the limit");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR + "z"), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "10001 units, the cut falls after a whole character: it stays");
-  assert.deepEqual(seen(await kept(fill(10) + "\uD83D"), fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+  const input = Array.from({ length: 26 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+  assert.equal(await kept(...input), input.join("\n"));
 });
 
-test("RAC-2169 the passage put into the object on the left is cut at 20000 units without leaving half a character, and the rest of the input is as before", async () => {
+test("SLIM-20-L1 RAC-2169 an attach carries the whole selection to the destination", async () => {
   const insert = view(pages, "pages.insert", { attach: { attach_id: "insert", item_kind: "pages_document", title: "文档", verb: "插入到光标处", describe: "放进文档", material_field: "text", positions: ["cursor"] },
     input_schema: { type: "object", properties: { id: {}, text: {}, expected_version: {}, anchor: {}, head: {}, source: {} } }, subject_kinds: ["pages_document"] });
   const actions = { discover: async () => [insert], invoke: async (): Promise<never> => { throw new Error("preparing an attach calls no action"); } };
@@ -365,13 +356,9 @@ test("RAC-2169 the passage put into the object on the left is cut at 20000 units
       assert.equal(response.status, 200);
       return (await response.json() as { input: Record<string, unknown> }).input;
     };
-    const four = [fill(4000), fill(4000), fill(4000), fill(4000)];
-    const joined = (last: string) => [...four, last].join("\n\n"); // each line break between the parts is 2 units: the fifth part starts at unit 16008
-    const { text, ...rest } = await prepared(...four, fill(3991) + PAIR + "z".repeat(5));
-    assert.deepEqual(seen(text as string, joined(fill(3991))), { units: 19999, same: true, lone: false }, "unit 19999 is the first half of a pair: the cut at 20000 falls between the halves, the half goes");
-    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } }, "where it goes and the source's title are as before");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR)).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "exactly 20000 units: untouched, the pair ends on the limit");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR + "z")).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "20001 units, the cut falls after a whole character: it stays");
-    assert.deepEqual(seen((await prepared(fill(10) + "\uD83D")).text as string, fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+    const passages = Array.from({ length: 6 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+    const { text, ...rest } = await prepared(...passages);
+    assert.equal(text, passages.join("\n\n"));
+    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } });
   } finally { server.close(); }
 });

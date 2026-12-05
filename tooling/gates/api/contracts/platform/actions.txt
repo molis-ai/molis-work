@@ -2639,7 +2639,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                         };
                         readonly title: {
                             readonly type: "string";
-                            readonly maxLength: 200;
                         };
                     };
                     readonly required: readonly ["kind", "id"];
@@ -2650,7 +2649,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                 readonly targets: {
                     readonly type: "array";
                     readonly minItems: 1;
-                    readonly maxItems: 8;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
@@ -2662,7 +2660,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                             };
                             readonly text: {
                                 readonly type: "string";
-                                readonly maxLength: 4000;
                             };
                             readonly truncated: {
                                 readonly type: "boolean";
@@ -2683,7 +2680,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                                     };
                                     readonly title: {
                                         readonly type: "string";
-                                        readonly maxLength: 200;
                                     };
                                 };
                                 readonly required: readonly ["kind", "id"];
@@ -2694,33 +2690,27 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                 };
                 readonly heading_path: {
                     readonly type: "array";
-                    readonly maxItems: 6;
                     readonly items: {
                         readonly type: "string";
-                        readonly maxLength: 200;
                     };
                 };
                 readonly belongs_to: {
                     readonly type: "object";
                     readonly properties: {
                         readonly plugin_id: {
-                            readonly maxLength: 120;
                             readonly type: "string";
                             readonly minLength: 1;
                         };
                         readonly kind: {
-                            readonly maxLength: 120;
                             readonly type: "string";
                             readonly minLength: 1;
                         };
                         readonly id: {
-                            readonly maxLength: 200;
                             readonly type: "string";
                             readonly minLength: 1;
                         };
                         readonly title: {
                             readonly type: "string";
-                            readonly maxLength: 200;
                         };
                     };
                     readonly required: readonly ["plugin_id", "kind", "id", "title"];
@@ -2729,7 +2719,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
             readonly required: readonly ["object", "granularity", "targets"];
         };
         readonly request_id: {
-            readonly maxLength: 200;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -2752,9 +2741,8 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                         readonly minLength: 1;
                     };
                     title: {
-                        maxLength: number;
-                        type: "string";
-                        minLength: 1;
+                        readonly type: "string";
+                        readonly minLength: 1;
                     };
                     action: {
                         readonly type: "object";
@@ -2777,11 +2765,9 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                     input: {};
                     summary: {
                         type: string;
-                        maxLength: number;
                     };
                     editable: {
                         type: string;
-                        maxItems: number;
                         items: {
                             readonly type: "string";
                             readonly minLength: 1;
@@ -2789,7 +2775,6 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                     };
                     missing: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
@@ -2800,7 +2785,6 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                                 question: {
                                     type: string;
                                     minLength: number;
-                                    maxLength: number;
                                 };
                             };
                             required: string[];

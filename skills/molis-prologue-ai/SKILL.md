@@ -152,3 +152,7 @@ Shelf（第 44B 批起收归纯平台部件 `system.shelf`）的自动 recipe �
 初始原件与接续通过正式 `agent.run.start@1` 输入；`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1` 保留 canonical 原件，读取三口包含原 Run 分类快照。字段只表达草稿与来源引用，不能带 project/plugin/install/actor 或冻结角色。Host 校验原件证明，`readRun`、`readSession.latest_run` 与 `waitRun.view` 保留 canonical 原件（第 113 批起同步去除多余的动作版本后缀锁、运行期 `output_schema` 与 `additionalProperties: false` 硬锁，保留可信身份与原件证明底线）。助理通用执行方的补充经所选插件唯一 UUID 对应的 `run.control` Action 转交证明，不把协议角色本身当作本人授权。
 
 续聊时 caller task 与本人原话是两件事。AgentHost 沿 SDK493 `readOpening` 核同 Session/Run 的唯一启动事实；raw 历史照读，缺失/歧义明确拒绝，不换 digest 或新 Session 绕过。子任务模型材料只用 `continuation_task` 的 available 精确正文，raw `task` 只查看；history-projected 通过现 Run notice 告知遗漏。进程内 beforeDispatch 可返回同次同步收紧闭包，组合时必须保留原 caller/Character/父 guard/MCP 来源，交给 Node 的最后 transport fence；不能把 await 回调完成当作以后等待仍获授权，也不能用启动 invocation 代替背景权限。
+
+Standalone plugin questionnaires honor the owner’s declared maximum text length or reference count. The native Prologue runner applies the constraints of its own questionnaire interface. For context actions, read every selected fragment and retain the person’s full original text in the local draft. Model input screening and origin checks apply at the model boundary.
+
+Explicitly selected skills have no shared count ceiling. Resolve all unique selections under the round’s authority. The separate automatic-selection rule applies to choices made by the model.

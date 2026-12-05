@@ -2848,11 +2848,9 @@ export declare const agentSubagentCommandSchema: {
             };
             text: {
                 readonly type: "string";
-                readonly maxLength: 1000000;
             };
             answers: {
                 readonly type: "array";
-                readonly maxItems: 500;
                 readonly items: {
                     readonly type: "object";
                     readonly required: readonly ["question"];
@@ -2863,7 +2861,6 @@ export declare const agentSubagentCommandSchema: {
                         };
                         readonly indexes: {
                             readonly type: "array";
-                            readonly maxItems: 500;
                             readonly items: {
                                 readonly type: "integer";
                                 readonly minimum: 0;
@@ -2871,19 +2868,16 @@ export declare const agentSubagentCommandSchema: {
                         };
                         readonly other: {
                             readonly type: "string";
-                            readonly maxLength: 1000000;
                         };
                         readonly value: {
                             readonly anyOf: readonly [{
                                 readonly type: "string";
-                                readonly maxLength: 1000000;
                             }, {
                                 readonly type: "number";
                             }, {
                                 readonly type: "null";
                             }, {
                                 readonly type: "array";
-                                readonly maxItems: 500;
                                 readonly items: {
                                     readonly type: "object";
                                     readonly required: readonly ["kind", "id", "label"];
@@ -2900,7 +2894,6 @@ export declare const agentSubagentCommandSchema: {
                                         };
                                         readonly label: {
                                             readonly type: "string";
-                                            readonly maxLength: 2000;
                                         };
                                     };
                                 };

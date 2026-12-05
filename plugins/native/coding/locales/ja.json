@@ -1515,7 +1515,6 @@
     "coding.server.session-no-record": "このセッションには実行記録がありません。",
     "coding.server.session-no-run": "このセッションはまだ実行されていません。",
     "coding.server.session-unreadable": "セッションを一時的に読み込めません。",
-    "coding.server.skill-count": "1 ターンで使えるスキルは最大 {max} 個までです。",
     "coding.server.skill-ref": "スキルの参照が無効です。",
     "coding.server.skill-repeat": "同じスキルが重複して選択されています。",
     "coding.server.skill-shape": "スキルの選択形式が無効です。",

@@ -487,7 +487,7 @@ export const DOM_EVENTS = [
   {
     name: "molis:context-tools", kind: "request", owner: "context-toolbar", on: "element", bubbles: true,
     detail: "ContextTools (services/contextual)",
-    summary: "A plugin offers its tools for the context it names, as data (limits in CONTEXT_TOOL_LIMITS). The toolbar draws them at the left of the bar and ignores ones for another context.",
+    summary: "A plugin offers its tools for the context it names, as ordered data. The toolbar draws them at the left of the bar and ignores ones for another context.",
   },
   {
     name: "molis:help-retry", kind: "announcement", owner: "on-demand-help", on: "document",

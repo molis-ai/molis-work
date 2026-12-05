@@ -137,3 +137,5 @@ node --import tsx apps/desktop/launchers/web/server.ts --port 4182 --home /tmp/m
 - [SSOT 索引](../../docs/SSOT-MATRIX.md)
 
 当前行为以本包公开入口、组件板、调用方和对应测试为准。Coss 全表落地过程见 `specs/archive/coss-primitive-library/spec.md`，Soft Workbench 迁移见 `specs/archive/soft-workbench-rollout/`；那些是任务书，不是用法手册。
+
+The context toolbar accepts all groups and tools the owner declares and preserves their labels. Responsive overflow moves tools into the menu.

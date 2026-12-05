@@ -19,7 +19,10 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
+import { SHELF_INSTRUCTIONS, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, instructionRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
+import { agentDisplayModel, agentPromptPlaces, bindAgentDisplayWords, displayAgentPrompt } from "../apps/local-host/dist/agent-definitions/display-words.js";
+import { registeredBuiltinText } from "../apps/local-host/dist/ui-text-provider.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
@@ -467,4 +470,42 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
     assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
     assert.ok(codingJa[key], `missing Japanese locale key: ${key}`);
   }
+});
+
+test("Shelf instructions declare used_by_text as key + ref arg (no Chinese concatenation) and translate across zh/en/ja at display time", () => {
+  assert.ok(SHELF_INSTRUCTIONS.length >= 21);
+  for (const instruction of SHELF_INSTRUCTIONS) {
+    assert.deepEqual(instruction.used_by, [], `${instruction.prompt_id} must not store hardcoded concatenated Chinese in used_by`);
+    assert.equal(instruction.used_by_text?.length, 1, `${instruction.prompt_id} stores structured used_by_text`);
+    const place = instruction.used_by_text![0]!;
+    assert.ok("key" in place && place.key === "shelf.agent-prompt.used-by-recipe", `${instruction.prompt_id} uses whole-sentence template key`);
+    assert.equal(place.args?.length, 1);
+    const arg = place.args![0]!;
+    assert.equal(arg.name, "recipe");
+    assert.equal(arg.kind, "ref");
+    assert.ok("key" in arg.ref && arg.ref.key.startsWith("shelf.recipe.") && arg.ref.key.endsWith(".title"));
+  }
+
+  const reader = registeredBuiltinText(shelfManifest);
+  assert.ok(reader, "Shelf built-in locale packs are registered");
+  const registration = bindAgentDisplayWords({
+    owner_id: SHELF_PLUGIN_ID,
+    source: { kind: "plugin", plugin_id: SHELF_PLUGIN_ID, plugin_version: shelfManifest.version, title: shelfManifest.name, state: "enabled" },
+    prompts: SHELF_INSTRUCTIONS.map(instructionRegistration),
+    roles: [],
+  }, reader);
+
+  assert.deepEqual(agentPromptPlaces(registration, "zh")["shelf.summarize.short"], ["置物架 · 总结文件"]);
+  assert.deepEqual(agentPromptPlaces(registration, "en")["shelf.summarize.short"], ["Shelf · Summarize"]);
+  assert.deepEqual(agentPromptPlaces(registration, "ja")["shelf.summarize.short"], ["Shelf · ファイルを要約"]);
+  assert.deepEqual(agentPromptPlaces(registration, "zh")["shelf.shortcut"], ["置物架 · 快捷动作"]);
+  assert.deepEqual(agentPromptPlaces(registration, "en")["shelf.shortcut"], ["Shelf · Quick actions"]);
+  assert.deepEqual(agentPromptPlaces(registration, "ja")["shelf.shortcut"], ["Shelf · クイックアクション"]);
+
+  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
+  definitions.register(registration);
+  const raw = definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.summarize.short`);
+  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "zh")).used_by, ["置物架 · 总结文件"]);
+  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "en")).used_by, ["Shelf · Summarize"]);
+  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "ja")).used_by, ["Shelf · ファイルを要約"]);
 });

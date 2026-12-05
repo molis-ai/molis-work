@@ -71,7 +71,7 @@ export function createHostSessions(
   const host: HostSessions = {
     service,
     provider: {
-      provider: { provider_id: SESSIONS_PROVIDER_ID, title: "外部会话", kind: "system" },
+      provider: { provider_id: SESSIONS_PROVIDER_ID, title: "外部会话", title_text: { owner: "workbench", key: "workbench.provider.sessions" }, kind: "system" },
       definitions,
       handlers,
     },

@@ -53,7 +53,7 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
       href: `/settings/runtimes?${new URLSearchParams({ client: grant.client_id, ...(grant.project_id ? { project: grant.project_id } : {}) })}` })) };
   } });
   return {
-    provider: { provider_id: "system.action-usages", title: "能力", kind: "system" },
+    provider: { provider_id: "system.action-usages", title: "能力", title_text: { owner: "workbench", key: "workbench.provider.action-usages" }, kind: "system" },
     definitions: homeDirectory ? [read, grantReporter] : [read], handlers,
   };
 }

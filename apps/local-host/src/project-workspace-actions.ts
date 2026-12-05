@@ -24,7 +24,7 @@ export { PROJECT_WORKSPACE_PROVIDER_ID };
 export type ProjectCatalogOwner = () => { home: string; run: LocalWebCatalogRunner } | undefined;
 type WithCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => Promise<Result>;
 const catalogUnavailable = { available: false, code: "actions.service_unavailable", reason: "项目目录服务尚未装配" } as const;
-const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system" } as const;
+const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", title_text: { owner: "workbench", key: "workbench.provider.project-workspaces" }, kind: "system" } as const;
 
 function withProjectCatalog<Result>(owner: ProjectCatalogOwner, operation: (catalog: MolisWorkProjectCatalog) => Result | Promise<Result>): Promise<Result> {
   const catalog = owner();

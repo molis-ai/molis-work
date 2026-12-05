@@ -117,6 +117,6 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       return { followups: service().followUps.list(work ?? undefined) };
     } },
   ];
-  return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", kind: "system" },
+  return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" },
     definitions: [...Object.values(ASSISTANT_RULE_ACTIONS), ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS), ...Object.values(ASSISTANT_RUNS_ACTIONS), ...records.definitions, ...extra.definitions], handlers });
 }

@@ -84,7 +84,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
   ];
   return {
-    provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "插件创作台", kind: "system" },
+    provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "插件创作台", title_text: { owner: "workbench", key: "workbench.provider.plugin-studio" }, kind: "system" },
     definitions: bound.map(item => item.definition as ActionDefinition),
     handlers: bound.map(item => item.handler),
   };

@@ -1,6 +1,8 @@
+import type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentPromptView, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { localeMessageArguments, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
@@ -57,6 +59,40 @@ function roleComposition(locale = workbenchPlatformText.default) {
     args: textArgs({ roles: roles.join(separator) }) });
 }
 
+function placeReader(reader: PluginTextReader, locale?: string) {
+  const requested = locale ?? reader.default;
+  const packs = (source: PluginTextReader) => {
+    const def = source.pack(source.default);
+    const sel = requested !== source.default ? source.pack(requested) : null;
+    return [...(def ? [def] : []), ...(sel && sel !== def ? [sel] : [])];
+  };
+  const combined = reader.owner === workbenchPlatformText.owner ? packs(reader) : [...packs(reader), ...packs(workbenchPlatformText)];
+  return createTextReader({ locale: requested, packs: combined });
+}
+
+function resolvePromptPlaces(source: DisplaySource, places: readonly PromptPlaceText[], locale?: string): string[] {
+  const say = placeReader(source.reader, locale);
+  const resolveRef = (ref: TextRef): string | null => {
+    const bound = tryOwnedTextRef(ref, source.reader.textOwner);
+    return bound ? say.text(bound) : null;
+  };
+  const result: string[] = [];
+  for (const place of places) {
+    if ("literal" in place) {
+      if (place.literal.trim()) result.push(place.literal);
+      continue;
+    }
+    const args: TextArg[] | undefined = place.args?.map((arg): TextArg => {
+      if (arg.kind !== "ref") return arg;
+      const text = resolveRef(arg.ref) ?? ("literal" in arg.ref ? arg.ref.literal : arg.ref.fallback ?? "");
+      return { name: arg.name, kind: "text", text };
+    });
+    const resolved = resolveRef({ key: place.key, ...(args ? { args } : {}), ...(place.fallback ? { fallback: place.fallback } : {}) });
+    if (resolved !== null) result.push(resolved);
+  }
+  return result;
+}
+
 /** Only display fields, grouped by their actual current source; no prompt body or edited content leaves this projection. */
 export function agentDisplayModel(registrations: readonly AgentDefinitionRegistration[], locale?: string, kind?: "role" | "prompt"): DisplayModel {
   const result: DisplayModel = {};
@@ -75,7 +111,8 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
       const names = compositions.get(prompt)?.map(id => roles[id]?.name);
       const purpose = names?.every((name): name is string => name !== undefined) ? (compose ??= roleComposition(locale))(names) : undefined;
       const shown = words(source, "prompt", prompt.prompt_id, { title: prompt.title, ...(purpose === undefined ? { purpose: prompt.purpose } : {}) }, locale);
-      prompts[prompt.prompt_id] = { version: prompt.version, title: shown.title!, purpose: purpose ?? shown.purpose! };
+      const usedBy = prompt.used_by_text?.length ? resolvePromptPlaces(source, prompt.used_by_text, locale) : undefined;
+      prompts[prompt.prompt_id] = { version: prompt.version, title: shown.title!, purpose: purpose ?? shown.purpose!, ...(usedBy ? { used_by: usedBy } : {}) };
     }
     if ((kind !== "prompt" && Object.keys(roles).length) || Object.keys(prompts).length) result[owner.owner_id] = {
       source: structuredClone(owner.source), roles: kind === "prompt" ? {} : roles, prompts,
@@ -85,8 +122,9 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
 }
 
 /**
- * Where each of an owner's prompts is used, in the reader's language: the roles it makes up by their shown names; else each declared
- * place by the owner's `used-by-<n>` words, a place that is the prompt's own title by its shown title. A place without words stays as declared.
+ * Where each of an owner's prompts is used, in the reader's language: declared `used_by_text` refs resolved in the reader's language,
+ * else the roles it makes up by their shown names, else each declared place by the owner's `used-by-<n>` words, a place that is the
+ * prompt's own title by its shown title. A place without words stays as declared.
  */
 export function agentPromptPlaces(owner: AgentDefinitionRegistration, locale?: string): Record<string, string[]> {
   const shown = agentDisplayModel([owner], locale)[owner.owner_id], result: Record<string, string[]> = {};
@@ -94,6 +132,7 @@ export function agentPromptPlaces(owner: AgentDefinitionRegistration, locale?: s
     const source = sources.get(prompt);
     const names = compositions.get(prompt)?.map(id => shown?.roles[id]?.name);
     if (!source || !sameSource(source.source, owner.source)) result[prompt.prompt_id] = [...prompt.used_by];
+    else if (prompt.used_by_text?.length) result[prompt.prompt_id] = shown?.prompts[prompt.prompt_id]?.used_by ?? resolvePromptPlaces(source, prompt.used_by_text, locale);
     else if (names?.length && names.every((name): name is string => name !== undefined)) result[prompt.prompt_id] = names;
     else {
       const places = words(source, "prompt", prompt.prompt_id, Object.fromEntries(prompt.used_by.map((place, index) => [`used-by-${index + 1}`, place])), locale);
@@ -120,5 +159,6 @@ export function displayAgentRole(role: AgentRoleView, model: DisplayModel): Agen
 
 export function displayAgentPrompt(prompt: AgentPromptView, model: DisplayModel): AgentPromptView {
   const owner = model[prompt.owner_id], words = owner?.prompts[prompt.prompt_id];
-  return owner && words?.version === prompt.default_version && sameSource(owner.source, prompt.source) ? { ...prompt, title: words.title, purpose: words.purpose } : prompt;
+  return owner && words?.version === prompt.default_version && sameSource(owner.source, prompt.source)
+    ? { ...prompt, title: words.title, purpose: words.purpose, ...(words.used_by ? { used_by: words.used_by } : {}) } : prompt;
 }

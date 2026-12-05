@@ -74,8 +74,16 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
   // Concurrent so one slow reporter does not hold the others on the project's line (contract-design.md §10, 9-10).
   { kind: "query", scope: "home", effect: "read", audiences: ["user"], scheduling: "concurrent", input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE });
   assert.deepEqual([KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE], ["molis.kit-report.input.v1", "molis.kit-report.output.v1"]);
-  // An owner may open it to more audiences; the person stays one of them.
+  // An owner may open it to more audiences; the person stays one of them, and optional title_text/description_text carry localized keys.
   assert.deepEqual(defineKitReportAction("notes.kit.report", 1, "x", [], { scope: "project", audiences: ["agent", "user"] }).action.audiences, ["user", "agent"]);
+  assert.deepEqual(reporter.action.description_text, { key: "common.kit-report.description" });
+  const localizedReporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"], {
+    title_text: { key: "notes.kit-report.title" },
+    description_text: { key: "notes.kit-report.description" },
+  });
+  assert.deepEqual(inspectActionDeclarations([localizedReporter], undefined), []);
+  assert.deepEqual(localizedReporter.action.title_text, { key: "notes.kit-report.title" });
+  assert.deepEqual(localizedReporter.action.description_text, { key: "notes.kit-report.description" });
   assert.deepEqual([...KIT_KINDS], ["skill", "prompt", "role", "tool", "mcp"]);
   assert.deepEqual([...KIT_TOOL_ORIGINS], ["runtime", "gateway", "business", "subagent", "plan-step", "builder"]);
 });
@@ -212,6 +220,12 @@ test("CPK-13: an instruction prompt may name the role it works for; only the id'
   const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: ["笔记"], body: "请总结。" };
   assert.equal(defineInstructionPrompt(base).role_id, undefined);
   assert.equal(defineInstructionPrompt({ ...base, role_id: "writer" }).role_id, "writer");
+  const withPlaceText = defineInstructionPrompt({
+    ...base, used_by: [],
+    used_by_text: [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }],
+  });
+  assert.deepEqual(withPlaceText.used_by_text, [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }]);
+  assert.ok(Object.isFrozen(withPlaceText.used_by_text));
   for (const role_id of ["", "Writer", "writer role", "-writer", "writer.v2"]) assert.throws(() => defineInstructionPrompt({ ...base, role_id }), /声明不完整/u, JSON.stringify(role_id));
 });
 

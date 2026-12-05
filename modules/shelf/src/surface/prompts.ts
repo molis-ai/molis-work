@@ -29,14 +29,25 @@ const recipePromptVersions: Readonly<Record<string, number>> = {
   "shelf.combine.page": 2,
   "shelf.combine.full": 2,
 };
+const recipePlace = (recipeKey: string) => [{
+  key: "shelf.agent-prompt.used-by-recipe",
+  args: [{ name: "recipe", kind: "ref" as const, ref: { key: recipeKey } }],
+}] as const;
+
 export const SHELF_INSTRUCTIONS: readonly InstructionPrompt[] = [
-  ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => defineInstructionPrompt({
-    owner_id: SHELF_PLUGIN_ID, prompt_id: `shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`, version: recipePromptVersions[`shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`]!,
-    title: `${recipe.label} · ${choice.title}`, purpose: recipe.blurb, used_by: [`置物架 · ${recipe.label}`],
-    ...promptBody(`shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`),
-  }))),
+  ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => {
+    const slug = recipe.recipe.replaceAll("_", "-");
+    const promptId = `shelf.${slug}.${choice.id}`;
+    return defineInstructionPrompt({
+      owner_id: SHELF_PLUGIN_ID, prompt_id: promptId, version: recipePromptVersions[promptId]!,
+      title: `${recipe.label} · ${choice.title}`, purpose: recipe.blurb,
+      used_by: [], used_by_text: recipePlace(`shelf.recipe.${slug}.title`),
+      ...promptBody(promptId),
+    });
+  })),
   defineInstructionPrompt({ owner_id: SHELF_PLUGIN_ID, prompt_id: "shelf.shortcut", version: 2,
-    title: "置物架快捷动作", purpose: "按用户选择的快捷动作处理材料", used_by: ["置物架 · 快捷动作"],
+    title: "置物架快捷动作", purpose: "按用户选择的快捷动作处理材料",
+    used_by: [], used_by_text: recipePlace("shelf.recipe.shortcut.title"),
     ...promptBody("shelf.shortcut") }),
 ];
 export function shelfInstruction(recipe: Exclude<ShelfRecipeId, "extract_text">, optionId: string | null): InstructionPrompt {

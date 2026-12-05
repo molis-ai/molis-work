@@ -21,7 +21,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 // the Host's own owners' in Molis Work's, the personal assistant one role there. Read from the register; no body ever leaves it.
 
 export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report", 1,
-  "提示词与角色的能力包条目", [KIT_READ_PERMISSION]);
+  "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
 
 type Common = Pick<KitReportedEntry, "declares" | "scope" | "availability" | "source" | "pack">;
 type Placed = { pack: string; source: KitSource; scope: "home" | "project"; available: boolean; tools: (role: AgentRoleRegistration) => string[] };
@@ -110,6 +110,6 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
 
 /** The register's actions for the person: its AI kit report (`kit:read`), and taking their prompt edits out and back (§4.9). */
 export function agentDefinitionsActionProvider(home: string, source: ProjectPluginHost): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_AGENT_DEFINITIONS_PROVIDER_ID, title: "提示词与角色", kind: "system" }, definitions: [agentDefinitionsKitReport, ...Object.values(promptOverrideActions)],
+  return { provider: { provider_id: KIT_AGENT_DEFINITIONS_PROVIDER_ID, title: "提示词与角色", title_text: { owner: "workbench", key: "workbench.provider.agent-definitions" }, kind: "system" }, definitions: [agentDefinitionsKitReport, ...Object.values(promptOverrideActions)],
     handlers: [bindActionHandler(agentDefinitionsKitReport, (_input, caller) => agentDefinitionsKitEntries(home, source, caller)), ...promptOverrideHandlers(() => homeAgentDefinitions(home))] };
 }

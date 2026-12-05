@@ -388,7 +388,7 @@ async function buildWorkTerminalPrompt(ports: WorkTerminalProviderPorts, input: 
  */
 export function workTerminalActionProvider(ports: WorkTerminalProviderPorts): ActionProviderRegistration {
   return {
-    provider: { provider_id: WORK_TERMINAL_PROVIDER_ID, title: "工作终端", kind: "system" },
+    provider: { provider_id: WORK_TERMINAL_PROVIDER_ID, title: "工作终端", title_text: { owner: "workbench", key: "workbench.provider.work-terminal" }, kind: "system" },
     definitions: WORK_TERMINAL_ACTIONS,
     handlers: [
       bindActionHandler(workTerminalActions.list, (input, caller) => listWorkTerminals(ports, input, caller)),

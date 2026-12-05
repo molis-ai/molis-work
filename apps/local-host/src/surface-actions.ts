@@ -119,7 +119,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     };
   };
   return {
-    provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", project_id: projectId },
+    provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),

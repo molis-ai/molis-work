@@ -47,7 +47,9 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   const readAccess = { execution: "sync", availability: () => available("artifact:read") } as const;
   const writeAccess = { execution: "sync", availability: () => available("artifact:write") } as const;
   const dispose = input.actions.registry.registerProvider({
-    provider: { provider_id: providerId, title: `${manifest.name} · 成果 SDK`, kind: "system", project_id: input.actions.project_id },
+    provider: { provider_id: providerId, title: `${manifest.name} · 成果 SDK`,
+      title_text: { owner: "workbench", key: "workbench.provider.artifacts-plugin-sdk", args: [{ name: "plugin", kind: "text", text: manifest.name }] },
+      kind: "system", project_id: input.actions.project_id },
     definitions,
     availability: call => call.actor_id === actor_id && call.plugin_install_id === context.install_id
       ? { available: true } : denied("成果 SDK 属于其他安装实例或用户"),

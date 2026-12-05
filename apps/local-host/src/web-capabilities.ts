@@ -97,10 +97,10 @@ export function resolveActionLibraryWords(
 }
 
 /** Home event actions that name this capability as one of their declared offers. */
-function offeredIn(directory: readonly ActionView[], selected: ActionView): { provider: string; title: string }[] {
+function offeredIn(directory: readonly ActionView[], selected: ActionView, providers: ReadonlyMap<ActionView, string>): { provider: string; title: string }[] {
   return directory.flatMap(view => view.provider.provider_id !== selected.provider.provider_id ? [] : (view.action.subject_offer_choices ?? [])
     .filter(choice => choice.action.capability_id === selected.capability_id && choice.action.version === selected.version)
-    .map(choice => ({ provider: view.provider.title, title: choice.title })));
+    .map(choice => ({ provider: providers.get(view) ?? view.provider.title, title: choice.title })));
 }
 
 /** Read models are derived from the same Host clients used by actual consumers. */
@@ -129,7 +129,7 @@ export async function capabilitiesView(options: {
     const words = resolveActionLibraryWords(actions, { host, projectReaders });
     return { ...model, actions, selected, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
-      ...(selected ? { offered_in: offeredIn(actions, selected), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
+      ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
       ...(selected?.action.kind === "judgment" ? {
         scenes: await scenes.discoverScenes(caller, selected), usages: await scenes.usages(caller, selected),
       } : {}),

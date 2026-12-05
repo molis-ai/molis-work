@@ -77,7 +77,7 @@ export const automationRecommendationProvider = () => webEntryProvider(AUTOMATIO
   door.bind(a.preference, (entry, input, caller) => entry.service.change(subject(entry, caller), input, control(entry, caller))),
   door.bind(a.save, (entry, input, caller) => entry.service.save(subject(entry, caller), input.save_token, control(entry, caller),
     (document, guard) => createReport(entry, caller, document, guard))),
-]);
+], { owner: "workbench", key: "workbench.provider.automation-adoption" });
 
 export const invokeAutomationRecommendation = door.invoke;
 

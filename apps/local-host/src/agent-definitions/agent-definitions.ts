@@ -180,6 +180,7 @@ export class AgentDefinitions {
       ...(prompt.layer ? { layer: prompt.layer } : {}),
       ...(prompt.override_policy ? { override_policy: prompt.override_policy } : {}),
       title: prompt.title, purpose: prompt.purpose, used_by: [...prompt.used_by],
+      ...(prompt.used_by_text ? { used_by_text: structuredClone(prompt.used_by_text) } : {}),
       ...(prompt.default_ref ? { default_ref: structuredClone(prompt.default_ref) } : {}),
       default_version: prompt.version, default_body: body,
       effective: edited ? "user" : "default", body: edited?.body ?? body,
@@ -539,7 +540,9 @@ export function withInstructions(registrations: readonly AgentDefinitionRegistra
 /** One instruction as its owner registers it, with the role it works for when it names one. */
 export function instructionRegistration(instruction: InstructionPrompt): AgentPromptRegistration {
   return { prompt_id: instruction.prompt_id, version: instruction.version, kind: "instruction", title: instruction.title, purpose: instruction.purpose,
-    used_by: [...instruction.used_by], ...(instruction.role_id ? { role_id: instruction.role_id } : {}),
+    used_by: [...instruction.used_by],
+    ...(instruction.used_by_text ? { used_by_text: structuredClone(instruction.used_by_text) } : {}),
+    ...(instruction.role_id ? { role_id: instruction.role_id } : {}),
     ...(instruction.override_policy ? { override_policy: instruction.override_policy } : {}),
     body: instruction.body,
     ...(instruction.body_by_locale ? { body_by_locale: instruction.body_by_locale } : {}) };

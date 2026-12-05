@@ -1,6 +1,6 @@
 import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
-import { bindActionHandler, type ActionCallContext, type ActionClient, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -28,8 +28,18 @@ export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => 
 
 /** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */
 export function kitProvider(clientFor: (caller: ActionCallContext) => ActionClient): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", kind: "system" }, definitions: [kitCatalogActions.list],
-    handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale)))] };
+  return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
+    handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(caller.locale)))] };
+}
+
+function localizedProviderTitle(locale?: string): (view: ActionView) => string {
+  const { owner } = workbenchPlatformText, reader = workbenchDisplayReader(locale);
+  return view => {
+    const ref = view.provider.title_text;
+    if (!ref) return view.provider.title;
+    if ("literal" in ref) return ref.literal;
+    return ref.owner === owner ? reader.text({ ...ref, fallback: ref.fallback ?? view.provider.title }) : view.provider.title;
+  };
 }
 
 function systemPackWords(locale?: string) {
@@ -40,7 +50,7 @@ function systemPackWords(locale?: string) {
   };
 }
 
-export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", 1, "Agent 工具的能力包条目", [KIT_READ_PERMISSION]);
+export const agentToolsKitReport = defineKitReportAction("agent.tools.kit.report", 1, "Agent 工具的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-tools.title" } });
 
 /**
  * Every Agent tool as a kit entry, from the Agent Host's one set (§5.1): in Molis Work's own pack, never switched, with no cheap last use.
@@ -58,12 +68,12 @@ export function agentToolsKitEntries(caller: ActionCallContext): KitReport {
 }
 
 export function agentToolsKitProvider(): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_AGENT_TOOLS_PROVIDER_ID, title: "Agent 工具", kind: "system" }, definitions: [agentToolsKitReport],
+  return { provider: { provider_id: KIT_AGENT_TOOLS_PROVIDER_ID, title: "Agent 工具", title_text: { owner: "workbench", key: "workbench.provider.agent-tools" }, kind: "system" }, definitions: [agentToolsKitReport],
     handlers: [bindActionHandler(agentToolsKitReport, (_input, caller) => agentToolsKitEntries(caller))] };
 }
 
 /** The plugin install service's pack headers: only it says which installations there are and what state each is in (§4.6). */
-export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "插件包头", [PLUGIN_INSTALL_READ]);
+export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "插件包头", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
 
 /**
  * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data

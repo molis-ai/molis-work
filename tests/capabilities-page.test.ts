@@ -189,6 +189,23 @@ test("capabilities library renders localized action title_text, description_text
     assert.match(fallback, /回退能力标题/);
     assert.match(fallback, /回退能力说明/);
     assert.match(fallback, /回退提供方/);
+
+    // Real system provider & kit report actions render their localized title_text, description_text, and provider title_text in zh/en/ja.
+    const kitReportEn = await (await fetch(`${base}/settings/library?action=agent-definitions.kit.report&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    assert.match(kitReportEn, /AI kit entries for prompts and roles/);
+    assert.match(kitReportEn, /Prompts and roles/);
+    assert.match(kitReportEn, /List skills, prompts, roles, tools, or MCP items owned in this scope/);
+    assert.doesNotMatch(kitReportEn, /提示词与角色/);
+
+    const kitReportJa = await (await fetch(`${base}/settings/library?action=agent-definitions.kit.report&version=1`, { headers: { cookie: "molis_work_locale=ja" } })).text();
+    assert.match(kitReportJa, /プロンプトとロールの AI キット項目/);
+    assert.match(kitReportJa, /プロンプトとロール/);
+    assert.doesNotMatch(kitReportJa, /提示词与角色/);
+
+    const kitListEn = await (await fetch(`${base}/settings/library?action=kit.catalog.list&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    assert.match(kitListEn, /List AI kits/);
+    assert.match(kitListEn, /AI kits/);
+    assert.doesNotMatch(kitListEn, /列出能力包/);
   } finally {
     stopLocalized();
     stopFallback();

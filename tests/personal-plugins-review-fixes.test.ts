@@ -2,7 +2,7 @@ import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/pl
 import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { servePages } from "./fixtures/pages-runtime.js";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { handleFunctionsHttp, seedSceneRules } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -27,7 +27,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createFunctionsService, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import {
   datasetManifest,
 } from "@molis-ai/molis-work-plugin-dataset";
@@ -292,43 +292,7 @@ test("W5-01-PAGES-05 promote through the HTTP route and through the action write
   assert.ok(await versionOf(pinned.artifact.artifact_id));
 });
 
-test("AIC-03 草稿 CAS：过期的版本不能覆盖已写入的草稿、预览和样例", async () => {
-  await withHome(async (home) => {
-    const provider: TypeSafeProvider = { async evaluate() { return { primitive: "choice", choice: "yes", noul: null, score: null, legend: null,
-      probabilities: { yes: 0.9, no: 0.1 }, confidence: 0.8, model: "jev-1.13.0" }; } };
-    const functions = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-    try {
-      const created = functions.createChoice({ name: "cas" });
-      functions.updateDraft(created.id, { name: "first" }, functions.get(created.id).updated_at);
-      const stale = "2000-01-01T00:00:00.000Z";
-      assert.throws(
-        () => functions.updateDraft(created.id, { name: "mine" }, stale),
-        (error: unknown) => error instanceof ActionError && error.code === "functions.draft_stale",
-      );
-      assert.equal(functions.get(created.id).name, "first");
-
-      const live = functions.get(created.id);
-      functions.addSample(live.id, { input: "样例一" }, functions.get(live.id).updated_at);
-      assert.throws(
-        () => functions.addSample(live.id, { input: "样例二" }, stale),
-        (error: unknown) => error instanceof ActionError && error.code === "functions.draft_stale",
-      );
-      assert.equal(functions.get(created.id).samples.length, 1);
-
-      const ready = functions.updateDraft(created.id, { instructions: "判断说明要够长才能试跑。",
-        criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }] }, functions.get(created.id).updated_at);
-      await functions.preview(ready.id, "请退款", functions.get(ready.id).updated_at);
-      await assert.rejects(
-        functions.preview(ready.id, "请退款", stale),
-        (error: unknown) => error instanceof ActionError && error.code === "functions.draft_stale",
-      );
-    } finally {
-      functions.close();
-    }
-  });
-});
-
-test("再次打开库不改已有 published 内置函数的 instructions", async () => {
+test("再次打开库不改已有内置规则的 instructions", async () => {
   await withHome(async (home) => {
     seedHomeDock(home);
     const functions = createFunctionsService({ home, credential: () => null });
@@ -398,42 +362,41 @@ test("Host 不再进口 Functions 的库（FunctionsStore）；错误类型来�
   assert.doesNotMatch(await readFile(join(ROOT, "..", "apps/local-host/src/web-view.ts"), "utf8"), /openFunctionsStore|functionsViewFingerprint/);
 });
 
-test("AIC-01 AIC-03 HTTP 带着过期版本保存草稿会 409，旧字段名和缺版本都被拒", async () => {
+// D-16 supersedes AIC-03's version check: saves carry no version and the last one wins (tests/functions-version-contract.test.ts).
+test("AIC-01 D-16 HTTP 保存不带版本、后存的为准；带来的旧版本字段不挡保存、也不存进规则", async () => {
   await withHome(async (home) => {
     const dispatcher = await listenDispatcher(home);
     try {
       const created = await fetch(`${dispatcher.origin}/api/functions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ primitive: "choice", name: "http-cas" }),
+        body: JSON.stringify({ primitive: "choice", name: "http-save" }),
       });
       assert.equal(created.status, 200);
       const record = (await created.json() as { function: { id: string; updated_at: string } }).function;
-      const first = await fetch(`${dispatcher.origin}/api/functions/${record.id}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "first", expected_updated_at: record.updated_at }),
-      });
-      assert.equal(first.status, 200);
-      const second = await fetch(`${dispatcher.origin}/api/functions/${record.id}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "second", expected_updated_at: record.updated_at }),
-      });
-      assert.equal(second.status, 409);
-      assert.equal((await second.json() as { code: string }).code, "functions.draft_stale");
-      // The old field has no second life: at the top of the body it would land in the patch, which allows no such key.
-      for (const body of [{ name: "old field", updated_at: record.updated_at }, { name: "no version" }, { name: "null", expected_updated_at: null }, { name: "empty", expected_updated_at: "" }]) {
-        const refused = await fetch(`${dispatcher.origin}/api/functions/${record.id}`, {
+      for (const name of ["first", "second"]) {
+        const saved = await fetch(`${dispatcher.origin}/api/functions/${record.id}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        assert.equal(saved.status, 200, name);
+      }
+      // A version a caller still sends holds nothing up: it is not part of the rule and is not stored on it.
+      for (const body of [{ name: "old field", updated_at: record.updated_at }, { name: "stale", expected_updated_at: record.updated_at }]) {
+        const saved = await fetch(`${dispatcher.origin}/api/functions/${record.id}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
         });
-        assert.equal(refused.status, 400, body.name);
-        assert.equal((await refused.json() as { code: string }).code, "actions.input_invalid", body.name);
+        assert.equal(saved.status, 200, body.name);
+        const rule = (await saved.json() as { function: Record<string, unknown> }).function;
+        assert.equal(rule.name, body.name);
+        assert.equal("expected_updated_at" in rule, false, body.name);
+        assert.notEqual(rule.updated_at, record.updated_at, body.name);
       }
       const latest = await fetch(`${dispatcher.origin}/api/functions/${record.id}`);
-      assert.equal(((await latest.json()) as { function: { name: string } }).function.name, "first");
+      assert.equal(((await latest.json()) as { function: { name: string } }).function.name, "stale");
     } finally {
       await dispatcher.close();
     }

@@ -187,7 +187,7 @@ async function platformConfigPair(t: TestContext) {
     const title = { literal: 'Updated planning' };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });
-    try { decisions.updateDraft(rule.id, { name: 'Updated personal rule' }, rule.updated_at); }
+    try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }
     withProject(source, (db, projectId) => {
       const attention = new AttentionModule(db, { exists: () => true });

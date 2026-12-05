@@ -168,7 +168,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         if (current) await scenes.bind({ ...current, enabled: false });
       } else {
         const rule = publishedRules(await options.judgmentActions()).find(rule => rule.function_key === key);
-        if (!rule) throw new ActionError("actions.binding_invalid", "请选择已发布的判断规则");
+        if (!rule) throw new ActionError("actions.binding_invalid", "请选择判断规则");
         await scenes.bind(bindingFor(rule));
       }
       return { function_key: key };

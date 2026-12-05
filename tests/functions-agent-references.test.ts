@@ -17,14 +17,14 @@ test("Choice returns only the selected precise recommendation and original histo
   let service = open();
   try {
     const draft = service.create({ primitive: "choice" });
-    service.updateDraft(draft.id, { scene_id: "agent.mcp", instructions: "Choose", criteria, action_map: { save: reference } }, service.get(draft.id).updated_at);
-    await service.preview(draft.id, "Example", service.get(draft.id).updated_at);
-    const published = service.publish(draft.id, service.get(draft.id).updated_at);
-    assert.deepEqual((await service.invokePublished(published.function_key, "Save")).recommended_actions, [reference]);
+    service.update(draft.id, { scene_id: "agent.mcp", instructions: "Choose", criteria, action_map: { save: reference } });
+    await service.preview(draft.id, "Example");
+    const published = service.get(draft.id);
+    assert.deepEqual((await service.invoke(published.function_key, "Save")).recommended_actions, [reference]);
     choice = "skip";
-    assert.deepEqual((await service.invokePublished(published.function_key, "Skip")).recommended_actions, []);
+    assert.deepEqual((await service.invoke(published.function_key, "Skip")).recommended_actions, []);
     choice = null;
-    const uncertain = await service.invokePublished(published.function_key, "Unclear");
+    const uncertain = await service.invoke(published.function_key, "Unclear");
     assert.equal(uncertain.status, "needs_review"); assert.deepEqual(uncertain.recommended_actions, []);
     const history = service.listJudgments();
     assert.equal(history.length, 3); assert.deepEqual(history[2]?.recommended_actions, [reference]);
@@ -38,15 +38,15 @@ test("Agent maps retain unavailable identities, reject incomplete references, an
   const service = createFunctionsService({ home, credential: () => null });
   try {
     const draft = service.create({ primitive: "choice" });
-    service.updateDraft(draft.id, { scene_id: "agent.mcp", criteria, action_map: { save: reference } }, service.get(draft.id).updated_at);
-    assert.deepEqual(service.updateDraft(draft.id, { name: "Changed title" }, service.get(draft.id).updated_at).action_map, { save: reference });
+    service.update(draft.id, { scene_id: "agent.mcp", criteria, action_map: { save: reference } });
+    assert.deepEqual(service.update(draft.id, { name: "Changed title" }).action_map, { save: reference });
     for (const bad of [{ capability_id: reference.capability_id, version: 1 }, { ...reference, version: 0 }, { ...reference, provider_id: "bad provider" }]) {
-      assert.throws(() => service.updateDraft(draft.id, { action_map: { save: bad } as never }, service.get(draft.id).updated_at), { code: "functions.invalid" });
+      assert.throws(() => service.update(draft.id, { action_map: { save: bad } as never }), { code: "functions.invalid" });
     }
     assert.deepEqual(service.get(draft.id).action_map, { save: reference });
-    const replaced = service.updateDraft(draft.id, { criteria: [{ key: "read", description: "Read" }, criteria[1]!] }, service.get(draft.id).updated_at);
+    const replaced = service.update(draft.id, { criteria: [{ key: "read", description: "Read" }, criteria[1]!] });
     assert.deepEqual(replaced.action_map, {});
-    service.updateDraft(draft.id, { criteria, action_map: { save: reference } }, service.get(draft.id).updated_at);
-    assert.deepEqual(service.updateDraft(draft.id, { scene_id: null }, service.get(draft.id).updated_at).action_map, {});
+    service.update(draft.id, { criteria, action_map: { save: reference } });
+    assert.deepEqual(service.update(draft.id, { scene_id: null }).action_map, {});
   } finally { service.close(); await rm(home, { recursive: true, force: true }); }
 });

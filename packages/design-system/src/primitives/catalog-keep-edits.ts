@@ -75,8 +75,8 @@ function stepDotSection(say: Say): string {
   const dot = () => renderStepDot({ label: say("workbench.ui.something-changed-step") });
   const steps = (names: readonly string[], current: number, dotted: readonly number[]) => `<nav class="functions-steps" aria-label="${say("workbench.catalog-keep-edits.rule-setup-steps")}" data-keep-steps>${names.map((name, index) => `<button type="button"${index === current ? ' aria-current="step"' : ""}><span>${index + 1}${dotted.includes(index) ? dot() : ""}</span>${say(name)}</button>`).join("")}</nav>`;
   return section("step-dot", say("workbench.catalog-keep-edits.step-dot"), `<div class="mw-catalog__specimens">
-    ${specimen(say("workbench.catalog-keep-edits.a-change-on-another-step-the-dot"), `<div class="mw-keep-stack">${steps(["workbench.ui.choose-use", "workbench.ui.judgment-rule", "workbench.ui.test-activate"], 0, [2])}</div>`)}
-    ${specimen(say("workbench.catalog-keep-edits.on-two-steps"), `<div class="mw-keep-stack">${steps(["workbench.ui.choose-use", "workbench.ui.judgment-rule", "workbench.ui.test-activate"], 2, [0, 1])}</div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.a-change-on-another-step-the-dot"), `<div class="mw-keep-stack">${steps(["workbench.ui.choose-use", "workbench.ui.judgment-rule", "workbench.ui.try-and-use"], 0, [2])}</div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.on-two-steps"), `<div class="mw-keep-stack">${steps(["workbench.ui.choose-use", "workbench.ui.judgment-rule", "workbench.ui.try-and-use"], 2, [0, 1])}</div>`)}
     ${specimen(say("workbench.catalog-keep-edits.most-crowded-long-step-names"), `<div class="mw-keep-stack">${steps(["workbench.catalog-keep-edits.first-choose-what-this-judgment-rule-is", "workbench.catalog-keep-edits.then-write-down-how-to-judge-and", "workbench.catalog-keep-edits.finally-try-a-few-samples-and-decide"], 1, [0, 2])}</div>`)}
   </div>`);
 }

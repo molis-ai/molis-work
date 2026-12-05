@@ -141,7 +141,7 @@ test("the motion script rests under reduced motion and automation, and types by 
 
 test("the component board lists the arrival components, each with a specimen", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
-  assert.match(html, /<section class="mw-catalog__section" id="arrival" data-primitive="arrival"><h2>到达 \/ Arrival<\/h2>/);
+  assert.match(html, /<section class="mw-catalog__section" id="arrival" data-primitive="arrival"><h2>到达<\/h2>/);
   for (const id of ["wordmark", "caption", "steps", "bar-context", "bar-status", "progress-track", "file-list", "brief"]) {
     assert.match(html, new RegExp(`data-primitive="${id}"`), id);
   }

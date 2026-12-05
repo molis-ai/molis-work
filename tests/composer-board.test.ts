@@ -99,7 +99,7 @@ test("UIC-04: the running send is named by its stable key on the board, so the b
   assert.equal(label(board({ delivery: "Add" })), "Add");
   const f = await serveHomeRuntime(t);
   for (const [lang, word] of [["en", "Add"], ["zh", "补充"]] as const) {
-    const response = await f.request(`/__ui/catalog?lang=${lang}`);
+    const response = await f.request(`/__ui/catalog?chapter=all&lang=${lang}`);
     assert.equal(response.status, 200, "the development catalog is actually served");
     const page = await response.text();
     assert.equal(label(page), word, lang);

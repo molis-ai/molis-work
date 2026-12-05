@@ -3,8 +3,7 @@
     "characters.launch",
     "connectors.cli.connect",
     "connectors.connection.check",
-    "connectors.local.execute",
-    "work_terminals.open"
+    "connectors.local.execute"
   ],
   "external_send": [
     "account.invitation.accept",
@@ -73,7 +72,6 @@
     "assistant.panel.followups.remove",
     "goals.deliverables.remove",
     "goals.artifact_inputs.remove",
-    "risk.links.remove",
-    "work_terminals.close"
+    "risk.links.remove"
   ]
 }

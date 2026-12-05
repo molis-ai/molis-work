@@ -5,7 +5,7 @@ import { renderDialog, renderMenu, renderMenuItem } from "./overlay.js";
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 export function choiceSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("choice", "Choice", `<div class="mw-catalog__specimens">
+  return section("choice", escapeHtml(say("workbench.catalog-board.ds.title-choice")), `<div class="mw-catalog__specimens">
     ${mark("choice", specimen(escapeHtml(say("workbench.catalog-board.ds.choice-btn-caption")), `<div class="mw-choice-group" role="group" aria-label="${escapeHtml(say("workbench.catalog-board.ds.choice-theme-aria"))}" data-catalog-choice-group>${renderChoice({ label: say("workbench.context-onboarding.light"), icon: "sun", selected: true })}${renderChoice({ label: say("workbench.context-onboarding.dark"), icon: "moon" })}${renderChoice({ label: say("workbench.catalog-board.ds.choice-follow-system"), icon: "system" })}</div>`))}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.choice-link-caption")), `<div class="mw-choice-group" role="group" aria-label="${escapeHtml(say("workbench.catalog-board.ds.choice-lang-aria"))}">${renderChoice({ label: say("workbench.catalog-board.ds.choice-lang-zh"), href: "#choice", selected: true })}${renderChoice({ label: "English", href: "#choice" })}</div>`)}
   </div>`);

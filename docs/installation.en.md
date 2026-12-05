@@ -65,7 +65,7 @@ pnpm install:local
 "$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
 
 # Restart only when the configuration is current and the process merely needs to load new content
-"$HOME/.molis-work/bin/molis-work" service restart --home "$HOME/.molis-work" --confirm
+"$HOME/.molis-work/bin/molis-work" service restart --home "$HOME/.molis-work"
 ```
 
 When status returns `needs_repair`, run `service install` directly instead of trying `restart` first. Install rewrites only Molis Work-owned plist and receipt files, performs a controlled restart, and rolls back on failure; it still never takes over an unknown LaunchAgent or an external port listener.
@@ -112,7 +112,7 @@ Molis Work no longer installs a Goal-advancing Skill into Runtimes (batch 44 rem
 
 After opening `http://127.0.0.1:4173`, you can create, rename, and open projects in Settings, and configure Runtime integration first. Selecting a project only changes what the page browses; it does not bind or switch the current Runtime Session. On macOS you can use the Desktop installer or run `pnpm desktop` from the repository; both are window shells over the same pages and local data.
 
-Running `molis-work-web` directly is still foreground mode, good for temporary debugging; closing the terminal closes the page too. On macOS you can instead use the user-level LaunchAgent persistent service — preview first, then confirm:
+Running `molis-work-web` in the foreground is useful for debugging. Closing the terminal closes the page too. On macOS you can install a user-level LaunchAgent to run the service in the background. `service start`, `stop` and `restart` run immediately. Install and remove show a preview by default. Add `--confirm` to apply it.
 
 ```bash
 # Preview only; writes nothing to the system

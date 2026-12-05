@@ -8,7 +8,7 @@
 
 Molis Work is a local-first **Agent OS**, **human-AI and team collaboration workbench**, and **multi-plugin platform**: you, the built-in Assistant, and external AI Runtimes work together across projects and mainlines on goals, sessions, feeds, code, documents and calendar, with every fact kept by the plugin or module that owns it (currently local single-Home collaboration, evolving toward shared team projects and team memory).
 
-The platform provides one resident host per Home, a shared action catalog with grant guardrails, the plugin runtime, the workbench shell, one Prologue AI runtime (Assistant, sub-agents, background tasks, memory, work records, skills and capability kits), and platform collaboration capabilities including project guidance, external AI session integration, work mainlines, trusted user decisions, itemized acceptance and object work terminals. Choose [which plugins each project uses](#one-base-plugins-as-you-need-them). Shelf is built into the workbench side panel. Each plugin registers its capabilities once in the action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted.
+The platform provides one resident host per Home, a shared action catalog with grant guardrails, the plugin runtime, the workbench shell, one Prologue AI runtime (Assistant, sub-agents, background tasks, memory, work records, skills and capability kits), and platform collaboration capabilities including project guidance, external AI session integration, work mainlines, trusted user decisions, and itemized acceptance. Choose [which plugins each project uses](#one-base-plugins-as-you-need-them). Shelf is built into the workbench side panel. Each plugin registers its capabilities once in the action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted.
 
 The Goals plugin is for a boring way long-running work fails: a new Session cannot see the last one, the original outcome drifts as local decisions pile up, and “done” is a sentence with nothing to check. What is missing is not a smarter model. It is one project record every Runtime can read: the accepted Goal, how it was split, what is blocked, and what counts as done.
 
@@ -82,7 +82,7 @@ Plain use, and the problem each one is for.
 
 ### One base, plugins as you need them
 
-In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance, object work terminals and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
+In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
 
 ### See the Goal, what is done, and what to do next
 
@@ -96,9 +96,9 @@ The Graph is for when the list is no longer enough. Parent/child describes struc
 
 A Runtime can propose new work or a new dependency as a structure proposal and can record a concern that blocks completion. It cannot quietly replace an agreed outcome or weaken its requirements, and it cannot fill in a user identity. Trusted user decisions are recorded in Host Web or the management entry. Each decision card shows the question, why a decision is needed, the evidence behind the recommendation, and what each choice would change.
 
-### Keep the terminal on the work object
+### A parent Goal is not done because its children exist
 
-Open Codex, Claude Code, or a custom command from any plugin object that declares `work_terminals` (such as a Goal). That terminal stays owned by that object — switching Focus later does not silently reassign it, and Molis Work does not auto-send. A parent Goal can still record integration work; it does not become “done” just because its children exist.
+A parent Goal can still record its own integration work; it does not become “done” just because its children exist.
 
 On macOS, the menu bar status item offers quick open and quit actions for the local workbench.
 

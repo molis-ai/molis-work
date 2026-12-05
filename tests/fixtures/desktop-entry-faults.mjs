@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { Server } from "node:http";
 import * as host from "@molis-ai/molis-work-app-local-host";
 import { ServerEvents } from "@molis-ai/molis-work-module-local-collab";
+import { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 
 const mode = process.env.MOLIS_WORK_TEST_DESKTOP_FAULT;
 const observed = { transport: 0, transportClosed: false, host: 0, hostClosed: false, args: [], order: [] };
@@ -19,6 +20,26 @@ if (mode.startsWith("cli-")) {
     return 7;
   } } });
 } else {
+  if (mode === "live-streams") {
+    // Decision 77 removed the object work terminals, and no plugin in this child declares terminal:run, so nothing in it can start a
+    // terminal. The parent names one program by IPC; the Host's real PTY starts it when the authenticated socket attaches, then the
+    // socket attaches to it as usual. Shutdown, the socket and the PTY child stay production code.
+    const programs = new Map();
+    process.on("message", message => {
+      if (message?.type !== "pty-program") return;
+      programs.set(message.panelId, message.program);
+      process.send?.({ type: "pty-program-ready", panelId: message.panelId });
+    });
+    const spawn = MolisWorkPtyHost.prototype.spawn;
+    MolisWorkPtyHost.prototype.spawn = function(request) {
+      const program = programs.get(request.panelId);
+      if (program && request.attachOnly === true && !this.alive(request.panelId)) {
+        programs.delete(request.panelId);
+        spawn.call(this, { ...request, attachOnly: false, command: program.command, args: program.args, cwd: program.cwd });
+      }
+      return spawn.call(this, request);
+    };
+  }
   if (mode === "live-sse") {
     // Keep the real IM SSE open at the early stop port; its response-close/final cleanup remain production code.
     const closeEvents = ServerEvents.prototype.close;

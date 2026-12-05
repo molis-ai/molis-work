@@ -96,10 +96,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
         return guidance;
       },
       // Each plugin's own resume summary (batch 44 C7); Goals is the one in this project that declares one.
-      readResumeSections: async (_connection, focus) => {
+      readResumeSections: async () => {
         calls.push("resume");
         assert.equal(connection.connection?.projectId, project.project_id, "the resolved connection is accepted before its optional content reads");
-        return [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, focus ? { focus } : {}) }];
+        return [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, {}) }];
       },
     });
     const actual = createMcpRuntimeContextHandlers({

@@ -24,7 +24,7 @@ test("VUX-04: the board, the project page, a Pages document with long paths, lin
     { type: "paragraph", content: [{ type: "text", text: "这一段用来看最后一行会不会只剩一个字，所以写得长一点，让它在常见的阅读宽度下换到第二行或者第三行才结束了。" }] },
   ] } }); } finally { pages.close(); } })();
   const surfaces: [string, string][] = [
-    ["组件板", "/__ui/catalog"],
+    ["组件板", "/__ui/catalog?chapter=all"],
     ["项目页", `/projects/${projectId}/`],
     ["Pages 长文档", `/projects/${projectId}/?openPlugin=pages&openItem=${page.id}`],
     ["Coding", `/projects/${projectId}/?openPlugin=coding`],
@@ -50,7 +50,7 @@ test("VUX-04: the board, the project page, a Pages document with long paths, lin
 test("VUX-04: the audit reports a lone character a reader can see, and not one its own box clips away", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.fonts.status === 'loaded'", 20_000);
   // Five characters to a line and eleven in all, so every paragraph breaks 5, 5, 1 and only its box decides whether the 1 is drawn.
   const line = "font-size: 16px; line-height: 20px; letter-spacing: 0; width: 80px; margin: 0; text-wrap: wrap;";
@@ -72,7 +72,7 @@ test("VUX-04 VUX-30: the board's list-and-detail composition stacks when too nar
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   const detail = "document.querySelector('[data-compose-split] .mw-compose__detail').getBoundingClientRect().width";
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("document.querySelector('[data-compose-split]')", 20_000);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-compose-split]')).gridTemplateColumns.split(' ').length"), 2, "side by side when there is room");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);

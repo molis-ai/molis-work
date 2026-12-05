@@ -89,7 +89,7 @@ test("VUX-06: actions hidden until hover on the board, the project page and ever
     id === "shelf" ? '[data-side-body="plugin:shelf/side"] iframe' : undefined)] as const)));
   const childShown = (id: string) => evaluate<boolean>(`(()=>{const owner=${id === "shelf" ? `document.querySelector('[data-side-body="plugin:shelf/side"] iframe')` : "null"};
     return !!(owner?.contentDocument??document).querySelector('iframe[data-plugin-frame="${id}"]');})()`);
-  const surfaces: [string, string][] = [["组件板", "/__ui/catalog"], ["项目页", `/projects/${projectId}/`],
+  const surfaces: [string, string][] = [["组件板", "/__ui/catalog?chapter=all"], ["项目页", `/projects/${projectId}/`],
     ...PLUGINS.map((id): [string, string] => [id, `/projects/${projectId}/?openPlugin=${id}`])];
   const open = async (path: string) => {
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
@@ -199,7 +199,7 @@ test("VUX-06: every stylesheet rule that draws something on hover also draws it 
   const packs = pluginWorkbenchPacks();
   let missingSheetRejected = false;
   // The workbench (with every plugin's styles), the component board and settings carry the three stylesheets.
-  for (const path of ["/__ui/catalog", `/projects/${projectId}/settings`, `/projects/${projectId}/`, ...PLUGINS.map((id) => `/projects/${projectId}/?openPlugin=${id}`)]) {
+  for (const path of ["/__ui/catalog?chapter=all", `/projects/${projectId}/settings`, `/projects/${projectId}/`, ...PLUGINS.map((id) => `/projects/${projectId}/?openPlugin=${id}`)]) {
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
     await waitFor("document.readyState === 'complete'", 20_000);
     await pause(800);

@@ -52,7 +52,7 @@ async function grant(method, outcome = 'SUCCESS', accountId = 'mock-' + method.t
   const cookie = response.headers.get('set-cookie').split(';')[0], authorize = response.headers.get('location');
   const html = await (await proxy.fetch(new Request(authorize, { headers: { Cookie: cookie } }))).text();
   const csrf = html.match(/name="csrf" value="([^"]+)"/)[1];
-  const accepted = await proxy.fetch(new Request(authOrigin + '/api/v2/auth/mock/' + method.toLowerCase() + '/authorize', {
+  const accepted = await proxy.fetch(new Request(authOrigin + '/api/v1/auth/mock/' + method.toLowerCase() + '/authorize', {
     method: 'POST', headers: { Origin: authOrigin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ state: new URL(authorize).searchParams.get('state'), csrf, accountId, outcome }),
   })); assert.equal(accepted.status, 303);
@@ -66,20 +66,20 @@ try {
   await initializeLocalRuntime(proxy,false);
   for (const file of ['unified-account-local-seed.sql', 'mock-provider-local-seed.sql']) for (const sql of readFileSync(resolve(source, 'worker', file), 'utf8')
     .replaceAll('http://127.0.0.1:4207', origin).replaceAll('http://127.0.0.1:8787', authOrigin).replace(/--[^\n]*/g, '').split(';').map(v => v.trim()).filter(Boolean)) await proxy.env.DB.prepare(sql).run();
-  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', policyProfile: 'unified-account-v2', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
+  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
   const boot = async () => {
     host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     server = createDesktopWebCore({ ptyClientFilePath: () => join(home, 'unused.js') })({ homeDirectory: home, localHost: host, controlToken: control, account: { environment: config, fetch: async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (maliciousStart && path.endsWith('/start')) return Response.json({ requestId: 'test', data: { browserStartUrl: 'https://example.test/steal' } });
       const result = await proxy.fetch(new Request(url, init));
-      if (barrier && path === '/api/v2/auth/token') { const gate = barrier; barrier = null; gate.enter(); await gate.wait; }
+      if (barrier && path === '/api/v1/auth/token') { const gate = barrier; barrier = null; gate.enter(); await gate.wait; }
       return result;
     } } }); await new Promise(r => server.listen(Number(new URL(origin).port), '127.0.0.1', r));
   }; await boot();
   const db=proxy.env.DB, email='work05@example.test', password=randomBytes(24).toString('base64url'), phone='+8613800000509';
   const code=async target=>(await db.prepare('SELECT m.credential FROM auth_mock_delivery m JOIN auth_verification_challenge c ON c.delivery_id=m.delivery_id WHERE c.canonical_target=? ORDER BY c.created_at DESC LIMIT 1').bind(target).first()).credential;
-  async function verify(tx,target){await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('v2-delivery-resend:'+(target.startsWith('+')?'SMS:':'EMAIL:')+target).digest('hex')).run();const sent=await step(tx,{step:'REQUEST_CHALLENGE',address:target});return step(tx,{step:'VERIFY_CHALLENGE',challengeHandle:sent.challengeHandle,credential:await code(target)});}
+  async function verify(tx,target){await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('delivery:resend:'+(target.startsWith('+')?'SMS:':'EMAIL:')+target).digest('hex')).run();const sent=await step(tx,{step:'REQUEST_CHALLENGE',address:target});return step(tx,{step:'VERIFY_CHALLENGE',challengeHandle:sent.challengeHandle,credential:await code(target)});}
   let tx=await api('/auth/transactions',{purpose:'EMAIL_SIGNUP',method:'EMAIL_CODE'});await verify(tx,email);await step(tx,{step:'EMAIL_SIGNUP',email,password});const signed=await step(tx,{step:'COMPLETE'}), user=signed.account.user.userId;
   let view=await api('/session');
   await api('/profile',{displayName:'Work five',expectedVersion:view.user.version},200,'PATCH');
@@ -137,7 +137,7 @@ try {
   assert.ok((await api('/session')).user.avatarUrl);await ready();await clickText('移除头像');await page.wait("!document.querySelector('.account-form img')");assert.equal((await api('/session')).user.avatarUrl,null);
   await ready();await clickText('登录方式与安全');await page.wait("document.querySelector('.account-form').textContent.includes('绑定手机')");await ready();await clickText('绑定手机');await clickText('开始验证');await page.wait("Boolean(document.querySelector('input[name=password]'))");await ready();await page.fill('input[name=address]',email);await page.fill('input[name=password]',password);await page.click('.account-form button[type=submit]');
   await page.wait("Boolean(document.querySelector('input[type=tel]'))");await ready();const uiPhone='+8613800000511';await page.fill('input[name=address]',uiPhone.slice(3));await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");await ready();await page.fill('input[name=code]',await code(uiPhone));await page.click('.account-form button[type=submit]');await page.wait("document.querySelector('.account-form').textContent.includes('确认更新登录方式')");await ready();await clickText('确认保存');await page.wait("document.querySelector('.account-message').textContent.includes('账号设置已保存')");
-  await ready();await clickText('设置或修改密码');await page.evaluate("document.querySelector('.account-form select').value='PHONE_OTP'");await clickText('开始验证');await page.wait("Boolean(document.querySelector('input[type=tel]'))");await ready();await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('v2-delivery-resend:SMS:'+uiPhone).digest('hex')).run();
+  await ready();await clickText('设置或修改密码');await page.evaluate("document.querySelector('.account-form select').value='PHONE_OTP'");await clickText('开始验证');await page.wait("Boolean(document.querySelector('input[type=tel]'))");await ready();await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('delivery:resend:SMS:'+uiPhone).digest('hex')).run();
   await page.fill('input[name=address]',uiPhone.slice(3));await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");await ready();await page.fill('input[name=code]',await code(uiPhone));await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=confirm]'))");await ready();const replacement=randomBytes(24).toString('base64url');await page.fill('input[name=password]',replacement);await page.fill('input[name=confirm]',replacement);await clickText('确认保存');await page.wait("document.querySelector('.account-message').textContent.includes('账号设置已保存')");
   assert.equal((await api('/session')).user.userId,user);assert.equal((await otherSession.readSession(currentControl)).state,'EXPIRED','password change revokes the other product login');
   await page.screenshot(join(evidence,'methods-390-dark.png'));

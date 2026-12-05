@@ -19,10 +19,30 @@ async function login(auth:PersonalAuth,email='alice@example.test'){
  await auth.authentication.submit(tx.handle,{step:'PASSWORD_LOGIN',email,password:'synthetic-fixture-password'},control);
  const result=await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);await auth.adoptLogin(false);auth.finishLogin();return result;
 }
-test('V2U-04 installation requires the complete V2 environment, with one registered client',()=>{
+test('V2U-04 installation requires the complete Auth v1 environment, with one registered client',()=>{
  assert.deepEqual(personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:JSON.stringify(config)}),config);
  assert.equal(personalCloudConfig({MOLIS_WORK_AUTH_ORIGIN:config.authOrigin,MOLIS_WORK_AUTH_CLIENT_ID:config.clientId}),null);
  assert.throws(()=>personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:'{}'}));
+});
+
+test('Auth v1 never restores or probes an installation record in the retired namespace', async t => {
+  const f = fixture();
+  await login(f.auth);
+  f.auth.suspend();
+  const [[current, record]] = [...f.values];
+  assert.match(current, /^molis\.installation\.account:/);
+  const retired = current.replace('account:', 'account.v2:');
+  f.values.delete(current);
+  f.values.set(retired, record);
+  const reads: string[] = [];
+  const restarted = new PersonalAuth(config, {
+    ...f.store,
+    get(key: string) { reads.push(key); return f.store.get(key); },
+  }, async () => assert.fail('a retired credential must never reach Auth'));
+  t.after(() => restarted.suspend());
+  assert.equal(await restarted.currentIdentity(), null);
+  assert.ok(reads.length && reads.every(key => key === current));
+  assert.equal(f.values.get(retired), record);
 });
 
 test('T3 production account lease shares one refresh across sync 401s and stops on a second rejection', async t=>{
@@ -168,7 +188,7 @@ function expiring(){
  const f=fixture();let revoked=false,offset=0;const sent:string[]=[];
  const now=()=>Date.now()+offset;
  const http:typeof fetch=async(input,init)=>{const path=new URL(String(input)).pathname;sent.push(path);
-  if(revoked&&(path==='/api/v2/users/me'||path==='/api/v2/auth/token'))return Response.json({error:{code:'SESSION_EXPIRED'},requestId:'request_expired0'},{status:401});
+  if(revoked&&(path==='/api/v1/users/me'||path==='/api/v1/auth/token'))return Response.json({error:{code:'SESSION_EXPIRED'},requestId:'request_expired0'},{status:401});
   return f.peer.fetch(input,init);};
  // The peer issues sessions on the real clock: a later sign-in moves this computer's clock back to it.
  return {...f,auth:new PersonalAuth(config,f.store,http,now),http,now,sent,end:()=>{offset=91*86400000;},revoke:()=>{revoked=true;},resume:()=>{offset=0;revoked=false;}};

@@ -6,7 +6,7 @@
 
 `parseAccountEnvironment` 验证 ClientEnvironmentConfig 加 applicationId。Work 的产品地址必须为数字 loopback HTTP；LOCAL 的 Auth 同样为数字 loopback，TEST/PRODUCTION 的 Auth 为 HTTPS。回调必须精确为本产品 `/account/callback`，无通配、查询或片段。PRODUCTION 不接受 MOCK；缺失配置由 Host 表达未配置，不静默填写客户端或启用 mock。
 
-`src/upstream/` 固定 Auth 合同 1.2.0 的原始文件，`provenance.json` 记录实际字节摘要与来源状态。更新时从 Auth 同一版整体复制并复核共用夹具；公开 DTO 从对应 schemas.json 生成，不手工改业务枚举。请求与响应都检查同一份合同，结构通过不等于通过权限或商业规则。
+`src/upstream/` 固定 Auth v1 合同 2.0.0 的原始文件，`provenance.json` 记录实际字节摘要与来源状态。更新时从 Auth 同一版整体复制并复核共用夹具；公开 DTO 从对应 schemas.json 生成，不手工改业务枚举。请求与响应都检查同一份合同，结构通过不等于通过权限或商业规则。
 
 `node horizontal/account/scripts/check-contracts.mjs` 核对摘要及公开 DTO；同步 Auth 原始文件和 provenance 后，使用该命令的 `--write` 生成 DTO，再运行本包回归。来源是当前 Auth 已实现合同的字节快照，尚未把未提交工作描述为某个已发布版本。
 
@@ -32,7 +32,7 @@ WORK-05 的再次验证、绑定/换绑/解绑和改密共用上述验证协议�
   - 输入不能控制上游 URL、HTTP 方法、任意头、主体身份或客户端。中央令牌是不透明材料，不解释成 JWT。
   - 固定配置和凭据绑定不符时先拒绝，不读取错误上下文的密钥；等待返回后复核原账号引用、调用权限和取消状态。
   - 重定向、错误响应结构、未知字段和过大正文拒绝；不把上游正文、异常消息或凭据放入本地错误。网络操作不自动重试，写请求始终保留原幂等键供调用方按合同处理。
-  - 认证凭据只在 Host 内使用，不登记到普通动作目录；成员和商业动作的登记在 WORK-06/07 消费此客户端，同一操作不另开 HTTP 代理。
+  - 认证凭据只在 Host 内使用，不登记到普通动作目录；成员与平台审计动作复用此客户端，同一操作不另开 HTTP 代理。
   - 仅持久化会话及用户展示缓存；不持久化中央业务数据，不改变本地 actor，不切换 Home。storage 只由 Host 注入，不通过插件或浏览器提供。
 - 改动后必跑：`node scripts/run-tests.mjs tests/account-client.test.ts tests/account-session.test.ts tests/security-invariants-account-host.test.ts`。
 - 资料与身份管理联调：先构建 Auth Rust/WASM 和 Work，再用 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-management.test.mjs`；测试使用真实中央服务、临时 Home/D1、Chrome 和外部 mock。
@@ -40,15 +40,13 @@ WORK-05 的再次验证、绑定/换绑/解绑和改密共用上述验证协议�
 
 租户与成员、交接及平台租户管理使用固定中央合同生成的同一动作目录；HTTP 不接收主体身份或任意上游路径。专项联调：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`，使用临时 Home/D1 和 Chrome，外部提供方为 mock。
 
-WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-billing.test.mjs` 运行（按机器 browser 时段包裹）。使用真实 Auth/Host、临时 Home/D1 和 Chrome，外部服务 mock。平台库存及席位使用当前固定合同，席位写操作仍由租户管理角色授权。
+订阅与席位由 Billing 管理。Work 只打开当前已校验的 Auth 来源下的 `/console`，不携带凭据、用户或租户参数。浏览器需要自己的登录会话。用 `scripts/account-tenants.test.mjs` 检查跳转，用 `tests/security-invariants-account-host.test.ts` 验证退役路径不再转发。
 
-WORK-08：`account.features.list@1` 与 `account.entitlements.check@1` 是中央只读动作；后者虽为 HTTP POST，不要求中央写操作幂等键。权益展示复用 `scripts/account-billing.test.mjs`，不缓存离线授权。
-
-2026-11-08 改：安装登录与 Home 共用 V2，不再各有一套当前账号。V1 配置/存储不读取；已有原生证明和短时 Cookie 只负责本机附着，不能安装中央 Token。拒绝场景在上述 Host 安全测试。安装联合验收运行 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-installation.test.mjs`，须先构建 Auth WASM 与 Work，并按机器 browser 时段执行；使用真实 Host/Auth、临时 Home/D1 与外部 mock，覆盖 A/B/A、原生附着、旧 Cookie 拒绝、同一会话及重启后的本地事实归属。不运行旧双栈回退；Club 本轮未核对。
+安装登录与 Home 共用 Auth v1。切换后需要重新登录，旧配置和旧会话不读取。已有原生证明和短时 Cookie 只负责本机附着，不能安装中央 Token。拒绝场景在上述 Host 安全测试。安装联合验收运行 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-installation.test.mjs`，须先构建 Auth WASM 与 Work，并按机器 browser 时段执行；使用真实 Host/Auth、临时 Home/D1 与外部 mock，覆盖 A/B/A、原生附着、旧 Cookie 拒绝、同一会话及重启后的本地事实归属。不运行旧双栈回退；Club 本轮未核对。
 
 短信认证接入：Work 的登录使用中央 Auth `sendLoginVerification` 与 `loginCode`。阿里云发送、核验、签名、模板及密钥归 Auth，Work 不生成或比较短信验证码，不配置云厂商密钥。Auth 的登录网页也使用同一套登录接口。真实短信由 Auth 的 LIVE 模式启用；本机模拟测试继续明确使用 MOCK。发送、验证结果都以 Auth 合同为准。
 
-个人资料与登录方式的唯一上游读取入口是 Auth `GET /api/v2/users/me`。`account.login-methods.read` 仅投影该快照的 `loginMethods` 与 `user.version`，不另查登录方式接口、不计算脱敏标签。显示名、头像、邮箱和 `maskedLabel` 均由 Auth 决定；Work 的离线展示缓存不成为账号事实或授权依据。
+个人资料与登录方式的唯一上游读取入口是 Auth `GET /api/v1/users/me`。`account.login-methods.read` 仅投影该快照的 `loginMethods` 与 `user.version`，不另查登录方式接口、不计算脱敏标签。显示名、头像、邮箱和 `maskedLabel` 均由 Auth 决定；Work 的离线展示缓存不成为账号事实或授权依据。
 
 登录收口：密码入口调用 `loginPassword`；邮箱/手机验证码调用 `sendLoginVerification` 和 `loginCode`。浏览器只接收 `verificationId`（Host 内存句柄），中央验证编号及发起证明由 Host 持有；新验证码账号不强制设置密码。第三方授权与敏感操作仍使用独立用途事务。
 

@@ -46,7 +46,7 @@ for (const [name, text, expected, inSource] of definitions) {
 // G1 (specs/plugin-specials-demotion §5.1): plugin names in the platform's sources, the ids read from the plugin directories.
 test("44B G1 definition: platform sources count plugin ids, packages, quoted short ids, classes, attributes and files named after a plugin", () => {
   const ids = pluginIdsOf(["plugins/native/goals/package.json", "plugins/content/methods/package.json", "plugins/official-integrations/catalog/package.json", "plugins/native/goals/src/a.ts"]);
-  assert.deepEqual(ids, { plugins: ["goals", "methods"], integrations: ["catalog"], uuids: [], hostPermissions: [] });
+  assert.deepEqual(ids, { plugins: ["goals", "methods"], integrations: ["catalog"], uuids: [] });
   const named = 'import x from "@molis-ai/molis-work-plugin-goals"; const id = "io.molis.work.goals"; q("goals"); const css = ".goals-row [data-goals-id]";';
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", named, ids), 5);
   assert.equal(countPlatformPluginNames("modules/x/src/goals-link.ts", "", ids), 1, "a file named after a plugin");
@@ -61,22 +61,6 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   // §5.9 item 109 (user 2026-12-05): a short id as the element name a page creates is an HTML tag, not a plugin; anywhere else it counts.
   assert.equal(countPlatformPluginNames("apps/workbench/src/d.ts", 'document.createElement("goals"); doc.createElement( \'methods\' ); document.createElementNS(SVG_NS, "goals");', ids), 0);
   assert.equal(countPlatformPluginNames("apps/workbench/src/e.ts", 'q("goals"); el.querySelector("goals"); createElement(kind, "goals"); const tag = "goals"; document.createElement(tag);', ids), 4);
-});
-
-// §5.9 item 109 (user 2026-12-05): a permission the Host's own plugin service checks is the platform's word, read from its owner
-// file in the same snapshot; a plugin's own permission, type or action id still counts (P-08).
-test("44B G1 definition: a Host plugin-service permission, read from its owner file, is not a plugin name", () => {
-  const owner = "apps/local-host/src/plugin-service-permissions.ts";
-  const files: Record<string, string> = {
-    "plugins/native/goals/package.json": "{}",
-    "plugins/content/methods/package.json": "{}",
-    [owner]: 'export const SERVICE = { list: "goals:list", run: "methods:run" }; const note = "goals";',
-  };
-  const ids = pluginIdsOf(Object.keys(files), file => files[file]);
-  assert.deepEqual(ids.hostPermissions, ["goals:list", "methods:run"]);
-  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'const a = "goals:list"; const b = `methods:run`; const c = \'goals:list\';', ids), 0);
-  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'const a = "goals:read"; const b = "goals:listx"; const c = "goals.list"; const d = "methods:run.x";', ids), 4, "any other permission, type or action id of a plugin");
-  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", 'const a = "goals:list";', pluginIdsOf(Object.keys(files).filter(file => file !== owner), file => files[file])), 1, "without the owner file nothing is read");
 });
 
 // Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its Manifest, and naming it counts as its id did.

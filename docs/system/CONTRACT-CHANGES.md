@@ -483,6 +483,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-04 第 113 批 C 批二：插件拒绝时能说的话收成「自己的 + 共用拒绝句」，宿主两条错误出口一个判据**（113 页「宿主两条错误出口合成一处」、#2610 增量评审两条建议）：只收窄，不新增放行。
+  - **`contracts/platform/actions`：** 新导出 `isSharedRefusalTextKey(key)`：共用拒绝句只有每类失败一句（`common.error.<kind>`，11 句，按 `ACTION_ERROR_KIND_NAMES`）与场景不匹配的话（`common.scene-mismatch.<code>`，按 `ACTION_SCENE_MISMATCHES`）。别的 `common.error.*`（账号、凭据、同步、升级、模型密钥等）只归宿主说。
+  - **`plugin-runtime`：** 插件动作与场景的门（`pluginActionProvider`、`pluginSceneHandler`）把插件抛出的失败与返回的不可用里、既不是自己前缀（`<text_prefix>.`）也不是共用拒绝句的 `text_key`/`text_args` 去掉（失败重建为同码、同类、同 details、同 message 的 `ActionError`）；新导出 `platformRefusal(error)`：宿主自己在插件调用外围报的失败（扩展进程「插件没有响应」）照原样过门。
+  - **`apps/local-host`：** 路由回答体的出口（`sharedRefusalWords`）改用 `isSharedRefusalTextKey`，删 `PLUGIN_BODY_TEXT_PREFIXES`；抛出的出口经工作台自有词包查键，插件的键已在门上滤过。
+  - **对调用方：** 插件借用宿主句子或别家键的拒绝改显示它自己的 message（按语言再兜底成按类的一句）；插件转抛宿主动作的失败时同样不再带宿主的话。仓内插件无此用法。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
+  - **`kernel` 的 `runScene`：** 已存绑定跑不了时与使用位置、`describe` 同码：规则已删是 `actions.judgment_deleted`，其余（判断停了、出处变了、不再合这个场景）是 `actions.binding_invalid`，场景不匹配码照旧放在 `text_key`；原来这里报 `actions.scene_incompatible`（#2600 评审遗留）。本机宿主的场景客户端在跑之前与消费前的自查同样这样说（判断找不到时取这条绑定在使用位置上的回答，删没删由规则主人答）。新绑定、保存与目标列表仍是 `actions.scene_incompatible`。
+- **2026-12-05 第 113 批 C 批二（#2624）**。`contracts/platform/actions` 新导出 `pluginMayNameTextKey(key: string, textPrefix?: string): boolean`。插件动作与场景传入宿主从 Manifest 取得的前缀，可用本插件的键和共用拒绝句。路由回答体的 `sharedRefusalWords` 省略前缀，只可用共用拒绝句。此函数只判断键的归属，词包仍由各出口读取。
 - **2026-12-04 第 113 批 N 线：C-06 `redirect` 组加主目录与配置目录；`hostChildEnvironment` 去掉宿主的供应商密钥**（`@molis-ai/molis-work-contracts/platform/local-process`，函数与类型不变，只改名单）
   - **由放变拒（调用方给的）：** `HOME`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`APPDATA`、`LOCALAPPDATA`、`XDG_CONFIG_HOME`、`XDG_CONFIG_DIRS`、`XDG_DATA_HOME`、`XDG_DATA_DIRS`、`XDG_STATE_HOME`、`XDG_CACHE_HOME` 归进 `redirect` 组，`isStartupCodeVariable` 对它们为真：本机 MCP 声明、官方 stdio 驱动给的 `env`、终端调用方的变量里出现就按名拒（终端照旧静默不带）；继承来的是本人设置，照传，行为不变。本机 MCP 声明的平台变量 `platformEnvironment` 只剩 `PATH`、`SHELL`，`HOME` 改由名单按名拒（原先报笼统的配置无效）。
   - **继承环境少两项：** `hostChildEnvironment`（因此 `inheritableEnvironment` 也是）不再带 `MINIMAX_API_KEY`、`TYPESAFE_API_KEY`，这是 Host 自己调模型供应商用的密钥，不是本人给子程序的设置（C-02）。要让某个本机工具用同名变量，本人在它自己的声明或配置里给。
@@ -695,3 +703,5 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **同步：** 绑定改由 `PluginDefinition.partitionSync` 给出（收 `PartitionSyncContext`），不再由 `start()` 返回；集合、跟踪键（仍带 `{ scope: "projectId" }`，与 Todo 同形）与同步记录第 1 版都不变。
   - **对调用方：** Risk 的动作、输入输出与错误码不变；插件经 `services.database` 读写，不再经 `services.project_database`。仓内直接读主库 `risk_*` 表的测试改读分区库（`openRiskDatabase` / `openPartitionLibraryDatabase(home, partition, "risk")`）；`tests/fixtures/goal-event-history/*.sql` 四份金样去掉 Risk 的表、索引、触发器与绑定行。
   - **快照：** 无公开 API 变化。
+
+- **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)

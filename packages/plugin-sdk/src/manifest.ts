@@ -6,6 +6,7 @@ import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/p
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
+import { readManifestRefreshFields } from "./manifest-refresh.js";
 import { inspectAgentDeclaration } from "./agent-declarations.js";
 import { inspectContentPlugin } from "./content-plugin.js";
 import { refuseDeclarations } from "./declaration-problems.js";
@@ -155,7 +156,7 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
-  return parsed;
+  return readManifestRefreshFields(manifest) as PluginManifest;
 }
 
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {

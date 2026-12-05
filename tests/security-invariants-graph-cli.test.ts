@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, integrationDriverDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -27,9 +28,10 @@ else process.exit(4);`);
   const status = (service_id = "outlook") => home.web.post<Availability>("/api/settings/connectors/methods/cli/status", { service_id });
   const check = () => home.web.post<Availability>("/api/settings/connectors/methods/cli/check", { service_id: "outlook" });
 
-  const path = process.env.PATH; process.env.PATH = join(home.home, "empty-path");
+  // A computer without PowerShell: the Host's search path is pinned to a directory that has none.
+  process.env[HOST_SEARCH_PATH_ENV] = join(home.home, "empty-path");
   try { assert.deepEqual(await check().then(({ state, binary }) => ({ state, binary })), { state: "missing_program", binary: "pwsh" }); }
-  finally { process.env.PATH = path; }
+  finally { delete process.env[HOST_SEARCH_PATH_ENV]; }
 
   // Reading what this computer has runs no program: only the person's check does.
   assert.equal((await status()).state, "unchecked"); assert.deepEqual(client.calls(), [], "a status read runs nothing");

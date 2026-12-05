@@ -267,3 +267,65 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
   if (failures.length) throw new AggregateError(failures, 'T405-17B5-UI-01 Feed refresh focus failed');
 });
+
+// #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
+// DELETE; keeping the history deletes at once, with no question, and says what was kept.
+test('#2475 M2 C-08 a source page asks before deleting local history, a cancel deletes nothing, and keeping history deletes at once', { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, 'seeded', seedBoard, null); if (!b) return;
+  const projectId = b.projectId; assert.ok(projectId);
+  const sources = createLocalFeedSourceService(b.store.db, projectId);
+  const kept = sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' }).source;
+  const dropped = sources.register({ kind: 'web_query', query: 'm2-drop-history', name: 'M2 drop history' }).source;
+  const lifecycle = (id: string) => {
+    const row = b.store.db.prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
+    return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
+  };
+  const directory = await pluginFrameBrowser(t, b, 'feed:source-directory'), preview = await pluginFrameBrowser(t, b, 'sources');
+  await b.setViewport(1440, 960, false);
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, b.sessionId));
+  await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
+  // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.
+  await b.evaluate(`(() => {
+    const workspace=document.querySelector('[data-workspace]');
+    workspace.classList.remove('is-plugin-directory-empty','is-directory-collapsed');
+    workspace.style.setProperty('--tree-width','240px');
+    document.querySelector('#shell-directory-pane').dataset.desktopDirectory='sources';
+    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='feed';
+    for(const panel of document.querySelectorAll('[data-directory-panel]'))panel.hidden=panel.dataset.directoryPanel!=='sources';
+  })()`);
+  const detail = (id: string) => `[data-source-detail="${id}"]`;
+  const open = async (id: string) => {
+    await directory.waitFor(`document.querySelector('[data-source-entry-id="${id}"]')?.getClientRects().length>0`);
+    await directory.click(`[data-source-entry-id="${id}"]`);
+    await preview.waitFor(`document.querySelector('${detail(id)}')?.hidden===false`);
+    await preview.click(`${detail(id)} .source-runtime-actions summary`);
+    await preview.waitFor(`document.querySelector('${detail(id)} [data-source-delete=delete_local_history]')?.getClientRects().length>0`);
+  };
+  const dialog = "document.querySelector('dialog[data-page-dialog=confirm]')";
+
+  await open(dropped.source_id);
+  const local = `${detail(dropped.source_id)} [data-source-delete=delete_local_history]`;
+  await preview.click(local);
+  await preview.waitFor(`${dialog}?.open===true`);
+  assert.deepEqual(lifecycle(dropped.source_id), { status: 'active', decision: null }, 'nothing is deleted while the question is open');
+  await preview.click('dialog[data-page-dialog=confirm] button.mw-btn--ghost');
+  await preview.waitFor(`!${dialog} && document.querySelector('${local}')?.disabled===false`);
+  assert.deepEqual(lifecycle(dropped.source_id), { status: 'active', decision: null }, 'a cancelled question sends no DELETE');
+
+  await open(kept.source_id);
+  await preview.evaluate("window.m2Dialogs=0;new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n instanceof HTMLDialogElement&&n.dataset.pageDialog)m2Dialogs++}).observe(document.body,{childList:true})");
+  await b.evaluate("window.m2ToastBefore=document.querySelector('[data-toast]')?.textContent||''");
+  await preview.click(`${detail(kept.source_id)} [data-source-delete=retain_history]`);
+  await b.waitFor("(()=>{const toast=document.querySelector('[data-toast]');return !!toast&&!toast.hidden&&toast.getClientRects().length>0&&toast.textContent.trim()!==''&&toast.textContent!==m2ToastBefore})()");
+  assert.equal(await preview.evaluate('m2Dialogs'), 0, 'keeping the history asks nothing');
+  assert.deepEqual(lifecycle(kept.source_id), { status: 'disconnected', decision: 'retain_history' });
+
+  await open(dropped.source_id);
+  await preview.click(local);
+  await preview.waitFor(`${dialog}?.open===true`);
+  await preview.click('dialog[data-page-dialog=confirm] button[type=submit]');
+  await preview.waitFor(`!${dialog}`);
+  // The DELETE is in flight once the question closes; wait for Feed's own record rather than for a fixed time.
+  for (const deadline = Date.now() + limits.commit; lifecycle(dropped.source_id)?.decision === null && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(lifecycle(dropped.source_id), { status: 'disconnected', decision: 'delete_local_history' }, 'the confirmed question deletes with the local history');
+});

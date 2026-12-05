@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { FUNCTIONS_DEFAULT_MODEL, type JudgmentRuleSceneMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ActionSceneBinding, ActionSceneDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
-import { publishedFunctionKey } from "./actions.js";
+import { ruleFunctionKey } from "./actions.js";
 import { functionsErrors } from "./errors.js";
 import { hashFunctionConfig } from "./hash.js";
+import { declaredRuleId, declaredRuleIdPrefix, declarerOf } from "./keys.js";
 
 /** A scene's declared rule with the scene it is for: what the Host passes when a scene is registered. */
 export interface DeclaredSceneRule {
@@ -22,16 +23,6 @@ export interface DeclaredRuleSubject {
   readonly recommendation_source?: "subject-offers";
   readonly subject_kinds: readonly string[];
   readonly option_keys: readonly string[];
-}
-
-const DECLARED_ID_PREFIX = "declared:";
-
-/** The id of the row a declarer's rule is written under: it names the declarer, so the library records who declared a rule without a column of its own. */
-export const declaredRuleId = (declarer: string, functionKey: string): string => `${DECLARED_ID_PREFIX}${declarer}:${functionKey}`;
-
-/** Who declared the rule a row holds; null for a rule nobody declared (the person's own, or one written before rules were declared). */
-function declarerOf(id: string, functionKey: string): string | null {
-  return id.startsWith(DECLARED_ID_PREFIX) && id.endsWith(`:${functionKey}`) ? id.slice(DECLARED_ID_PREFIX.length, id.length - functionKey.length - 1) : null;
 }
 
 /**
@@ -58,27 +49,13 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
     const criteria = rule.options.map(option => ({ key: option.key, description: option.description }));
     const now = new Date().toISOString();
     const config_hash = hashFunctionConfig({ primitive: "choice", instructions: rule.instructions, criteria, model: FUNCTIONS_DEFAULT_MODEL });
-    const preview = {
-      input: "declared",
-      outcome: "ok",
-      primitive: "choice",
-      choice: criteria[0]?.key ?? null,
-      noul: null,
-      score: null,
-      legend: null,
-      probabilities: {},
-      confidence: null,
-      model: FUNCTIONS_DEFAULT_MODEL,
-      config_hash,
-      at: now,
-    };
     const subject: DeclaredRuleSubject = { function_key: rule.function_key, scene_id, subject_kinds: rule.subject_kinds, option_keys: criteria.map(criterion => criterion.key),
       ...(recommendation_source ? { recommendation_source } : {}) };
     db.prepare(`
       INSERT INTO functions (
-        id, name, function_key, primitive, status, version, model, instructions, criteria_json,
-        scene_id, subject_kinds_json, scene_map_json, config_hash, last_preview_json, samples_json, published_at, created_at, updated_at
-      ) VALUES (?, ?, ?, 'choice', 'published', 1, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
+        id, name, function_key, primitive, model, instructions, criteria_json,
+        scene_id, subject_kinds_json, scene_map_json, config_hash, last_preview_json, samples_json, created_at, updated_at
+      ) VALUES (?, ?, ?, 'choice', ?, ?, ?, ?, ?, ?, ?, NULL, '[]', ?, ?)
     `).run(
       declaredRuleId(declarer, rule.function_key),
       rule.name,
@@ -90,8 +67,6 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredScen
       JSON.stringify(rule.subject_kinds),
       JSON.stringify(sceneMap(subject)),
       config_hash,
-      JSON.stringify(preview),
-      now,
       now,
       now,
     );
@@ -113,11 +88,11 @@ export interface ForgottenDeclaredRules {
  * touched, nor are the judgments already made (they are history, and go with their project).
  */
 export function forgetDeclaredRules(db: DatabaseSync, declarer: string, projectId: string | null, keepRules = false): ForgottenDeclaredRules {
-  const keys = new Set((db.prepare("SELECT id, function_key FROM functions WHERE substr(id, 1, ?) = ?").all(DECLARED_ID_PREFIX.length, DECLARED_ID_PREFIX) as Array<{ id: string; function_key: string }>)
+  const keys = new Set((db.prepare("SELECT id, function_key FROM functions WHERE substr(id, 1, ?) = ?").all(declaredRuleIdPrefix.length, declaredRuleIdPrefix) as Array<{ id: string; function_key: string }>)
     .filter(row => declarerOf(row.id, row.function_key) === declarer).map(row => row.function_key));
   if (!keys.size) return { removed: [], kept: [], bindings: 0 };
   const bindings = (db.prepare("SELECT scene_id, project_id, action_binding_json FROM function_scene_bindings").all() as Array<{ scene_id: string; project_id: string; action_binding_json: string }>)
-    .flatMap(row => { const key = publishedFunctionKey((JSON.parse(row.action_binding_json) as ActionSceneBinding).function); return key && keys.has(key) ? [{ ...row, key }] : []; });
+    .flatMap(row => { const key = ruleFunctionKey((JSON.parse(row.action_binding_json) as ActionSceneBinding).function); return key && keys.has(key) ? [{ ...row, key }] : []; });
   const mine = bindings.filter(row => projectId === null || row.project_id === projectId);
   for (const row of mine) db.prepare("DELETE FROM function_scene_bindings WHERE scene_id = ? AND project_id = ?").run(row.scene_id, row.project_id);
   const stillUsed = new Set(bindings.filter(row => !mine.includes(row)).map(row => row.key));

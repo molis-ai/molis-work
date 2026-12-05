@@ -13,6 +13,7 @@ import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 export { registerPluginOffHere } from "./action-provider.js";
+export { platformRefusal } from "./plugin-refusal-door.js";
 import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
@@ -758,7 +759,7 @@ function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>
 }
 
 export { createPluginMaterialsClient, type PluginMaterialsPort, type PluginMaterialsDispatch, type PluginMaterialsGate, type PluginOriginalFileKey, type PluginAttachmentOwner } from "./materials-service.js";
-export { createPluginConnectionsClient, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate } from "./connections-service.js";
+export { assertSourceAccountMethod, createPluginConnectionsClient, createSourceAccountClient, type SourceAccountPort, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate } from "./connections-service.js";
 export { createPluginSourcePullClient, createPluginConnectorSourceClient, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-service.js";
 export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { validateSyncSections } from "./sync-sections-validation.js";

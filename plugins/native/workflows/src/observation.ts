@@ -27,7 +27,7 @@ export function workflowStepFact(instance: WorkflowInstance, from: number, outco
       from, kind: handoff.kind, actor: handoff.actor,
       ...(target ? { to_plugin: target.plugin } : {}),
       ...(target && isActionStation(target) ? { action: `${target.action.ref.capability_id}@${target.action.ref.version}`, action_provider: target.action.ref.provider_id } : {}),
-      ...(verdict ? { verdict_passed: verdict.passed, verdict_status: verdict.status, verdict_function: `${verdict.function_key}@${verdict.version}`,
+      ...(verdict ? { verdict_passed: verdict.passed, verdict_status: verdict.status, verdict_function: verdict.function_key,
         ...(verdict.choice !== null ? { verdict_choice: cut(verdict.choice, 200) } : {}), ...(verdict.confidence !== null ? { verdict_confidence: verdict.confidence } : {}) } : {}),
       ...(more.retry ? { retry: true } : {}),
       ...(more.error ? { error: cut(more.error, 400) } : {}),

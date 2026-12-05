@@ -286,11 +286,11 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
 test("QEA-63 · a judgment's actual refusal stays on the stopped step without claiming a target write", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
   let allow = false, judged = 0;
-  const judge = defineAction({ capability_id: "functions.published.handoff-ownership", version: 1, operation: "command", action: {
+  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", version: 1, operation: "command", action: {
     title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { data: { type: "object", properties: { choice: { type: "string", enum: ["pass", "hold"] } } } } },
-  } }, () => { judged++; return { status: "ok", function_key: "fixture", version: 1, data: { choice: allow ? "pass" : "hold" }, confidence: 0.9 }; });
+  } }, () => { judged++; return { status: "ok", function_key: "fixture", data: { choice: allow ? "pass" : "hold" }, confidence: 0.9 }; });
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.project });
   const remove = b.localHost!.actionRegistry(ref).registerProvider({ provider: { provider_id: "handoff-ownership", kind: "system", title: "交接判断", project_id: b.project }, definitions: [judge.definition], handlers: [judge.handler] });
   t.after(remove);

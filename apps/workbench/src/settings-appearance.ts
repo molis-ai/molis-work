@@ -1,4 +1,4 @@
-import { BASELINE_FONT, BASELINE_SKIN, renderDialog, renderLookCard, renderLookGroup, renderLookProof, renderSheet } from "@molis-ai/molis-work-design-system";
+import { renderLookCard, renderLookGroup, renderLookProof } from "@molis-ai/molis-work-design-system";
 import type { UiDefinitionRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, icon, renderButton, renderSettingRow, renderSettingsSection, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WebLocalePreference } from "./i18n.js";
@@ -22,12 +22,12 @@ function renderAppearanceChoices(readText: AppearanceSettingsPrimitives["readTex
   const active = choices.skins.find(skin => scope(skin.ref) === scope(snapshot.skin));
   const cards = choices.skins.map(skin => renderLookCard(readText, {
     id: skin.ref.id, name: skin.name, by: readText("workbench.immersive-shell.built"), previewSkin: scope(skin.ref),
-  }, { inUse: skin === active, fontName: choices.fonts.find(font => scope(font.ref) === scope(skin.recommended_font))?.name })).join("");
+  }, { inUse: skin === active, pressed: skin === active, fontName: choices.fonts.find(font => scope(font.ref) === scope(skin.recommended_font))?.name })).join("");
   const option = (control: string, id: string, label: string, pressed: boolean) =>
     renderButton({ label, variant: "secondary", size: "sm", attrs: { [control]: id, "aria-pressed": String(pressed) } });
   const fonts = choices.fonts.filter(font => font.ref.id !== "system-menlo");
   const proof = renderLookProof(readText, {
-    look: { id: snapshot.skin.id, name: active?.name ?? "Soft Workbench", by: readText("workbench.immersive-shell.built") }, state: "idle",
+    look: { id: snapshot.skin.id, name: active?.name ?? "Soft Workbench", by: readText("workbench.immersive-shell.built") },
     scopes: { skin: scope(snapshot.skin), font: scope(snapshot.font.scheme), mono: scope(snapshot.font.mono) },
   });
   return `<div class="appearance-choices" data-appearance-settings>
@@ -48,31 +48,23 @@ function renderAppearanceChoices(readText: AppearanceSettingsPrimitives["readTex
           </div>
         </div>
       </section>
-      <button class="mw-btn mw-btn--link" data-appearance-restore type="button">${escapeHtml(uiText.text("workbench.settings-appearance.restore-built-appearance"))}</button>
-      <button class="mw-btn mw-btn--secondary appearance-proof-open" data-appearance-preview type="button" hidden>${escapeHtml(uiText.text("workbench.settings-appearance.view-specimen"))}</button>
+      ${renderSettingRow({ className: "appearance-restore", name: uiText.text("workbench.settings-appearance.restore-default-appearance"),
+        hint: uiText.text("workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home"),
+        control: renderButton({ label: uiText.text("workbench.settings-appearance.restore-default"), variant: "secondary", size: "sm", attrs: { "data-appearance-restore": true } }) })}
     </div>
-    <div data-appearance-proof-home>${proof}</div>
-    ${renderSheet({ labelledBy: "appearance-proof-sheet-title", title: uiText.text("workbench.settings-appearance.specimen"), closeLabel: uiText.text("workbench.settings-appearance.back-choices"),
-      className: "appearance-proof-sheet", attrs: { "data-appearance-proof-sheet": true }, body: '<div data-appearance-proof-sheet-body></div>', footer: "" })}
+    <div class="appearance-proof">${proof}</div>
   </div>`;
 }
 
-/** Recovery uses Soft's own complete token scope even if the surrounding selection cannot be rendered. */
-export function renderAppearanceRecovery(_L: AppearanceSettingsPrimitives["readText"], current: WorkbenchAppearance | undefined): string {
+/**
+ * The appearance notice: a read that failed, a look that could not be drawn in full, or a change that was not saved, with the one next step it
+ * has. A change that worked is said by the shared toast instead (window.molisToast, with its undo).
+ */
+export function renderAppearanceNotice(current: WorkbenchAppearance | undefined): string {
   if (!current) return "";
-  return renderDialog({
-    title: uiText.text("workbench.settings-appearance.restore-built-appearance"), labelledBy: "appearance-recovery-title", closeLabel: uiText.text("common.control.close"), className: "appearance-recovery",
-    attrs: { "data-appearance-recovery": true, "data-ui-skin": scope(BASELINE_SKIN.ref),
-      "data-ui-font": scope(BASELINE_FONT.ref), "data-ui-mono": scope(BASELINE_FONT.ref) },
-    body: `<p>${escapeHtml(uiText.text("workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home"))}</p><p data-appearance-recovery-status role="status" hidden></p>`,
-    footer: renderButton({ label: uiText.text("workbench.settings-appearance.try-again"), variant: "secondary", attrs: { "data-appearance-check": true, hidden: true } })
-      + renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", attrs: { "data-dialog-close": true } })
-      + renderButton({ label: uiText.text("workbench.settings-appearance.restore-built-appearance"), variant: "primary", attrs: { "data-appearance-recover": true } }),
-  }) + `<div class="mw-toast appearance-notice" data-appearance-notice hidden>
+  return `<div class="mw-toast appearance-notice" data-appearance-notice hidden>
     <span data-appearance-message role="status" aria-live="polite"></span>
-    <button class="mw-toast__action" type="button" data-appearance-undo hidden>${escapeHtml(uiText.text("workbench.settings-appearance.undo"))}</button>
     <button class="mw-toast__action" type="button" data-appearance-read hidden>${escapeHtml(uiText.text("workbench.settings-appearance.try-again"))}</button>
-    <button class="mw-toast__action" type="button" data-appearance-continue hidden>${escapeHtml(uiText.text("workbench.settings-appearance.continue-change"))}</button>
     <button class="mw-toast__action" type="button" data-appearance-dismiss aria-label="${escapeHtml(uiText.text("common.control.close"))}">${icon("x")}</button>
   </div>`;
 }

@@ -105,7 +105,7 @@ const NATIVE_PLUGIN_ENTRIES = nativePluginEntries(REPOSITORY_ROOT);
 export const REGISTERED_PLUGINS = NATIVE_PLUGIN_ENTRIES.filter((entry) => entry.registration !== undefined);
 
 export const WORKSPACE_PACKAGES = [
-  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"] }),
+  entry("modules/sync-replication", "@molis-ai/molis-work-contracts/modules/sync-replication", { maturity: "slice", extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"] }),
   entry("apps/server", "@molis-ai/molis-work-contracts/platform/app-host", {
     maturity: "experimental",
     extraWorkspaceDependencies: [
@@ -537,7 +537,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
-    capabilities: ["appearance.selection.get.v1", "appearance.selection.apply.v1", "appearance.selection.undo.v1"],
+    capabilities: ["appearance.selection.get.v1", "appearance.selection.apply.v1"],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-design-system",
       "@molis-ai/molis-work-plugin-sdk",

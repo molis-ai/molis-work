@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import type { AddressInfo } from "node:net";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,7 +14,7 @@ import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contr
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { newPublisher, packageFiles, payloadOf, signedPackage } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
@@ -21,6 +23,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 
 // A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
 // plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a
@@ -353,6 +356,92 @@ test("109-3 user decision (3): a signed integration package's sources belong to 
   assert.ok((await binds(second)).connector_driver, "the second partition's instance keeps the installation's sources");
   assert.deepEqual(registry.connectionDeclarer("example-feed"), declarer, "and the installation still declares them");
 });
+
+// S-95 (C7) in the real ExtensionHost: the account a source call hands an installed integration crosses into its worker as functions of
+// that call, and the Host's side of it lives only as long as the call and the instance.
+const FEED = "https://api.example-feed.com/feed";
+/** A source integration whose pull keeps the call's account and sends through it (cursor `"keep"`: only keeps it), and whose health check sends through the kept one. */
+const keepingIntegration = (pluginId: string) => `const PLUGIN = ${JSON.stringify(pluginId)}, FEED = ${JSON.stringify(FEED)};
+export default { start() { return { kind: "integration", bind(binding) { return {
+  connector_driver: { driver_id: PLUGIN + ":connector",
+    async health() {
+      const kept = globalThis.__keptAccount;
+      if (!kept) return { ok: true, status: "connected", message: "nothing kept" };
+      try { await kept.request({ url: FEED }); return { ok: true, status: "connected", message: "sent" }; }
+      catch (error) { return { ok: false, status: "error", message: "refused" }; }
+    },
+    async poll(input, control) {
+      globalThis.__keptAccount = control.account;
+      const at = new Date().toISOString();
+      const summary = input.cursor === "keep" ? "kept" : String((await control.account.request({ url: FEED })).status);
+      return { ok: true, mode: "live", cursor_after: "c1", events: [{ raw_event_id: "raw-1", provider_dedupe_id: "e1", occurred_at: at, observed_at: at, payload: { title: "T", summary } }] };
+    } },
+  signal_adapter: { adapter: { plugin_id: PLUGIN, version: "1.0.0" }, toSignalDraft(event, source) {
+    return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, content_refs: [],
+      provenance: { provider_plugin_id: PLUGIN, provider_plugin_version: "1.0.0", project_id: source.project_id, source_id: source.source_id } };
+  } } }; } }; } };
+`;
+
+/** The installed keeping integration, its source bound by the person to a token account, and a pull port whose requests reach only a stand-in that answers when released. */
+async function sourceAccountRig(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "c7-real-source-")); t.after(() => rmSync(directory, { recursive: true, force: true }));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api.example-feed.com", "-addext", "subjectAltName=DNS:api.example-feed.com",
+    "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem")], { stdio: "ignore" });
+  const cert = readFileSync(join(directory, "cert.pem")), seen: string[] = [];
+  let hold = false, released: () => void = () => {}, arrived: () => void = () => {};
+  const arrival = new Promise<void>(resolve => { arrived = resolve; }), release = new Promise<void>(resolve => { released = resolve; });
+  const server = createTlsServer({ key: readFileSync(join(directory, "key.pem")), cert }, (request, response) => {
+    seen.push(String(request.headers.authorization)); arrived();
+    void (hold ? release : Promise.resolve()).then(() => { response.writeHead(200, { "content-type": "application/json" }); response.end("{}"); });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { released(); server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  const r = await partitionRig(t), home = realpathSync(r.h.home), pluginId = idFor("source-account");
+  await r.install(integrationPackage(newPublisher(), { pluginId, connectionsUse: true, code: keepingIntegration(pluginId) }));
+  const project_id = r.projects[0]!.project_id;
+  const target = { plugin_id: "6f4f6a3e-2f38-4c84-9d0b-1b7a3c9e0c51", install_id: "install-app-consuming-source", slot_id: "feed", service_id: "example-feed", project_id, record_key: "src-1" };
+  withConnectorConnections(home, store => {
+    const account = store.createToken({ serviceId: "example-feed", displayName: "Work feed", token: "fixture-bearer-for-real-source" });
+    store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id, slotId: "feed", serviceId: "example-feed", connectionId: account.connection_id });
+  });
+  const registry = () => homeIntegrationRegistry(home);
+  const port = createConnectorSourcePort({ home, registry, requests: { lookup: (_host: string, done: (error: Error | null, addresses: Array<{ address: string; family: number }>) => void) =>
+    done(null, [{ address: "127.0.0.1", family: 4 }]), allowAddress: () => true, testServer: { port: (server.address() as AddressInfo).port, ca: cert } } });
+  const run = { signal: new AbortController().signal, current() {}, async beforeEffect() {}, retainProvider() {} };
+  const pull = (cursor: string | null) => port.pull(target, { integration_id: "example-feed", cursor }, run);
+  return { r, pluginId, project_id, registry, seen, pull, holdNext: () => { hold = true; }, arrival, release: () => released() };
+}
+
+test("S-95 C7 RAC-2464 real ExtensionHost: an integration that keeps its call's account and sends through it after the call has ended is refused, and nothing is sent", mac, async t => {
+  const f = await sourceAccountRig(t);
+  const kept = await f.pull("keep");
+  assert.equal(kept.result.ok, true); if (kept.result.ok) assert.equal(kept.result.events[0]!.payload.summary, "kept");
+  const sent = await f.pull(null);
+  assert.equal(sent.result.ok && sent.result.events[0]!.payload.summary, "200", "within its call the account sends");
+  assert.deepEqual(f.seen, ["Bearer fixture-bearer-for-real-source"]);
+  // A later call of the same instance (its health check) reaches for the account it kept from the pull that has ended.
+  const bound = await (await f.registry()).bind("example-feed", "source", { source_id: "src-1", connection_id: null, credential_ref: null, config: {} }, undefined, f.project_id);
+  assert.deepEqual(await bound.connector_driver.health({ signal: new AbortController().signal, current() {}, async beforeEffect() {} }), { ok: false, status: "error", message: "refused" });
+  assert.equal(f.seen.length, 1, "nothing left through the kept account");
+});
+
+/** Stops the integration (`disable`, or `uninstall` keeping no data) while its pull's request is out at the service, then lets the answer come. */
+async function stoppedWhileOut(t: TestContext, stop: "disable" | "uninstall", keep: boolean | undefined) {
+  const f = await sourceAccountRig(t);
+  f.holdNext();
+  const pulling = f.pull(null).then(receipt => ({ receipt }), (error: unknown) => ({ error }));
+  await f.arrival;
+  await f.r.control(stop, keep, f.pluginId);
+  f.release();
+  const outcome = await pulling;
+  assert.equal("receipt" in outcome, false, `the pull hands back no receipt to write: ${JSON.stringify(outcome)}`);
+  assert.equal("error" in outcome && (outcome.error as { code?: unknown }).code, "connector.source_pull.integration_unavailable", "refused as the integration being gone, not as any failure of the provider");
+  assert.equal(f.seen.length, 1);
+}
+
+test("S-95 C7 RAC-2463 real ExtensionHost: an integration switched off while its pull's request is out keeps nothing of the answer", mac, t => stoppedWhileOut(t, "disable", undefined));
+
+test("S-95 C7 RAC-2463 real ExtensionHost: an integration uninstalled while its pull's request is out keeps nothing of the answer", mac, t => stoppedWhileOut(t, "uninstall", false));
 
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).

@@ -32,9 +32,9 @@ test("a judgment link hands content on only for the ticked results and records w
   } } };
   const published = await withFunctionsServiceAsync(home, async service => {
     const draft = service.create({ primitive: "choice", name: "要不要处理" });
-    service.updateDraft(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] }, service.get(draft.id).updated_at);
-    await service.preview(draft.id, "需要处理的样例", service.get(draft.id).updated_at);
-    return service.publish(draft.id, service.get(draft.id).updated_at);
+    service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
+    await service.preview(draft.id, "需要处理的样例");
+    return service.get(draft.id);
   }, functions);
   judged.length = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, completeText: null });
@@ -45,7 +45,7 @@ test("a judgment link hands content on only for the ticked results and records w
   try {
     // The rule list comes from the caller's own directory, with the rule's finite answers.
     const { judgments } = await actions.invoke(w.judgments, {});
-    const rule = judgments.find(row => row.ref.capability_id === `functions.published.${published.function_key}`)!;
+    const rule = judgments.find(row => row.ref.capability_id === `functions.rule.${published.function_key}`)!;
     assert.ok(rule, JSON.stringify(judgments));
     assert.deepEqual([...rule.choices].sort(), ["handle", "skip"]);
     const hidden = await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: caller.permissions.filter(p => p !== "functions:invoke") })).invoke(w.judgments, {});

@@ -6,6 +6,7 @@ import { renderTenantMembers } from "./account-tenant-members.js";
 import { renderPlatformTenants } from "./account-tenant-platform.js";
 import { renderSubscriptions } from "./account-subscriptions.js";
 import { renderPlatformSubscriptions } from "./account-platform-subscriptions.js";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, { state: "AUTHENTICATED" }>, back: () => Promise<void>) {
@@ -36,8 +37,8 @@ export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, 
         button('workbench.account.decline', () => perform(() => panel.change('/invitations/' + encodeURIComponent(invitation.invitationId) + '/decline', { expectedVersion: invitation.version }, 'workbench.account.invitation-declined')), row); form.append(row); }
       for (const transfer of handoffs) { const tenant = tenants.find(t => t.tenantId === transfer.tenantId), receive = tenant?.membershipId === transfer.toMembershipId, row = node('div', '', 'account-method');
         row.append(node('strong', uiText.text("workbench.account-tenants.ownership-transfer")), node('p', tenant?.name ?? transfer.tenantId), node('p', uiText.text("workbench.account.expiry", { end: dateArg(transfer.expiresAt, "datetime-with-seconds") })));
-        if (tenant?.status === 'ACTIVE') button(receive ? 'workbench.account.accept-ownership' : 'workbench.account.cancel-transfer', () => {
-          if (!receive || window.confirm(uiText.text("workbench.account-tenants.will-become-owner-previous-owner-will-become-member"))) return perform(() => panel.change('/ownership-transfers/' + encodeURIComponent(transfer.transferId) + (receive ? '/accept' : '/cancel'), { expectedVersion: transfer.version }, receive ? 'workbench.account.ownership-transferred' : 'workbench.account.transfer-cancelled'));
+        if (tenant?.status === 'ACTIVE') button(receive ? 'workbench.account.accept-ownership' : 'workbench.account.cancel-transfer', async () => {
+          if (!receive || await pageConfirm({ title: uiText.text("workbench.account-tenants.will-become-owner-previous-owner-will-become-member") })) return perform(() => panel.change('/ownership-transfers/' + encodeURIComponent(transfer.transferId) + (receive ? '/accept' : '/cancel'), { expectedVersion: transfer.version }, receive ? 'workbench.account.ownership-transferred' : 'workbench.account.transfer-cancelled'));
         }, row); form.append(row);
       }
     } catch (error) { if (current()) { panel.begin('workbench.account.tenant-status-unknown'); button('common.control.retry', () => perform(load)); button('workbench.account.back-account', finish); } throw error; }

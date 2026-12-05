@@ -26,8 +26,11 @@ async function publicKey(origin, kid) {
     if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || jwk.alg !== 'EdDSA' || jwk.use !== 'sig'
         || typeof jwk.kid !== 'string' || byId.has(jwk.kid) || 'd' in jwk) throw new Error('Invalid Auth signing key');
     const key = await crypto.subtle.importKey('jwk', jwk, {name: 'Ed25519'}, false, ['verify']);
-    byId.set(jwk.kid, key);
+    byId.set(jwk.kid, {value: key, x: jwk.x});
   }
+  // Refreshing the key set invalidates identities verified with retired keys.
+  const old = keys.get(origin);
+  if (old && [...old.byId].some(([kid, key]) => byId.get(kid)?.x !== key.x)) proofs.clear();
   keys.set(origin, {byId, expires: now + 60_000});
   return byId.get(kid);
 }
@@ -53,20 +56,15 @@ async function verify(origin, application, tokenHash, proof) {
       || !Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp)
       || payload.iat > now + 2 || payload.exp <= now || payload.exp <= payload.iat || payload.exp - payload.iat > 30) return null;
   const key = await publicKey(origin, header.kid);
-  if (!key || !await crypto.subtle.verify('Ed25519', key, signature, message)) return null;
-  return payload.exp > Math.floor(Date.now() / 1000) ? payload : null;
+  if (!key || !await crypto.subtle.verify('Ed25519', key.value, signature, message)) return null;
+  return keys.get(origin)?.byId.get(header.kid)?.x === key.x && payload.exp > Math.floor(Date.now() / 1000) ? payload : null;
 }
 
 export async function syncReadIdentity(origin, application, authorization, tokenHash) {
   const cacheKey = JSON.stringify([origin, application, tokenHash]);
   const cached = proofs.get(cacheKey);
-  if (cached?.expires > Math.floor(Date.now() / 1000)) {
-    const verified = await verify(origin, application, tokenHash, cached.proof);
-    if (verified) return verified.sub;
-    proofs.delete(cacheKey);
-  } else {
-    proofs.delete(cacheKey);
-  }
+  if (cached?.expires > Math.floor(Date.now() / 1000)) return cached.sub;
+  proofs.delete(cacheKey);
   const response = await fetch(origin + '/api/v2/auth/sync-read-proof', {
     redirect: 'manual', headers: {Authorization: authorization},
   });
@@ -75,9 +73,9 @@ export async function syncReadIdentity(origin, application, authorization, token
   const proof = (await response.json())?.data?.proof;
   if (typeof proof !== 'string' || proof.length > 4096) return null;
   const claims = await verify(origin, application, tokenHash, proof);
-  if (!claims) return null;
+  if (!claims || claims.exp <= Math.floor(Date.now() / 1000)) return null;
   if (proofs.size >= 1024) proofs.delete(proofs.keys().next().value);
-  proofs.set(cacheKey, {proof, expires: claims.exp});
+  proofs.set(cacheKey, {sub: claims.sub, expires: claims.exp});
   return claims.sub;
 }
 "#)]

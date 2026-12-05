@@ -9,7 +9,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -475,7 +475,7 @@ export type ActionAvailability = { readonly available: true } | {
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
   /**
-   * The words for the person, as a key of the owner's (or a shared `common.*` word) and its arguments; `reason` is then only for logs. A
+   * The words for the person, as a key of the owner's (or a shared refusal word, `isSharedRefusalTextKey`) and its arguments; `reason` is then only for logs. A
    * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
    */
   readonly text_key?: string;
@@ -561,7 +561,7 @@ export interface ActionSceneDefinition {
  * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
  */
 export const ACTION_SCENE_MISMATCHES = [
-  "judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
+  "judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
   "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
 ] as const;
 export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
@@ -570,6 +570,22 @@ export interface ActionSceneMismatch {
   readonly choice?: string;
 }
 export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
+/**
+ * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
+ * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
+ * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ */
+const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
+  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+]);
+export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
+
+/** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
+export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
+  return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
+}
 
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;
@@ -684,6 +700,18 @@ export interface ActionProviderRegistration {
   readonly scenes?: readonly ActionSceneDefinition[];
   readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
   availability?(context: ActionCallContext): ActionAvailability;
+  /**
+   * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
+   * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
+   * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
+   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only; an answer that
+   * throws or is not synchronous counts as not deleted. The answer tells only whether the owner's store holds this key, never what it holds,
+   * and does not depend on what the caller can see. Bindings saved through `ActionService` cannot carry a key the caller could not resolve,
+   * but a scene provider keeps its own bindings, so it can learn this one bit for a key it writes into its own store. Today only the Home's
+   * judgment rules answer; plugin capabilities come from their Manifest and do not use it, so it reaches the plugin SDK together with dynamic
+   * plugin capabilities, if those come.
+   */
+  deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 /** Host lifecycle registers and disposes contributions; clients cannot register implementations. */

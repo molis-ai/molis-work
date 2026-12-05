@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { functionsActions, publishedFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleCriteria, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -31,34 +31,36 @@ function fixtureOptions(calls: { value: number }) {
   return { env, provider };
 }
 
-test("published rules become versioned system actions without a project, preserve uncertainty and reflect credential changes", async () => {
+test("saved rules are system actions without a project, preserve uncertainty and reflect credential changes", async () => {
   const home = await mkdtemp(join(tmpdir(), "system-functions-"));
   const calls = { value: 0 }, options = fixtureOptions(calls);
   let host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
   try {
     const client = host.homeActionClient();
-    await client.discover(caller); // Source exists before publication.
+    await client.discover(caller); // The source exists before any rule is saved.
     const records: JudgmentRuleRecord[] = [];
     for (const primitive of ["choice", "noul", "score"] as const) {
       const record = await withFunctionsServiceAsync(home, async service => {
         const draft = service.create({ primitive, function_key: `test_${primitive}` });
-        service.updateDraft(draft.id, { instructions: "根据用户文本判断", criteria: criteria[primitive] }, service.get(draft.id).updated_at);
-        assert.ok(!(await client.discover(caller)).some(action => action.capability_id === `functions.published.${draft.function_key}`));
-        await service.preview(draft.id, "preview", service.get(draft.id).updated_at);
-        return service.publish(draft.id, service.get(draft.id).updated_at);
+        // D-16: a rule takes effect once saved with what it decides; there is no publication, and no trial is required first.
+        const offered = async () => (await client.discover(caller)).some(action => action.capability_id === `functions.rule.${draft.function_key}`);
+        assert.equal(await offered(), false, "a rule that does not yet say what it decides is kept but not offered");
+        const saved = service.update(draft.id, { instructions: "根据用户文本判断", criteria: criteria[primitive] });
+        assert.equal(await offered(), true);
+        return saved;
       }, options);
       records.push(record);
-      const definition = publishedFunctionAction(record);
+      const definition = ruleFunctionAction(record);
       const discovered = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
-      assert.equal(discovered.version, record.version);
+      assert.equal(discovered.version, definition.version);
       assert.equal(discovered.provider.kind, "system");
-      const result = await client.invoke(caller, definition, { content: "judge this" }) as { primitive: string; version: number; data: unknown };
+      const result = await client.invoke(caller, definition, { content: "judge this" }) as { primitive: string; config_hash: string; data: unknown };
       assert.equal(result.primitive, primitive);
-      assert.equal(result.version, record.version);
+      assert.equal(result.config_hash, record.config_hash);
       assert.deepEqual(result.data, primitive === "choice" ? { choice: "yes" } : primitive === "noul" ? { noul: 0.8 } : { score: 1, legend: ["低", "高"] });
     }
     assert.deepEqual(host.status().projects, [], "system operations must not create a dummy project");
-    const definition = publishedFunctionAction(records[0]!);
+    const definition = ruleFunctionAction(records[0]!);
     const uncertain = await client.invoke(caller, definition, { content: "uncertain" }) as { status: string; data: unknown };
     assert.equal(uncertain.status, "needs_review");
     assert.deepEqual(uncertain.data, { choice: null });
@@ -102,12 +104,12 @@ test("published rules become versioned system actions without a project, preserv
     host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
     assert.deepEqual(withFunctionsService(home, service => service.listJudgments(), options), history);
     assert.ok((await host.homeActionClient().discover(caller)).some(action => action.capability_id === definition.capability_id));
-    await assert.rejects(withFunctionsServiceAsync(home, service => service.invokePublished(records[0]!.function_key, "pinned", { version: 9 }), options), { code: "functions.version_conflict" });
+    await assert.rejects(withFunctionsServiceAsync(home, service => service.invoke(records[0]!.function_key, "pinned", { config_hash: "an-earlier-definition" }), options), { code: "functions.version_conflict" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 // RAC-105-A-17: the Host action client and the MCP client reach this one resident provider and persist in this Home (the by-key HTTP route is gone, BL-081 ②).
-test("global published invocation by the Host action client and by MCP uses the same system handler and separate Homes never mix definitions", async t => {
+test("global invocation of a saved rule by the Host action client and by MCP uses the same system handler and separate Homes never mix definitions", async t => {
   const root = await mkdtemp(join(tmpdir(), "functions-http-"));
   const home = join(root, "a"), otherHome = join(root, "b");
   const calls = { value: 0 }, options = fixtureOptions(calls);
@@ -117,13 +119,11 @@ test("global published invocation by the Host action client and by MCP uses the 
   const served = await serveTestHost(t, { home, host });
   const external = new Client({ name: "ordinary-llm-client", version: "1" });
   try {
-    const record = await withFunctionsServiceAsync(home, async service => {
+    const record = withFunctionsService(home, service => {
       const draft = service.createChoice({ function_key: "account_a_only" });
-      service.updateDraft(draft.id, { instructions: "判断输入", criteria: criteria.choice }, service.get(draft.id).updated_at);
-      await service.preview(draft.id, "publish", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at);
+      return service.update(draft.id, { instructions: "判断输入", criteria: criteria.choice });
     }, options);
-    const definition = publishedFunctionAction(record);
+    const definition = ruleFunctionAction(record);
     assert.ok(!(await other.homeActionClient().discover(caller)).some(action => action.capability_id === definition.capability_id));
     await assert.rejects(other.homeActionClient().invoke(caller, definition, { content: "another account" }), { code: "actions.missing" });
     const { origin } = served;
@@ -190,23 +190,21 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
       store.createToken({ serviceId: "typesafe", displayName: "Account B", token: "fixture-account-b" }),
     ]);
     bindTypeSafeConnection(home, first!.connection_id);
-    const record = await withFunctionsServiceAsync(home, async service => {
+    const record = withFunctionsService(home, service => {
       const draft = service.createChoice({ function_key: "selected_account" });
-      service.updateDraft(draft.id, { instructions: "选择是或否", criteria: criteria.choice }, service.get(draft.id).updated_at);
-      await service.preview(draft.id, "preview", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at);
+      return service.update(draft.id, { instructions: "选择是或否", criteria: criteria.choice });
     }, options);
-    const action = publishedFunctionAction(record), client = host.homeActionClient();
+    const action = ruleFunctionAction(record), client = host.homeActionClient();
     await client.invoke(caller, action, { content: "account a" });
     bindTypeSafeConnection(home, second!.connection_id);
     expected = "fixture-account-b";
     await client.invoke(caller, action, { content: "account b" });
-    assert.equal(calls.value, 3);
+    assert.equal(calls.value, 2);
     withConnectorConnections(home, store => store.disconnect(second!.connection_id));
     const unavailable = (await client.discover(caller)).find(item => item.capability_id === action.capability_id)!;
     assert.equal(unavailable.availability.available, false);
     await assert.rejects(client.invoke(caller, action, { content: "revoked" }), { code: "actions.connection_required" });
-    assert.equal(calls.value, 3);
+    assert.equal(calls.value, 2);
   } finally {
     await host.close();
     resetSecretStoreCache();

@@ -2,8 +2,10 @@ import { createActionDefinition, objectSchema, type ActionShape } from "@molis-a
 import { ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord, JudgmentRuleDraftPatch, JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { FunctionsActionPorts } from "./actions.js";
-import { alreadyPublished, assertReadyToPublish } from "./record-rules.js";
+import type { FunctionsActionPorts, JudgmentRuleSaveCheck } from "./actions.js";
+import { isReadyToEvaluate } from "./record-rules.js";
+import { functionsErrors } from "./errors.js";
+import { isDeepStrictEqual } from "node:util";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
@@ -22,17 +24,21 @@ const patchSchema = { type: "object", properties: {
   action_map: { type: "object", additionalProperties: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } },
 } };
 const recordSchema = { type: "object", properties: {
-  ...patchSchema.properties, id, status: { enum: ["draft", "published"] }, primitive,
-  version: { type: ["integer", "null"], minimum: 1 }, model: text, config_hash: text,
+  ...patchSchema.properties, id, primitive, model: text, config_hash: text,
   last_preview: { type: ["object", "null"] }, samples: { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } },
-  published_at: nullableText, created_at: text, updated_at: text,
-}, required: ["id", "name", "function_key", "instructions", "criteria", "scene_id", "subject_kinds", "scene_map", "status", "primitive", "version", "model", "config_hash", "last_preview", "samples", "published_at", "created_at", "updated_at"] };
+  created_at: text, updated_at: text,
+}, required: ["id", "name", "function_key", "instructions", "criteria", "scene_id", "subject_kinds", "scene_map", "primitive", "model", "config_hash", "last_preview", "samples", "created_at", "updated_at"] };
 const recordResult = { type: "object", properties: { function: recordSchema }, required: ["function"] };
-/** `expected_updated_at` is the `updated_at` of the record the caller read. There is no draft without one: `create` gives the id and the version together. */
-const revision = { id, expected_updated_at: { type: "string", minLength: 1 } };
-const revisionRequired = ["id", "expected_updated_at"] as const;
-type Revision = { id: string; expected_updated_at: string };
+/**
+ * A rule's full content, as a delete returns it: creating from it saves the rule again under exactly that key (undo of a delete), checked
+ * field by field like any save. The id, times and trial are new.
+ */
+const definitionSchema = { type: "object", properties: { ...patchSchema.properties, primitive, model: text },
+  required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map"] };
+const samplesSchema = { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } };
+type RuleId = { id: string };
 type RecordResult = { function: JudgmentRuleRecord };
+type Create = { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string; definition?: Record<string, unknown>; samples?: unknown };
 
 function define<I, O>(suffix: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`functions.authoring.${suffix}`, shape, {
@@ -43,16 +49,15 @@ function define<I, O>(suffix: string, version: number, title: string, descriptio
 }
 
 export const functionAuthoringActions = {
-  list: define<Record<string, never>, { functions: JudgmentRuleRecord[] }>("list", 1, "管理判断规则", "读取草稿与已发布规则；需要规则管理权限。", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
+  list: define<Record<string, never>, { functions: JudgmentRuleRecord[] }>("list", 1, "管理判断规则", "读取已保存的判断规则；需要规则管理权限。", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
   get: define<{ id: string }, RecordResult>("get", 1, "读取判断定义", "按稳定记录 ID 读取判断定义、样本和最后试跑。", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
-  create: define<{ primitive?: JudgmentRulePrimitive; name?: string; function_key?: string }, RecordResult>("create", 1, "新建判断草稿", "创建可编辑草稿；不会自动发布或绑定。", objectSchema({ primitive, name: text, function_key: text }, []), recordResult, "local_write", false, true),
-  update: define<Revision & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", 1, "保存判断草稿", "修改草稿；expected_updated_at 是读取时的版本，别处改过定义时被拒绝；已发布规则不可修改。", objectSchema({ ...revision, patch: patchSchema }, [...revisionRequired, "patch"]), recordResult, "local_write", false, true),
-  preview: define<Revision & { input: string }, RecordResult>("preview", 1, "试跑判断", "使用判断服务执行输入并保存试跑结果，不执行建议的业务操作。", objectSchema({ ...revision, input: { type: "string", minLength: 1, maxLength: 8000 } }, [...revisionRequired, "input"]), recordResult, "local_write", true, true),
-  publish: define<Revision, RecordResult>("publish", 1, "发布判断规则", "通过已有试跑及配置校验后发布不可变版本，进入可调用目录。", objectSchema(revision, revisionRequired), recordResult, "local_write", false, true),
-  delete: define<Revision, { ok: true }>("delete", 1, "删除判断草稿", "仅删除草稿；已发布规则和历史不可删除。", objectSchema(revision, revisionRequired), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "destructive"),
-  addSample: define<Revision & { input: string; label?: string }, RecordResult>("sample.add", 1, "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ ...revision, input: text, label: text }, [...revisionRequired, "input"]), recordResult, "local_write"),
-  // Removes one trial sample from the draft rule; another can be added again.
-  removeSample: define<Revision & { sample_id: string }, RecordResult>("sample.remove", 1, "移除试跑样本", "从判断规则草稿的试跑样本里移除指定的一条；需带读取时的版本，之后可以再添加。已发布的规则版本不受影响。", objectSchema({ ...revision, sample_id: id }, [...revisionRequired, "sample_id"]), recordResult, "destructive"),
+  create: define<Create, RecordResult>("create", 1, "新建判断规则", "创建一条判断规则，保存即生效；不会自动绑定到任何用途。带 definition（可加 samples）时按其中的完整内容和 key 新建，用来撤销删除：用到这个 key 的位置随之接上；key 已被占用时拒绝。", objectSchema({ primitive, name: text, function_key: text, definition: definitionSchema, samples: samplesSchema }, []), recordResult, "local_write", false, true),
+  update: define<RuleId & { patch: JudgmentRuleDraftPatch }, RecordResult>("update", 1, "保存判断规则", "修改判断规则，保存即生效，后保存的为准。", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
+  preview: define<RuleId & { input: string }, RecordResult>("preview", 1, "试跑判断", "使用判断服务执行输入，结果对得上当前规则时留在规则上；不执行建议的业务操作。试跑可选，不是生效的前提。", objectSchema({ id, input: { type: "string", minLength: 1, maxLength: 8000 } }, ["id", "input"]), recordResult, "local_write", true, true),
+  delete: define<RuleId, RecordResult>("delete", 1, "删除判断规则", "删除判断规则并返回它的完整内容，可用新建动作带这份内容按原 key 再存；在那之前，用到它的位置会显示这条规则已删除。", objectSchema({ id }, ["id"]), recordResult, "destructive"),
+  addSample: define<RuleId & { input: string; label?: string }, RecordResult>("sample.add", 1, "添加试跑样本", "将输入保存到规则的样本列表。", objectSchema({ id, input: text, label: text }, ["id", "input"]), recordResult, "local_write"),
+  // Removes one trial sample from the rule; another can be added again.
+  removeSample: define<RuleId & { sample_id: string }, RecordResult>("sample.remove", 1, "移除试跑样本", "从判断规则的试跑样本里移除指定的一条，之后可以再添加。", objectSchema({ id, sample_id: id }, ["id", "sample_id"]), recordResult, "destructive"),
 } as const;
 
 /** Contextual reads are composed by the Host from the same authorized action and scene clients. */
@@ -67,32 +72,73 @@ export const functionContextActions = {
       subjects: { type: "array", items: { type: "object" } }, destinations: { type: "array", items: { type: "object" } }, options: { type: "array", items: { type: "object" } },
     }, required: ["subjects", "destinations", "options"] } }, required: ["catalog"],
   }),
-  usages: define<{ id: string }, { usages: ActionSceneUsage[] }>("usages", 1, "判断规则实际使用位置", "读取当前范围由各用途保存的真实绑定与可用状态；草稿没有生效绑定。", objectSchema({ id }, ["id"]), {
+  usages: define<{ id: string }, { usages: ActionSceneUsage[] }>("usages", 1, "判断规则实际使用位置", "读取当前范围由各用途保存的真实绑定与可用状态。", objectSchema({ id }, ["id"]), {
     type: "object", properties: { usages: { type: "array", items: { type: "object", properties: { scene_id: id }, required: ["scene_id"] } } }, required: ["usages"],
   }),
 } as const;
+
+/** The scene fields a save pins, when `checkSave` resolved the scene the rule names. */
+const pinned = (checked: JudgmentRuleSaveCheck | undefined) => checked?.scene
+  ? { scene_id: checked.scene.scene_id, scene_version: checked.scene.version, scene_provider_id: checked.scene.provider_id } : {};
+
+/** What `checkSave` judged: a save whose result differs here was not the one checked. */
+const checkedPart = (record: JudgmentRuleRecord) => [record.scene_id, record.criteria, record.scene_map, record.subject_kinds, isReadyToEvaluate(record)];
+
+/**
+ * A rule that can evaluate now is not saved as one that cannot: the last saved content stays in effect, wherever the rule is used and
+ * whichever space the save comes from, so no binding has to be looked up. A rule that could not evaluate before saves as it is; to stop
+ * a rule, the person deletes it.
+ */
+const keepsEvaluating = (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.would_become_incomplete("还没填完，先不保存，生效的仍是上次保存的内容");
+};
+
+/** Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land. */
+const stillChecked = (checked: JudgmentRuleRecord | undefined) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (checked && !isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("规则刚被别处改过，请刷新后再保存");
+  keepsEvaluating(current, next);
+};
 
 export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding => ({
     ...definition, handle: (caller, value) => run(value as I, caller), ...(availability ? { availability } : {}),
   });
+  const mayEdit = (id: string, caller: ActionExecutionContext) => {
+    if (!ports.mayEdit(id, caller)) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动");
+  };
+  // A rule a plugin declared stays as declared for everyone (M3), so that is answered before who may change it.
+  const mayChange = (id: string, caller: ActionExecutionContext) => {
+    ports.read(service => service.requireOwn(id));
+    mayEdit(id, caller);
+  };
   return [
     bind(functionAuthoringActions.list, () => ports.read(service => ({ functions: service.list() }))),
     bind(functionAuthoringActions.get, args => ports.read(service => ({ function: service.get(args.id) }))),
-    bind(functionAuthoringActions.create, args => ports.read(service => ({ function: service.create(args) }))),
-    bind(functionAuthoringActions.update, args => ports.read(service => ({ function: service.updateDraft(args.id, args.patch, args.expected_updated_at) }))),
-    bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, args.expected_updated_at, caller.signal, caller.beforeEffect) })),
-      () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),
-    bind(functionAuthoringActions.publish, async (args, caller) => {
-      const record = ports.read(service => service.get(args.id));
-      if (alreadyPublished(record, args.expected_updated_at)) return { function: record };
-      assertReadyToPublish(record);
-      const scene = await ports.validatePublication?.(record, caller);
+    bind(functionAuthoringActions.create, async ({ definition, samples, ...fresh }, caller) => {
+      if (definition === undefined) {
+        if (samples !== undefined) throw functionsErrors.invalid("samples 只随 definition 一起带");
+        return ports.read(service => ({ function: service.create(fresh) }));
+      }
+      if (Object.keys(fresh).length) throw functionsErrors.invalid("带 definition 时，名称、key 和类型都写在 definition 里");
+      const next = ports.read(service => service.planCreateFrom({ definition, samples }));
+      const checked = await ports.checkSave?.(null, next, caller);
       await caller.beforeEffect();
-      return ports.read(service => ({ function: service.publish(args.id, args.expected_updated_at, scene ?? undefined) }));
+      return ports.read(service => ({ function: service.createFrom({ definition: { ...definition, ...pinned(checked) }, samples }) }));
     }),
-    bind(functionAuthoringActions.delete, args => ports.read(service => { service.deleteDraft(args.id, args.expected_updated_at); return { ok: true }; })),
-    bind(functionAuthoringActions.addSample, args => ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }, args.expected_updated_at) }))),
-    bind(functionAuthoringActions.removeSample, args => ports.read(service => ({ function: service.removeSample(args.id, args.sample_id, args.expected_updated_at) }))),
+    bind(functionAuthoringActions.update, async (args, caller) => {
+      mayChange(args.id, caller);
+      const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
+      if (next === current) return { function: current };
+      keepsEvaluating(current, next);
+      const checked = await ports.checkSave?.(current, next, caller);
+      await caller.beforeEffect();
+      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, stillChecked(checked && next)) }));
+    }),
+    bind(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
+      () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" }),
+    bind(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
+    bind(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
+      return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }) })); }),
+    bind(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id) })); }),
   ];
 }

@@ -385,16 +385,15 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   const opened = await b.evaluate<string>(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`);
   assert.ok(opened);
   const beforeLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
-  const { randomUUID } = await import("node:crypto");
-  const selectLook = (expected_revision: number, font: { policy: "follow-skin" } | { policy: "pinned"; scheme: { id: string; revision: number } }) => b.evaluate(
-    `molisWorkRequest('/api/ui/appearance',${JSON.stringify({ body: { request_id: randomUUID(), expected_revision,
+  const selectLook = (font: { policy: "follow-skin" } | { policy: "pinned"; scheme: { id: string; revision: number } }) => b.evaluate(
+    `molisWorkRequest('/api/ui/appearance',${JSON.stringify({ body: {
       choice: { kind: "selection", selection: { skin: { id: "folio", revision: 1 }, font, mono: null } } } })})`);
   await child.evaluate("window.studioBeforeLook = document.body");
-  await selectLook(0, { policy: "follow-skin" });
+  await selectLook({ policy: "follow-skin" });
   await child.waitFor("document.documentElement.dataset.uiSkin === 'folio@1' && /Nunito Variable/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const folioLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
   assert.equal(folioLook[0], "#f4ede2"); assert.notDeepEqual(folioLook, beforeLook);
-  await selectLook(1, { policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
+  await selectLook({ policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
   await child.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1' && /system-ui/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const finalLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
   assert.equal(finalLook[0], folioLook[0]); assert.notEqual(finalLook[1], folioLook[1]);
@@ -413,7 +412,8 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
     document.querySelector('[data-look-card=folio] .mw-look-card__pick').click();
     const until = Date.now() + 14000;
     while (Date.now() < until) {
-      if (document.querySelector('.mw-look-proof')?.dataset.state === 'ready') { document.querySelector('[data-look-apply]').click(); return true; }
+      // A click puts the look to use at once (113 ⑩); the card says so once the Home answers.
+      if (document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.getAttribute('aria-pressed') === 'true') return true;
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     return false;
@@ -564,6 +564,9 @@ test("FSS-34 the three-language switcher fits on one row without overflow at 144
     await waitFor(`typeof t === 'function' && document.documentElement.lang === '${htmlLang}' && !!document.querySelector('[data-ui-language-options] a[data-ui-language=ja]')`, 20_000);
     for (const width of [1440, 1024, 390] as const) {
       await b.setViewport(width, 900);
+      // Measure the page laid out at this width: the window and its emulation resize apart, and the shell settles a frame later.
+      await waitFor(`innerWidth === ${width}`, 15_000);
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       const layout = await evaluate<{
         tags: string[];
         systemText: string;

@@ -69,14 +69,14 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
   return Object.freeze<PluginConnectorSourceClient>({
     async open(slot_id, integration_id) {
       const slot = slotOf(slot_id), id = integration(integration_id), scope = enter(both, false);
-      currentFor(scope, both, scope.caller.signal)();
+      currentFor(scope, both, scope.signal)();
       const adapter = await port.open(slot.service_id, id);
       return { adapter: { plugin_id: String(adapter.plugin_id), version: String(adapter.version) } };
     },
     async pull(request, options) {
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
-      const signal = AbortSignal.any([scope.caller.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
       const current = currentFor(scope, both, signal);
       const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
       await beforeEffect();
@@ -90,7 +90,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     async adapt(request) {
       const checked = checkedAdapt(request), slot = slotOf(checked.slot_id), scope = enter(both, false);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
-      currentFor(scope, both, scope.caller.signal)();
+      currentFor(scope, both, scope.signal)();
       return structuredClone(await port.adapt(target, checked.integration_id, checked.event));
     },
     async accounts(service_ids) {
@@ -99,9 +99,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
         throw errors.source_pull_connector_request_invalid("只能问 Manifest 声明了连接槽的服务");
       }
       const scope = enter([PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], false);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.caller.signal)();
+      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
       const answer = await port.accounts([...new Set(service_ids)]);
-      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.caller.signal)();
+      currentFor(scope, [PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION], scope.signal)();
       return Object.fromEntries(Object.entries(answer).filter(([service]) => declared.has(service)).map(([service, state]) => [service, {
         bound: state.bound === true, pullable: state.pullable === true, title: typeof state.title === "string" && state.title.trim() ? state.title.trim().slice(0, 120) : service }]));
     },

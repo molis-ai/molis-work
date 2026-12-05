@@ -1,8 +1,11 @@
+import { LocalPersonalSync } from './personal-sync-settings-status.js';
+import { databaseStamp } from './sync-status-revision.js';
+import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import { personalRuntimeSyncAuthority } from './personal-runtime-sync-authority.js';
 import type {ProjectDeletionService} from './project-deletion-service.js';
 import {assertProjectSyncChildren} from './project-sync-children.js';
-import { PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { builtinPluginByProjectKey, shippedPartByManifestId } from './plugin-registry.js';
 import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
@@ -19,11 +22,11 @@ import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,c
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: (authorize:()=>void)=>Promise<readonly SyncRegistration[]>,lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
-  let children:readonly SyncRegistration[]=[],discovered:readonly SyncRegistration[]=[];
+  let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
@@ -32,7 +35,8 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
       &&typeof row.hasReference==='function');
     const result=owner?.hasReference?.(projectId,reference.assetId,reference.version)??false;check();return result;
   };
-  const {artifacts,registrations:versions}=createPersonalFixedVersionBindings(home,space.spaceId,lease.userId,check,withCatalog);
+  const {artifacts,registrations:versions}=createPersonalFixedVersionBindings(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);
+  for (const version of versions) await version.refresh();
   const hasArtifact=(projectId:string,id:string,version?:number)=>artifacts.hasReference(projectId,{owner:'artifacts',assetId:id,version});
   const hasReference=(projectId:string,reference:Parameters<typeof hasPluginReference>[1])=>reference.owner==='artifacts'
     ? hasArtifact(projectId,reference.assetId,reference.version) : hasPluginReference(projectId,reference);
@@ -42,7 +46,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,'molis',lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
   const projectPlugins=createPersonalProjectRegistrations(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);
   for(const plugin of projectPlugins)await plugin.refresh();
-  let service: PersonalSync;
+  let service: LocalPersonalSync;
   const approvals=createProjectApprovalSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await approvals.refresh();
   const guidance=createProjectGuidanceSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
@@ -52,7 +56,8 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   // Resolve active Home plugin installations read-only (never waking any plugin or creating plugin-runtime.db) so portable person settings sync automatically once plugins live in Home's install table.
   const personSettings = personSettingsInstallations(() => readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest));
   const configuration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: lease.userId, authorize: check, catalog: withCatalog,
-    ...(readCatalog ? { readCatalog } : {}), selected: () => service.policy(), personSettings });
+    ...(readCatalog ? { readCatalog } : {}), selected: () => service.policy(), personSettings,
+    personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'plugin-runtime'))) });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
@@ -65,7 +70,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   });
   const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins, ...configuration].map(tagGroup);
   const platformConfiguration = new Set(configuration.map(row => syncNamespace(row.selection)));
-  service = new PersonalSync({
+  service = new LocalPersonalSync({
     home,
     spaceId: space.spaceId,
     endpoint,
@@ -81,6 +86,13 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           },
         }
       : {}),
-  });
+  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+    ownerRevision: ns => {
+      const row: (SyncRegistration & { settingsRevision?(): string | null }) | undefined =
+        [...staticRegistrations, ...discovered].find(row => syncNamespace(row.selection) === ns);
+      return row?.settingsRevision?.() ?? null;
+    },
+    protectionRevision: ns => ns === syncNamespace(catalog.selection) ? catalog.protection?.accessRevision?.() ?? null : null,
+    available: () => JSON.stringify(discovered.map(row => [syncNamespace(row.selection), row.available?.() !== false])) });
   return service;
 }

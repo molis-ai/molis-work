@@ -106,6 +106,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
   // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
+  // A second check of the same Home and client while one runs joins it (`checkCli`): the client runs once and this fact is recorded once,
+  // under the caller that started it; each joining call is still its own `action.call` at the action exit. Ending the local MCP programs a
+  // crashed Host left (`endLeftoverMcpProcessGroups`, after the Home's lock) is the Host's own housekeeping: no entry, no caller, no
+  // business record, so it is not a fact here.
   { owner: "service:connections", fact: "connections.cli_check", entries: ["workbench"], state: "complete" },
   // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
   // and refusal code only, never its arguments or output (S-git-plugin-command-scope).

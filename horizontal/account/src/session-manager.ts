@@ -46,11 +46,13 @@ class HostAccountSessions implements AccountSessionManager {
       }, fetch: this.fetcher,
     });
   }
-  async accessToken(control: AccountCallControl): Promise<string> {
+  async accessToken(control: AccountCallControl, rejectedToken?: string): Promise<string> {
+    checkAccountControl(control);
+    this.state.load(); // Restore the durable epoch before binding this request to it.
     const guarded = this.guard(control);
-    await this.verified(guarded);
+    const active = await this.fresh(guarded, rejectedToken);
     checkAccountControl(guarded);
-    return this.active().tokens.accessToken;
+    return active.tokens.accessToken;
   }
   private track<T>(operation: () => Promise<T>): Promise<T> {
     const pending = operation(); this.pending.add(pending);
@@ -101,12 +103,16 @@ class HostAccountSessions implements AccountSessionManager {
       throw error;
     }
   }
-  private async fresh(control: AccountCallControl): Promise<void> {
+  private async fresh(control: AccountCallControl, rejectedToken?: string): Promise<ActiveAccount> {
     checkAccountControl(control); this.state.load();
-    if (this.rotation) await this.rotation.wait(control);
-    const active = this.active();
-    if (Date.parse(active.tokens.accessExpiresAt) <= this.now() + 30_000) await this.refresh(control);
+    if (!this.rotation) {
+      const active = this.active();
+      if (active.tokens.accessToken !== rejectedToken && Date.parse(active.tokens.accessExpiresAt) > this.now() + 30_000)
+        return active;
+    }
+    await this.refresh(control);
     checkAccountControl(control);
+    return this.active();
   }
   private async verified(control: AccountCallControl): Promise<Extract<AccountView, { state: "AUTHENTICATED" }>> {
     await this.fresh(control);

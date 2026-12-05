@@ -26,6 +26,7 @@ import type { InstalledRelease, PackageInstallChoices } from './installed-releas
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
+import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './agent-prompt-install-preview.js';
 import { packagedRelease, type PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
@@ -125,6 +126,11 @@ export interface PluginInstallPreviewResult {
   publisher: { publisher_id: string; key_id: string; local?: true };
   /** Every Skill the package declares (its Manifest's `methods`), and in an upgrade what changed (specs/skill-packs/contract-design.md §5). */
   skills?: SkillInstallPreview[];
+  /**
+   * Every Agent prompt a code package ships (`prompts/`, S-105), named as the person will find it in “Prompt 与 Character”, with its
+   * opening, and in an upgrade what changed (RAC-2640, RAC-2643).
+   */
+  agent_prompts?: AgentPromptInstallPreview[];
   /** Active plugin scenes (plus this package's own declared scene, if any) for formatting `skills` in the install review. */
   skill_scenes?: SkillSceneChoice[];
   /** The actions the Manifest `requires`, each with whether a provider offers it in this project now. */
@@ -269,6 +275,7 @@ export class PluginInstallService {
     const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_uuid, manifest.publisher.signature, current.record.version).packaged : undefined;
     const skills = skillInstallPreviews(pkg, installed, !skillPack);
     const locale = caller?.locale ?? activeLocale();
+    const agent_prompts = agentPromptInstallPreviews(pkg, installed, locale ?? undefined);
     const resolve = manifestWordResolver(pkg.localePacks, locale);
     const name = projectDirectoryWords(manifest, resolve).name;
     let skill_scenes: SkillSceneChoice[] | undefined;
@@ -300,7 +307,7 @@ export class PluginInstallService {
       const added = before && service.origins!.filter(origin => !before.get(service.service_id)?.has(origin));
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
     });
-    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
+    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,

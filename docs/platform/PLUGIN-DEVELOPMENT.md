@@ -496,7 +496,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 创作台首次发布前可选择项目或个人空间。切换范围会作废旧范围的通过结果，并按新范围重新检查已有源码和界面；不会为重验调用模型。首份发布固定该草稿的范围。发布另存一份独立签名分发包，下载后在插件设置中导入，查看指纹、范围和权限，再由本人命名固定并确认；本机生成不等于已经信任。已有 agent-built 项目安装沿用原身份和数据，签名包不自动替换它。每个 Home 的签名私钥归现有 SecretStore，公开身份记录在 `config/plugin-publisher.json`；删除项目和普通卸载保留，显式 Home purge 才移除。身份缺失、不匹配或已撤销时拒绝发布，不能自动换钥绕过。
 
-包就是一个 `PluginPackageBundle`（`payload` + `signature` + `publisher_key`，签名方式同上），`payload.files` 包含下表文件（相对包根），以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（N 语种同包签名，缺词回退默认语言）、`agent` 逐项引用的 `agent/` 资源、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
+包就是一个 `PluginPackageBundle`（`payload` + `signature` + `publisher_key`，签名方式同上），`payload.files` 包含下表文件（相对包根），以及 Manifest `ui.locales.available` 声明的 `locales/<语言>.json`（N 语种同包签名，缺词回退默认语言）、`agent` 块声明的提示词正文 `prompts/<prompt_id>.md`（声明的语言另有 `prompts/<prompt_id>.<语言>.md`）、`methods` 每项声明的正文 `skills/<skill_id>/SKILL.md` 与资源：
 
 | 文件 | 内容 |
 | --- | --- |

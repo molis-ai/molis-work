@@ -346,8 +346,10 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
       result.warnings.push(...built.warnings.map(message));
     }
   }
-  for (const file of ["manifest.json", ...(await readdir(join(root, "locales")).catch(() => [] as string[])).filter(name => name.endsWith(".json")).map(name => "locales/" + name)]) {
-    if (!(await lstat(join(root, file)).catch(() => null))) {
+  // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not copied.
+  const listed = async (folder: string, suffix: string) => (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => folder + "/" + name);
+  for (const file of ["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md")]) {
+    if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
       continue;
     }

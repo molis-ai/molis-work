@@ -6780,6 +6780,7 @@
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "The plugins installed in this project: who signed them, what they asked for, what they do in the background, and the agreements you gave them.",
     "workbench.settings-plugins.plugins-personal-space": "Plugins in your personal space",
     "workbench.settings-plugins.required-capabilities": "Required capabilities",
+    "workbench.settings-plugins.role-instructions": "Role instructions it brings",
     "workbench.settings-plugins.retry-start": "The plugin could not start; retry or check diagnostics",
     "workbench.settings-plugins.revoke-agreement": "Revoke agreement",
     "workbench.settings-plugins.revoke-agreement-2": "Revoke this agreement?",

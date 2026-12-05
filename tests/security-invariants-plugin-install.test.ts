@@ -653,44 +653,64 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-/** A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`; `compatibleFrom` declares its upgrade. */
+/**
+ * A code package with these methods (Skills), each body at `skills/<skill_id>/SKILL.md`, and these roles (role id → its name and body), each
+ * with its own prompt at `prompts/<role_id>.md` (X-3); `compatibleFrom` declares its upgrade.
+ */
 const methodPackage = (publisher: ReturnType<typeof newPublisher>, options: { version: string; methods: ReturnType<typeof packageMethod>[]; bodies?: Record<string, string>;
-  compatibleFrom?: string[]; broken?: boolean }) => signedPackage(publisher, (files, manifest) => {
+  roles?: Record<string, { name: string; body: string }>; compatibleFrom?: string[]; broken?: boolean }) => signedPackage(publisher, (files, manifest) => {
   for (const entry of options.methods) files[entry.body!] = options.bodies?.[entry.body!] ?? "逐条核对可验证的事实。";
+  const roles = Object.entries(options.roles ?? {});
+  for (const [role_id, { body }] of roles) files[`prompts/${role_id}.md`] = body;
   if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
-  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}) };
+  return { ...manifest, methods: options.methods, ...(options.compatibleFrom ? { upgrade_compatibility: { compatible_from_versions: options.compatibleFrom } } : {}),
+    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, version: 1, name, prompts: [role_id] })), prompts: roles.map(([prompt_id]) => ({ prompt_id, version: 1 })) } } : {}) };
 }, { version: options.version });
 
-// X-2a: a code package's signed bodies are its methods' (Skills); it ships no role material, so the body the preview shows is a Skill's.
-test("RAC-2640/2643 S-84 preview exposes each signed body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+// A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay
+// registered until the person confirms.
+test("RAC-2640/2643 S-84 S-105 preview exposes each signed body and compares the complete installed text before confirmation", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
   const h = await installedPackageHost(), publisher = newPublisher(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
-  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } };
+  const base = { version: "1.1.0", methods: [shared(1), packageMethod("removed-method", "将被移除", "核对")], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" },
+    roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" }, leaving: { name: "将移除角色", body: "将移除的角色正文" } } };
   try {
     const first = methodPackage(publisher, base);
     const peek = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: first }) as PluginInstallPreviewResult;
     // SKP-01: a method is a Skill and is listed in `skills`, off until the person turns it on.
     assert.deepEqual(peek.skills?.map(item => [item.skill_id, item.name, item.change, item.state]), [["shared", "共享名称", undefined, "off"], ["removed-method", "将被移除", undefined, "off"]]);
     assert.equal(peek.skills![0]!.excerpt, prefix, "200 code points, without splitting surrogate pairs");
+    assert.deepEqual(peek.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]),
+      [["reviewer", "审阅角色", undefined, prefix], ["leaving", "将移除角色", undefined, "将移除的角色正文"]], "a role's prompt is listed by the role's name, its opening cut as a Skill's");
     assert.equal(peek.preview.publisher_signature, publisher.identity); assert.equal(peek.preview.version, "1.1.0");
     assert.deepEqual(await h.plugins(), []);
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 3 }, { bundle: first }));
     await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: 4 }, { bundle: first }));
     await h.install(first);
     const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2), packageMethod("new-method", "新增方法", "整理")],
-      bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" } });
+      bodies: { "skills/shared/SKILL.md": prefix + "新尾部", "skills/new-method/SKILL.md": "<script>仅为文本</script>" },
+      roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" }, joining: { name: "新增角色", body: "<b>仅为文本</b>" } } });
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: next }) as PluginInstallPreviewResult;
     // RAC-2643: a changed tail beyond the displayed 200 code points still changes the upgrade preview.
     assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["shared", "共享名称", "body_changed", prefix],
       ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
+    assert.deepEqual(preview.agent_prompts?.map(item => [item.prompt_id, item.title, item.change, item.excerpt]), [["reviewer", "审阅角色", "body_changed", prefix],
+      ["joining", "新增角色", "added", "<b>仅为文本</b>"], ["leaving", "将移除角色", "removed", "将移除的角色正文"]]);
     assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
     const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_version]);
     assert.deepEqual(offered(), [["shared", 1, "1.1.0"], ["removed-method", 1, "1.1.0"]]);
+    const roles = () => homeAgentDefinitions(h.home).signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.default_ref.source.plugin_version,
+      homeAgentDefinitions(h.home).signedMaterial(role.install_id, role.default_ref, undefined, "package").body]);
+    assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", "1.1.0", prefix + "旧尾部"], ["leaving", "将移除角色", "1.1.0", "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
     assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]]);
+    const upgraded = [["reviewer", "审阅角色", "1.2.0", prefix + "新尾部"], ["joining", "新增角色", "1.2.0", "<b>仅为文本</b>"]];
+    assert.deepEqual(roleBodies(), upgraded);
     await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
     assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]], "a failed upgrade leaves the installed version's bodies");
+    assert.deepEqual(roleBodies(), upgraded, "a failed upgrade leaves the installed version's roles");
   } finally { await h.close(); }
 });
 
@@ -699,15 +719,18 @@ test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on 
   const h = await harness(), publisher = newPublisher(), prefix = "😀".repeat(200);
   const shared = (version: number) => packageMethod("shared", "共享名称", "审阅", { version });
   try {
-    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" } });
+    const first = methodPackage(publisher, { version: "1.1.0", methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "旧尾部" }, roles: { reviewer: { name: "审阅角色", body: prefix + "旧尾部" } } });
     const initial = await h.service.preview({ bundle: first }, who);
     assert.equal(initial.skills![0]!.excerpt, prefix);
+    assert.equal(initial.agent_prompts![0]!.excerpt, prefix);
     assert.equal(await confirmIn(h.service)(first), "installed");
     h.projectRecords.push(installRecord(readCodePackage(first.payload).manifest));
-    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
+    const next = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(2)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" },
+      roles: { reviewer: { name: "审阅角色", body: prefix + "新尾部" } } });
     const preview = await h.service.preview({ bundle: next }, who);
     assert.equal(preview.skills![0]!.excerpt, prefix);
     assert.equal(preview.skills![0]!.change, "body_changed", "the whole body is compared, not the excerpt");
+    assert.deepEqual([preview.agent_prompts![0]!.excerpt, preview.agent_prompts![0]!.change], [prefix, "body_changed"], "a role's whole prompt is compared, not the excerpt");
     // SKC-04: a changed body keeps no version the running rounds froze.
     const sameVersion = methodPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], methods: [shared(1)], bodies: { "skills/shared/SKILL.md": prefix + "新尾部" } });
     await assert.rejects(h.service.preview({ bundle: sameVersion }, who), refused("plugin.declaration_invalid"));

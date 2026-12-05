@@ -6261,6 +6261,7 @@
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "这个项目里装着的插件：谁签的名、要了哪些权限、在后台做什么，以及你给过它们的同意。",
     "workbench.settings-plugins.plugins-personal-space": "个人空间里的插件",
     "workbench.settings-plugins.required-capabilities": "需要的能力",
+    "workbench.settings-plugins.role-instructions": "带来的角色说明",
     "workbench.settings-plugins.retry-start": "插件暂时无法启动，请重试或查看诊断",
     "workbench.settings-plugins.revoke-agreement": "撤回同意",
     "workbench.settings-plugins.revoke-agreement-2": "撤回这条同意？",

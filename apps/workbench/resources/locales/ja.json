@@ -6096,6 +6096,7 @@
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "本プロジェクトのプラグインの署名元・要求権限・バックグラウンド動作・同意履歴を確認できます。",
     "workbench.settings-plugins.plugins-personal-space": "個人スペースのプラグイン",
     "workbench.settings-plugins.required-capabilities": "必要な機能",
+    "workbench.settings-plugins.role-instructions": "追加される役割の指示",
     "workbench.settings-plugins.retry-start": "プラグインを起動できませんでした。再試行するか診断を確認してください",
     "workbench.settings-plugins.revoke-agreement": "同意を取り消す",
     "workbench.settings-plugins.revoke-agreement-2": "この同意を取り消しますか？",

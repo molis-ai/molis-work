@@ -248,6 +248,11 @@ const was = (shown.runtime_scope === "home" ? personal : current).find((plugin) 
 if (was) panel.append(el("span", "", readText("workbench.settings-plugins.installed-installing-upgrades-its-data-kept", { from: was.version, to: view.version })));
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
+// The role instructions a code package brings (S-105, RAC-2640): each under the name 「Prompt 与 Character」 lists it by, with its opening and, in an upgrade, what changed.
+if (shown.agent_prompts?.length) {
+const CHANGE = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" };
+panel.append(group(readText("workbench.settings-plugins.role-instructions"), "", shown.agent_prompts.map(prompt => { const item = row(prompt.title, prompt.excerpt, prompt.change ? readText(CHANGE[prompt.change]) : ""); item.dataset.agentPrompt = prompt.prompt_id; if (prompt.change) item.dataset.agentPromptChange = prompt.change; return item; })));
+}
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
 if (shown.origins?.length) {
 const services = el("ul", "plugin-trust-services");

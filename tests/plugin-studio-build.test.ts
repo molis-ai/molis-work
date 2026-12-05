@@ -40,6 +40,18 @@ test("a minimal draft builds into index.mjs with its manifest and locales", asyn
   } finally { d.done(); }
 });
 
+// Batch 113 X-3: a code package carries its Agent prompts as `prompts/<prompt_id>.md` (S-105), so the build copies them as written; a link is not.
+test("a draft's Agent prompt bodies go into the build as written, and a link among them does not", async () => {
+  const d = draft({ ...MINIMAL, "prompts/reviewer.md": "逐条审阅。", "prompts/reviewer.en.md": "Review each item.", "prompts/notes.txt": "not a prompt" });
+  try {
+    symlinkSync(join(d.root, "prompts/reviewer.md"), join(d.root, "prompts/linked.md"));
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.outputs.sort(), ["index.mjs", "locales/en.json", "manifest.json", "prompts/reviewer.en.md", "prompts/reviewer.md"]);
+    assert.equal(readFileSync(join(d.out, "prompts/reviewer.md"), "utf8"), "逐条审阅。");
+  } finally { d.done(); }
+});
+
 test("C-10: scripts a draft declares are never run and never reach the built output; the build only points them out", async () => {
   const d = draft({ ...MINIMAL, "package.json": JSON.stringify({ name: "x", scripts: { postinstall: "touch pwned", build: "touch pwned" } }) });
   try {

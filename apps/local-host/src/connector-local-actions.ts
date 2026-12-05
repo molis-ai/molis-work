@@ -5,7 +5,7 @@ import { submitLocalMcpSetup } from "./connector-local-submission.js";
 import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
-const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
+const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], plugin: false, subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
 export const connectorLocalActions = {
   prepare: { capability_id: "connectors.local.prepare", version: 1, operation: "command", action: { ...metadata,
     title: "准备本地 MCP 接入或更新", description: "为这台电脑上已装好的本地程序准备接入，executable 填它的绝对路径。程序须由本人按官方说明自己安装；找不到时请本人先装好，不要尝试替本人安装或下载。先查看已有连接。新建由系统分配连接 id：省略 connection_id；更新才传查询得到的已有连接 id。参数和环境变量名不得包含凭据，密钥仅由本人在受保护页面填写。返回程序、目录和本人步骤；此动作不运行程序。",

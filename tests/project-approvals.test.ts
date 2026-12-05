@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ActionService, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -9,12 +9,16 @@ import { approvalRequiresPerson, createPermissionService, projectApprovalReplica
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
+import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -409,6 +413,52 @@ test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同
   assert.deepEqual(service.check(send), { verdict: "allow", grantId, via: "persistent_grant" });
 });
 
+test("113 P3 C-08 C-09 权限服务：平台服务的执行与外发只认本人安装、启用时记下的长期允许，不走同域默认、不弹卡；读与本机写按同域默认；停用、收回即拒，再次启用不解除收回", async (t) => {
+  const { open, enable } = permissionLibrary(t), service = open();
+  const use = (permission: string, effect: EffectClass) => service.check(ask(p1, plugin, capability.service(permission), effect));
+  assert.deepEqual(use("artifact:read", "read"), { verdict: "allow", via: "scope_default" });
+  assert.deepEqual(use("model:invoke", "local_write"), { verdict: "allow", via: "scope_default" });
+  const notHeld = { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.service_not_held" };
+  assert.deepEqual(use("terminal:run", "exec"), notHeld, "没记下允许的执行不放行，也不弹卡");
+  assert.deepEqual(use("sources:pull_public_feed", "external_send"), notHeld, "没记下允许的外发不放行，也不弹卡");
+  // What the Host's install, enable or add records (`recordInstallConsent`): the space's services in the space, this computer's in the Home.
+  const manifest = { plugin_uuid: plugin.kind === "plugin" ? plugin.pluginUuid : "", permissions: ["terminal:run", "sources:pull_public_feed", "local-tools:read", "model:invoke"]
+    .map(permission => ({ permission, reason: "fixture" })) };
+  await recordInstallConsent(service, manifest, "p1", me());
+  assert.equal(use("terminal:run", "exec").verdict, "allow");
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "allow");
+  assert.equal(use("local-tools:read", "exec").verdict, "allow", "本机的服务记在 Home，在这个空间也算");
+  assert.equal(service.check(ask({ kind: "partition", partitionId: "p2" }, plugin, capability.service("terminal:run"), "exec")).verdict, "deny", "记在 p1 的不带到别的空间");
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "只放行 Manifest 写了、记下了的那一项");
+  // 113 P3 review: a Home-scope allow counts in a space only for a service that reaches this computer itself (THIS_COMPUTER_SERVICES).
+  await service.patchToggle(me(null), { scope: { kind: "home" }, subjectKey: pluginKey, capability: capability.service("connections:use"), enabled: true });
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "Home 里的允许只对本机那几项算，别的服务只认本空间记下的");
+  assert.deepEqual((await service.listGrants({ subjectKey: pluginKey, capabilityPrefix: capability.service("model:invoke") })).items, [], "读与本机写不记");
+  enable(plugin, false);
+  assert.equal(use("terminal:run", "exec").verdict, "deny", "停用后即拒（C-09）");
+  enable(plugin, true);
+  // The person turns one off: it stays off, and enabling again records nothing over it.
+  const [sending] = (await service.listGrants({ subjectKey: pluginKey, capabilityPrefix: capability.service("sources:pull_public_feed") })).items;
+  await service.revoke(me(), sending!.grantId);
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "deny", "收回后即拒（C-09）");
+  await recordInstallConsent(service, manifest, "p1", me());
+  assert.equal(use("sources:pull_public_feed", "external_send").verdict, "deny", "再次启用不解除本人的收回");
+  assert.equal(use("terminal:run", "exec").verdict, "allow", "别的项照旧");
+});
+
+test("113 P3 U8 C-09 权限服务：本人关掉某一个动作存成拒绝，只拒这一项、同空间别的动作照旧按同域默认；再次启用或安装同意不解除，本人重新打开才回到默认", async (t) => {
+  const { open, enable } = permissionLibrary(t), service = open();
+  const read = (id: string) => service.check(ask(p1, plugin, capability.action(id), "read"));
+  await service.patchToggle(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), enabled: false });
+  assert.deepEqual(read("notes.read"), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" }, "关掉的那一项被拒");
+  assert.deepEqual(read("notes.list"), { verdict: "allow", via: "scope_default" }, "没关的照旧按同域默认，不变成逐项白名单");
+  enable(plugin, false); enable(plugin, true);
+  await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), source: "install_consent" });
+  assert.equal(read("notes.read").verdict, "deny", "再次启用、安装时的同意都不解除本人的关闭");
+  await service.patchToggle(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.read"), enabled: true });
+  assert.equal(read("notes.read").verdict, "allow", "本人重新打开后放行");
+});
+
 test("权限服务 C-05：本人与确认只认签名调用方，请求里自称本人、插件转交或场景代跑都不算", async (t) => {
   const { open, rows } = permissionLibrary(t), service = open();
   const purge = (caller: PermissionCaller) => ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive", { caller });
@@ -475,6 +525,8 @@ test("权限服务 C-05：七个写方法只认本人直接操作，Agent、插�
       ["setDirectoryAccess", () => service.setDirectoryAccess(caller, "p1", "d1", "read-write")],
       ["setProjectTrustTier", () => service.setProjectTrustTier(caller, "p1", "workspace-auto")],
       ["patchToggle", () => service.patchToggle(caller, { scope: p1, subjectKey: "space:p1", capability: capability.workspaceAuto, enabled: true })],
+      // 113 P3 U8: turning one action off is the person's alone; anyone else stores no deny.
+      ["patchToggle off", () => service.patchToggle(caller, { scope: p1, subjectKey: pluginKey, capability: capability.action("mail.send"), enabled: false })],
       ["revoke", () => service.revoke(caller, grantId)],
     ];
     for (const [name, write] of writes) await assert.rejects(write(), forbiddenBy("C-05"), `${caller.principal.kind} ${name}`);
@@ -1017,7 +1069,7 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
 });
 
-test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow, and a Home action only while it also holds the permissions it names", async (t) => {
+test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow, a Home action by its effect too, and the person's connected account only on its own stored allow of connections:use", async (t) => {
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", other = "7f1e2d3c-4b5a-4968-8776-655443322110";
   const enabledAtHome = [uuid];
   const permissions = createHostPermissions(hostHome(t), hostSources({ open: ["p1", "p2"], home: enabledAtHome }));
@@ -1051,18 +1103,79 @@ test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself rea
   assert.equal(permits(calling("p1"), read, provider), false, "disabled");
   enabledAtHome.push(uuid);
   assert.equal(permits(calling("p1"), read, provider), true, "enabled again");
-  // A Home action (the person's connected accounts, their settings, web search on the person's key) is reached only while the plugin holds
-  // every permission it names, declared and granted at install; the service's default does not open it (transitional until P3).
-  for (const definition of [...Object.values(connectorRecordActions), ...Object.values(connectorManagementActions), ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions)]
-    .filter(definition => definition.action.scope === "home")) {
-    assert.equal(permits(calling("p1"), definition, provider), false, `${definition.capability_id} without the permissions it names`);
-    const held = { ...calling("p1"), permissions: [...definition.action.permissions] };
-    assert.equal(permits(held, definition, provider), definition.action.effect === "read" || definition.action.effect === "local_write", `${definition.capability_id} held: the service answers`);
+  // A Home action is asked by its effect like any other (batch 113 P3, ruling 4). One that uses the person's connected account or key names
+  // `connections:use`, so the calling plugin must hold that itself, as the stored allow its install or enable recorded; what the call carries
+  // does not stand in for it. (Which of these a plugin reaches at all is the next test's: the settings themselves reach none.)
+  const usesAccount = (definition: { action: { permissions: readonly string[] } }) => definition.action.permissions.includes("connections:use");
+  const homeActions = [...Object.values(connectorRecordActions), ...Object.values(connectorManagementActions), ...Object.values(connectorLocalActions),
+    ...Object.values(connectorCliActions), webSearchActions.query].filter(definition => definition.action.scope === "home");
+  assert.ok(usesAccount(connectorRecordActions.read) && usesAccount(webSearchActions.query), "reading a connection's records and searching the web name connections:use");
+  const mcpTool = action("system.connectors.mcp.c1.search", "read", "home", ["mcp:external", "connections:use"]);
+  for (const definition of [...homeActions, mcpTool]) {
+    const byEffect = definition.action.effect === "read" || definition.action.effect === "local_write";
+    assert.equal(permits(calling("p1"), definition, provider), byEffect && !usesAccount(definition), `${definition.capability_id} asked by its effect`);
+    assert.equal(permits({ ...calling("p1"), permissions: [...definition.action.permissions] }, definition, provider), byEffect && !usesAccount(definition),
+      `${definition.capability_id}: the call's own permissions do not stand in for the stored allow`);
   }
+  await recordInstallConsent(service, { plugin_uuid: uuid, permissions: [{ permission: "connections:use", reason: "fixture" }] }, "p1", me());
+  for (const definition of [connectorRecordActions.read, webSearchActions.query, mcpTool]) assert.equal(permits(calling("p1"), definition, provider), true, `${definition.capability_id} once held`);
+  assert.equal(permits(calling("p2"), mcpTool, provider), false, "held in p1 only");
   assert.equal(permits(calling("p1"), action("observation.report", "local_write", "home"), provider), true, "a Home action naming no permission");
   // PW-7: no service in this process is a refusal; so is any call that is not a plugin's own.
   assert.equal(actionPermission(() => undefined)(calling("p1"), read, provider), false, "no permission service");
   assert.equal(permits({ ...calling("p1"), principal: { kind: "assistant" } }, read, provider), false, "not a plugin principal");
+});
+
+test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage list or delegation: of the person's connector actions only availability, a connected service's records and web search reach it", (t) => {
+  // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to its own space in the handler; one that cannot is refused.
+  // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
+  // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
+  const provider = connectorAccountActionProvider(hostHome(t), () => {});
+  const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin")).map(definition => definition.capability_id).sort();
+  assert.deepEqual(reaching, [connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
+  for (const definition of Object.values(agentDelegationActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  // Where the person put an object, across every space, is not narrowed to one space: a plugin is refused it.
+  for (const definition of Object.values(placementActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
+  for (const definition of Object.values(functionAuthoringActions)) assert.equal(definition.action.space, "personal", definition.capability_id);
+});
+
+test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its records, its MCP tools) only when the connection is bound to its own installation or the personal space ticks its project", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
+  const bind = (scopeId: string) => withConnectorConnections(home, store => store.bind({ scopeId, pluginId: uuid, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
+  const calling = (plugin_uuid: string, project_id: string, calling_install_id = "install-1"): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [],
+      host_plugin: { plugin_id: plugin_uuid, install_id: calling_install_id, actor_id: "local-person", project_id, declaration: { manifest: undefined as never }, assertActive: () => {} } });
+  const use = (caller: ActionCallContext) => () => requireConnectionForCaller(home, service, caller, account.connection_id, connectorRecordActions.read.capability_id);
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to nothing of this plugin, p1 not ticked");
+  bind(pluginBindingScope({ install_id: "install-1", project_id: "p2", record_key: "source-1" }));
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to a record of this installation in another project");
+  bind(pluginBindingScope({ install_id: "install-2" }));
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "bound to another installation");
+  assert.doesNotThrow(use(calling(uuid, "p1", "install-2")), "bound to the calling installation");
+  assert.doesNotThrow(use(calling(own, "personal")), "the personal space's own plugin");
+  assert.doesNotThrow(use({ actor_id: "local-person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), "the person");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.doesNotThrow(use(calling(uuid, "p1")), "p1 ticked: the switch's reverse direction names connected services");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  // A call admitted while ticked asks again before each effect: unticked meanwhile, its next effect is refused and nothing follows (C-09).
+  let effects = 0;
+  const beforeEffect = connectionEffectGuard(home, service, { ...calling(uuid, "p1"), beforeEffect: async () => { effects++; } }, account.connection_id, connectorRecordActions.read.capability_id);
+  await beforeEffect();
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await assert.rejects(beforeEffect(), { code: "actions.forbidden" }, "C-09 unticked during the call: its next effect is refused");
+  assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "C-09 unticked: refused at the next call");
+  assert.throws(() => requireConnectionForCaller(home, undefined, calling(uuid, "p1"), account.connection_id, "mcp.connector.c1.search"), { code: "actions.forbidden" }, "no permission service");
 });
 
 test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {
@@ -1081,7 +1194,7 @@ test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a par
   // PW-2: only in the partition it was registered for.
   assert.equal(permits(calling("p2"), read, provider), false, "another partition");
   // PW-5: being run beside widens nothing: a send without a grant is still a prompt, refused.
-  assert.equal(permits(calling("p1"), { capability_id: "notes.send", action: { effect: "external_send", scope: "project", permissions: [] } }, provider), false, "external_send");
+  assert.equal(permits(calling("p1"), { capability_id: "notes.send", action: { effect: "external_send", permissions: [] } }, provider), false, "external_send");
   // PW-3 (C-09): stopped, disabled or uninstalled, the set no longer lists it and the next question is refused, with nothing cached.
   running.length = 0;
   assert.equal(permits(calling("p1"), read, provider), false, "no longer listed");
@@ -1091,4 +1204,65 @@ test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a par
   assert.equal(permits(calling("p1"), read, provider), false, "released");
   release();
   assert.equal(permits(calling("p1"), read, provider), false, "a second release changes nothing");
+});
+
+test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a plugin enabled in the personal space by its default and refuse a plugin of any other space, ticked under the switch or not", async (t) => {
+  // 统筹 12-05 ruling 2: a ticked project's plugins are refused the Assistant's rules and timed rounds, the judgment-rule lists and plugin drafts
+  // (the switch's reverse direction names only skills, characters, memory and connected services); the personal space's own plugin follows
+  // that space's default — refused before (`plugin: false`), allowed now.
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const service = host.permissions!.service, permits = actionPermission(() => service);
+  const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
+  const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+  const personalAction = (effect: "read" | "local_write") => ({ capability_id: `rules.${effect}`, action: { effect, scope: "home" as const, space: "personal" as const, permissions: [] } });
+  const read = { capability_id: "notes.read", action: { effect: "read" as const, scope: "project" as const, permissions: [] } };
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  for (const effect of ["read", "local_write"] as const) {
+    assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: a plugin of p1, not ticked`);
+    assert.equal(permits(calling(own, "personal"), personalAction(effect), provider), true, `${effect}: the personal space's own plugin, by its default`);
+    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), true, `${effect}: the Assistant's personal work is the personal space`);
+  }
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  for (const effect of ["read", "local_write"] as const) {
+    assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: p1 ticked, its plugin still refused`);
+  }
+  assert.equal(permits(calling(uuid, "p1"), read, provider), true, "its own space's actions are unaffected");
+  assert.equal(permits(calling(own, null), personalAction("read"), provider), false, "a plugin working in no space");
+  // C-09: the personal space's plugin turned off is refused at the next question.
+  releasePersonal();
+  assert.equal(permits(calling(own, "personal"), personalAction("read"), provider), false, "no longer enabled in the personal space");
+});
+
+test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another space only while the personal space ticks that space; the personal space's own plugin and the person always", async (t) => {
+  // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to the caller's own space; the switch's reverse direction names
+  // Skills, so the Home layer of the Skill catalog (the person's own Skills, packs installed at Home) follows the tick and nothing else.
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
+  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+  const reaches = (caller: ActionCallContext) => pluginReachesPersonalSpace(service, caller, "skills.catalog.list");
+  assert.equal(reaches(calling(uuid, "p1")), false, "p1 not ticked");
+  assert.equal(reaches(calling(own, "personal")), true, "the personal space's own plugin");
+  assert.equal(reaches({ actor_id: "local-person", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] }), true, "the person");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  assert.equal(reaches(calling(uuid, "p1")), false, "the switch alone, p1 not ticked");
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.equal(reaches(calling(uuid, "p1")), true, "p1 ticked");
+  assert.equal(reaches(calling(uuid, "p2")), false, "p2 not ticked, and the plugin does not run there");
+  // C-09: unticked, the next question is refused.
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.equal(reaches(calling(uuid, "p1")), false, "unticked");
 });

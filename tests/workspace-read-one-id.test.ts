@@ -17,7 +17,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import { materialsFileSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -158,6 +158,9 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const bare = new MolisWorkLocalHost({ homeDirectory: join(root, "bare"), completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const bareReference = molisWorkHostProjectReference({ databasePath: join(root, "bare-project.sqlite"), projectId: "project-bare" });
   try {
+    // The person turned Git on in the project, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored
+    // allow that switch writes. The catalog was written directly above; this is that press.
+    await recordInstallConsent(host.permissions!.service, gitManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
     await initializeBoard(host, reference, { actor_id: "web-user", idempotency_key: "init" });
     const client = host.actionClient(reference);
     const text = { workspace_id: workspace.workspace_id, path: ["chart.png"] };
@@ -223,6 +226,8 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     assert.equal(status.summary?.branch, "main");
 
     // Without the project catalog the read is registered but has no directories to read from: the dependents pass on its answer.
+    // Git turned on there by the person too, so what is left to say is only that the read has no directories.
+    await recordInstallConsent(bare.permissions!.service, gitManifest, "project-bare", { principal: { kind: "human", entry: "workbench" }, project_id: "project-bare" });
     await initializeBoard(bare, bareReference, { actor_id: "web-user", idempotency_key: "init" });
     const bareDirectory = await bare.actionClient(bareReference).discover({ ...person(everything), project_id: "project-bare" });
     for (const definition of reading) {

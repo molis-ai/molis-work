@@ -9,7 +9,7 @@ import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "graph-connector", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
 type Availability = { state: string; binary: string; module_command?: string; version?: string };
 
 test("S-36 ASC-07 ASC-14 ASC-22: Graph runs through the person's own PowerShell; a missing module is named with its install command and nothing is installed for them", { timeout: 30_000 }, async t => {

@@ -22,6 +22,7 @@ import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { categoryAvailability, homeCategoryAccounts, type CategoryAccounts } from "./skill-connector-categories.js";
 import type { CatalogSkill } from "./skill-catalog.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
+import { pluginReachesPersonalSpace } from "../personal-space.js";
 import { SYSTEM_PACK_SIGNATURE, systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./system-skill-packs.js";
 
 /** A system pack's name and what it is, in the caller's language: its own words, as an installed package's are read. */
@@ -64,7 +65,11 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   // The observation catalog is reserved for candidates with a current installation.
   const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
   const withSkills = async <Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> => {
-    const { reference, installations } = await list(source, caller);
+    const listed = await list(source, caller), { reference } = listed;
+    // Batch 113 P3: the Home's installations (the person's own Skills and the packs installed at Home) reach a plugin working in another
+    // space only where the personal space ticked that space; the Host's own system packs below are everyone's.
+    const installations = pluginReachesPersonalSpace(source.localHost?.permissions?.service, caller, "skills.catalog.list")
+      ? listed.installations : listed.installations.filter(row => row.scope !== "home");
     const directory = await source.host.inspectActions(caller, reference, prepare);
     const localKey = localPublisherKeyId(home);
     const activeScenes = activeSkillScenePlugins(installations, caller.locale);

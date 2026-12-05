@@ -10,14 +10,12 @@ import { SCHEDULE_READ_PERMISSION, SCHEDULE_WRITE_PERMISSION } from "./plugin-se
 /** Every plugin gets the same owner-scoped scheduler; no plugin receives the service's database connection. */
 export function pluginSchedulerFor(manifest: PluginManifest, context: PluginStartContext, database: PluginDatabase | undefined,
   schedule: ScheduleService | undefined, assertActive: () => void, ports: PluginSchedulerPorts): { client: PluginScheduleClient; dispose(): void } | undefined {
-  if (!manifest.permissions.some(entry => entry.permission === SCHEDULE_READ_PERMISSION || entry.permission === SCHEDULE_WRITE_PERMISSION)) return undefined;
   if (!database || !schedule) return undefined;
   const owner = manifest.plugin_uuid;
   const activation = pluginSchedulerOwner(manifest, context, ports, assertActive);
   const dispose = schedule.connectActionOwner(activation.owner);
   const check = (permission: string) => {
     assertActive();
-    if (!manifest.permissions.some(entry => entry.permission === permission)) throw new ActionError("actions.forbidden", "插件未声明这项调度权限");
     activation.current([permission]);
     const scope = currentPluginInvocation();
     if (scope && scope.caller.project_id !== ports.plugin_caller.project_id) throw new ActionError("actions.forbidden", "调用不属于此调度器的项目");

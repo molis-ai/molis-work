@@ -329,6 +329,12 @@ export interface ActionMetadata {
   readonly draft?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */
   readonly plugin?: false;
+  /**
+   * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
+   * rounds, their judgment rules, their plugin drafts). A plugin calling as itself is asked in the personal space: one enabled there follows
+   * that space's default; one of any other space is refused, ticked under the personal space's switch or not (batch 113 P3, C-11).
+   */
+  readonly space?: "personal";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
   readonly scheduling?: "concurrent";
   /** `session`: an external AI tool (a Runtime reached through MCP) may call it only from a stable Session, which becomes the author of what it records;

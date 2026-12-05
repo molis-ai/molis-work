@@ -81,7 +81,8 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
     release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] },
-      () => { const record = runtime.get(id); return record?.state === "running" ? record.grants : undefined; });
+      // Its own start included: a held service the plugin reaches as it starts is answered by what this run was granted.
+      () => { const record = runtime.get(id); return record && ["installed", "starting", "running"].includes(record.state) ? record.grants : undefined; });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");

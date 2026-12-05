@@ -101,7 +101,7 @@ export const scheduleActions = {
     object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, { plugin: false }),
   deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
-    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { plugin: false }),
+    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write),
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
     "先读取原功能、输入、当前安装与执行记录，再决定恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次；只交给页面上看到的那个安装；不会直接执行插件代码，保留原排期与历史", "local_write",
     object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, expected_installation_id: id, expected_generation: id, occurrence_due_at: text },

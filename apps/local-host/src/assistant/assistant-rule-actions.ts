@@ -20,8 +20,8 @@ const KINDS: ReadonlyArray<[string, string]> = [["failed", "一轮失败"], ["ne
 
 const rulesOutput: ActionSchema = { type: "object", properties: { rules: { type: "array", title: "现在的提醒规则", items: { type: "object" } } }, required: ["rules"] };
 
-/** The person's own rules and timed rounds, in no project: a plugin calling as itself never reaches them (C-11), only the person and their Assistant. */
-const define = (capability: string, version: number, operation: ActionShape, title: string, description: string, input: ActionSchema): ActionDefinition => ({ ...createActionDefinition(capability, operation, { title, description, scope: "home", audiences: ["user", "agent"], plugin: false, permissions: [], subject_kinds: [],
+/** The person's own rules and timed rounds, in the personal space: a plugin enabled there reaches them by that space's default, a plugin of any other space never (C-11). */
+const define = (capability: string, version: number, operation: ActionShape, title: string, description: string, input: ActionSchema): ActionDefinition => ({ ...createActionDefinition(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: rulesOutput }, version), provider_id: ASSISTANT_RULES_PROVIDER });
 
 export const ASSISTANT_RULE_ACTIONS = {

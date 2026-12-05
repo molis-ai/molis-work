@@ -63,7 +63,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({
     actions, project_id: project.project_id, actor_id: "typed-owner", artifacts: owner.artifacts, processItems: owner.processItems,
     ui: new UiHost(), capabilities: home.host.client(project.reference),
-    privateStorageFor: () => { throw new Error("This consumer declares no private storage"); },
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS, actions }));
   runsOutsideSupervisors(home.host, project.project_id, runtime);
   const installed = runtime.install({ definition, deployment: "local", grants: ["goals:write"] }).install;
@@ -137,7 +137,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     const actions = { registry: host.actionRegistry(project), client: { ...host.actionClient(project), ...host.syncActionClient(project) }, project_id: project.project_id };
     const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "tail-fixture-actor",
       artifacts, processItems, ui: new UiHost(), dependencyCheck: reference => host.client(project).availability(reference, { consumer: "plugin" }),
-      privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions });
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions });
     let capturedSdk: PluginActionClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
       publisher: { publisher_id: "fixture", signature: "tail" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],

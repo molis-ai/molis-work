@@ -8,7 +8,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 
 const caller: ActionCallContext = { actor_id: "local-plan-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
 function plan(home: string, secret = false) {
   writeFileSync(join(home, "tool.mjs"), (secret ? "if(process.env.SERVICE_KEY!=='fixture-page-only')process.exit(1);\n" : "") + MCP_FIXTURE);
   return { display_name: "My local tool", source: { kind: "executable", executable: realpathSync(process.execPath) },

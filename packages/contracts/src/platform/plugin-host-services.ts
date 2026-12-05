@@ -91,7 +91,7 @@ export interface PluginHostServices {
   readonly background?: import("./plugin-background.js").PluginBackgroundClient;
   /** Host-bound entry to this Plugin's declared public actions; no arbitrary capability access. */
   readonly actions?: PluginActionClient;
-  /** Present only when the Manifest declares private storage. Actual grant is checked on each operation. */
+  /** This installation's private key-value storage; every operation asks the permission service for `storage:private` (batch 113 P3). */
   readonly storage?: PluginPrivateStorage;
   /**
    * Plugin-owned SQLite, for a plugin the Host runs itself that declares a library: with `databases.partition`, the library of the partition
@@ -119,23 +119,23 @@ export interface PluginHostServices {
   /** Present when the Manifest declares `reviews.kinds` and the Host runs the plugin itself: person-reviewed operations of its own kinds. */
   readonly reviews?: import("./plugin-reviews.js").PluginReviewsClient;
   /**
-   * The Host's text model, for a plugin the Host runs itself that declares `model:read` (the list and availability only) or
-   * `model:invoke`; requests only from its own concurrent actions that declare `model:invoke`.
+   * The Host's text model, for a plugin the Host runs itself; each call asks the permission service for `model:read` (the list and
+   * availability) or `model:invoke` (batch 113 P3); requests only from its own concurrent actions that declare `model:invoke`.
    */
   readonly model?: PluginModelClient;
   /** Image inference and connection binding, only for a trusted Home entry declaring this consumer. 2026-10-18 改: by Manifest declaration (PG-102). */
   readonly imageGeneration?: import("./plugin-image-generation.js").PluginImageGenerationClient;
   /** Which of the Manifest's `local_tools` this machine has (PG-112); only for a plugin the Host runs itself that declares them, with `local-tools:read`. */
   readonly localTools?: import("./plugin-local-tools.js").PluginLocalToolsClient;
-  /** Host material readers, each declared on its own: materials:read, materials:fetch, materials:fetch_local, materials:original. */
+  /** Host material readers; each call asks the permission service for its service: materials:read, materials:original on the space's default, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
   readonly materials?: PluginMaterialsClient;
   /** Requests through the accounts the person bound to the Manifest's connection slots, when it declares `connections:use` (S-57). */
   readonly connections?: import("./plugin-connections.js").PluginConnectionsClient;
   /** Pulling public sources and reading evidence bodies through the platform, when the Manifest declares `sources:pull_public_feed`, `sources:pull_query` or `evidence:read` (S-97, provisional). */
   readonly sourcePull?: import("./plugin-source-pull.js").PluginSourcePullClient;
-  /** This instance's holds in the platform's evidence ledger, and deleting the bodies nobody holds, when the Manifest declares `evidence:collect` (S-98). */
+  /** This instance's holds in the platform's evidence ledger, and deleting the bodies nobody holds; each call asks the permission service for `evidence:collect` (S-98, batch 113 P3). */
   readonly evidence?: import("./plugin-source-pull.js").PluginEvidenceClient;
-  /** A person-authorized directory, only when the Manifest declares directory:read; the Host never lets the Plugin name an absolute path. */
+  /** A person-authorized directory; each call asks the permission service for `directory:read` (batch 113 P3); the Host never lets the Plugin name an absolute path. */
   readonly directory?: import("./plugin-directory.js").PluginDirectoryService;
   /** A Home activation that consumes 成果 reads those of the project each of its actions is called for; it publishes none. */
   readonly artifacts?: PluginArtifactClient;

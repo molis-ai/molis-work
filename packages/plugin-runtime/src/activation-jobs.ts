@@ -25,8 +25,8 @@ export interface ActivationJobGate extends PluginInstance {
   readonly declarations: readonly PluginJobDeclaration[];
   assertActive(): void;
   requireGrant(permission: string): void;
-  /** Reads the installation's record again: the same installation and generation as at activation, not stopped, granting these. */
-  assertInstallationCurrent(permissions: readonly string[]): void;
+  /** Reads the installation's record again: the same installation and generation as at activation, not stopped (its permissions are `requireGrant`'s). */
+  assertInstallationCurrent(): void;
   /** Runs a job as an operation of its own (the Host gives it a call id of its own). */
   operation?<T>(run: (locale?: ActionLocale) => Promise<T>): Promise<T>;
 }
@@ -93,7 +93,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       gate.assertActive();
       assertPluginPermissionChecks(permission_checks);
       for (const permission of declaration.permissions) gate.requireGrant(permission);
-      gate.assertInstallationCurrent(declaration.permissions);
+      gate.assertInstallationCurrent();
     }));
     const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), plugin_install_id: gate.install_id,
       permissions: Object.freeze([...declaration.permissions]), signal: controller.signal, assert_authority_current: () => check() });

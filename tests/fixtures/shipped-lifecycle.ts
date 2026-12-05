@@ -37,15 +37,13 @@ export interface Shipped {
   readonly stops_when_removed?: true;
   /** Another plugin's key whose removal takes this one out of the project (it needs that one, or that one embeds it); adding this back brings it too. */
   readonly removed_by?: string;
-  /** The required permission the walk takes back; `storage:private` unless the plugin keeps nothing of its own. */
+  /**
+   * A held service the plugin reaches as it starts (running a command or a tool, sending out), which the walk takes back to see the start
+   * refused. Without one the walk takes back `storage:private`, a scope-default write that no longer stops it (batch 113 P3).
+   */
   readonly revoke?: string;
   /** What `titles` answers after `write("first")`; `["first"]` unless the plugin names what it keeps otherwise. */
   readonly kept?: readonly string[];
-  /**
-   * What reading it answers while a permission it needs is taken back: a route answers that the plugin is unavailable; a plugin read
-   * through its actions (`Call`) has none in the catalog then, so they are missing.
-   */
-  readonly revoked_answer?: string;
   write(web: Web, routes: string, title: string, call: Call): Promise<unknown>;
   titles(web: Web, routes: string, call: Call): Promise<string[]>;
 }
@@ -126,7 +124,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
 export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   const home = await mkdtemp(join(tmpdir(), `shipped-lifecycle-${plugin.key}-`));
   const build = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest.version;
-  const revoked = plugin.revoke ?? "storage:private", kept = plugin.kept ?? ["first"];
+  const kept = plugin.kept ?? ["first"];
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;
   try {
@@ -155,18 +153,26 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);
 
-    // A permission it needs taken back: it does not start, and nothing of it is called; given back, it runs with its data. Install means
-    // grant (batch 109): nothing checks the grants before the start any more, so only the Runtime's own grant() narrows them, and the
-    // plugin's start is refused where it reaches the service it lacks; a failed start is the system's stop (`crashed`), recovered later.
+    // A permission taken back. Install means grant (batch 109): nothing checks the grants before the start, so only the Runtime's own
+    // grant() narrows them. A held service it reaches as it starts refuses the start, and nothing of it is called; a failed start is the
+    // system's stop (`crashed`), recovered once given back. Its private storage is a scope-default write: narrowed, it still starts with its data (batch 113 P3).
     const running = await at.platform();
     await running.runtime.stop(first.install_id);
-    running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== revoked));
-    await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
-    assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), plugin.revoked_answer ?? "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
-    assert.deepEqual(await at.callable(), []);
-    assert.equal((await at.installation())?.state, "crashed");
-    running.runtime.grant(first.install_id, first.grants);
-    await running.runtime.recover(first.install_id);
+    running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== (plugin.revoke ?? "storage:private")));
+    if (plugin.revoke) {
+      await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
+      assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
+      assert.deepEqual(await at.callable(), []);
+      assert.equal((await at.installation())?.state, "crashed");
+      running.runtime.grant(first.install_id, first.grants);
+      await running.runtime.recover(first.install_id);
+    } else {
+      await running.runtime.start(first.install_id);
+      assert.equal((await at.installation())?.state, "running", `${plugin.key}: its private storage narrowed, it starts on its scope's default`);
+      await running.runtime.stop(first.install_id);
+      running.runtime.grant(first.install_id, first.grants);
+      await running.runtime.start(first.install_id);
+    }
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the permission given back`);
 
     // Upgrade: the Home last ran an older build of the plugin. The next start moves the same installation onto this build.

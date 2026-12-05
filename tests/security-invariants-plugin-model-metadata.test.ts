@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
@@ -37,7 +39,15 @@ test("S-18 RAC-39 model display metadata follows current configuration without c
     assert.equal(reads, 0); assert.equal(requests, 0);
     await platform.runtime.stop(install.install_id);
     assert.deepEqual(model.availability(), { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
-    await grantPartitionFixture(f.host, project, probe.id, probe.permissions.filter(permission => permission !== "model:invoke"));
+    await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
+    // The person turns this plugin's model use off in the permission service (C-09; user 12-05: test the refusal that remains, as the
+    // installation's own grant list no longer decides a local-write service after batch 113 P3): the model is no longer shown as usable.
+    const service = f.host.permissions?.service;
+    assert.ok(service);
+    for (const permission of ["model:read", "model:invoke"]) {
+      await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+        { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service(permission), enabled: false });
+    }
     assert.deepEqual(probe.contexts.at(-1)!.services!.model!.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
     assert.equal(reads, 0); assert.equal(requests, 0);
   });

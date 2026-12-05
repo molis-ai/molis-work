@@ -121,8 +121,8 @@ function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, 
       return view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
         && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id);
     }
-    // Asked with no permissions carried: the owner brings no grant of its own here, so a Home action that names one stays out until P3 asks
-    // the service in the target's own space.
+    // Asked as the owner itself, carrying no permissions: the permission service answers from what the owner holds now (each held service
+    // the action names, then the action in the space the owner works in), before listing and again before each read.
     if (!permits(asOwner, view, view.provider)) return false;
     sourceChecks.set(view, () => { if (!permits(asOwner, view, view.provider)) throw localAuthorityRefused(); });
     return true;

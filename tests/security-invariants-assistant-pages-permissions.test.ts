@@ -518,7 +518,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
       service_id: "mcp-bearer", display_name: account, authentication: "bearer", token: `fixture-${account}-account`,
       endpoint: `http://127.0.0.1:${address.port}/${account}`,
     });
-    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external"] }))
+    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external", "connections:use"] }))
       .find(row => row.provider.provider_id === "system.connectors#mcp:" + id && row.action.title === "record_note");
     assert.ok(view?.availability.available);
     return { id, action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } };

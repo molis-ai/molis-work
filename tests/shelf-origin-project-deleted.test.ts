@@ -4,7 +4,6 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import type { ShelfArtifactSource } from "@molis-ai/molis-work-module-shelf/contract";
 import { SHELF_ACTION_PERMISSIONS, shelfActions as a, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
@@ -24,7 +23,7 @@ test("BL-680 RAC-1066-BATCH Shelf queries 201 origins in bounded batches and kee
   const kept = new Set([ids[0]!, ids[200]!]);
   for (const failingBatch of [null, 0, 1]) {
     const calls: string[][] = [];
-    const projects = createPluginProjectsClient(shelfManifest, { existing: async asked => {
+    const projects = createPluginProjectsClient({ existing: async asked => {
       const index = calls.length; calls.push([...asked]);
       if (index === failingBatch) throw new Error("this catalog batch is unavailable");
       return new Set(asked.filter(id => kept.has(id)));

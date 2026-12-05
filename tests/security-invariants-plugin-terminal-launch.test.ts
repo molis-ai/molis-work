@@ -17,9 +17,9 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { installationGrantsAnswer, setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-103 (specs/archive/repository-anti-corruption/slices/platform-terminal-launch.md, 用户 2026-10-30 裁定): the platform's `services.terminal.open`
@@ -142,6 +142,8 @@ async function grantInProject(f: Served, project: Project, probe: Probe, grants:
   const { platform, install } = await projectInstall(f, project, probe);
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, [...probe.required, ...grants]);
+  // The switch is the person's answer in the permission service too (batch 113 P3): running a command passes only on that stored allow.
+  await holdServicesAsGranted(f.host, project.project_id, probe.id, [...probe.required, ...grants]);
   await platform.supervisor.restart(probe.id);
   return { platform, install: platform.runtime.get(install.install_id) };
 }
@@ -540,7 +542,7 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run is sto
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
-  const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
+  const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {

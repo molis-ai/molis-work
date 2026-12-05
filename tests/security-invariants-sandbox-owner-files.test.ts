@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -84,7 +85,7 @@ async function platformFor(t: test.TestContext, home: string, probe: ReturnType<
       base: (installId: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", installId) };
   }
   let actions = new ActionService();
-  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
+  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: actions, client: actions, entries: [] });
   let host = open(), runtime = (await host.ready()).runtime;
   t.after(async () => { try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
   return { get runtime() { return runtime; }, get client() { return actions; }, projectId: null as string | null,

@@ -44,7 +44,7 @@ test("RAC-405 the platform names what a platform permission lets a plugin do, a 
 });
 
 test("RAC-405 an install preview lists each permission with the plugin's reason and the platform's meaning", async () => {
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
   const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes", meaning: platformPermissionMeaning("storage:private") }]);
   assert.deepEqual(shown.preview.jobs, [], "a package that declares no background job keeps none");
@@ -70,7 +70,7 @@ test("RAC-406 an installed plugin's detail has where it runs, each permission wi
 test("RAC-406 plugins.installed.list is the person's read of one project: other audiences do not see it, and it needs a project", async () => {
   const entries = [{ record: record({}), manifest: undefined }];
   let asked: string | undefined;
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async projectId => { asked = projectId; return entries; }, control: async () => ({ state: "disabled" }) });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
@@ -172,7 +172,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
       ui: { ...baseManifest.ui, locales },
     };
   });
-  const service = new PluginInstallService({
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined,
     ledger: new MemoryPluginConsentLedger(),
     packages: new PluginPackageStore("/nonexistent"),
     now: () => AT,

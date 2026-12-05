@@ -59,7 +59,18 @@ function inScope(request: PermissionCheckRequest): boolean {
 /** The subject key of a partition's own settings: its trust tier, its folders' modes and, for the personal space, its cross-space switch. */
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
+const SERVICE_PREFIX = capabilities.service("");
+
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
+const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
+/**
+ * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
+ * tools): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
+ * other held service is kept in, and read from, only the space the plugin was installed or enabled in (batch 113 P3 review: a Home allow of
+ * any other service never reaches a space).
+ */
+export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read"];
+const THIS_COMPUTER_CAPABILITIES: ReadonlySet<string> = new Set(THIS_COMPUTER_SERVICES.map(permission => capabilities.service(permission)));
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
 const allowed = (grant: GrantView): PermissionDecision => ({ verdict: "allow", grantId: grant.grantId, via: grant.origin === "action_as_grant" ? "action_as_grant" : "persistent_grant" });
@@ -111,7 +122,13 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (crossing) return crossing;
   // 1. An explicit deny, a disabled plugin, or a write into a folder set to read-only.
   const own = grants.find(scopeKey, subjectKey, capability);
-  if (own.deny) return deny("explicit_deny", "explicit");
+  // A platform service that runs a command or sends out (batch 113 P3) is held by a lasting allow the person's install, enable or add recorded
+  // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
+  // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
+  // person turning it off, refuses.
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && scopeKey !== HOME_SCOPE_KEY
+    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
+  if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
@@ -148,6 +165,13 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
+  // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
+  // or add recorded: one in this space passed at step 2; one in the Home scope, kept only for a service that reaches this computer itself,
+  // passes here (step 1 already refused a disabled plugin, C-09, and a deny). It is never the scope's default and never asked. A service that
+  // reaches this computer itself is held whatever effect it is asked with, its read-only look at the machine included (12-05 review). A service that reads or writes ordinarily goes on to step 3.
+  if (capability.startsWith(SERVICE_PREFIX) && (THIS_COMPUTER_CAPABILITIES.has(capability) || (effect !== "read" && effect !== "local_write"))) {
+    return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
+  }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");

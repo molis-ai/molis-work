@@ -1,5 +1,6 @@
 import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { IMAGES_PLUGIN_ID, type ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
@@ -21,7 +22,6 @@ function define<I,O>(name:string, version: number,title:string,description:strin
   return createActionDefinition<I, O>(`images.${name}`, operation, {title,description,...(execution?{execution}:{}),...(name === "jobs.start" ? {scheduling:"concurrent" as const,background_job:{
     status:{capability_id:"images.jobs.get",version:1},id:"job.id",input:"id",state:"job.status",done:["succeeded","cancelled"],failed:["failed","interrupted"]}}:{}),scope,audiences:["user","workflow","agent","mcp"],subject_kinds:["image"],input_schema:input,output_schema:output,permissions}, version);
 }
-const notForPlugins = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
 /** Tags one of the four actions with its image-generation role (Role 6), so platform parts find this plugin by what it does, not by name. */
 const role = <I, O>(definition: ActionDefinition<I, O>, name: ImageGenerationRole): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...IMAGE_GENERATION_PROTOCOL[name] } });
 const saveCopyInput = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, image_id: { type: "string", minLength: 1, pattern: "\\S" }, filename: { type: "string" } }, required: ["id", "image_id"] } as const;
@@ -29,8 +29,8 @@ const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", 1,"生图配置使用的连接",["images:connections:read"],"project"),
   connections:role(define<Record<string,never>,{connections:ImageConnection[]}>("connections.list", 1,"生图服务列表","读取本人的生图配置及当前服务连接状态，不返回凭据","query","project",object({}),object({connections:array(connection)}),["images:connections:read"]),"services.list"),
-  // Only the person changes a service's address, on the settings page (user decision 108): a plugin calling as itself never reaches it, whatever it holds.
-  saveConnection:notForPlugins(define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", 1,"保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"])),
+  // Only the person changes a saved service's address, on the settings page (user decision 108): the handler refuses anyone else that.
+  saveConnection:define<ImageConnectionInput,{connection:ImageConnection}>("connections.save", 1,"保存生图服务","保存协议、地址与模型；账号由本人在平台连接卡里连接","local_write","project",object({id,create_id:{type:"string",format:"uuid"},name:id,api_format:format,base_url:id,model:id},["name","api_format","base_url","model"]),object({connection}),["images:connections:write"]),
   deleteConnection:define<{id:string},{deleted:true}>("connections.delete", 1,"删除生图服务","删除生图配置及其绑定，保留生成历史和图片","destructive","project",object({id}),object({deleted:{const:true}}),["images:connections:write"]),
   list:define<Record<string,never>,{jobs:ImageJob[]}>("jobs.list", 1,"生成记录","读取当前项目的生成状态、提示和图片记录","query","project",object({}),object({jobs:array(job)}),["images:read"]),
   get:role(define<{id:string},{job:ImageJob}>("jobs.get", 1,"读取生图任务","按任务 ID 读取当前状态，不重新调用厂商","query","project",object({id}),changed,["images:read"]),"generations.get"),
@@ -55,7 +55,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
       actions:[{action:{capability_id:imagesActions.start.capability_id,version:imagesActions.start.version,provider_id:IMAGES_PLUGIN_ID},input:{connection_id:connection.id}}],
     }))})),
     bind(imagesActions.connections,()=>({connections:ports.service().listConnections()})),
-    bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller)})),
+    bind(imagesActions.saveConnection,async (input,caller)=>({connection:await ports.service().saveConnection(input,caller,{changesAddress:isDirectHuman(caller)})})),
     bind(imagesActions.deleteConnection,async (input,caller)=>{await ports.service().deleteConnection(input.id,caller);return {deleted:true as const};}),
     bind(imagesActions.list,(_,caller)=>({jobs:ports.service().listJobs(project(caller))})),
     bind(imagesActions.backgroundTasks,(_,caller)=>imagesBackgroundTasksOf(ports.service().listJobs(project(caller)))),

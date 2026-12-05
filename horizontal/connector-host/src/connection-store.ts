@@ -203,18 +203,35 @@ export class ConnectorConnectionStore {
   /** Prevent an API or MCP key, or a tenant's service account (BL-595), from silently being sent to a different host. The caller names the service whose connection is pinned; this store names none. */
   assertTarget(connectionId: string, serviceId: string, address: string): string {
     this.require(connectionId, serviceId);
-    let endpoint: URL;
-    try { endpoint = new URL(address); } catch { throw connectorErrors["connector.connection.invalid"]("服务地址无效"); }
-    const localHttp = isLoopbackHttpUrl(endpoint);
-    if ((!localHttp && endpoint.protocol !== "https:") || endpoint.username || endpoint.password) {
-      throw connectorErrors["connector.connection.invalid"]("服务地址必须使用 HTTPS 或本机 HTTP，且不能包含账号密码");
-    }
-    const origin = endpoint.origin;
+    const origin = pinnableOrigin(address);
     const previous = this.targetOrigin(connectionId);
     if (previous && previous !== origin) throw connectorErrors["connector.connection.service_mismatch"](`这条连接已绑定 ${previous}；如需访问 ${origin}，请新建连接`);
     this.db.prepare("INSERT OR IGNORE INTO connector_connection_targets (connection_id,origin) VALUES (?,?)").run(connectionId, origin);
     if (this.targetOrigin(connectionId) !== origin) throw connectorErrors["connector.connection.service_mismatch"]("连接已绑定另一服务地址，请新建连接");
     return origin;
+  }
+
+  /**
+   * Move a connection's pin to another origin. Only the person's own entry may call it: the model settings page, when the person
+   * changes the address of the provider whose key the connection holds (user decision 108, 2026-12-04). `assertTarget` stays the rule
+   * for everyone else. A connection any binding holds (a plugin slot, a built-in consumer) keeps its pin: moving it would carry a key
+   * someone else relies on to an address they never saw. The caller also refuses one another provider uses; this store does not know
+   * the providers.
+   */
+  retarget(connectionId: string, serviceId: string, address: string): string {
+    this.require(connectionId, serviceId);
+    const origin = pinnableOrigin(address);
+    if (this.targetOrigin(connectionId) === origin) return origin;
+    if (this.held(connectionId)) throw connectorErrors["connector.connection.service_mismatch"](`这条连接还有别处在用；如需访问 ${origin}，请新建连接`);
+    this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(connectionId, origin);
+    this.db.prepare("UPDATE connector_connections SET updated_at = ? WHERE connection_id = ?").run(nextChange(this.db, connectionId, this.now()), connectionId);
+    this.onChange?.(connectionId);
+    return origin;
+  }
+
+  /** Whether any binding (a plugin's slot or a built-in consumer's) holds the connection; reads only. */
+  held(connectionId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
   /** `declarer`: the signed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
@@ -473,6 +490,16 @@ export class ConnectorConnectionStore {
       .run(scopeId, pluginId, slotId);
     if (result.changes) this.onBindingChange?.({ scope_id: scopeId, plugin_id: pluginId, slot_id: slotId });
   }
+}
+
+/** The origin a connection may be pinned to: HTTPS, or HTTP on this computer, with no user name or password. */
+function pinnableOrigin(address: string): string {
+  let endpoint: URL;
+  try { endpoint = new URL(address); } catch { throw connectorErrors["connector.connection.invalid"]("服务地址无效"); }
+  if ((!isLoopbackHttpUrl(endpoint) && endpoint.protocol !== "https:") || endpoint.username || endpoint.password) {
+    throw connectorErrors["connector.connection.invalid"]("服务地址必须使用 HTTPS 或本机 HTTP，且不能包含账号密码");
+  }
+  return endpoint.origin;
 }
 
 /** The binding rows of one connection, or of every one: one statement, kept out of the class so the store stays inside its size limit. */

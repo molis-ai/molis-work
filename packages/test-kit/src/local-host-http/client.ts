@@ -58,10 +58,16 @@ export class LocalHostHttpClient {
       headers["x-molis-work-control-token"] = this.options.controlToken;
       headers["x-molis-work-idempotency-key"] = randomUUID();
     }
-    const response = await this.fetchImpl(this.options.origin + path, {
-      method, headers, redirect: "error", ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await response.text();
+    let response: Response, text: string;
+    // A request that never got an answer (a reset connection, a refused port) names itself, so a failure says which call it was.
+    try {
+      response = await this.fetchImpl(this.options.origin + path, {
+        method, headers, redirect: "error", ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      text = await response.text();
+    } catch (cause) {
+      throw new Error(`${method} ${path} got no answer: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    }
     let reply: unknown;
     try { reply = text === "" ? undefined : JSON.parse(text); } catch { reply = undefined; }
     if (!response.ok) {

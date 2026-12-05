@@ -31,7 +31,7 @@ node scripts/run-tests.mjs tests/functions-system-capability.test.ts
 - 公开入口：`@molis-ai/molis-work-module-judgment-rules`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/functions`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-plugin-sdk`（动作声明 `createActionDefinition`、`objectSchema`，对象判断 `isRecord`，排序 `compareCodeUnits`）。方向：依赖公共合同及底层共享包；不导入另一个 Module 的实现或 Store，自己的库也不出包入口（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 一条规则一份，保存即生效（D-16）：`update(id, patch)` 后保存的为准，没有草稿/发布、版本号或比对版本的拒绝；输入里多带的 `updated_at`、`expected_updated_at` 忽略不拒。规则内容齐全（`isReadyToEvaluate`）才登记为 `functions.published.<key>`，不齐的调用得 `functions.not_found`。
+  - 一条规则一份，保存即生效（D-16）：`update(id, patch)` 后保存的为准，没有草稿/发布、版本号或比对版本的拒绝；输入里多带的 `updated_at`、`expected_updated_at` 忽略不拒。规则内容齐全（`isReadyToEvaluate`）才登记为 `functions.rule.<key>`，不齐的调用得 `functions.not_found`。
   - 试跑可选，不是生效前提；`last_preview` 只在 `config_hash` 与当前规则一致时保留。
   - 删除返回规则的完整内容，不留删除记录；撤销用 `create` 带这份 `definition`（可加 `samples`）按原 key 再存，得新 ID、不带试跑结果，key 已被占用时得 `functions.key_conflict`。场景绑定和判断记录都按 key 找规则，所以再存后自然接上；本 Home 规则库里确实没有这个 key 时（管理提供方经 `ActionProviderRegistration.deleted` 回答），用到它的已存绑定在使用位置与所在动作上显示为 `actions.judgment_deleted`（场景不匹配码 `judgment_deleted`）；规则还在只是没登记、调用方看不见或插件判断已停，仍是 `actions.binding_invalid`（`judgment_missing`，不存在或不可访问）；新绑定一个从未存在的判断仍是 `actions.scene_incompatible`。`create` 不收外来 ID。
   - TypeSafe 原生 Choice 回答在转换边界核对本次声明的 criteria；非空的非法选项拒绝，不保存试跑或成功判断。null 保持 needs_review。

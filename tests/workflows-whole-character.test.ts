@@ -12,7 +12,7 @@ const over = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀
 const kept = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀";
 
 const PROJECT = "project-whole-characters";
-const RULE = { capability_id: "functions.published.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
 const TICKET = { capability_id: "fixture.tickets.create", version: 1, provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
 const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };

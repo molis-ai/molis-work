@@ -1,5 +1,5 @@
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfSurface, shelfSyncDocument } from "@molis-ai/molis-work-module-shelf/surface";
 import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
 
 /** A platform surface with the package its words, client assets and (for a hosted one) Home instance come from. */
@@ -13,7 +13,7 @@ export type HostSurface = HostSurfaceRegistration & { readonly package_name: str
  */
 export const HOST_SURFACE_REGISTRATIONS: readonly HostSurface[] = [
   { ...studioSurface, package_name: "@molis-ai/molis-work-plugin-studio" },
-  { ...shelfSurface, package_name: "@molis-ai/molis-work-module-shelf" },
+  { ...shelfSurface, sync: { ...shelfSurface.sync, copies: { ...shelfSyncDocument, statusScope: 'document' } }, package_name: "@molis-ai/molis-work-module-shelf" },
 ];
 
 /** The surfaces the runtime runs in the Home: those that name the code their instance starts from. */

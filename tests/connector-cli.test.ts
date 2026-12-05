@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connector-cli.js";
+import { checkCli, cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connector-cli.js";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { HOST_SEARCH_PATH_ENV, hostSearchPath, hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 // C-06: a client on PATH gets the Host's environment without C-06's launch group, an inherited *_SECRET, the Host's own MOLIS_WORK_* settings
 // or a relative PATH entry; the redirect group the person set (their gitconfig, cargo home, npmrc: user decisions 95 and 96) and the rest,
@@ -191,6 +192,62 @@ test("CLI login uses a real PTY and never returns echoed interactive credentials
 
 // RAC-2415: a package may declare the service id `constructor` (SDK SERVICE_ID allows it); a prototype member is not a CLI this Host
 // knows. Through the public prepare action the refusal is the same one an unregistered service gets, not what the prototype answered.
+// D5-04: a desktop Host opened from Finder has a short PATH; a client installed with Homebrew or only on the login PATH is still found,
+// on the same search path sessions use. The pin replaces both, so a test or an isolated trial meets none of this machine's clients.
+test("D5-04 a CLI the Host's own PATH misses but the Home's search path reaches counts as installed; the pin replaces both", async t => {
+  const person = mkdtempSync(join(tmpdir(), "molis-cli-search-")), bin = join(person, ".local", "bin"), empty = join(person, "empty-path");
+  const prior = { HOME: process.env.HOME, PATH: process.env.PATH, pin: process.env[HOST_SEARCH_PATH_ENV] };
+  t.after(() => {
+    for (const [key, value] of [["HOME", prior.HOME], ["PATH", prior.PATH], [HOST_SEARCH_PATH_ENV, prior.pin]] as const)
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    rmSync(person, { recursive: true, force: true });
+  });
+  mkdirSync(bin, { recursive: true }); mkdirSync(empty);
+  for (const name of ["molis-d504-only-at-home", "gh"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
+  delete process.env[HOST_SEARCH_PATH_ENV];
+  process.env.HOME = person; process.env.PATH = empty;
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", hostSearchPathNow()), join(bin, "molis-d504-only-at-home"), "a status read finds it");
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", await hostSearchPath()), join(bin, "molis-d504-only-at-home"), "a check or a start finds it");
+  assert.equal((await hostSearchPath("relative-bin:.")).split(":").some(entry => !entry.startsWith("/")), false, "only absolute directories are searched (C-06)");
+
+  process.env[HOST_SEARCH_PATH_ENV] = empty;
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", await hostSearchPath()), null, "the pin replaces the Home's search path");
+  assert.equal(cliAvailability("github").state, "missing_program");
+  process.env[HOST_SEARCH_PATH_ENV] = bin;
+  assert.equal(cliAvailability("github").state, "ready");
+});
+
+// D5-04: the person's check runs the client once per Home and client at a time; a caller that leaves stops only its own wait, and the
+// client is stopped only when every caller has gone, after which the next check starts afresh.
+test("D5-04 concurrent checks of one client share one run; leaving stops only the caller's wait", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cli-once-")), bin = join(home, "bin"), calls = join(home, "calls.log");
+  const prior = process.env[HOST_SEARCH_PATH_ENV];
+  t.after(() => { if (prior === undefined) delete process.env[HOST_SEARCH_PATH_ENV]; else process.env[HOST_SEARCH_PATH_ENV] = prior; rmSync(home, { recursive: true, force: true }); });
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(calls)},'run\\n'); setTimeout(() => process.stdout.write('gh version 2.0.0'), 200);`, { mode: 0o755 });
+  process.env[HOST_SEARCH_PATH_ENV] = bin;
+  const ran = () => existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0;
+  const caller = (signal?: AbortSignal): ActionCallContext => ({ actor_id: "user-1", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [],
+    ...(signal ? { signal } : {}) });
+
+  const [first, second] = await Promise.all([checkCli(home, "github", caller()), checkCli(home, "github", caller())]);
+  assert.deepEqual([first.state, first.version, second.version], ["ready", "gh version 2.0.0", "gh version 2.0.0"]);
+  assert.equal(ran(), 1, "two checks at once run the client once");
+
+  const leaving = new AbortController();
+  const left = checkCli(home, "github", caller(leaving.signal)), staying = checkCli(home, "github", caller());
+  leaving.abort(new Error("left"));
+  await assert.rejects(left, /left/u);
+  assert.equal((await staying).version, "gh version 2.0.0", "the caller still waiting gets the answer");
+  assert.equal(ran(), 2);
+
+  const gone = new AbortController(), abandoned = checkCli(home, "github", caller(gone.signal));
+  gone.abort(new Error("gone"));
+  await assert.rejects(abandoned, /gone/u);
+  assert.equal((await checkCli(home, "github", caller())).version, "gh version 2.0.0", "a check after everyone left starts afresh");
+  await assert.rejects(checkCli(home, "github", caller(AbortSignal.abort(new Error("already")))), /already/u, "a caller already cancelled starts nothing");
+});
+
 test("RAC-2415 a service id that names a prototype member is no CLI this Host knows", async t => {
   const f = await openTestHome(t), actions = f.host.homeActionClient();
   const caller: ActionCallContext = { actor_id: "user-1", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: ["connectors:management:write"] };

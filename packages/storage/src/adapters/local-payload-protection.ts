@@ -35,6 +35,11 @@ export function createLocalPayloadProtection(options:{
   };
   const aad=(binding:string)=>Buffer.from(JSON.stringify([PREFIX,options.scope,binding]),'utf8');
   return {
+    accessRevision() {
+      const { key, identity } = readState();
+      if (!key || !identity) return unavailable();
+      return createHash('sha256').update(JSON.stringify([PREFIX, options.scope, identity])).digest('base64url');
+    },
     seal(plaintext,binding){
       check();const key=keyForWrite(),sealed=sealLocalAead(PREFIX,{key,aad:aad(binding),plaintext});check();return Buffer.from(sealed,'utf8');
     },

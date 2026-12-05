@@ -49,7 +49,7 @@ export const feedRuleTracking: PluginSyncCollectionDefinition["tracking"] = [
  {table:"feed_out_rules",key:[{scope:"projectId"},{literal:"feed_rule"},{column:"rule_id"}]},
 ];
 export function feedRuleCollection(projectId: string): PluginSyncCollectionDefinition {
- return {tracking:feedRuleTracking,create(db,context) {
+ return {statusScope: "library", tracking:feedRuleTracking,create(db,context) {
   const keyId = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }

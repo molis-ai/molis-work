@@ -17,6 +17,9 @@ import {
 export type { PtyHostHandlers, PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 export {
   buildPtyEnvironment,
+  HOST_SEARCH_PATH_ENV,
+  hostSearchPath,
+  hostSearchPathNow,
   localSearchPath,
   resolveNvmBinDirectory,
 } from "./terminal-pty-env.js";

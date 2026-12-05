@@ -7,7 +7,7 @@ import { createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as 
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-stop-token";
-const RULE = { capability_id: "functions.published.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
 
 /** A run of the real handlers and store against fake content stations, a fake judgment rule and a receiver that can be made to fail. */
 async function setup() {

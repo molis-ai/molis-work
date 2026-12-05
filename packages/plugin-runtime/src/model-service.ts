@@ -97,7 +97,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       gate.assertActive(); requireRead();
       const scope = currentPluginAction();
       if (scope && !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("不能读取另一插件的模型服务");
-      scope?.caller.signal?.throwIfAborted();
+      scope?.signal?.throwIfAborted();
       return port.choices().map(row => ({ ...row }));
     },
     availability(selection?: PluginModelSelection): PluginModelAvailability {

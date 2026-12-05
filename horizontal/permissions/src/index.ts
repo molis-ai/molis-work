@@ -7,3 +7,4 @@ export { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOut
 export { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 export type { PermissionHost } from "./permission-evaluate.js";
 export { createPermissionService, type PermissionDatabase, type PermissionServiceOptions } from "./permission-service.js";
+export { memoryPermissionDatabase } from "./permission-memory.js";

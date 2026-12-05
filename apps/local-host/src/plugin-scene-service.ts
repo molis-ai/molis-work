@@ -56,7 +56,8 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     if (change === "wait" && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "运行场景要等判断结果，只能由并行动作调用");
     const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "最终授权检查必须同步完成"); };
     check();
-    const nested: ActionExecutionContext = { ...original, delegated_by: manifest.plugin_uuid };
+    // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
+    const nested: ActionExecutionContext = { ...original, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid };
     // Where the action that runs the scene was handed in from is that action's own fact, one hop; the scene's targets are not told it (BL-803).
     Reflect.deleteProperty(nested, "delegated_action"); Reflect.deleteProperty(nested, "direct_person_entry");
     // Nor whose object a Host grant was for (S-acceptance-subject-owner).

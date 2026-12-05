@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import type { ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";
@@ -76,10 +76,33 @@ function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSav
 }
 
 /**
+ * Whether the person's change of a provider's address may take its saved key along (user decision 108, 2026-12-04). Only the
+ * settings page's own routes ask, for the person who changed the address on the form. Only this provider's own key follows:
+ * the connection it uses now, pinned to the origin of the address it was saved with. Any other saved connection pinned
+ * elsewhere (one released by another provider, or picked on the form) stays where it is pinned, as `assertTarget` keeps it.
+ * The own key also stays when something else relies on it at the old address (another provider keeps the same key, or a
+ * binding holds its connection). Either way the person makes a new connection, as before. Throws the page's words before the
+ * key is read; read-only. Switching to another account's key (`model-provider-switch.ts`) and every other pin are not this.
+ */
+export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store: ConnectorConnectionStore,
+  connection: { connection_id: string; credential_ref: string | null }, providerId: string, address: string): void {
+  const pinned = store.targetOrigin(connection.connection_id), origin = new URL(address).origin;
+  if (!pinned || pinned === origin) return;
+  const own = catalog.models.get(providerId);
+  if (!own || own.credential_ref !== connection.credential_ref || new URL(own.base_url).origin !== pinned) {
+    throw new Error(uiText.text("workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", { pinned, origin }));
+  }
+  const shared = store.held(connection.connection_id) || catalog.models.list()
+    .some((provider) => provider.provider_id !== providerId && provider.credential_ref === connection.credential_ref);
+  if (shared) throw new Error(uiText.text("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", { pinned, origin }));
+}
+
+/**
  * The selection to check before this save, or null when nothing about reaching the provider changed (a rename, a model
  * switched off) or the provider would not run anyway (turned off, or its models all off). A model switched on, added or
  * turned back on, is a change: that model is the one tried. Read-only: it pins no address and creates nothing. A saved
- * connection is only used for the address it was pinned to, as at the commit.
+ * connection pinned to another address is used for the form's address only when the commit would move it there
+ * (`assertModelKeyMayFollow`).
  */
 export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave): ResolvedModelSelection | null {
   const record = assertSaveable(catalog, save);
@@ -107,8 +130,7 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   if (!apiKey && connection && home) {
     apiKey = withConnectorConnections(home, (store) => {
       if (store.state(connection) !== "connected") throw new Error(uiText.text("workbench.model-provider-setup.chosen-connection-unavailable"));
-      const pinned = store.targetOrigin(connection.connection_id), origin = new URL(record.base_url).origin;
-      if (pinned && pinned !== origin) throw new Error(uiText.text("workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", { pinned, origin }));
+      assertModelKeyMayFollow(catalog, store, connection, save.provider_id, record.base_url);
       return store.resolveToken(connection.connection_id, "model-api");
     });
   }
@@ -179,7 +201,12 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
     const connection = requestedConnection ? store.require(requestedConnection, "model-api")
       : store.list("model-api").find((row) => row.credential_ref === current);
     if (requestedConnection && (!connection?.credential_ref || store.state(connection) !== "connected")) throw new Error(uiText.text("workbench.model-provider-setup.chosen-connection-unavailable"));
-    if (connection) store.assertTarget(connection.connection_id, "model-api", input.base_url);
+    if (connection) {
+      // The person changed the address on the settings page: the key follows the provider when nothing else relies on it.
+      assertModelKeyMayFollow(catalog, store, connection, providerId, input.base_url);
+      if (store.targetOrigin(connection.connection_id)) store.retarget(connection.connection_id, "model-api", input.base_url);
+      else store.assertTarget(connection.connection_id, "model-api", input.base_url);
+    }
     return connection?.credential_ref ?? undefined;
   }) : undefined;
   const previousRef = catalog.models.get(providerId)?.credential_ref;

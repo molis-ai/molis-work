@@ -520,3 +520,40 @@ test("BLIND-10: an Auth service that never answers reads as offline after the on
   assert.equal(stateOf(h.store.record), "ACTIVE", "giving up on Auth ends nothing");
   await h.manager.close();
 });
+
+test("T3 cached access stays local until the inclusive 30-second rotation boundary", async () => {
+  const h = harness();
+  await h.login();
+  const manager = h.manager;
+  try {
+    const old = h.tokens.accessToken;
+    h.advance(869_999);
+    h.calls.length = 0;
+    const cached = await Promise.all(Array.from({length: 8}, () => manager.accessToken(control())));
+    assert.deepEqual(cached, Array(8).fill(old));
+    assert.deepEqual(h.calls.map(call => call.path), []);
+
+    h.advance(1);
+    const rotated = await Promise.all(Array.from({length: 8}, () => manager.accessToken(control())));
+    assert.notEqual(h.tokens.accessToken, old);
+    assert.deepEqual(rotated, Array(8).fill(h.tokens.accessToken));
+    assert.deepEqual(h.calls.map(call => call.path), ["/api/v2/auth/token"]);
+    const restarted = h.create();
+    try { assert.equal(await restarted.accessToken(control()), h.tokens.accessToken); }
+    finally { await restarted.close(); }
+  } finally { await manager.close(); }
+});
+
+test("T3 concurrent and delayed 401s rotate only the rejected credential", async () => {
+  const h = harness();
+  await h.login();
+  try {
+    const rejected = h.tokens.accessToken;
+    h.calls.length = 0;
+    const tokens = await Promise.all(Array.from({length: 8}, () => h.manager.accessToken(control(), rejected)));
+    const current = await h.manager.accessToken(control(), rejected);
+    assert.notEqual(current, rejected);
+    assert.deepEqual(tokens, Array(8).fill(current));
+    assert.deepEqual(h.calls.map(call => call.path), ["/api/v2/auth/token"]);
+  } finally { await h.manager.close(); }
+});

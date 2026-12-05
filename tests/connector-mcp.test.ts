@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
@@ -26,7 +26,7 @@ import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connect
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
-import { createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
+import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
 import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
@@ -107,6 +107,8 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
   listChanged?: boolean;
   /** Streamable HTTP with sessions: an id on initialize, an event stream on GET, and 404 for a session it no longer has. */
   stateful?: boolean;
+  /** Runs when a known session's event stream is asked for, before the server answers it. */
+  beforeStream?(): void | Promise<void>;
   /** How a tool call is answered instead of its result: a JSON-RPC error from the server, or an HTTP 503 for the call's request. */
   callFailure?(): "jsonrpc" | 503 | undefined } = {}) {
   let enterCall!: () => void, releaseCall!: () => void;
@@ -190,7 +192,7 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
         if (typeof sessionId === "string" && !known) return json(404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
         const parsed = request.method === "POST" ? JSON.parse(await body(request)) : undefined;
         if (parsed?.method === "initialize") { initializationCount++; await options.beforeInitialize?.(); }
-        if (known) { if (request.method === "GET") streamedSessions.add(sessionId as string); await known.handleRequest(request, response, parsed); return; }
+        if (known) { if (request.method === "GET") { streamedSessions.add(sessionId as string); await options.beforeStream?.(); } await known.handleRequest(request, response, parsed); return; }
         if (parsed?.method !== "initialize") return json(400, { error: "no-session" });
         const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), enableJsonResponse: true,
           onsessioninitialized: id => { statefulSessions.set(id, transport); latestSession = id; } });
@@ -663,6 +665,65 @@ test("D5-01: tools listed over HTTP are kept only while the server's event strea
     await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "still kept" });
     assert.equal(stateful.stats().listCount, listed, "with the stream open, a listing is kept until a change is announced");
   } finally { await host.closeMcpConnections(temp); await stateless.close(); await stateful.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: the event stream is the connection's own, so one the server answers after the operation that opened it has ended still carries change notices", async () => {
+  const temp = home();
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  const remote = await fixture({ listChanged: true, stateful: true, beforeStream: () => answered });
+  const host = createConnectorMcpHost({ testServers: { linear: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const live = await host.startMcpConnection(temp, { serviceId: "linear", displayName: "Late stream", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "opens it" });
+    await waitFor(() => remote.stats().latestSessionStreaming);
+    // The call that opened the stream has ended; the server answers its GET only now, and the next call is the one using the connection.
+    answer();
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "the stream opens during this one" });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "lists with the stream open" });
+    const listed = remote.stats().listCount;
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "kept" });
+    assert.equal(remote.stats().listCount, listed, "the stream was not refused for belonging to an ended call, so the listing is kept");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: a kept listing is relied on for at most MCP_LISTING_MAX_AGE_MS, however long its channel stays open", async () => {
+  let clock = 1_000_000;
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {}, now: () => clock });
+  const temp = home(), client = new Client({ name: "pool-test", version: "1" });
+  client.getServerCapabilities = () => ({ tools: { listChanged: true } });
+  const listing = { tools: [], resources: [] };
+  const on = <T>(run: (connection: Parameters<Parameters<typeof pool.use>[3]>[0]) => T) => pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" },
+    () => ({}), async () => ({ client, close: async () => {}, pushChannel: () => 1 }), async connection => run(connection), () => true, () => false);
+  try {
+    await on(connection => connection.remember(listing, connection.listing()));
+    assert.equal(await on(connection => connection.inspection), listing, "kept while its channel is open");
+    clock += MCP_LISTING_MAX_AGE_MS - 1;
+    assert.equal(await on(connection => connection.inspection), listing);
+    clock += 1;
+    assert.equal(await on(connection => connection.inspection), undefined, "past the age a silent channel is not trusted: the next call lists again");
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: each MCP message over HTTP is held to MCP_MESSAGE_MAX_BYTES: an event stream's events one by one, however long it runs; any other answer whole", async () => {
+  const read = (chunks: string[], type: string) => limitMcpMessages(new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)); controller.close(); },
+  }), { headers: { "content-type": type } }), 8).text();
+  // Events within the bound pass however many there are, split across chunks and ended by LF, CRLF or CR alike.
+  const events = ["data: 1\n\n", "data: 2\r\n", "\r\n", "data: 3\r\rdata: 4\n", "\n", ...Array.from({ length: 50 }, () => "data: x\n\n")];
+  assert.equal(await read(events, "text/event-stream"), events.join(""), "the stream as a whole is not limited");
+  await assert.rejects(read(["data: 1\n", "data: 2\n\n"], "text/event-stream"), { code: "connector.mcp.provider" }, "one event's lines count together");
+  await assert.rejects(read(["data: 123456789\n\n"], "text/event-stream"), { code: "connector.mcp.provider" });
+  assert.equal(await read(["{\"a\":1}"], "application/json"), "{\"a\":1}");
+  await assert.rejects(read(["{\"a\":", "12345}"], "application/json"), { code: "connector.mcp.provider" }, "any other answer counts whole");
+  // On a local server's connection too, an answer past the bound ends that request; the next one goes through.
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Large", origin: callbackOrigin });
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }));
+    assert.match(JSON.stringify(await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "small" })), /small/u);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("D5-01: when the server has dropped the session, a read it did not handle is sent once more on a new session; a write is reported as of unknown outcome", async () => {

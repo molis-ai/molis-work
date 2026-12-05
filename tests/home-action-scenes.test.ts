@@ -11,7 +11,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { definePlugin, defineSubjectContextAction, defineWorkEventsAction, defineSubjectOffersAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { liveHostJudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-app-local-host";
-import { publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
@@ -58,7 +58,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     const dismiss = choices.find(choice => choice.offer_id === "inbox.dismiss")!.key;
     await actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
     denied = "inbox.entry.status";
-    const currentRule = { capability_id: "functions.published.system_pick_home_dock", version: 1, provider_id: "system.functions" };
+    const currentRule = { capability_id: "functions.rule.system_pick_home_dock", version: 1, provider_id: "system.functions" };
     const single = await scenes.discoverScenes(caller, currentRule);
     assert.equal(single.find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, false);
     const readsBefore = policyReads;
@@ -83,7 +83,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     const viewOptions = { databasePath, projectId: reference.project_id, homeDirectory: home };
     const view = cachedMolisWorkWebView(cache, viewOptions);
     assert.equal("feed" in view, false, "the cached platform WebView holds no Feed aggregate or second copy of Home recommendations");
-    denied = "functions.published.system_pick_home_dock";
+    denied = "functions.rule.system_pick_home_dock";
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, []);
     cachedMolisWorkWebView(cache, viewOptions);
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, [], "warming the unrelated board cache cannot bypass recommendation authority");
@@ -252,7 +252,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
       await service.preview(draft.id, "插件原始正文");
       return service.get(draft.id);
     }, options);
-    assert.equal((await host.sceneClient(reference).discoverScenes(caller, publishedFunctionAction(authored))).find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, true);
+    assert.equal((await host.sceneClient(reference).discoverScenes(caller, ruleFunctionAction(authored))).find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, true);
     await host.actionClient(reference).invoke(caller, homeActions.writeJudgment, { function_key: authored.function_key });
     const authoredResult = await host.actionClient(reference).invoke(caller, homeActions.evaluate, { subjects: [subject] }) as { judgments: JudgmentRecord[] };
     assert.deepEqual(authoredResult.judgments[0]!.suggested_behavior_ids, [selectedKey], "authored mappings survive storage, publish, registration and real Home consumption");
@@ -361,7 +361,7 @@ test("saved scene bindings keep exactly the provider identity they were saved wi
     const read = withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!;
     assert.deepEqual(read.function, pinned.function); assert.equal(read.revision, saved.revision);
     assert.equal(read.title, pinned.title); assert.equal(read.enabled, true);
-    withFunctionsService(home, service => service.saveActionSceneBinding("board", { ...pinned, function: { capability_id: "functions.published.system_pick_home_dock", version: 1 } }));
+    withFunctionsService(home, service => service.saveActionSceneBinding("board", { ...pinned, function: { capability_id: "functions.rule.system_pick_home_dock", version: 1 } }));
     assert.equal(withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!.function.provider_id, undefined,
       "an identity is never inferred from the capability name or whatever provider is installed now");
   } finally { await rm(home, { recursive: true, force: true }); }

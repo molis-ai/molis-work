@@ -46,7 +46,7 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
       if (!scope.definition.action.permissions.includes(permission)) throw errors.image_permission_undeclared("当前动作未声明图片服务需要的权限");
     }
     if (command && scope.definition.operation !== "command") throw errors.image_action_required("连接变更只能由 command 动作执行");
-    scope.caller.signal?.throwIfAborted();
+    scope.signal?.throwIfAborted();
     if (checkAuthority) requireSynchronous(scope.caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
     return scope;
   };

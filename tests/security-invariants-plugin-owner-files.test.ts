@@ -17,6 +17,7 @@ import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partit
 const LEDGER_BASELINE = { version: 1, schema: `
     CREATE TABLE IF NOT EXISTS plugin_home_libraries (
       plugin_id TEXT PRIMARY KEY,
+      publisher_signature TEXT NOT NULL,
       version INTEGER NOT NULL CHECK (version >= 1),
       schema_digest TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -29,13 +30,13 @@ function homeLibrary(home: string, pluginUuid: string, declaration: HomePluginDa
   openPartitionLibrary({ homeDirectory: root, partitionRoot: root, pluginUuid, initialize: db => applySqliteBaseline(db, file, declaration) }).close();
   return file;
 }
-/** The same library and the ledger's row for it (`openInstalledPluginLibrary`). */
-function ledgerLibrary(home: string, pluginUuid: string, declaration: HomePluginDatabaseDeclaration): string {
-  const file = homeLibrary(home, pluginUuid, declaration);
+/** The same library and the ledger's row for it, naming the publisher of the install record (`openInstalledPluginLibrary`). */
+function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): string {
+  const file = homeLibrary(home, owner.plugin_id, declaration);
   const ledger = openBaselineHomeSqlite(home, "plugin-libraries", LEDGER_BASELINE);
   try {
-    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, version, schema_digest, created_at) VALUES (?, ?, ?, ?)")
-      .run(pluginUuid, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
+    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(owner.plugin_id, owner.publisher_signature, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
   } finally { ledger.close(); }
   return file;
 }
@@ -367,7 +368,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 4. Ledger-owned non-partitioned Home DB without project_id column: refused under project scope, deterministic under Home scope.
-  const ownedDbPath = ledgerLibrary(f.home, ownedId, ownedDecl);
+  const ownedDbPath = ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
   {
     const db = new DatabaseSync(ownedDbPath);
     try {
@@ -388,15 +389,18 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   assert.deepEqual(items.find(item => item.table === "p06_notes")?.rows.map(row => row.label), ["first", "second"]);
   assert.deepEqual(items.find(item => item.table === "p06_kv")?.rows.map(row => row.k), ["a", "b"]);
 
-  // 5. A ledger row whose structure is not the plugin's current declaration is refused.
-  {
+  // 5. Cross-publisher mismatch in plugin-libraries ledger is refused, and so is a ledger row whose structure is not the plugin's current declaration.
+  const editLedger = (sql: string, ...values: string[]) => {
     const ledgerDb = new DatabaseSync(homeSqlitePath(f.home, "plugin-libraries"));
-    try {
-      ledgerDb.prepare("UPDATE plugin_home_libraries SET schema_digest = ? WHERE plugin_id = ?").run("0".repeat(64), ownedId);
-    } finally {
-      ledgerDb.close();
-    }
-  }
+    try { ledgerDb.prepare(sql).run(...values); } finally { ledgerDb.close(); }
+  };
+  editLedger("UPDATE plugin_home_libraries SET publisher_signature = 'other-publisher' WHERE plugin_id = ?", ownedId);
+  await assert.rejects(
+    homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+    "cross-publisher Home DB ledger mismatch is refused",
+  );
+  editLedger("UPDATE plugin_home_libraries SET publisher_signature = ?, schema_digest = ? WHERE plugin_id = ?", ownedManifest.publisher.signature, "0".repeat(64), ownedId);
   await assert.rejects(
     homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
@@ -519,7 +523,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
   //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
-  const multiDbFile = ledgerLibrary(f.home, multiInstallId, hardenedDbDecl);
+  const multiDbFile = ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
   {
     const mdb = new DatabaseSync(multiDbFile);
     try { mdb.prepare("INSERT INTO m_items(id, label) VALUES (1, 'active-row')").run(); } finally { mdb.close(); }

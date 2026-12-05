@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -314,12 +314,16 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
     "the Home could not be read: its image slots stay, and the person taking it off is told");
   assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation.
-  const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
-  mkdirSync(join(files, first.plugin_id), { recursive: true }); writeFileSync(join(files, first.plugin_id, "left.json"), "{}");
-  chmodSync(files, 0o500);
+  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation. The cleanup is
+  // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
+  // opens one (S-64); it does read the connection bindings, whose table is set aside from another connection so the Home's held one cannot.
+  const aside = (from: string, to: string) => {
+    const db = new DatabaseSync(join(w.home, "connectors", "connectors.db"));
+    try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
+  };
+  aside("connector_bindings", "connector_bindings_aside");
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { chmodSync(files, 0o700); }
+  finally { aside("connector_bindings_aside", "connector_bindings"); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

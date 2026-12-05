@@ -85,9 +85,9 @@ export interface PluginInstanceRecord {
   uninstalled_at: string | null;
   retain_private_data: boolean;
   /**
-   * This installation is the owner of the folder named for its UUID (`plugin-files/<uuid>/`, S-64): set when a version it installs or
+   * This installation is the owner of the folder named for its UUID (`plugin-files/<uuid>/`, in the Home and in each partition, S-64): set when a version it installs or
    * upgrades to declares owner files, kept through versions that stop declaring them and through an uninstall that keeps the data, and
-   * cleared once an uninstall or discard that keeps nothing has removed the folder. At most one publisher's installation under a UUID holds
+   * cleared once an uninstall or discard that keeps nothing has removed it everywhere. At most one publisher's installation under a UUID holds
    * it; only that one's cleanup removes the folder, and no other publisher's package may declare owner files while it is held. Kept by the
    * Runtime, never read from a Manifest or a caller's input.
    */
@@ -248,7 +248,7 @@ export interface PluginDatabaseVersionSwitch {
 /** What a cleanup of an uninstalled installation may take besides what the Host kept for that installation alone (S-64). */
 export interface PluginInstallationCleanup {
   /**
-   * Whether the folder named for the plugin's UUID (`plugin-files/<plugin_uuid>/`) is this installation's to remove: it is the folder's
+   * Whether the folder named for the plugin's UUID (`plugin-files/<plugin_uuid>/`, in the Home and in each partition) is this installation's to remove: it is the folder's
    * owner (`PluginInstanceRecord.holds_owner_files`), whichever version it runs now. Another publisher's installation under the same UUID
    * never owns that folder while this one does, and its cleanups never touch it. Decided by Plugin Runtime.
    */

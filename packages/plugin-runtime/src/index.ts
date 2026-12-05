@@ -353,11 +353,15 @@ export class PluginRuntime implements PluginRuntimeApi {
 
         restoration?.beforeCommit();
         input.assertCurrent?.();
+        // Another publisher's package under the UUID may have been installed while this one stopped and checked its data: checked again with
+        // no wait before the row is written, so the folder and the libraries never get two owners (S-64, S-91). A library switch, which writes
+        // the row in its own commit, checks once more there.
+        this.assertUuidStoresFree(target);
         const upgraded = this.claimingOwnerFiles(versionChangeRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }), target);
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: input.assertCurrent,
+            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); this.assertUuidStoresFree(target); },
           }, stored => { committedDatabase = stored; });
         } else this.repository.save(upgraded);
         recoverable = upgraded;

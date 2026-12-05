@@ -143,14 +143,13 @@ export class PluginHostExecutor implements PluginExecutor {
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
     // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when this installation is its owner
-    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, whoever else is installed under the UUID, and never for another
-    // publisher's package that runs beside it declaring none. One that keeps its data stays the folder's owner: a package of another publisher that
-    // declares files, at install or at a version change, is refused while it is.
+    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, in the Home and every partition it may have written in, whoever
+    // else is installed under the UUID, and never for another publisher's package that runs beside it declaring none. One that keeps its data stays
+    // the folder's owner: a package of another publisher that declares files, at install or at a version change, is refused while it is.
     if (!record.retain_private_data) {
-      if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, this.options.project_id, record.plugin_id);
-      // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631), with its Home-level files.
-      const scope = { home: this.options.home, project_id: this.options.project_id };
-      if (forgetHomeChoicesOf(scope, record, holders) && this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, null, record.plugin_id);
+      if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
+      // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
+      forgetHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record, holders);
     }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);

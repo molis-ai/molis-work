@@ -9,7 +9,7 @@ import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstallationCleanup, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
-import { ownerFilesRoot } from './plugin-sandbox-owner-files.js';
+import { checkedOwnerFilesRoots } from './plugin-sandbox-owner-files.js';
 import { stagePluginImageBindings } from './plugin-image-generation-service.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { readHolders } from './plugin-holders.js';
@@ -237,11 +237,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const stageDiscard = (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => {
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
-      // The folder named for its UUID only when it is the discarded installation's (S-64, `cleanup.owner_files`).
-      if (cleanup.owner_files) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, c.project_id), previous.plugin_id));
+      // The folder named for its UUID only when it is the discarded installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
+      if (cleanup.owner_files) for (const root of checkedOwnerFilesRoots(c.home)) staged.push(stageOwnerFiles(root, previous.plugin_id));
       // The discarded installation is installed nowhere, so the image slots it kept in the Home (S-91, keyed by plugin UUID) go whichever scope installs again.
       staged.push(stagePluginImageBindings(c.home, previous.plugin_id));
-      if (c.project_id !== null && cleanup.owner_files) staged.push(stageOwnerFiles(ownerFilesRoot(c.home, null), previous.plugin_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };
     let startedGeneration: number | undefined;

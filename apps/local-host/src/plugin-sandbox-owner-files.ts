@@ -1,10 +1,11 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
-import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginOrPlatformId, isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { isOwnerFilesSegment, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
+import { isOwnerFilesSegment, OWNER_FILES_DIRECTORY, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
@@ -14,8 +15,8 @@ import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 // its later versions and an uninstall that keeps the data. A package of another publisher that declares files is refused, at install and at a
 // version change, while it is held; one that declares none may run beside it and never opens the folder. Only the owner's uninstall or discard
 // that keeps nothing removes it (`cleanup.owner_files`, handed to the executors' `uninstalled` and `keptDataDiscarded`), at once, whoever else is
-// installed under the UUID; another publisher's uninstall, discard or reinstall cleanup never touches it. One that keeps it leaves the folder to
-// the same installation, which a reinstall reuses, as it does the private data.
+// installed under the UUID, in the Home and in every partition on disk (`ownerFilesRoots`); another publisher's uninstall, discard or reinstall
+// cleanup never touches it. One that keeps it leaves the folder to the same installation, which a reinstall reuses, as it does the private data.
 
 /** Where an installation runs: a partition, or the Home (`project_id: null`). */
 export interface PluginOwnerFilesScope {
@@ -60,16 +61,48 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
 }
 
 /**
- * The platform's cleanup when an installation is uninstalled and keeps no private data: the plugin's folder in that root goes, and nothing else
- * (S-64). A folder that is not where the Host made it is refused as this installation's to fix, so the uninstall record stays and a retry can finish it.
+ * Every root an owner's folder may sit under: the Home, and each partition root on disk (`partitionRootsOnDisk`, the personal space and every
+ * project, staging and deletion directories too). A partition root that is a link is skipped, as `discardPartitionLibraries` skips it: it is not
+ * one of the Home's own, so nothing outside the Home is touched.
  */
-export function removePluginOwnerFiles(homeDirectory: string, projectId: string | null, pluginUuid: string): void {
+export function ownerFilesRoots(homeDirectory: string): string[] {
+  const home = realpathSync(homeDirectory);
+  return [home, ...partitionRootsOnDisk(home).filter(root => lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink() === false)];
+}
+
+/**
+ * Every root (`ownerFilesRoots`), each checked before any is touched: a root whose `plugin-files/` is a link or resolves anywhere else is refused,
+ * whether or not the owner's folder sits behind it, so a cleanup across roots never removes one root's folder and then meets a link into it from
+ * another (S-partition-isolation, S-64). The refusal is this installation's to fix; nothing is moved or removed before it.
+ */
+export function checkedOwnerFilesRoots(homeDirectory: string): string[] {
+  const roots = ownerFilesRoots(homeDirectory);
+  for (const root of roots) {
+    const folder = join(root, OWNER_FILES_DIRECTORY);
+    const stat = lstatSync(folder, { throwIfNoEntry: false });
+    if (stat && (stat.isSymbolicLink() || realpathSync(folder) !== folder)) {
+      throw pluginErrors.declaration_invalid("存它文件的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+    }
+  }
+  return roots;
+}
+
+/**
+ * The platform's cleanup when the folder's owner is uninstalled or discarded and keeps no private data (S-64): the plugin's folder in every root
+ * goes, and nothing else. An installation may run in several partitions and write in each, and only its owner writes there, so none of it is left
+ * without an owner. Every root is checked first (`checkedOwnerFilesRoots`) and a refusal removes nothing; then every root is tried, and the first
+ * failure is thrown once all are tried, so the owner stays the owner (`holds_owner_files`) and a retry can finish it.
+ */
+export function removePluginOwnerFiles(homeDirectory: string, pluginUuid: string): void {
   // Only an installed package's folder is cleaned up, and a package installs under a UUID only: no other name reaches the delete.
   if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的主人文件夹");
-  try {
-    removeOwnerFiles(ownerFilesRoot(homeDirectory, projectId), pluginUuid);
-  } catch (error) {
-    if (error instanceof ActionError && error.code === "actions.forbidden") throw pluginErrors.declaration_invalid(error.message);
-    throw error;
+  const failures: unknown[] = [];
+  for (const root of checkedOwnerFilesRoots(homeDirectory)) {
+    try {
+      removeOwnerFiles(root, pluginUuid);
+    } catch (error) {
+      failures.push(error instanceof ActionError && error.code === "actions.forbidden" ? pluginErrors.declaration_invalid(error.message) : error);
+    }
   }
+  if (failures.length > 0) throw failures[0];
 }

@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HomePluginHost, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { HomePluginHost, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
@@ -72,12 +72,26 @@ const CODE = servicesCode({ files: `
 ` }, "let escaped;");
 
 /** An installation of the probe in a project's platform (the folder is the project's) or the Home Runtime (the folder is the Home's). */
-async function platformFor(t: test.TestContext, home: string, scope: "project" | "home", withoutPrivateCleanup = false) {
+/** The platforms opened in a Home another platform made (`partition`): closed by the Home's own platform, before it removes the Home. */
+const joinedPlatforms = new Map<string, Array<() => Promise<void>>>();
+
+async function platformFor(t: test.TestContext, home: string, scope: "project" | "home", withoutPrivateCleanup = false, partition?: string) {
   if (scope === "project") {
-    let project = ownerFilesProject(home, { withoutPrivateCleanup });
-    t.after(async () => { await project.close(); rmSync(home, { recursive: true, force: true }); });
+    // Another project of the same Home, when `partition` names one: its own board, in its own partition.
+    const at = partition === undefined ? undefined : join(mkdtempSync(join(home, "project-")), "project.db");
+    if (at !== undefined) seedDemoBoard(at, partition);
+    let project = ownerFilesProject(home, { withoutPrivateCleanup, ...(at !== undefined ? { file: at, projectId: partition } : {}) });
+    if (at !== undefined) {
+      // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
+      joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
+    } else {
+      t.after(async () => {
+        try { for (const close of joinedPlatforms.get(home) ?? []) await close(); await project.close(); }
+        finally { joinedPlatforms.delete(home); rmSync(home, { recursive: true, force: true }); }
+      });
+    }
     return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
-      async restart() { const file = project.file; await project.close(); project = ownerFilesProject(home, { file, withoutPrivateCleanup }); },
+      async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
       privateData: (installId: string) => project.privateStorage.snapshotInstallationData(installId),
       setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
       eventCursor: () => project.store.eventCursor(project.projectId),
@@ -107,11 +121,14 @@ interface CallSettings {
   assertAuthority?: () => void;
 }
 
-async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
+/** `home` and `partition` put the installation in another project of an existing Home; `publisher` makes its package another publisher's. */
+async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean;
+  home?: string; partition?: string; publisher?: { publisher_id: string; signature: string } } = {}) {
+  const home = options.home ?? mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
   const probe = ownerFilesProbe(options.name ?? "sbxfiles", scope);
   probe.sandboxed();
-  const project = await platformFor(t, home, scope, options.withoutPrivateCleanup);
+  if (options.publisher) probe.definition.manifest = { ...probe.definition.manifest, publisher: options.publisher };
+  const project = await platformFor(t, home, scope, options.withoutPrivateCleanup, options.partition);
   const runtime = project.runtime, install = runtime.install({ definition: probe.definition, deployment: "local", grants: options.granted ?? probe.permissions }).install;
   await runtime.start(install.install_id);
   const root = project.base(install.plugin_id);
@@ -357,6 +374,36 @@ test("S-64 RAC-357 an uninstall that keeps no data removes that installation's f
   assert.equal(readFileSync(join(besideRoot, "marker.txt"), "utf8"), "another installation's");
 });
 
+// One installation is enabled in several partitions, and its folder is in each partition it wrote in (and in the Home, on the Home Runtime): the
+// installation owns them all. An uninstall from one partition that keeps nothing removes every one of them, and only then is the installation no
+// longer their owner, so another publisher's package under the UUID that declares files, in another partition, finds none of what it wrote.
+test("S-64 RAC-357 an uninstall that keeps nothing removes the plugin's folder in every partition on disk and in the Home, so another publisher's package that declares files, in another partition, reads none of it", { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "everyroot" }), elsewhere = "everyroot-other-project", home = realpathSync(r.home);
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first partition's" }));
+  // What the same installation wrote while enabled in another project, and on the Home Runtime.
+  const roots = [join(home, "projects", elsewhere, "plugin-files", r.install.plugin_id), join(home, "plugin-files", r.install.plugin_id)];
+  for (const root of roots) { mkdirSync(root, { recursive: true, mode: 0o700 }); writeFileSync(join(root, "catalog.json"), "another partition's"); }
+  // A partition whose folders resolve outside the Home is refused: the installation stays their owner, for a retry, and what it points at is untouched.
+  const outside = mkdtempSync(join(tmpdir(), "owner-files-every-root-outside-")), linked = join(home, "projects", "everyroot-linked-project");
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  mkdirSync(join(outside, r.install.plugin_id));
+  writeFileSync(join(outside, r.install.plugin_id, "keep.txt"), "not the plugin's");
+  mkdirSync(linked);
+  symlinkSync(outside, join(linked, "plugin-files"));
+  await assert.rejects(r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false }), { code: pluginErrors.declaration_invalid("x").code });
+  assert.equal(r.project.runtime.get(r.install.install_id).holds_owner_files, true, "a folder still there keeps the installation its owner");
+  assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
+  rmSync(linked, { recursive: true });
+  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false });
+  assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
+  for (const root of [r.root, ...roots]) assert.equal(existsSync(root), false, `${root} is gone with the rest of the plugin's data`);
+  assert.equal(r.project.runtime.get(r.install.install_id).holds_owner_files, undefined, "with every folder gone, the installation owns none");
+  const other = await rig(t, { name: "everyroot", home: r.home, partition: elsewhere, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } });
+  assert.equal(other.root, roots[0]);
+  assert.equal(await other.ok(read("read", "catalog.json")), null, "another publisher's package reads nothing the first one wrote");
+  assert.deepEqual(other.tree(), []);
+});
+
 test("S-64 RAC-357 the cleanup never follows a link out of the Home: a folder that resolves elsewhere is refused and what it points at is untouched", { timeout: 60_000 }, async t => {
   const r = await rig(t), outside = mkdtempSync(join(tmpdir(), "sandbox-owner-files-outside-"));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
@@ -499,6 +546,33 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.equal(again.install_id, r.install.install_id);
   await r.project.runtime.start(again.install_id);
   assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
+});
+
+// A version change checks the UUID's stores before it stops the running version and checks its data, and those wait: another publisher's package
+// that declares files may be installed meanwhile and become the folder's owner. The change checks again, with no wait, before it writes its row,
+// so it is refused and the folder never has two owners.
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a version that starts declaring files is refused when, while it waited for the running version to stop, another publisher's package that declares them was installed`, { timeout: 90_000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-race-")), project = await platformFor(t, home, scope), runtime = project.runtime;
+  const owner = ownerFilesProbe("racer", scope), next = ownerFilesProbe("racer", scope, "1.1.0");
+  owner.sandboxed(); next.sandboxed();
+  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = owner.withoutFiles();
+  const peer = runtime.install({ definition: { ...bare, manifest: { ...bare.manifest, publisher } }, deployment: "local", grants: owner.permissions }).install;
+  await runtime.start(peer.install_id);
+  // The running version's stop waits until the test lets it go.
+  let stopping!: () => void, release!: () => void;
+  const stopStarted = new Promise<void>(resolve => { stopping = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+  owner.behavior.stop = async () => { stopping(); await held; };
+  const upgrade = runtime.upgrade({ install_id: peer.install_id, definition: { ...next.definition, manifest: { ...next.definition.manifest, publisher } }, grants: next.permissions });
+  await stopStarted;
+  owner.behavior.stop = () => {};
+  const first = runtime.install({ definition: owner.definition, deployment: "local", grants: owner.permissions }).install;
+  assert.equal(runtime.get(first.install_id).holds_owner_files, true, "with no owner yet, the package that declares files becomes it");
+  release();
+  await assert.rejects(upgrade, { code: pluginErrors.definition_conflict("x").code, message: /另一个发布者装上了/u });
+  const after = runtime.get(peer.install_id);
+  assert.equal(after.version, "1.0.0", "the refused version change wrote no row");
+  assert.equal(after.holds_owner_files, undefined, "and never became the folder's owner");
+  assert.equal(runtime.get(first.install_id).holds_owner_files, true);
 });
 
 // The folder is the plugin's, not one version's: a later version of the same plugin that no longer declares files still takes what an earlier

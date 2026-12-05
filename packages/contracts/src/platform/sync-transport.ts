@@ -16,12 +16,34 @@ export interface SyncContentCodec {
   /** Materialize immutable owner assets before applying an already decoded retained value. SQL remains synchronous. */
   prepare?(key:string,value:unknown):Promise<void>;
   encode(key:string,value:unknown):{value:unknown;blobs:SyncBlobSource[]};
+  /** Asynchronous projection for compression. Synchronous owners can keep implementing encode alone. */
+  encodeAsync?(key:string,value:unknown):Promise<{value:unknown;blobs:SyncBlobSource[]}>;
   decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>):Promise<unknown>;
 }
 export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown}
 export interface SyncRecoveryRecord {id:string;key:string;choice:string;revision:number}
 export interface SyncRecoveryInspection extends SyncRecoveryRecord {local:unknown;remote:unknown}
+export interface SyncConflictPosition { key: string; waiting: boolean }
+/** A partition prefix is only a wire-key encoding. It never selects the owner's authority. */
+export interface SyncConflictQuery {
+  after?: SyncConflictPosition;
+  partition?: string | null;
+  /** Additional invalidation supplied by the enclosing Runtime. Never a grant. */
+  permissionRevision?: string;
+}
+export interface SyncConflictWindow {
+  conflicts: { key: string; reason: string; waiting?: boolean }[];
+  decisionCount: number;
+  waitingCount: number;
+  snapshot: string;
+}
 export interface SyncReplicaAdapter {
+  /** Cheap local token for all status data, including pending, per-value grants and protection.
+   * Recheck current authority on every call. Change the token before changed facts are observable.
+   * Return null when any dependency cannot be versioned. Never include credentials. */
+  statusRevision?(): string | null;
+  /** Up to 101 currently visible rows, ordered by waiting and then UTF-16 wire key. */
+  conflictWindow?(query: SyncConflictQuery): SyncConflictWindow;
   /** Pure owner key/scope check; no snapshot, external files or mutation. Runtime content requires this port. */
   authorizeKey?(key:string,value?:unknown):void;
   /** Under a full account, keep positive uploads queued but allow independent tombstones. */
@@ -52,6 +74,8 @@ export interface SyncReplicaAdapter {
 
 /** Local-only authenticated protection supplied by trusted composition. Keys never enter transport or owner payloads. */
 export interface SyncLocalProtection {
+  /** Verify live read access and identify the current key generation without disclosing key material. */
+  accessRevision?(): string;
   seal(plaintext: Uint8Array, binding: string): Uint8Array;
   open(sealed: Uint8Array, binding: string): Uint8Array;
 }

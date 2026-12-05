@@ -84,7 +84,7 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
       ...(projectId ? { committed: () => attentionChanged(projectId) } : {}),
       check: (connection, sql, parameters, mode) => (connection === reader ? reads : writes)(sql, parameters, mode) }, declaration, authorize, instance, () => closed, journal);
     const assertActive = () => { if (closed) throw new ActionError('actions.plugin_unavailable', '插件数据库已关闭'); authorize('storage:private'); };
-    const sync = home ? pluginSyncForVerifiedLibrary({home, manifest, declaration, db: library.db, projectId, client,
+    const sync = home ? pluginSyncForVerifiedLibrary({home, manifest, declaration, db: library.db, databasePath: library.path, projectId, client,
       inTransaction: () => library.db.inTransaction === true, assertActive, authorize, guard: writes}) : undefined;
     return { client, ...(sync ? {sync} : {}), reader, close() {
       if (closed) return;

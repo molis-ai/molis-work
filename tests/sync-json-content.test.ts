@@ -58,3 +58,43 @@ test('F-cf2-05 small 0-blob payloads preserve project() output, invoke restore()
     userPayload,
   );
 });
+
+test('async zlib preserves legacy inline and multipart bytes and lets other work run',async()=>{
+  const codec=createSyncJsonContent({spaceId:'alice',authorize(){}});
+  const values=['中'.repeat(3000),'large'.repeat(750000),{sync_content:'business'}];
+  const legacy=values.map((value,i)=>codec.encode(String(i),value));
+  let ticked=false;
+  setImmediate(()=>{ticked=true;});
+  const encoded=await Promise.all(values.map((value,i)=>codec.encodeAsync!(String(i),value)));
+  assert.ok(ticked);
+  assert.deepEqual(encoded,legacy);
+  ticked=false;
+  setImmediate(()=>{ticked=true;});
+  const decoded=await Promise.all(legacy.map((entry,i)=>codec.decode(String(i),entry.value,
+    async ref=>entry.blobs.find(b=>b.digest===ref.digest)!.bytes)));
+  assert.ok(ticked);
+  assert.deepEqual(decoded,values);
+});
+
+test('revocation during async compression stops publication',async()=>{
+  let current=true;
+  const codec=createSyncJsonContent({spaceId:'alice',authorize(){if(!current)throw new Error('revoked');}});
+  const pending=codec.encodeAsync!('key','compress'.repeat(400000));
+  current=false;
+  await assert.rejects(pending,/revoked/);
+});
+
+test('multipart JSON reads four manifest entries before assembling in byte order',async()=>{
+  const codec=createSyncJsonContent({spaceId:'alice',authorize(){}});
+  const original=Array.from({length:6},(_,i)=>String(i).repeat(1024*1024)).join('');
+  const encoded=await codec.encodeAsync!('k',original);
+  let active=0,peak=0;
+  const decoded=await codec.decode('k',encoded.value,async ref=>{
+    peak=Math.max(peak,++active);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    active--;
+    return encoded.blobs.find(part=>part.digest===ref.digest)!.bytes;
+  });
+  assert.equal(peak,4);
+  assert.equal(decoded,original);
+});

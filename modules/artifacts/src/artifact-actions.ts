@@ -1,4 +1,4 @@
-import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactConsumerType, ArtifactReference, ArtifactsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -270,9 +270,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return { plugins: await referringPlugins(ports, references, caller as ActionExecutionContext), other: edges.length - references.length } satisfies ArtifactReferences;
     }),
     ...bindWorkflowContentHandlers(artifactsContentActions, {
-      list: () => ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })),
+      list: request => workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
+        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100),
       read: async ({ item_id }, caller) => {
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;

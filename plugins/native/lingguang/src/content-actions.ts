@@ -1,4 +1,4 @@
-import { bindWorkflowContentHandlers, defineWorkflowContentActions, ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lingguangActions } from "./actions.js";
 
 export const lingguangContentActions = defineWorkflowContentActions({ id: "lingguang", title: "灵光", icon: "idea", create: true, subject_kind: "lingguang_spark",
@@ -17,8 +17,8 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
   };
   const ref = (spark: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: spark.id }, title: spark.title });
   return bindWorkflowContentHandlers(lingguangContentActions, {
-    list: async caller => (await invoke(lingguangActions.list, {}, caller)).sparks
-      .map(spark => ({ item_id: spark.id, title: spark.title, caption: "灵光", at: spark.updated_at })),
+    list: async (request, caller) => workflowStartPage((await invoke(lingguangActions.list, {}, caller)).sparks
+      .map(spark => ({ item_id: spark.id, title: spark.title, caption: "灵光", at: spark.updated_at })), request, 100),
     read: async ({ item_id }, caller) => {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);
       return { title: spark.title, body: spark.body, source: "灵光" };

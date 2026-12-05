@@ -1,5 +1,6 @@
 import { syncBindings } from './sync-binding.js';
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
+import { collectPages, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID } from "./contract.js";
@@ -42,7 +43,7 @@ export function createPptPlugin(): PluginDefinition {
           if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
           const documents: Array<{ id: string; title: string; updated_at: string | null }> = [];
           for (const station of stations) {
-            const listed = await directory.invoke<readonly WorkflowStartItem[]>(refOf(station.list), {});
+            const listed = await collectPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request));
             for (const item of listed) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
           }
           return documents;

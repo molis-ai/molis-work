@@ -127,10 +127,14 @@ export class JellyStore {
     return this.db.all("SELECT DISTINCT day FROM jelly_notes WHERE day BETWEEN ? AND ? ORDER BY day", [start, end]).map(row => String(row.day));
   }
   /** Notes, newest first; `day` keeps one day's, `query` those whose title or text holds it. */
-  notes(filter: { day?: string | null; query?: string; limit?: number } = {}): JellyNote[] {
+  notes(filter: { day?: string | null; query?: string; limit?: number; after?: { at: string | null; item_id: string } } = {}): JellyNote[] {
     const where: string[] = [], parameters: unknown[] = [];
     if (filter.day !== undefined) { where.push(filter.day === null ? "day IS NULL" : "day = ?"); if (filter.day !== null) parameters.push(filter.day); }
     if (filter.query?.trim()) { where.push("(instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)"); const needle = filter.query.trim().toLowerCase(); parameters.push(needle, needle); }
+    if (filter.after) {
+      where.push("(updated_at < ? OR (updated_at = ? AND id > ?))");
+      parameters.push(filter.after.at ?? "", filter.after.at ?? "", filter.after.item_id);
+    }
     return this.many("note", `SELECT * FROM jelly_notes${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, id LIMIT ?`, [...parameters, filter.limit ?? 500]);
   }
   /** Every one-off entry and series; for search, which reads the whole calendar. */

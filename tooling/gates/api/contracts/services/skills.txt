@@ -17,8 +17,6 @@ export declare const SKILL_AUTHORED_PLUGIN_UUIDS: {
     readonly project: "978bc2cb-d5b5-4cbf-b379-479a02c7808a";
 };
 
-export declare const SKILL_BODY_READ_MAX_REFS = 20;
-
 export declare const SKILL_CASES_MAX = 5;
 
 export declare const SKILL_CASE_LIMITS: {

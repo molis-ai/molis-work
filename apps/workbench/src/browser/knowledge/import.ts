@@ -5,9 +5,6 @@ import { el, request } from "./common.js";
 
 const uiText = globalThis.t;
 
-const MAX_FILES = 200;
-const MAX_DROPPED_FILES = 2_000;
-const MAX_DROPPED_DEPTH = 16;
 /** What one request carries inline; a bigger file that is not text goes as its raw body (`/import/original`), any size. */
 const MAX_BYTES = 6 * 1024 * 1024;
 const TEXT_FILE = /\.(md|markdown|txt|html|htm)$/iu;
@@ -20,49 +17,27 @@ interface ImportSources { offered: Array<{ source: string; service_id: string; t
 /** A folder's files keep their path inside it; hidden ones and build or dependency folders are left out, as the workspace listing does. */
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => segment.startsWith(".") || (index < all.length - 1 && skipped.has(segment)));
 
-async function dropped(items: DataTransferItemList): Promise<{ items: Picked[]; truncated: boolean }> {
+async function dropped(items: DataTransferItemList): Promise<Picked[]> {
   const out: Picked[] = [];
-  let truncated = false;
-  const walk = async (entry: FileSystemEntry, prefix: string, depth: number): Promise<void> => {
-    if (out.length >= MAX_DROPPED_FILES) {
-      truncated = true;
-      return;
-    }
+  const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
     if (!wanted(prefix + entry.name + (entry.isDirectory ? "/" : ""))) return;
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      if (out.length >= MAX_DROPPED_FILES) {
-        truncated = true;
-        return;
-      }
       out.push({ file, path: prefix + file.name });
-      return;
-    }
-    if (depth >= MAX_DROPPED_DEPTH) {
-      truncated = true;
       return;
     }
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     for (;;) {
       const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
       if (!batch.length) break;
-      for (const child of batch) {
-        if (out.length >= MAX_DROPPED_FILES) {
-          truncated = true;
-          return;
-        }
-        await walk(child, prefix + entry.name + "/", depth + 1);
-      }
+      for (const child of batch) await walk(child, prefix + entry.name + "/");
     }
   };
-  for (const entry of [...items].map(item => item.webkitGetAsEntry()).filter((item): item is FileSystemEntry => !!item)) {
-    if (out.length >= MAX_DROPPED_FILES) {
-      truncated = true;
-      break;
-    }
-    await walk(entry, "", 0);
+  for (const item of items) {
+    const entry = item.webkitGetAsEntry();
+    if (entry) await walk(entry, "");
   }
-  return { items: out, truncated };
+  return out;
 }
 
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
@@ -90,7 +65,7 @@ type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
 const stopping = (batch: ImportBatch): boolean => batch.phase === "stopping";
 
 /** Browser file/folder inputs and both drop surfaces feed the import owner's current selection. */
-function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: Picked[], truncated?: boolean) => void, open: () => void): void {
+function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: Picked[]) => void, open: () => void): void {
   const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
     const input = $<HTMLInputElement>(selector);
@@ -109,7 +84,7 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       if (opens && !dialog.open) open();
-      void dropped(event.dataTransfer.items).then(result => take(result.items, result.truncated)).catch(() => undefined);
+      void dropped(event.dataTransfer.items).then(take).catch(() => undefined);
     });
   };
   accept(drop, false);
@@ -132,7 +107,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]");
   const cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
   let picked: Picked[] = [];
-  let truncatedSelection = false;
+
   let active: ImportBatch | null = null;
   let sources: ImportSources | null = null;
   let connected = false;
@@ -155,28 +130,19 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   }
 
   const drawPicked = () => {
-    pickedList.replaceChildren(...picked.slice(0, MAX_FILES).map(item => {
+    const selection = document.createDocumentFragment();
+    for (const item of picked) {
       const row = el("li");
       row.append(el("span", "", item.path), el("small", "", item.file.size > MAX_BYTES && TEXT_FILE.test(item.path) ? uiText.text("workbench.import.over-6-mb") : ""));
-      return row;
-    }));
-    if (kind() !== "online") submit.disabled = !!active || !picked.length;
-    const base = picked.length > MAX_FILES
-      ? uiText.text("workbench.import.count-chosen-only-first-max-imported-time", { count: picked.length, max: MAX_FILES })
-      : picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
-    const scanNote = truncatedSelection ? uiText.text("workbench.import.folder-scan-truncated") : "";
-    status.textContent = base && scanNote ? `${base} ${scanNote}` : base || scanNote;
-  };
-  const take = (items: Picked[], truncated = false) => {
-    // A display path can name different files; content reuse belongs to the import service.
-    const next = [...picked, ...items.filter(item => wanted(item.path))];
-    if (next.length > MAX_DROPPED_FILES) {
-      picked = next.slice(0, MAX_DROPPED_FILES);
-      truncatedSelection = true;
-    } else {
-      picked = next;
-      if (truncated) truncatedSelection = true;
+      selection.append(row);
     }
+    pickedList.replaceChildren(selection);
+    if (kind() !== "online") submit.disabled = !!active || !picked.length;
+    status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
+  };
+  const take = (items: Picked[]) => {
+    // The import service identifies content; two files may share a display path.
+    picked = [...picked, ...items.filter(item => wanted(item.path))];
     // The running batch owns its result rows; new selections wait for the next batch.
     if (!active) drawPicked();
   };
@@ -204,7 +170,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
 
   const one = async (body: Record<string, unknown>) => request()<Imported>(base + "/import", { body, fallback: FAILED() });
   async function importFiles(batch: ImportBatch) {
-    const queue = picked.slice(0, MAX_FILES);
+    const queue = picked;
     if (!queue.length) return;
     drawPicked();
     let done = 0, failed = 0, attempted = 0;
@@ -234,7 +200,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     }
     // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
     picked = [...queue.slice(attempted), ...picked.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
-    truncatedSelection = false;
+
     const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.done-imported-organizing-now", { done });
     const remaining = picked.length - failed;
     status.textContent = batch.phase === "stopping" ? uiText.text("workbench.import.stopped", { done, failed, remaining }) : result + (remaining ? " " + uiText.text("workbench.import.remaining-files", { count: remaining }) : "");
@@ -254,7 +220,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   cancel.addEventListener("click", () => {
     if (!active) {
       picked = [];
-      truncatedSelection = false;
+
       drawPicked();
       dialog.close();
       return;

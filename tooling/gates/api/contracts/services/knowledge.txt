@@ -4,8 +4,6 @@
 
 export declare const KNOWLEDGE_BRIEF_MAX_CHARS = 300;
 
-export declare const KNOWLEDGE_CARDS_SUBJECTS_MAX = 500;
-
 export declare const KNOWLEDGE_CARD_MAX_KEYWORDS = 10;
 
 export declare const KNOWLEDGE_CARD_STATES: readonly ["pending", "ready", "listed", "failed", "over_quota", "missing"];
@@ -27,8 +25,6 @@ export declare const KNOWLEDGE_GREP_MAX_FILES = 50;
 export declare const KNOWLEDGE_GREP_MAX_SUBJECTS = 20;
 
 export declare const KNOWLEDGE_KEYWORD_MAX_CHARS = 30;
-
-export declare const KNOWLEDGE_LIST_MAX = 100;
 
 export declare const KNOWLEDGE_LOCATE_MAX_SUBJECTS = 5;
 

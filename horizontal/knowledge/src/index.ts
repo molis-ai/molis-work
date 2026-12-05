@@ -16,7 +16,6 @@ import {
   KNOWLEDGE_GREP_MAX_SUBJECTS,
   KNOWLEDGE_CATALOG_RELATED,
   KNOWLEDGE_CATALOG_WHOLE_PIECES,
-  KNOWLEDGE_LIST_MAX,
   KNOWLEDGE_PROVIDER_ID,
   KNOWLEDGE_TEXT_MAX_CHARS,
   KNOWLEDGE_READ_DEFAULT_CHARS,
@@ -211,7 +210,7 @@ export class KnowledgeService {
     }
     const kept = seen.filter(card => (!input.plugins?.length || input.plugins.includes(card.plugin_id)) && (!input.kinds?.length || input.kinds.includes(card.subject.kind)));
     const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to) : []);
-    const offset = input.offset ?? 0, limit = Math.min(KNOWLEDGE_LIST_MAX, input.limit ?? DEFAULT_LIST);
+    const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST;
     return { total: all.length, sources: [...sources.values()], listing, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf)) };
   }
 

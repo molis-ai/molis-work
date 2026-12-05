@@ -3669,8 +3669,6 @@
     "workbench.immersive-shell.workspace-tabs": "Open tabs",
     "workbench.immersive-shell.write-make": "Write and make",
     "workbench.import.connection-state-cannot-be-loaded": "Connection state cannot be loaded",
-    "workbench.import.count-chosen-only-first-max-imported-time": "{count} chosen; only the first {max} are imported at a time.",
-    "workbench.import.folder-scan-truncated": "The folder was too deep or had too many files, so only part of it was scanned.",
     "workbench.import.count-count-chosen": {
       "plural_arg": "count",
       "forms": {

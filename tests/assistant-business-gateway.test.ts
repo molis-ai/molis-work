@@ -1982,21 +1982,16 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.equal(card.some(field => field.value === "k-1" || field.value === "是"), false);
 });
 
-test("BL-1076 list-memories stops independently at the count and text limits and reports what was omitted", async () => {
-  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: `m${index}`, scope: "personal" as const, text: `第 ${index} 条` }));
-  async function list(items: typeof memories) {
-    const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => items } }, operate: true } as never);
-    return JSON.parse(String(await executors["list-memories"]!({ args: {} } as never))) as { memories: typeof memories; more?: number; note?: string };
-  }
-  const atCount = await list(memories);
-  assert.deepEqual(atCount.memories, memories.slice(0, 40));
-  assert.equal(atCount.more, 80);
-  assert.match(atCount.note ?? "", /还有 80 条没有列出/);
-  const long = memories.map(memory => ({ ...memory, text: "字".repeat(400) }));
-  const atSize = await list(long);
-  assert.deepEqual(atSize.memories, long.slice(0, 15), "exactly 6,000 characters of memory text fit");
-  assert.equal(atSize.more, 105);
-  assert.deepEqual(await list(memories.slice(0, 3)), { memories: memories.slice(0, 3) });
+test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume at any requested page size", async () => {
+  const memories = Array.from({ length: 120 }, (_, index) => ({ memory_id: "m" + String(index).padStart(3, "0"), scope: "personal" as const,
+    text: index === 0 ? "长".repeat(6_001) : "第 " + index + " 条" }));
+  const { executors } = prologueActionGateway({ client: { discover: async () => [], memory: { list: async () => memories } }, operate: true } as never);
+  const read = async (args: Record<string, unknown>) => JSON.parse(String(await executors["list-memories"]!({ args } as never))) as { items: typeof memories; next_cursor: string | null };
+  const first = await read({});
+  assert.deepEqual(first.items, memories.slice(0, 40));
+  assert.ok(first.next_cursor);
+  assert.deepEqual(await read({ cursor: first.next_cursor, page_size: 100 }), { items: memories.slice(40), next_cursor: null });
+  assert.deepEqual(await read({ page_size: memories.length }), { items: memories, next_cursor: null });
 });
 
 test("assistantAuthority discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {

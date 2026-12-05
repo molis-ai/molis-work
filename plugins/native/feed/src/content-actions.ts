@@ -1,5 +1,5 @@
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { retainActionAuthority, ActionError, defineSubjectContextAction, subjectContext, bindSearchEntriesHandler, defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry, bindWorkflowContentHandlers, defineWorkflowContentActions, type WorkflowPayload, type ActionSubject, type ActionSubjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { retainActionAuthority, ActionError, defineSubjectContextAction, subjectContext, bindSearchEntriesHandler, defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry, bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, type WorkflowPayload, type ActionSubject, type ActionSubjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { createFeedHomeEventsHandler } from "./work-events.js";
 import { handInSourceFor, isHandInSource } from "./hand-in-sources.js";
@@ -20,8 +20,8 @@ export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.en
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {
-    list: () => [...feed.reads.items(board)].sort((a, b) => String(b.imported_at).localeCompare(String(a.imported_at)))
-      .map(item => ({ item_id: item.item_id, title: item.title, caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })),
+    list: request => workflowStartPage([...feed.reads.items(board)]
+      .map(item => ({ item_id: item.item_id, title: item.title, caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100),
     read: async ({ item_id }): Promise<WorkflowPayload> => {
       const item = await hydrate(feed.getFeedItem(board, item_id));
       const body = item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "";

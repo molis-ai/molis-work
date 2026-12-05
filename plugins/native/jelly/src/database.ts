@@ -18,5 +18,6 @@ export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, 
   CREATE TABLE jelly_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, day TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     other_title TEXT, body_marks TEXT NOT NULL);
   CREATE INDEX jelly_notes_day ON jelly_notes (day);
+  CREATE INDEX jelly_notes_updated ON jelly_notes (updated_at DESC, id);
   ${OVERVIEW_TABLE_SQL}
 ` };

@@ -1,4 +1,4 @@
-import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, workflowStartPage, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
@@ -55,7 +55,7 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { t
 
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(pptContentActions, {
-    list: () => stores.read(store => store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at }))),
+    list: request => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100)),
     read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title, body: pptMarkdown(deck), source: "演示稿" }; }),
     receive: ({ title, body, request_id }, caller) => stores.write(caller, store => {
       const outline = slidesFromMarkdown(body, title);

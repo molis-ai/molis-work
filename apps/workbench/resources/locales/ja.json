@@ -3327,8 +3327,6 @@
     "workbench.immersive-shell.workspace-tabs": "開いているタブ",
     "workbench.immersive-shell.write-make": "書く・作る",
     "workbench.import.connection-state-cannot-be-loaded": "接続状態を読み取れませんでした",
-    "workbench.import.count-chosen-only-first-max-imported-time": "{count}件選択されましたが、一度に取り込めるのは最初の{max}件までです。",
-    "workbench.import.folder-scan-truncated": "フォルダの階層が深すぎるかファイル数が多すぎるため、一部のみをスキャンしました。",
     "workbench.import.count-count-chosen": "{count}件のファイルを選択しました。",
     "workbench.import.document-read-account-needs-read-access": "このアカウントでドキュメントを読み取ります。対象のドキュメントへの閲覧権限が必要です。",
     "workbench.import.document-tool-not-connected-yet-connect-capabilities-connections": "この文書ツールは未接続です。「機能 › サービス連携」で接続してから再取込してください。",

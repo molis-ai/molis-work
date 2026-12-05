@@ -170,3 +170,5 @@ Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块�
 - 没有生产方又没有计划的合同删掉，不留空壳：按需搜索来源 `defineSearchQueryAction` 已按决定 19 删除（W2-03：定义、SDK 出口、搜索服务的分支、夹具用例和说明一起去掉），台账不再留行；Manifest 里再这样声明会被搜索来源检查拒绝。
 - 「生命周期」一列写不出用例的，就是缺口，不要写「已验证」。一个能被移除的探针插件把这些合同全部走一遍，是 W4-01。
 - 表里的数字（生产方个数）以源码里的使用为准，改动时重数：`git grep -l -w <辅助函数名> -- plugins apps modules horizontal ':!*.md' ':!*.test.ts'`，再把命中的文件归到各自的包（一个插件目录、一个应用算一个），数包而不是数文件；说明文档（README、手册）和用例里的出现不算生产方。
+
+Workflow station list actions accept `PageRequest` and return `Page<WorkflowStartItem>`. A consumer needing every starting point follows the owner’s cursors with its current authority.

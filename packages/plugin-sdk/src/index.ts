@@ -281,7 +281,7 @@ function normalizeDate(value: string | undefined, fallback: string): string {
   return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : fallback;
 }
 
-export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineWorkflowContentActions, bindWorkflowContentHandlers, workflowStartPage } from "@molis-ai/molis-work-contracts/platform/actions";
 export {
   defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";

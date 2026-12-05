@@ -1,3 +1,4 @@
+import { PAGE_REQUEST_PROPERTIES, pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, DEFAULT_TOOL_LIMITS, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
@@ -34,21 +35,12 @@ const PACK_ID = "molis-action-gateway";
  */
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.propose];
-const FIND_LIMIT = 8;
-/** Bound the amount of stored memory returned to the model by an explicit lookup. */
-const LIST_LIMIT = 40;
-const LIST_CHARS = 6_000;
-
-function listed<T extends { text: string }>(memories: readonly T[]) {
-  const shown: T[] = [];
-  let chars = 0;
-  for (const memory of memories) {
-    if (shown.length === LIST_LIMIT || chars + memory.text.length > LIST_CHARS) break;
-    shown.push(memory);
-    chars += memory.text.length;
+function lookupPage(args: Record<string, unknown>): PageRequest {
+  if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
+  if (args.page_size !== undefined && (typeof args.page_size !== "number" || !Number.isSafeInteger(args.page_size) || args.page_size < 1)) {
+    throw new ActionError("actions.input_invalid", "page_size");
   }
-  const more = memories.length - shown.length;
-  return { memories: shown, ...(more ? { more, note: `还有 ${more} 条没有列出：在设置的记忆页里看全部` } : {}) };
+  return { cursor: args.cursor, page_size: args.page_size };
 }
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
@@ -64,7 +56,7 @@ const describe = (view: ActionView, direct = false) => {
   const effect = view.action.effect;
   return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
     title: view.action.title, effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
-    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description.slice(0, 600), ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
+    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 
 /** A memory tool is offered where the round was given memory, and remember, forget and suggest-memory only where it was given that one. */
@@ -95,7 +87,11 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
         ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
-    [MEMORY_TOOLS.list]: guarded(async (_args, signal, operation_id) => JSON.stringify(listed(await available().list({ signal, operation_id })))),
+    [MEMORY_TOOLS.list]: guarded(async (args, signal, operation_id) => {
+      const request = lookupPage(args);
+      const memories = await available().list({ signal, operation_id });
+      return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id])));
+    }),
     [MEMORY_TOOLS.forget]: guarded(async (args, signal, operation_id) => { const forget = available().forget ?? without(MEMORY_TOOLS.forget); return JSON.stringify(await forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })); }),
     [MEMORY_TOOLS.propose]: guarded(async (args, signal, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
@@ -125,7 +121,7 @@ function notOffered(views: readonly ActionView[], args: Identity, offered: Reado
   if (other) return `That capability is not offered here${seen ? " any more" : ""} at version ${args.version}; nothing ran. Its provider now offers version ${other.version}: read its input_schema with find-capabilities and, if the person still wants this, submit it again (they will be asked to confirm).`;
   if (seen) return "That capability is not offered here any more (switched off for you, removed, or no longer offered to agents); nothing ran. Do not use a different capability to do the same thing: tell the person it was not done and why, and let them decide.";
   const providers = [...new Set(agents.map(row => JSON.stringify(row.provider.provider_id)))];
-  if (providers.length) return `Provider ${JSON.stringify(args.provider_id.slice(0, 120))} offers no capability with that id; nothing ran. It is offered here by provider ${providers.slice(0, 3).join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, version, provider_id) it returns.`;
+  if (providers.length) return `Provider ${JSON.stringify(args.provider_id)} offers no capability with that id; nothing ran. It is offered here by provider ${providers.join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, version, provider_id) it returns.`;
   return "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran. Look it up with find-capabilities and use the identity it returns.";
 }
 
@@ -383,8 +379,8 @@ function gatewayToolDefinitions(timeoutMs: number) {
         replaces: { type: "string", description: "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)." },
         expires_at: { type: "string", description: "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = Sunday 23:59:59, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term." },
       } }, "external_send"),
-    tool(MEMORY_TOOLS.list, "List kept memories (personal, project, Character) with id, scope, and text. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
-      { type: "object", properties: {} }, "read"),
+    tool(MEMORY_TOOLS.list, "List a page of kept memories (personal, project, Character) with id, scope, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
+      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(MEMORY_TOOLS.forget, "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory.",
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
     tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
@@ -436,8 +432,8 @@ export function prologueActionGateway(
         return { view, score: hits * 10 + terms.filter(term => head.includes(term)).length * 5 };
       }).filter(row => terms.length === 0 || row.score > 0).sort((a, b) => Number(b.view.availability.available) - Number(a.view.availability.available) || b.score - a.score);
       if (!scored.length) return JSON.stringify({ found: 0, note: "Nothing matches; try the provider's name or a shorter word from the capability directory." });
-      for (const row of scored.slice(0, FIND_LIMIT)) { known.add(row.view.capability_id); offered.add(offeredKey(row.view)); declared.note(row.view); }
-      return JSON.stringify({ found: scored.length, shown: Math.min(scored.length, FIND_LIMIT), capabilities: scored.slice(0, FIND_LIMIT).map(row => describe(row.view, mayRunDirect(row.view, gateway.client.direct?.(row.view)))) });
+      for (const row of scored) { known.add(row.view.capability_id); offered.add(offeredKey(row.view)); declared.note(row.view); }
+      return JSON.stringify({ found: scored.length, shown: scored.length, capabilities: scored.map(row => describe(row.view, mayRunDirect(row.view, gateway.client.direct?.(row.view)))) });
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, signal) => {
       const parsed = parseCapability(args);

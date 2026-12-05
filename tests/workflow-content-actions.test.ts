@@ -7,11 +7,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createWorkflowContentPorts, createWorkflowsActionHandlers, manualLink, workflowsActions as w, workflowsManifest, WORKFLOWS_ACTION_PERMISSIONS, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { workflowsTestPorts, type WorkflowsPortOptions } from "./fixtures/workflows-actions.js";
+import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", principal: { kind: "workflow", workflow_id: "owner" }, permissions: ["drafts:read", "drafts:write"] };
@@ -43,7 +44,7 @@ async function fixture(run: (f: {
         return { subject: { kind: "unknown_draft", id: String(id) }, title };
       };
       return { kind: "app", actions: bindWorkflowContentHandlers(actions, {
-        list: context => db.prepare("SELECT CAST(id AS TEXT) AS item_id, title, '草稿' AS caption, NULL AS at FROM drafts WHERE project = ? ORDER BY id").all(context.project_id) as never,
+        list: (request, context) => workflowStartPage(db.prepare("SELECT CAST(id AS TEXT) AS item_id, title, '草稿' AS caption, NULL AS at FROM drafts WHERE project = ? ORDER BY id").all(context.project_id) as unknown as WorkflowStartItem[], request, 2),
         read: ({ item_id }, context) => {
           const item = db.prepare("SELECT title, body FROM drafts WHERE id = ? AND project = ?").get(item_id, context.project_id);
           if (!item) throw new ActionError("actions.missing", "草稿不存在");
@@ -101,6 +102,21 @@ test("unknown Runtime plugin is discovered, saved, run and read through workflow
     assert.equal((await denied.stations())[0]!.supported, false);
     await assert.rejects(denied.receive("unknown-drafts", { title: "bad", body: "bad" }, "workflow:denied:1"), /缺少已授权/);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, 2);
+  });
+});
+
+test("SLIM-20-L1g a workflow reads every start item and resumes after a removed cursor row", async () => {
+  await fixture(async ({ db, service, ports }) => {
+    const write = db.prepare("INSERT INTO drafts (project, title, body) VALUES (?, ?, '')");
+    const ids = ["A", "B", "C", "D", "E"].map(title => String(write.run(caller.project_id, title).lastInsertRowid));
+    const initial = await service.invoke(caller, declarations.list, { page_size: 2 });
+    assert.deepEqual(initial.items.map(item => item.item_id), ids.slice(0, 2));
+    assert.ok(initial.next_cursor);
+    assert.deepEqual((await ports.listStartItems("unknown-drafts")).map(item => item.item_id), ids);
+    db.prepare("DELETE FROM drafts WHERE id = ?").run(ids[1]!);
+    const remaining = await service.invoke(caller, declarations.list, { cursor: initial.next_cursor, page_size: 10 });
+    assert.deepEqual(remaining.items.map(item => item.item_id), ids.slice(2));
+    assert.equal(remaining.next_cursor, null);
   });
 });
 

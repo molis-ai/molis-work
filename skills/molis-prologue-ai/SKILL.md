@@ -156,3 +156,5 @@ Shelf（第 44B 批起收归纯平台部件 `system.shelf`）的自动 recipe �
 Standalone plugin questionnaires honor the owner’s declared maximum text length or reference count. The native Prologue runner applies the constraints of its own questionnaire interface. For context actions, read every selected fragment and retain the person’s full original text in the local draft. Model input screening and origin checks apply at the model boundary.
 
 Explicitly selected skills have no shared count ceiling. Resolve all unique selections under the round’s authority. The separate automatic-selection rule applies to choices made by the model.
+
+When looking up explicit memories, consume `list-memories` as a page of complete entries. Pass `next_cursor` back as `cursor` if more entries are needed.

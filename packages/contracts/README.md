@@ -156,3 +156,5 @@ Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授�
 ## Shared collection reads
 
 Use `PageRequest` and `Page<T>` from `platform/refresh` for candidate and preview collections. The final page has a null cursor. Resume progress also reports collection-wide totals. A complete object context carries its entire content by default. A request with an offset or page size selects a Unicode character range.
+
+Workflow content stations follow the same page contract. Providers that list existing items receive the page request and the caller’s authority.

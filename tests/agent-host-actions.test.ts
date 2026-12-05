@@ -107,27 +107,28 @@ test("RAC-189 a plugin that does not consume them, the person, the Agent, workfl
   assert.deepEqual(seen, [], "no refused call reached the Runtime");
 });
 
-test("RAC-190 an input the schemas refuse never reaches the Runtime; the limits themselves are accepted", async t => {
+test("SLIM-20-L1 RAC-190 malformed calls stop before the Runtime and long letters reach it intact", async t => {
   const { seen, consumer } = await lettersSetup(t);
   const actions = consumer.actions(PROJECT);
-  const sent = { from_session: "s1", to_session: "s2", kind: "request", body: "补测试" };
+  const sent = { from_session: "s1", to_session: "s2", kind: "request" as const, body: "补测试" };
   const refused: Array<[string, () => Promise<unknown>]> = [
     ["an empty Runtime id", () => actions.invoke(agent.readMessages, ["", "s1"])],
-    ["a Runtime id over 200 characters", () => actions.invoke(agent.readBackground, ["r".repeat(201)])],
     ["a session missing", () => actions.invoke(agent.prioritizeSession, [RUNTIME] as never)],
     ["one more argument than declared", () => actions.invoke(agent.cancelMessage, [RUNTIME, "m1", "more"] as never)],
-    ["a task id over 500 characters", () => actions.invoke(agent.stopBackground, [RUNTIME, "t".repeat(501)])],
     ["an empty letter", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, body: "" }])],
     ["a kind only a Runtime sends", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, kind: "notice" } as never])],
-    ["51 attachments", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments: Array.from({ length: 51 }, (_, i) => ({ kind: "artifact", id: `a${i}` })) }])],
     ["a step the letter has not got", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "approve" as never, {}])],
-    ["a note over 100,000 characters", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note: "字".repeat(100_001) }])],
   ];
   for (const [label, call] of refused) await assert.rejects(call(), { code: "actions.input_invalid" }, label);
-  assert.deepEqual(seen, [], "no refused input reached the Runtime");
-  await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note: "字".repeat(100_000) }]);
-  await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments: Array.from({ length: 50 }, (_, i) => ({ kind: "artifact", id: `a${i}` })) }]);
-  assert.deepEqual(seen.map(([name]) => name), ["read", "act", "send"], "the limits themselves are accepted");
+  assert.equal(seen.length, 0, "no refused input reached the Runtime");
+  const note = "字".repeat(100_001), attachments = Array.from({ length: 51 }, (_, i) => ({ kind: "artifact" as const, id: `a${i}` }));
+  await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note }]);
+  await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments }]);
+  assert.deepEqual(seen.map(([name]) => name), ["read", "act", "send"]);
+  assert.deepEqual(seen.find(([name]) => name === "act")?.[1][3], { note });
+  const delivered = seen.find(([name]) => name === "send")?.[1][1] as { attachments: unknown[] };
+  assert.deepEqual(delivered.attachments, attachments);
+  await assert.rejects(actions.invoke(agent.readBackground, ["r".repeat(201)]), { code: "agent.runtime_unknown" });
   // A sender named in the letter, or a field the step does not take, is dropped before the Runtime: it gets the declared input only.
   const accepted = seen.length;
   await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, actor_id: "someone-else" } as never]);

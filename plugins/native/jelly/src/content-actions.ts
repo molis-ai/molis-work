@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, workflowStartPosition, workflowStartCursor, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyErrors } from "./error.js";
 import { JELLY_NOTE_SUBJECT_KIND, jellyNoteTitle } from "./search.js";
@@ -11,9 +11,12 @@ export const jellyContentActions = defineWorkflowContentActions({ id: "jelly", t
 
 export function createJellyContentHandlers(stores: JellyStores): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(jellyContentActions, {
-    list: () => stores.read(store => {
+    list: request => stores.read(store => {
       const caption = tryUiText("jelly.content.caption") ?? "Jelly 随手记";
-      return store.notes().map(note => ({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at }));
+      const size = request.page_size ?? 100;
+      const rows = store.notes({ after: workflowStartPosition(request.cursor), limit: size + 1 });
+      const items = rows.slice(0, size).map(note => ({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at }));
+      return { items, next_cursor: rows.length > size ? workflowStartCursor(items[items.length - 1]!) : null };
     }),
     read: ({ item_id }) => stores.read(store => {
       const note = store.get("note", item_id);

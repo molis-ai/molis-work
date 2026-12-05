@@ -38,8 +38,6 @@ export const KNOWLEDGE_GREP_MAX_SUBJECTS = 20;
 export const KNOWLEDGE_GREP_MAX_ALTERNATIVES = 4;
 /** Most lines one `knowledge.read` by line asks for. */
 export const KNOWLEDGE_READ_MAX_LINES = 2_000;
-/** Most cards one `knowledge.list` returns. */
-export const KNOWLEDGE_LIST_MAX = 100;
 /** A round's catalog (§6.4): the whole of it up to this many pieces and characters, otherwise this many related to the round. */
 export const KNOWLEDGE_CATALOG_WHOLE_PIECES = 40;
 export const KNOWLEDGE_CATALOG_WHOLE_CHARS = 8_000;
@@ -230,11 +228,6 @@ export interface KnowledgeGlobResponse {
 
 /* ---- cards: what organizing writes on a piece, and the person's edits (spec §5) ---- */
 
-export const KNOWLEDGE_CARD_MAX_KEYWORDS = 10;
-export const KNOWLEDGE_KEYWORD_MAX_CHARS = 30;
-export const KNOWLEDGE_TITLE_MAX_CHARS = 120;
-export const KNOWLEDGE_BRIEF_MAX_CHARS = 300;
-export const KNOWLEDGE_SECTION_SUMMARY_MAX_CHARS = 200;
 
 /**
  * Where a card stands. `pending` waits for organizing; `listed` is a piece whose owner lets only its title and summary out
@@ -298,7 +291,6 @@ export interface KnowledgeReadReceipt {
 }
 /** How long and how many receipts a project keeps. */
 export const KNOWLEDGE_RECEIPT_DAYS = 30;
-export const KNOWLEDGE_RECEIPT_MAX = 5_000;
 
 /** The service's own records, kept in the Home's `knowledge` store. Implemented by `@molis-ai/molis-work-storage`. */
 export interface KnowledgeCardStorePort {
@@ -321,11 +313,10 @@ export interface KnowledgeCardStorePort {
 }
 
 /**
- * `subject`: only that piece's card. `subjects`: only these pieces' cards, by their keys (at most `KNOWLEDGE_CARDS_SUBJECTS_MAX`), for a
+ * `subject`: only that piece's card. `subjects`: only these pieces' cards, by their keys, for a
  * list that shows them: the project is not caught up for it, and a named piece with no card yet gets one first.
  */
 export interface KnowledgeCardsRequest { subject?: ActionSubject; subjects?: ActionSubject[]; states?: KnowledgeCardState[]; limit?: number; offset?: number }
-export const KNOWLEDGE_CARDS_SUBJECTS_MAX = 500;
 /**
  * `model_ready`: whether the project has a text model now; without one, waiting cards stay waiting (and are found by title and
  * opening text). `listing`: some of the project's sources are still being listed for the first time, so more pieces may appear.
@@ -348,7 +339,7 @@ const queryText = { type: "string", minLength: 1, maxLength: 200, pattern: "\\S"
 const globPattern = { type: "string", minLength: 1, maxLength: 300, pattern: "\\S" };
 const workspaceId = { type: "string", minLength: 1, maxLength: 200 };
 const roundLeft = { type: ["integer", "null"], minimum: 0 };
-const keywords = { type: "array", maxItems: KNOWLEDGE_CARD_MAX_KEYWORDS, items: { type: "string", minLength: 1, maxLength: KNOWLEDGE_KEYWORD_MAX_CHARS } };
+const keywords = { type: "array", items: { type: "string", minLength: 1 } };
 const openTarget = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
 const ref = { type: "string", pattern: KNOWLEDGE_REF_PATTERN };
 const nullableRef = { anyOf: [{ type: "null" }, ref] };
@@ -374,14 +365,14 @@ const metadata = {
 export const knowledgeActions = {
   list: { capability_id: "knowledge.list", version: 1, operation: "query", action: { ...metadata,
     title: "列出项目资料", description: "看项目里有哪些资料：按来源列出每份资料的卡片（标题、简介、关键词、整理出的分节数、更新时间），最新的在前（给了 related_to 时，含有这段话里一些词的在前），可按来源插件或类型过滤、翻页，并给出各来源的份数。不返回原文，不占本轮读原文的额度；只列调用者现在能读的。",
-    input_schema: { type: "object", properties: { plugins: { type: "array", maxItems: 50, items: token }, kinds: { type: "array", maxItems: 50, items: token },
-      limit: { type: "integer", minimum: 1, maximum: KNOWLEDGE_LIST_MAX }, offset: count, related_to: { type: "string", minLength: 1, maxLength: 2000 } } },
+    input_schema: { type: "object", properties: { plugins: { type: "array", items: token }, kinds: { type: "array", items: token },
+      limit: { type: "integer", minimum: 1 }, offset: count, related_to: { type: "string", minLength: 1, maxLength: 2000 } } },
     output_schema: { type: "object", properties: { pieces: { type: "array", items: listEntry }, total: count,
       sources: { type: "array", items: { type: "object", properties: { plugin_id: text, plugin_title: text, count }, required: ["plugin_id", "plugin_title", "count"] } },
       listing: { type: "boolean" } }, required: ["pieces", "total", "sources", "listing"] } } } as ActionDefinition<KnowledgeListRequest, KnowledgeListResponse>,
   search: { capability_id: "knowledge.search", version: 1, operation: "query", action: { ...metadata,
     title: "查找项目资料", description: "按词在项目资料的标题、卡片和正文里找，返回卡片（标题、来源、命中位置附近的一小段），不是原文。每个词都有的不够时，补上只有其中一些词的（matched 为 related，可能不相关，看简介再决定读不读）。找不到时换个说法、英文或编号再找，或用 knowledge.grep 查原话。只返回调用者现在能读的。",
-    input_schema: { type: "object", properties: { query: queryText, kinds: { type: "array", maxItems: 50, items: token }, plugins: { type: "array", maxItems: 50, items: token },
+    input_schema: { type: "object", properties: { query: queryText, kinds: { type: "array", items: token }, plugins: { type: "array", items: token },
       limit: { type: "integer", minimum: 1, maximum: 30 } }, required: ["query"] },
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, cards: { type: "array", items: card } },
       required: ["status", "cards"] } } } as ActionDefinition<KnowledgeSearchRequest, KnowledgeSearchResponse>,
@@ -457,14 +448,14 @@ export const knowledgeManageActions = {
   cards: { capability_id: "knowledge.cards", version: 1, operation: "query", action: { ...manage, kind: "query" as const, effect: "read" as const,
     title: "列出资料卡片", description: "列出当前项目每份资料的卡片、整理状态和今天的整理额度，供管理页使用。",
     input_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, states: { type: "array", maxItems: KNOWLEDGE_CARD_STATES.length, items: { enum: [...KNOWLEDGE_CARD_STATES] } },
-      subjects: { type: "array", maxItems: KNOWLEDGE_CARDS_SUBJECTS_MAX, items: ACTION_SUBJECT_SCHEMA },
-      limit: { type: "integer", minimum: 1, maximum: KNOWLEDGE_CARDS_SUBJECTS_MAX }, offset: count } },
+      subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA },
+      limit: { type: "integer", minimum: 1 }, offset: count } },
     output_schema: { type: "object", properties: { cards: { type: "array", items: cardRecord }, total: count, quota, model_ready: { type: "boolean" }, listing: { type: "boolean" } },
       required: ["cards", "total", "quota", "model_ready", "listing"] } } } as ActionDefinition<KnowledgeCardsRequest, KnowledgeCardsResponse>,
   edit: { capability_id: "knowledge.card.edit", version: 1, operation: "command", action: { ...manage,
     title: "编辑资料卡片", description: "改一份资料卡片的标题、简介或关键词；改过的字段以后重新整理也不会被覆盖。也可以采用整理给出的新建议。",
-    input_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, maxLength: KNOWLEDGE_TITLE_MAX_CHARS, pattern: "\\S" },
-      brief: { type: "string", maxLength: KNOWLEDGE_BRIEF_MAX_CHARS }, keywords, adopt: editable }, required: ["subject"] },
+    input_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, pattern: "\\S" },
+      brief: { type: "string" }, keywords, adopt: editable }, required: ["subject"] },
     output_schema: cardRecord } } as ActionDefinition<KnowledgeEditRequest, KnowledgeCardRecord>,
   exclude: { capability_id: "knowledge.card.exclude", version: 1, operation: "command", action: { ...manage,
     title: "设置是否允许 AI 读取资料", description: "设为不让 AI 读取的资料仍保留在列表里，但搜索不会返回它，AI 读取请求会被拒绝。",
@@ -472,10 +463,10 @@ export const knowledgeManageActions = {
     output_schema: cardRecord } } as ActionDefinition<KnowledgeExcludeRequest, KnowledgeCardRecord>,
   organize: { capability_id: "knowledge.organize", version: 1, operation: "command", action: { ...manage,
     title: "重新整理资料", description: "把指定的资料（不指定就是全部）排进整理队列，由项目的文字模型重写卡片与大纲；人改过的字段不覆盖。今天的额度用完时，确认后再整理一天的量。",
-    input_schema: { type: "object", properties: { subjects: { type: "array", maxItems: 200, items: ACTION_SUBJECT_SCHEMA }, confirm_over_quota: { type: "boolean" } } },
+    input_schema: { type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, confirm_over_quota: { type: "boolean" } } },
     output_schema: { type: "object", properties: { queued: count, quota }, required: ["queued", "quota"] } } } as ActionDefinition<KnowledgeOrganizeRequest, KnowledgeOrganizeResponse>,
   receipts: { capability_id: "knowledge.receipts", version: 1, operation: "query", action: { ...manage, kind: "query" as const, effect: "read" as const,
-    title: "资料的使用记录", description: "列出当前项目里资料原文最近被谁、在哪一轮读过（最新在前），或某一份资料的记录；保留 30 天、最多 5000 条。",
-    input_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 200 }, offset: count } },
+    title: "资料的使用记录", description: "列出当前项目里资料原文最近被谁、在哪一轮读过（最新在前），或某一份资料的记录；保留 30 天。",
+    input_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1 }, offset: count } },
     output_schema: { type: "object", properties: { receipts: { type: "array", items: receipt }, total: count }, required: ["receipts", "total"] } } } as ActionDefinition<KnowledgeReceiptsRequest, KnowledgeReceiptsResponse>,
 };

@@ -59,3 +59,5 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
   - 库在首次调用 `evaluation.*@1` 时懒打开，不在宿主启动时创建空库；删除项目时清除该项目关联的样本、运行与人工复查记录。
 - 改动后必跑：`node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
 - 相关手册：[docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+
+Evaluation samples retain the complete expectations, variations, candidate references and pinned record IDs supplied by the caller. Observation reads follow their continuation until the requested window is complete.

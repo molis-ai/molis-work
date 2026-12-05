@@ -10,12 +10,6 @@ export type AssistantForm = "none" | "suggest" | "options" | "preview" | "compar
 
 export declare const CONTEXT_ACTION_CHOSEN_EVENT = "molis:assistant-context-action-chosen";
 
-export declare const CONTEXT_TOOL_LIMITS: {
-    readonly groups: 6;
-    readonly items: 24;
-    readonly label: 24;
-};
-
 export interface ContextActionChosen {
     readonly plugin_id: string;
     readonly context_id: string;

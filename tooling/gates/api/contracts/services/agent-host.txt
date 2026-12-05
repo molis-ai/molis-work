@@ -2643,8 +2643,6 @@ export interface InferenceTokenCount {
 
 export type InferenceUsageSource = "reported" | "estimated" | "unknown";
 
-export declare const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
-
 export type ProjectRuntimeResolution = {
     readonly runtime: AgentRuntimeDescriptor;
     readonly picked: boolean;
@@ -2820,7 +2818,6 @@ export declare const agentSubagentCommandSchema: {
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -2829,12 +2826,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };
@@ -2844,7 +2839,6 @@ export declare const agentSubagentCommandSchema: {
             pending_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             text: {
                 readonly type: "string";
@@ -2885,12 +2879,10 @@ export declare const agentSubagentCommandSchema: {
                                         readonly kind: {
                                             readonly type: "string";
                                             readonly minLength: 1;
-                                            readonly maxLength: 500;
                                         };
                                         readonly id: {
                                             readonly type: "string";
                                             readonly minLength: 1;
-                                            readonly maxLength: 500;
                                         };
                                         readonly label: {
                                             readonly type: "string";
@@ -2913,7 +2905,6 @@ export declare const agentSubagentCommandSchema: {
             pending_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             pending_revision: {
                 type: string;
@@ -2922,7 +2913,6 @@ export declare const agentSubagentCommandSchema: {
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -2931,12 +2921,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };
@@ -2950,12 +2938,10 @@ export declare const agentSubagentCommandSchema: {
             };
             text: {
                 readonly type: "string";
-                readonly maxLength: number;
             };
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -2964,12 +2950,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };
@@ -2986,12 +2970,10 @@ export declare const agentSubagentCommandSchema: {
             };
             reason: {
                 readonly type: "string";
-                readonly maxLength: number;
             };
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -3000,12 +2982,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };
@@ -3020,7 +3000,6 @@ export declare const agentSubagentCommandSchema: {
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -3029,12 +3008,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };
@@ -3054,7 +3031,6 @@ export declare const agentSubagentCommandSchema: {
             request_id: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 500;
             };
             child_run: {
                 readonly type: "object";
@@ -3063,12 +3039,10 @@ export declare const agentSubagentCommandSchema: {
                     readonly run_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                     readonly session_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 500;
                     };
                 };
             };

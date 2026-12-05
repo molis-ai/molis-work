@@ -300,9 +300,9 @@ export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-
 export { handlePluginTrustHttp } from "./plugin-trust-http.js";
 export { collectRetained } from "./uninstall-retained.js";
 export { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, refreshRunningProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform, runningProjectPluginState, startPartitionPluginInstance } from "./project-plugins.js";
-export { existingPartitionPluginHost, partitionChanged, type PartitionPluginInstance } from "./partition-plugin-host.js";
+export { existingPartitionPluginHost, partitionChanged, PartitionPeers, type PartitionPeer, type PartitionPluginInstance } from "./partition-plugin-host.js";
 export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
-export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_MAIN_GROUP, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
 export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";

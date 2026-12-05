@@ -1,4 +1,4 @@
-import { fakeProjectSettings, pluginActions } from "./fixtures/plugin-actions.js";
+import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,20 +6,24 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
+  MolisWorkLocalHost,
+  PARTITION_MAIN_GROUP,
+  PartitionPeers,
   bindDeclaredDefaults,
-  createPluginPlatform,
+  openHomePluginStore,
+  openProjectVersionStores,
+  partitionPluginScope,
+  startPartitionPluginInstance,
   seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
-import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
 import { DIFF_PLUGIN_ID, createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_PLUGIN_ID, createGitPlugin } from "@molis-ai/molis-work-plugin-git";
 import { SNAPSHOT_READER, snapshotReaderPlugin } from "./fixtures/snapshot-reader-plugin.js";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -42,50 +46,49 @@ function capturing(
 }
 
 /**
- * `folders` answers the project's folders (`projects.directories.get@1`; the first is the output, the rest inputs), the only project
- * setting the fixture serves; without it nothing is served.
+ * One partition of a Home as the Host's assembly runs it (batch 113 B1): Coding keeps a library in each partition, so it runs as its own
+ * instance, and the other plugins in the partition's main-library group instance; the two join the partition's `PartitionPeers`, as the
+ * partition plugin host has every instance it starts there do. `platform` is the group's.
  */
-function project(directory: string, folders?: () => unknown) {
+async function partition(directory: string, group: readonly PluginDefinition[], coding: PluginDefinition = createCodingPlugin()) {
+  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   const file = join(directory, "board.db");
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
+  const store = new LocalProjectDatabase(file), installs = openHomePluginStore(directory), versions = openProjectVersionStores(store);
+  const ports = { store, ...versions, projectId: DEMO_PROJECT_ID, actorId: "tester", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
+    actions: pluginActions(store, DEMO_PROJECT_ID) };
+  const peers = new PartitionPeers();
+  const groupInstance = await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, PARTITION_MAIN_GROUP, PARTITION_MAIN_GROUP),
+    group.map(definition => ({ definition: registerHostCode(definition) })), installs.db, peers);
+  const codingInstance = await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest)),
+    [{ definition: registerHostCode(coding) }], installs.db, peers);
+  // The test's own writer of 成果 versions over the same library, as before the instances split: it seeds the version a person gives an input.
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  const actions = pluginActions(store, DEMO_PROJECT_ID);
-  const settings = folders && fakeProjectSettings(actions, definition => {
-    assert.equal(definition.capability_id, projectDirectoryActions.get.capability_id);
-    return folders();
-  });
-  const platform = createPluginPlatform({ actions,
-    project_id: DEMO_PROJECT_ID,
-    actor_id: "tester",
-    db: store.db,
-    artifacts, processItems: new ProcessItemsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    ui: new UiHost(),
-    home: null, consents: new MemoryPluginConsentLedger(),
-    ...(settings ? { dependencyCheck: settings.dependencyCheck } : {}),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-  });
-  return { store, platform, artifacts };
+  return { store, platform: groupInstance.platform, coding: codingInstance.platform, artifacts,
+    async close() { await codingInstance.stop(); await groupInstance.stop(); store.close(); installs.db.close(); } };
 }
+
+/** Lets the peers' reads run: they wait for the partition's library to be out of any transaction (`afterTransaction`, one turn of the loop). */
+const settled = async () => { for (let turn = 0; turn < 3; turn += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
 
 
 test("四个插件在真平台上一起起来，没有一个被依赖挡住", async () => {
   const directory = mkdtempSync(join(tmpdir(), "workspace-graph-"));
   try {
-    const { store, platform } = project(directory);
-    const report = await platform.start([
-      { definition: registerHostCode(createDiffPlugin()) },
-      { definition: registerHostCode(createGitPlugin()) },
-      { definition: registerHostCode(snapshotReaderPlugin()) },
-      { definition: registerHostCode(createCodingPlugin()) },
-    ]);
+    // Coding runs as its own instance of the partition, the other three in its main-library group (batch 113 B1); each instance's
+    // supervisor reports what it started, so the four are read across the two.
+    const instances = await partition(directory, [createDiffPlugin(), createGitPlugin(), snapshotReaderPlugin()]);
+    const states = [instances.platform, instances.coding].flatMap(platform => platform.supervisor.enabledPluginIds().map(id => platform.supervisor.state(id)!));
+    const report = { running: states.filter(state => state.status === "running").map(state => state.plugin_id),
+      failed: states.filter(state => state.status === "failed"), blocked: states.filter(state => state.status === "blocked") };
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
     assert.equal(report.running.includes("3e87f140-196c-40c1-afe6-0d25d1fd00c2"), false);
     assert.equal(report.running.includes(DIFF_PLUGIN_ID), true);
     assert.equal(report.running.includes(GIT_PLUGIN_ID), true);
+    assert.equal(report.running.includes(CODING_PLUGIN_ID), true);
     assert.equal(report.running.includes(SNAPSHOT_READER.plugin_id), true, "an app with a required input starts before anything is bound");
-    store.close();
+    await instances.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -94,22 +97,23 @@ test("四个插件在真平台上一起起来，没有一个被依赖挡住", as
 test("Coding fixed output reaches Diff through the production default binding without replacing the selected group", async t => {
   t.after(installTextForTest({ locale: "zh", packs: [pagePack("diff", "zh")] }));
   const directory = mkdtempSync(join(tmpdir(), "coding-diff-graph-"));
-  const { store, platform } = project(directory);
   let coding: PluginStartContext | undefined;
+  // As the Host's assembly starts them: Coding in its own instance of the partition, Git and Diff in its main-library group, the two joined
+  // as peers (batch 113 B1). Default wiring applies only between plugins that ship with the Host (W4-03), across the partition's instances too.
+  const instances = await partition(directory, [createGitPlugin(), createDiffPlugin()], capturing(createCodingPlugin(), context => { coding = context; }));
+  const { platform } = instances;
   try {
-    // As the Host's start list gives them: default wiring applies only between plugins that ship with the Host (W4-03).
-    await platform.start([
-      { definition: registerHostCode(capturing(createCodingPlugin(), context => { coding = context; })) },
-      { definition: registerHostCode(createGitPlugin()) },
-      { definition: registerHostCode(createDiffPlugin()) },
-    ]);
+    await settled();
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
+    assert.equal(platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "changeset")!.source?.source_plugin_id,
+      CODING_PLUGIN_ID, "Diff's change-set input reads Coding's output by default, though Coding runs in another instance of the partition");
     assert.equal(platform.wiring.selectedGroup(DIFF_PLUGIN_ID), "snapshots", "publishing must not change the user's comparison group");
     // Coding records its change set as a process item (artifact-positioning A2), then selects it into the port.
     const saved = coding!.services!.processItems!.record({ artifact_id: "fixed-coding", version: 1, artifact_type_id: "coding.changeset.v1", schema_version: 1,
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", diff: "", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
     coding!.services!.outputs!.select({ port: "changeset", reference: { artifact_id: saved.artifact.artifact_id, version: 1 }, expected_reference: null });
+    await settled();
     await platform.wiring.drain();
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "change-set");
     await platform.wiring.drain();
@@ -118,17 +122,15 @@ test("Coding fixed output reaches Diff through the production default binding wi
     const view = (response?.body as { view: { rows: Array<{ text: string }>; group: string; partial: boolean } }).view;
     assert.equal(view.group, "change-set"); assert.equal(view.partial, false);
     assert.deepEqual(view.rows.map(row => row.text), ["original", "fixed"]);
-  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await instances.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("the default wiring leaves a 成果 version the person gave an input in place, on every project open and when another port is put back", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pinned-input-graph-"));
-  const { store, platform, artifacts } = project(directory);
+  const instances = await partition(directory, [createGitPlugin(), createDiffPlugin()]);
+  const { platform, artifacts } = instances;
   try {
-    await platform.start([
-      { definition: registerHostCode(createCodingPlugin()) },
-      { definition: registerHostCode(createGitPlugin()) }, { definition: registerHostCode(createDiffPlugin()) },
-    ]);
+    await settled();
     const diffPort = (name: string) => platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === name)!;
     const changeset = () => diffPort("changeset");
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
@@ -150,7 +152,7 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
     assert.deepEqual(changeset().artifact, pinned, "putting back another port does not replace the given version");
     assert.equal(diffPort("git-changeset").source?.source_plugin_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "the port that was put back follows its default source again");
-  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await instances.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("端口声明里的类型两两对得上，连线才可能是合法的", () => {

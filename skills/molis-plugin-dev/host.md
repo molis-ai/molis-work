@@ -155,7 +155,7 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 
 ## 接到插件事件总线
 
-只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，每个实例一条，由 `project-plugins.ts` 按分区装配启动。同一分区的实例共用分区主库里的事件日志，一个实例接受的事件由分区插件宿主在起实例时注入的同分区 `PartitionEvents`（`partition-plugin-host.ts`）递给同分区的其他实例（`PluginEventBus.offer`）；不要为某个插件另开投递路。
+只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，每个实例一条，由 `project-plugins.ts` 按分区装配启动。同一分区的实例共用分区主库里的事件日志，一个实例接受的事件由分区插件宿主在起实例时注入的同分区 `PartitionPeers`（`partition-plugin-host.ts`）递给同分区的其他实例（`PluginEventBus.offer`）；不要为某个插件另开投递路。端口同理：同一份 `PartitionPeers` 让同分区另一个实例里插件的输出端口也是你输入端口的来源（含 Manifest 的 `default_source`），插件照常声明 `ports`，不用知道对方在哪个实例里跑。
 
 发布者：
 

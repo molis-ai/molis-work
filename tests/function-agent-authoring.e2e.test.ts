@@ -11,7 +11,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
-import { functionAuthoringActions, functionContextActions, functionsActions, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionAuthoringActions, functionContextActions, functionsActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
@@ -105,7 +105,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await click('[data-functions-step="use"]'); await fill('[data-functions-preview-input]', note().content); await click('[data-functions-preview]');
     // D-16: the saved rule is already in effect; the trial is optional and only shows what the rule would answer.
     await waitFor("document.querySelector('[data-functions-last-preview]')?.hidden === false");
-    const published = record(), judgment = publishedFunctionAction(published);
+    const published = record(), judgment = ruleFunctionAction(published);
     assert.ok(published.last_preview);
     assert.deepEqual(judgment.action.required_actions, [ref(write)]);
     const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:agent-notes" }, permissions: [] };

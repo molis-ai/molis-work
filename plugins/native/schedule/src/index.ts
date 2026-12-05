@@ -1,4 +1,15 @@
-export * from "./reminders.js";
+export {
+  REMINDERS_PER_INSTALLATION,
+  SCHEDULE_REMINDER_WAKEUP,
+  createScheduleReminders,
+  deliverScheduleReminder,
+  getScheduleReminder,
+  type ReminderIdentity,
+  type ReminderInput,
+  type ReminderRepeat,
+  type ReminderScheduler,
+  type ScheduleReminder,
+} from "./reminders.js";
 export * from "./reminder-actions.js";
 export * from "./reminder-management.js";
 export * from "./operations.js";

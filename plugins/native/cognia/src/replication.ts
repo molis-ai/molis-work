@@ -14,7 +14,8 @@ function readGraph(db:PluginSyncBusinessDatabase):KnowledgeGraph {
   versions:db.prepare('SELECT body,data FROM cognia_versions ORDER BY material_id,revision').all().map(v=>({material:JSON.parse(String(v.body)) as Material,data:String(v.data)})),drafts:db.prepare('SELECT body,archived FROM cognia_drafts ORDER BY id').all().map(d=>({draft:JSON.parse(String(d.body)) as StoredDraft,archived:Number(d.archived)}))};
 }
 export const cogniaCollection: PluginSyncCollectionDefinition = {
- tracking: tables.map(table => ({ table, key: [{literal:'cognia'}, {literal:'knowledge'}] })),
+ statusScope: "library",
+  tracking: tables.map(table => ({ table, key: [{literal:'cognia'}, {literal:'knowledge'}] })),
  create(db,context){
  const key=(value:string)=>requireCognia(value===KEY,'知识同步资产不匹配');
  return {authorizeKey(id){key(id);context.authorize();},belongsToProject(id){key(id);return false;},

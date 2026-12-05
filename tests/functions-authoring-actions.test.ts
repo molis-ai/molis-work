@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,14 +8,15 @@ import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-
 import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { functionAuthoringActions as authoring, functionContextActions, functionsActions, publishedFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connector-host";
-import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { FUNCTIONS_HOME_STORE, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
@@ -156,17 +157,25 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
   const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
   const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
+  // What the store holds on disk: the database and its write-ahead log, byte for byte. A refusal leaves both, and the rule's version, as they were.
+  const file = homeSqlitePath(home, FUNCTIONS_HOME_STORE.path);
+  const onDisk = async () => Promise.all([file, `${file}-wal`].map(path => readFile(path).catch(() => null)));
+  const refusedUntouched = async (name: string, code = "functions.edit_not_allowed") => {
+    const [before, kept] = [await onDisk(), rules.get(rule.id)];
+    await assert.rejects(save(name), { code });
+    assert.deepEqual(rules.get(rule.id), kept, "nothing written: the rule and its version (updated_at) stay");
+    assert.deepEqual(await onDisk(), before, "nothing written: the database and its log are unchanged on disk");
+  };
   assert.equal((await save("Managed")).function.name, "Managed");
   supervisor.revoke(id);
   // Switched off, it is refused at the gateway (batch 113 P 0a) before the rule's own edit check; a held-permission change reaches that check.
-  await assert.rejects(save("Switched off"), { code: "actions.plugin_permission" });
-  assert.equal(rules.get(rule.id).name, "Managed", "nothing written");
+  await refusedUntouched("Switched off", "actions.plugin_permission");
   await supervisor.enable(id);
   assert.equal((await save("On again")).function.name, "On again");
   // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.
   assert.equal((await supervisor.upgrade(id, version("2.0.0", [], ["1.0.0"]), { grants: [] })).status, "running");
-  await assert.rejects(save("Old permission"), { code: "functions.edit_not_allowed" });
-  assert.equal(rules.get(rule.id).name, "On again", "nothing written");
+  await refusedUntouched("Old permission");
+  assert.equal(rules.get(rule.id).name, "On again");
   await runtime.stop(runtime.list()[0]!.install_id);
 });
 
@@ -191,7 +200,7 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
       bind: (_context, binding) => { stored.push(binding); }, consume: () => ({}) }],
     availability: () => available ? { available: true } : { available: false, code: "example.offline", reason: "Review unavailable" } });
   const bind = (rule: JudgmentRuleRecord, version: number) => host.sceneClient().bind(owner, { binding_id: `bind-${rule.id}-${version}`, scene_id: scene.scene_id,
-    scene_version: version, project_id: null, title: "Review", function: { ...publishedFunctionAction(rule), provider_id: "system.functions" }, enabled: true });
+    scene_version: version, project_id: null, title: "Review", function: { ...ruleFunctionAction(rule), provider_id: "system.functions" }, enabled: true });
   const review = { instructions: "Review", scene_id: scene.scene_id, criteria: { true_description: "Accept", false_description: "Later" }, scene_map: { true: "ack", false: "later" } };
   const get = async (id: string) => (await actions.invoke(authoring.get, { id })).function;
   try {
@@ -205,7 +214,7 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
     // Saved for the wrong kind of object: kept as written and in effect; the place that would use it refuses it.
     const unfit = (await actions.invoke(authoring.update, { id: created.id, patch: { ...review, subject_kinds: ["wrong"] } })).function;
     assert.equal(unfit.scene_version, 1); assert.equal(unfit.scene_provider_id, providerId, "the save pins the sole scene it checked");
-    assert.equal((await actions.invoke(publishedFunctionAction(unfit), { content: "A note" })).status, "ok");
+    assert.equal((await actions.invoke(ruleFunctionAction(unfit), { content: "A note" })).status, "ok");
     await assert.rejects(bind(unfit, 1), { code: "actions.scene_incompatible" });
     const fit = (await actions.invoke(authoring.update, { id: created.id, patch: { subject_kinds: ["note"] } })).function;
     await bind(fit, 1);
@@ -243,16 +252,16 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
     await assert.rejects(actions.invoke(authoring.update, { id: pinned.id, patch: { scene_id: scene.scene_id, scene_version: 2 } }), { code: "functions.invalid" });
     await assert.rejects(actions.invoke(authoring.update, { id: pinned.id, patch: { ...review, scene_version: 2, scene_provider_id: "wrong-provider", subject_kinds: ["note"] } }), { code: "actions.scene_missing" });
     const exact = (await actions.invoke(authoring.update, { id: pinned.id, patch: { ...review, scene_version: 2, scene_provider_id: providerId, subject_kinds: ["note"] } })).function;
-    assert.deepEqual(publishedFunctionAction(exact).action.result_scene, { scene_id: scene.scene_id, version: 2, provider_id: providerId });
-    let compatible = await host.sceneClient().discoverScenes(owner, publishedFunctionAction(exact));
+    assert.deepEqual(ruleFunctionAction(exact).action.result_scene, { scene_id: scene.scene_id, version: 2, provider_id: providerId });
+    let compatible = await host.sceneClient().discoverScenes(owner, ruleFunctionAction(exact));
     assert.equal(compatible.find(row => row.definition.version === 1)?.compatible, false);
     assert.equal(compatible.find(row => row.definition.version === 2)?.compatible, true);
     await assert.rejects(bind(exact, 1), { code: "actions.scene_incompatible" });
     removeSecond();
     const removeReplacement = register({ ...scene, version: 2 }, "replacement-provider");
-    compatible = await host.sceneClient().discoverScenes(owner, publishedFunctionAction(exact));
+    compatible = await host.sceneClient().discoverScenes(owner, ruleFunctionAction(exact));
     assert.equal(compatible.find(row => row.definition.version === 2)?.compatible, false, "a matching schema does not redirect an authored provider reference");
-    const standalone = await actions.invoke(publishedFunctionAction(exact), { content: "Still callable without its consumer" });
+    const standalone = await actions.invoke(ruleFunctionAction(exact), { content: "Still callable without its consumer" });
     assert.equal(standalone.status, "ok");
     // Saving a pinned rule again does not look its scene up again: an edit that leaves the scene alone saves while the scene is away.
     assert.equal((await actions.invoke(authoring.update, { id: exact.id, patch: { name: "Renamed while away" } })).function.scene_version, 2);
@@ -290,11 +299,11 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
       const criteria = primitive === "choice" ? [{ key: "yes", description: "yes" }, { key: "no", description: "no" }]
         : primitive === "score" ? ["low", "high"] : { true_description: "yes", false_description: "no" };
       // Before it says what it decides, a saved rule is not offered; once it does, the save puts it in effect.
-      assert.ok(!(await client.discover(owner)).some(row => row.capability_id === publishedFunctionAction(draft).capability_id));
+      assert.ok(!(await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(draft).capability_id));
       const live = (await actions.invoke(authoring.update, { id: draft.id, patch: { instructions: "Check the input", criteria } })).function;
       published.push(live);
-      assert.ok((await client.discover(owner)).some(row => row.capability_id === publishedFunctionAction(live).capability_id && row.version === publishedFunctionAction(live).version));
-      await actions.invoke(publishedFunctionAction(live), { content: `invoke-${primitive}` });
+      assert.ok((await client.discover(owner)).some(row => row.capability_id === ruleFunctionAction(live).capability_id && row.version === ruleFunctionAction(live).version));
+      await actions.invoke(ruleFunctionAction(live), { content: `invoke-${primitive}` });
       await assert.rejects(client.invoke({ ...owner, permissions: ["functions:manage"] }, authoring.preview, { id: draft.id, input: "denied" }), { code: "actions.forbidden" });
       const preview = (await http(`/api/functions/${draft.id}/preview`, { input: `preview-${primitive}` })).function;
       assert.equal(preview.last_preview?.primitive, primitive, "HTTP preview must use the Host-injected provider");

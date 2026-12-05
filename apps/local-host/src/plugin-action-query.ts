@@ -93,7 +93,8 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     Reflect.deleteProperty(inherited, "plugin_install_id");
     Reflect.deleteProperty(inherited, "host_plugin");
   }
-  const caller: ActionCallContext = { ...inherited, delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
+  // The query runs with the delegating call's own signal (its caller's and its activation's, C-09), not the caller's alone.
+  const caller: ActionCallContext = { ...inherited, ...(scope.signal ? { signal: scope.signal } : {}), delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, query_only: true, locale: activeLocale() ?? undefined,
     permissions: original.permissions.filter(permission => declared.has(permission) && context.grants.includes(permission)),
     validate_authority: async target => { await check(); await original.validate_authority?.(target); source(); },
     validate_permissions: async permissions => { source(permissions); await original.validate_permissions?.(permissions); source(); },

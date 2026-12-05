@@ -1,3 +1,4 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
 import { projectReplicationOwner,projectPluginRequirements } from '@molis-ai/molis-work-module-projects';
 import { LocalSqliteStorage,ensureStorageSpace,readDatabaseSpace,initializeReplica,createSqliteReplica,hasReplicaBodies,inspectCatalogFile,type SqliteReplica } from '@molis-ai/molis-work-storage';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -18,12 +19,14 @@ function open(home:string,authorize:()=>void){
     const space=ensureStorageSpace(home),bound=readDatabaseSpace(store.db);
     if(space.kind!=='personal'||bound?.spaceId!==space.spaceId||bound.ownerUserId!==space.ownerUserId)throw new Error('项目资料库不属于当前个人空间');
     assertOwnedCatalog(store,path);assertCurrentCatalog(store,path);initializeReplica(journal(store.db),false);
-    return {store,space};
+    return {store,space,close: () => store.close()};
   }catch(error){store.close();throw error;}
 }
+const borrow = syncOwnerConnection<ReturnType<typeof open>>();
 export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,authorizeLifecycle?:(key:string,recycled:boolean)=>void):T{
-  const {store,space}=open(home,authorize);
-  try{return run(createSqliteReplica(journal(store.db),{...projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID]}),protection,conflictState:createSyncConflictState}));}finally{store.close();}
+  authorize();
+  const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
+  try{return run(createSqliteReplica(journal(store.db),{...projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID]}),protection,conflictState:createSyncConflictState}));}finally{release();}
 }
 export function projectCatalogHasProtectedData(home:string):boolean{
   const path=join(home,'projects','catalog.db');preflightProjectCatalog(path);

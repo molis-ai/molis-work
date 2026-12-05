@@ -1,6 +1,6 @@
 use crate::digest::checksum;
 use crate::error::{ApiResult, Failure, require};
-use worker::{Bucket, D1Database};
+use worker::Bucket;
 
 pub(crate) const CHUNK: usize = 4 * 1024 * 1024;
 pub(crate) fn key(
@@ -63,18 +63,4 @@ pub(crate) async fn read(
         "SYNC_BLOB_CORRUPT",
     )?;
     Ok(bytes)
-}
-pub(crate) async fn parts(
-    db: &D1Database,
-    space: &str,
-    digest: &str,
-) -> ApiResult<Vec<serde_json::Value>> {
-    Ok(db
-        .prepare(
-            "SELECT part,checksum FROM sync_blob_parts WHERE space=? AND digest=? ORDER BY part",
-        )
-        .bind(&[space.into(), digest.into()])?
-        .all()
-        .await?
-        .results()?)
 }

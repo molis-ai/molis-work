@@ -89,6 +89,10 @@ export { createMolisWorkNpmPackageDirectory } from "./installer/npm-package.js";
 
 export { LocalProjectDatabase } from "./project-database.js";
 export { createProjectEvidenceContent } from './project-replication-content.js';
+export { LocalPersonalSync } from './personal-sync-settings-status.js';
+export { syncOwnerConnection, withSyncOwnerConnections } from './sync-owner-connections.js';
+export { pagedPartitionedReplica, withConflictPartition } from './sync-partition-pages.js';
+export { serveSpaceSync } from './space-sync-http.js';
 export { createPersonalSync } from './personal-sync.js';
 export {createPersonalPluginRegistrations} from './personal-plugin-sync.js';
 export {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
@@ -207,6 +211,7 @@ export { createPeriodicTasks } from "./periodic-tasks.js";
 
 export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
+export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry } from "./builtin-integrations.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";

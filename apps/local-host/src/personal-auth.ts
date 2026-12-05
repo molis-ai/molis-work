@@ -30,7 +30,7 @@ export function personalIdentity(user: Pick<UserView, "userId" | "displayName" |
 export interface PersonalAccountLease {
   readonly userId: string; readonly applicationId: string; readonly authOrigin: string; readonly signal: AbortSignal;
   assertCurrent(): void;
-  accessToken(): Promise<string>;
+  accessToken(rejectedToken?: string): Promise<string>;
 }
 export function personalCloudConfig(env?: NodeJS.ProcessEnv): PersonalCloudConfig | null {
   const configuration = configuredAccountEnvironment(env);
@@ -114,7 +114,12 @@ export class PersonalAuth {
     const identity=this.user;if(!identity)throw new Error('LOGIN_REQUIRED');
     const epoch=this.epoch,signal=this.controller.signal;
     const assertCurrent=()=>{if(signal.aborted||epoch!==this.epoch)throw new Error('REPLICA_ACCOUNT_MISMATCH');};
-    return {...identity,authOrigin:this.config.authOrigin,signal,assertCurrent,accessToken:async()=>{assertCurrent();const token=await this.sessions.accessToken({signal,assertCurrent});assertCurrent();return token;}};
+    return {...identity,authOrigin:this.config.authOrigin,signal,assertCurrent,accessToken:async rejectedToken=>{
+      assertCurrent();
+      const token=await this.sessions.accessToken({signal,assertCurrent},rejectedToken);
+      assertCurrent();
+      return token;
+    }};
   }
   async currentIdentity():Promise<PersonalIdentity|null>{
     const owner=this.active,view=await owner.manager.readSession(this.control());

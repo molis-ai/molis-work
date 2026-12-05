@@ -10,9 +10,9 @@ import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_SCENE_ID, SYS
 import {
   functionsErrors,
   createFunctionsService,
-  publishedFunctionAction,
-  publishedFunctionReference,
-  publishedFunctionKey,
+  ruleFunctionAction,
+  ruleFunctionReference,
+  ruleFunctionKey,
   type TypeSafeProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
@@ -28,9 +28,9 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 
 // D-16: a rule has no versions of its own, so its action version is the action contract's and the reference is the key alone.
 test("FI-1 RAC-482 rule references keep their owner and key without a full definition", () => {
-  const reference = publishedFunctionReference({ function_key: "next_step_v7" });
-  assert.deepEqual(reference, { capability_id: "functions.published.next_step_v7", version: 1, provider_id: "system.functions" });
-  assert.equal(publishedFunctionKey(reference), "next_step_v7");
+  const reference = ruleFunctionReference({ function_key: "next_step_v7" });
+  assert.deepEqual(reference, { capability_id: "functions.rule.next_step_v7", version: 1, provider_id: "system.functions" });
+  assert.equal(ruleFunctionKey(reference), "next_step_v7");
 });
 
 function fixtureProvider(choice: string | null): TypeSafeProvider {
@@ -307,7 +307,7 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
       });
       await service.preview(created.id, "样例");
       const published = service.get(created.id);
-      assert.equal(publishedFunctionAction(published).action.output_type, "molis.judgment.v1");
+      assert.equal(ruleFunctionAction(published).action.output_type, "molis.judgment.v1");
     } finally {
       service.close();
     }

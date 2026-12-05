@@ -3,11 +3,12 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
+import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -105,7 +106,10 @@ function isPlainRealPath(path: string): boolean {
   }
 }
 
-/** The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. */
+/**
+ * The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. A
+ * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
+ */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
   /** Stops hearing Home releases; the Host calls it when it closes. */
@@ -129,7 +133,11 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
       return stop;
     } } : {},
   });
+  const stopAborts = service.onRevoked(event => {
+    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+  });
   const close = () => {
+    stopAborts();
     stop?.();
     stop = undefined;
     memory?.close();

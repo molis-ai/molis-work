@@ -20,7 +20,7 @@ test("PG094-08 Goals settles a decision reminder when it writes and catches up o
   const decisions = async (host: MolisWorkLocalHost) => {
     await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: ["goals:read"] })).invoke(goalsActions.list, {});
     return host.withProject(reference, runtime => runtime.store.db.prepare(
-      "SELECT subject_id, status FROM attention_entries WHERE project_id = ? AND owner_plugin_id = ? AND subject_type = 'goal_decision' ORDER BY subject_id").all(PROJECT, GOALS_PLUGIN_ID)
+      "SELECT subject_id, status FROM attention_entries WHERE project_id = ? AND owner_plugin_uuid = ? AND subject_type = 'goal_decision' ORDER BY subject_id").all(PROJECT, GOALS_PLUGIN_ID)
       .map(row => ({ ...(row as { subject_id: string; status: string }) })));
   };
   const first = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });

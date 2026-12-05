@@ -38,7 +38,7 @@ test("W2-18-ATTENTION-TX-01 independent Feed admission and multi-entry deletion 
       eventSink: event => { store.appendEvent({ eventId: randomUUID(), projectId: event.project_id, actorId: "web-user", objectType: "inbox_entry",
         objectId: event.entry_id, type: event.type, reason: event.reason, payload: event.payload, at: event.at }); },
     });
-    attention.commands.create({ project_id: DEMO_PROJECT_ID, owner_plugin_id: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: item.item_id, reason: "source_rule",
+    attention.commands.create({ project_id: DEMO_PROJECT_ID, owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: item.item_id, reason: "source_rule",
       entry_id: "second-entry", at: "2026-01-01T00:00:00.000Z" });
     const two = snapshot();
     // The first deletion's journal write succeeds; rejecting the second must roll both back.

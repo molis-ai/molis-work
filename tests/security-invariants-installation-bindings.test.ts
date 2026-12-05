@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -321,9 +321,10 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   const store = join(w.home, "connectors", "connectors.db");
   const other = new DatabaseSync(store);
   try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
+  const mode = statSync(store).mode & 0o7777;
   chmodSync(store, 0o000);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { chmodSync(store, 0o600); }
+  finally { chmodSync(store, mode); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

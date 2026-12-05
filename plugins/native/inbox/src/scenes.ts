@@ -1,5 +1,6 @@
 import { ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./scene-options.js";
 
 export const inboxNextScene: ActionSceneDefinition = {
@@ -7,7 +8,7 @@ export const inboxNextScene: ActionSceneDefinition = {
   description: "根据事项内容推荐下一步，保存建议供用户选择，不自动执行建议。",
   trigger: "事项进入 Inbox 或用户要求重新判断", scope: "project", subject_kinds: ["inbox_entry"],
   permissions: ["inbox:read", "model:invoke", "judgments:write"], configuration_permissions: ["inbox:write"],
-  event_schema: { type: "object", properties: { entry_id: { type: "string", minLength: 1 } }, required: ["entry_id"] },
+  event_schema: { type: "object", properties: { entry_key: { type: "string", minLength: 1 } }, required: ["entry_key"] },
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1",
   default_rule: { function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "挑 Inbox 下一步", instructions: "看这条 Inbox 该显示哪个按钮。", subject_kinds: ["inbox_entry"],
@@ -19,14 +20,14 @@ export const inboxNextScene: ActionSceneDefinition = {
 };
 
 export interface InboxJudgmentSubject {
-  entry_id: string; revision: number; status: string; content: string;
+  entry_key: string; revision: number; status: string; content: string;
 }
 export interface InboxScenePorts {
   projectId: string;
   binding(): ActionSceneBinding | null;
   save(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   /** Reads what the callbacks of one run see: the entry and the text of the item it points at, both from the run that started them. */
-  resolve(entryId: string): InboxJudgmentSubject;
+  resolve(entryKey: string): InboxJudgmentSubject;
   record(context: ActionSceneExecutionContext, subject: InboxJudgmentSubject, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string }): JudgmentRecord | Promise<JudgmentRecord>;
 }
 
@@ -36,7 +37,7 @@ export function inboxSceneBindingId(projectId: string): string { return `${INBOX
 export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHandlerBinding {
   const checkedSubject = (state: unknown) => {
     const subject = state as InboxJudgmentSubject;
-    const current = ports.resolve(subject.entry_id);
+    const current = ports.resolve(subject.entry_key);
     if (current.revision !== subject.revision || current.status !== subject.status || current.content !== subject.content) {
       throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
     }
@@ -53,7 +54,7 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
       return ports.save(caller, binding, options);
     },
     prepare: (_caller, event) => {
-      const subject = ports.resolve((event as { entry_id: string }).entry_id);
+      const subject = ports.resolve((event as { entry_key: string }).entry_key);
       if (subject.status !== "open" && subject.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
       return { input: { content: subject.content }, state: subject };
     },
@@ -78,7 +79,7 @@ export interface InboxJudgmentTriggerOptions {
   /** Whether `inbox.judgment.evaluate` is ready for this caller: a rule is bound, enabled and usable. Nothing is run to find out. */
   available(caller: ActionCallContext): Promise<boolean>;
   /** Runs `inbox.judgment.evaluate` for the one entry, as the caller. */
-  evaluate(entryId: string, caller: ActionCallContext): Promise<unknown>;
+  evaluate(entryKey: string, caller: ActionCallContext): Promise<unknown>;
 }
 
 /** Judgment errors that invalidate this event's decision (an entry no longer open says `actions.subject_unavailable`); they must not turn a saved Inbox entry into an ingestion failure. */
@@ -86,12 +87,12 @@ const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.
 
 /** An automatic trigger has the same caller and scope as its event source, and asks the Inbox's own action to judge. */
 export function createInboxJudgmentTrigger(options: InboxJudgmentTriggerOptions) {
-  return async (entry: { project_id: string; entry_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
+  return async (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
     if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "入箱事件不属于当前项目");
     const caller = explicitCaller ?? options.context();
     if (!await options.available(caller)) return;
     try {
-      await options.evaluate(entry.entry_id, caller);
+      await options.evaluate(attentionEntryKey(entry), caller);
     } catch (error) {
       if (error instanceof ActionError && TOLERATED_CODES.includes(error.code)) return;
       if (!await options.available(caller)) return;

@@ -232,27 +232,40 @@ CREATE TABLE plugin_overview_rows (
 CREATE TABLE attention_entries (
       project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
       entry_id TEXT NOT NULL,
-      owner_plugin_id TEXT,
+      owner_plugin_uuid TEXT NOT NULL,
       subject_type TEXT NOT NULL,
       subject_id TEXT NOT NULL,
       reason TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
       detail_json TEXT NOT NULL DEFAULT '{}',
       revision INTEGER NOT NULL DEFAULT 1,
+      incarnation TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       completed_at TEXT,
       PRIMARY KEY (project_id, entry_id)
-);
+    );
 CREATE TABLE attention_events (
       event_id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,
       entry_id TEXT NOT NULL,
-      owner_plugin_id TEXT,
+      owner_plugin_uuid TEXT NOT NULL,
       type TEXT NOT NULL,
       subject_type TEXT NOT NULL,
       subject_id TEXT NOT NULL,
       at TEXT NOT NULL
+    );
+CREATE TABLE attention_dispositions (
+      project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
+      owner_plugin_uuid TEXT NOT NULL,
+      entry_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),
+      seen_revision INTEGER NOT NULL CHECK (seen_revision >= 1),
+      seen_incarnation TEXT NOT NULL,
+      content_digest TEXT NOT NULL,
+      by_actor TEXT NOT NULL,
+      at TEXT NOT NULL,
+      PRIMARY KEY (project_id, owner_plugin_uuid, entry_id)
     );
 CREATE TABLE opaque_blobs (
     namespace TEXT NOT NULL, key TEXT NOT NULL, opaque TEXT NOT NULL, cas_token TEXT NOT NULL,
@@ -1537,6 +1550,9 @@ CREATE TRIGGER attention_attention_entries_delete AFTER DELETE ON attention_entr
 CREATE TRIGGER attention_attention_events_insert AFTER INSERT ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_events_update AFTER UPDATE ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER attention_attention_events_delete AFTER DELETE ON attention_events BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER attention_attention_dispositions_insert AFTER INSERT ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER attention_attention_dispositions_update AFTER UPDATE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(NEW.project_id,'project_attention',NEW.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER attention_attention_dispositions_delete AFTER DELETE ON attention_dispositions BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(OLD.project_id,'project_attention',OLD.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_0_insert" AFTER INSERT ON "boards" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_0_update" AFTER UPDATE ON "boards" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0;INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists)) EXCEPT SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
 CREATE TRIGGER "sync_10e5df2f041716900b0b9f1d7dab_track_0_delete" AFTER DELETE ON "boards" BEGIN INSERT INTO sync_10e5df2f041716900b0b9f1d7dab_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1),'project_goals',(SELECT project_id FROM "sync_10e5df2f041716900b0b9f1d7dab_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM sync_10e5df2f041716900b0b9f1d7dab_replica_state WHERE id=1)=0; END;
@@ -1661,13 +1677,9 @@ CREATE INDEX events_project_idx ON events(project_id, seq);
 CREATE INDEX context_edges_source_idx ON context_edges
     (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
 CREATE UNIQUE INDEX attention_entries_owned_subject_idx
-      ON attention_entries(project_id, owner_plugin_id, subject_type, subject_id, reason) WHERE owner_plugin_id IS NOT NULL;
-CREATE UNIQUE INDEX attention_entries_unassigned_subject_idx
-      ON attention_entries(project_id, subject_type, subject_id, reason) WHERE owner_plugin_id IS NULL;
-CREATE INDEX attention_entries_project_status_idx
-      ON attention_entries(project_id, status, updated_at DESC, entry_id);
-CREATE INDEX attention_entries_project_subject_idx
-      ON attention_entries(project_id, subject_type, subject_id);
+      ON attention_entries(project_id, owner_plugin_uuid, subject_type, subject_id, reason);
+CREATE INDEX attention_entries_owner_idx
+      ON attention_entries(project_id, owner_plugin_uuid, entry_id);
 CREATE INDEX attention_events_project_entry_idx
       ON attention_events(project_id, entry_id, at, event_id);
 CREATE UNIQUE INDEX plugin_events_board_sequence ON plugin_events (project_id, sequence);

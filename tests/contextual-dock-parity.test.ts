@@ -12,6 +12,8 @@ import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rule
 import { homeActions, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { prepareSubjectOffers } from "../apps/local-host/dist/contextual/contextual-service.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 /**
  * One set of recommendations (specs/archive/contextual-interaction §6.4.3): on the same Feed and Inbox items, what the Home /
@@ -42,7 +44,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
     const client = host.actionClient(reference);
     const actions = bindActionClient(client, () => caller);
     const directory = { discover: () => client.discover(caller), invoke: (target: ActionReference, input: unknown) => client.invoke(caller, target, input) };
-    const subjects = [...items.map(item => ({ kind: "feed_item", id: item.item_id })), ...entries.map(entry => ({ kind: "inbox_entry", id: entry.entry_id }))];
+    const subjects = [...items.map(item => ({ kind: "feed_item", id: item.item_id })), ...entries.map(entry => ({ kind: "inbox_entry", id: attentionEntryKey(entry) }))];
 
     // Preparing: the Dock's route and the service give the same offers, keys, issues and sources, item by item.
     for (const [index, subject] of subjects.entries()) {
@@ -60,7 +62,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
 
     // Judging with the bound rule: it recommends one of those keys, and reading the recommendations gives it back.
     await actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
-    const inboxSubjects = entries.map(entry => ({ kind: "inbox_entry", id: entry.entry_id }));
+    const inboxSubjects = entries.map(entry => ({ kind: "inbox_entry", id: attentionEntryKey(entry) }));
     const judged = await actions.invoke(homeActions.evaluate, { subjects: inboxSubjects });
     assert.equal(judged.judgments.length, 2);
     for (const judgment of judged.judgments) {
@@ -74,12 +76,15 @@ test("the Dock and the contextual service see one set: same offers and keys, the
     // Running the recommended offer through the Dock's execute does exactly what the prepared offer says.
     const target = entries[0]!;
     const request_id = "parity-run";
-    const { offers } = await prepareSubjectOffers(directory, { subject: { kind: "inbox_entry", id: target.entry_id }, request_id });
+    const { offers } = await prepareSubjectOffers(directory, { subject: { kind: "inbox_entry", id: attentionEntryKey(target) }, request_id });
     const done = offers.find(offer => offer.offer_id === "inbox.done")!;
     const { availability: _availability, ...offer } = done;
-    const ran = await actions.invoke(homeActions.execute, { subject: { kind: "inbox_entry", id: target.entry_id }, request_id, offer });
+    const ran = await actions.invoke(homeActions.execute, { subject: { kind: "inbox_entry", id: attentionEntryKey(target) }, request_id, offer });
     assert.equal(ran.title, "做完了");
-    assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, "done");
-    assert.equal(feed.getInboxEntry(reference.project_id, entries[1]!.entry_id).status, "open", "only the chosen item changed");
+    // The person's handling is the platform's record; the owner's rows are not written (S-attention-handling).
+    const dispositions = new AttentionDispositions(runtime.store.db);
+    assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, target.status, "the owner's row is as it was");
+    assert.equal(dispositions.get(reference.project_id, target.owner_plugin_uuid, target.entry_id)?.status, "done", "the platform records 做完了");
+    assert.equal(dispositions.get(reference.project_id, entries[1]!.owner_plugin_uuid, entries[1]!.entry_id), null, "only the chosen item changed");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

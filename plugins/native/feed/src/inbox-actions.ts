@@ -24,7 +24,7 @@ export interface FeedBriefs {
   items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string }>;
   sources: Array<{ source_id: string; name: string }>;
 }
-export interface FeedAdmitted { entry_id: string; status: string; revision: number; created: boolean }
+export interface FeedAdmitted { owner_plugin_uuid: string; entry_id: string; status: string; revision: number; created: boolean }
 
 function read<Input, Output>(capability_id: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema, subjects: string[] = ["feed_item"]): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(capability_id, "query", { title, description,
@@ -59,7 +59,7 @@ export const feedInboxActions = {
   admit: command<{ item_id: string }, FeedAdmitted>("feed.items.admit", 1, "加入 Inbox",
     "把一条消息加入 Inbox（已处理过的重新打开），并按当前 Inbox 规则判断下一步；由 Inbox 替工作流交接材料时调用",
     closed({ item_id: id }, ["item_id"]),
-    closed({ entry_id: { type: "string" }, status: { type: "string" }, revision: { type: "integer" }, created: { type: "boolean" } }, ["entry_id", "status", "revision", "created"])),
+    closed({ owner_plugin_uuid: { type: "string" }, entry_id: { type: "string" }, status: { type: "string" }, revision: { type: "integer" }, created: { type: "boolean" } }, ["owner_plugin_uuid", "entry_id", "status", "revision", "created"])),
 } as const;
 export const FEED_INBOX_ACTIONS: readonly ActionDefinition[] = Object.values(feedInboxActions);
 
@@ -123,7 +123,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       // Admission starts the Inbox next-step judgment with the handing-in caller's authority, and judges only the entry it admitted: the
       // action runs beside the project's queue while the model answers.
       return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedInboxActions.admit), [entry.entry_id])
-        .then(() => ({ entry_id: entry.entry_id, status: entry.status, revision: entry.revision, created }));
+        .then(() => ({ owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id, status: entry.status, revision: entry.revision, created }));
     }),
   ];
 }

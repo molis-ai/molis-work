@@ -3,14 +3,15 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withOwnerFiles, withStage } from "./fixtures/code-package.js";
@@ -206,6 +207,43 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
   assert.equal(r.record(installId).last_error_code, null);
   await r.install(signedPackage(publisher, withOwnerFiles));
+  assert.equal((await r.row())?.state, "running", "and it can be installed again");
+});
+
+test("B27-UN-04 S-94 a package that declares no files: while its clean-up has not finished, a reinstall and an upgrade are refused too; the retry finishes it", mac, async t => {
+  const r = await projectRig(t), publisher = newPublisher();
+  await r.install(signedPackage(publisher));
+  await r.add("to be deleted");
+  const target = (await r.row())!.uninstall_target!, installId = target.install_id;
+  // It declares no files, so its clean-up never opens a folder under `plugin-files/` (S-64); it does read the Home's connection store for the
+  // plugin's image slots. Another connection writes to that store, so the Home's held one opens it again, and the file cannot be opened: the
+  // clean-up stops before it takes anything.
+  withConnectorConnections(r.home, () => undefined);
+  const store = join(r.home, "connectors", "connectors.db");
+  const other = new DatabaseSync(store);
+  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
+  const mode = statSync(store).mode & 0o7777;
+  chmodSync(store, 0o000);
+  try {
+    await assert.rejects(r.uninstall({ keep_data: false, target }), failsWith("actions.execution_failed"), "the clean-up could not finish");
+  } finally { chmodSync(store, mode); }
+  const pending = await r.row();
+  assert.ok(pending, "still listed");
+  assert.equal(pending.pending_keep_data, false, "with the first data choice");
+  const record = r.record(installId);
+  assert.deepEqual([record.state, record.last_error_code], ["uninstalled", "plugin.uninstall_cleanup_pending"]);
+  assert.notDeepEqual(await r.data(installId), [], "nothing was taken");
+
+  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "a reinstall is refused");
+  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "and an upgrade");
+  assert.deepEqual(r.record(installId), record, "neither changed the row");
+
+  const finished = await r.uninstall({ keep_data: false, target: pending.uninstall_target });
+  assert.equal(finished.state, "uninstalled");
+  assert.equal(await r.row(), undefined);
+  assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
+  assert.equal(r.record(installId).last_error_code, null);
+  await r.install(signedPackage(publisher));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 

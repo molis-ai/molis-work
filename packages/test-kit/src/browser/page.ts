@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import type { ChromeHarness, CdpParams } from "./cdp.js";
+import { armPress, PRESS_ATTEMPTS, pressLanding, pressReadLost, type PressBox } from "./press.js";
 
 export interface WaitOptions {
   /** How long the expression may stay false. */
@@ -46,31 +47,44 @@ export class ChromePage {
 
   /**
    * Clicks the element's centre with real mouse events. Like a person, it waits (up to `timeoutMs`, default 5 s) for the element
-   * to be there, laid out, enabled and on top; one still missing, disabled, hidden or covered then throws, naming why.
+   * to be there, laid out, enabled and on top; one still missing, disabled, hidden or covered then throws, naming why. Right before
+   * pressing it checks the element has not moved and is still what is under the point, measuring again if not; one that keeps moving
+   * fails naming what is there instead. A press that still reached another element fails at once, naming that element.
    */
   async click(selector: string, options: { readonly timeoutMs?: number } = {}): Promise<void> {
     const timeoutMs = options.timeoutMs ?? 5_000;
-    const point = await this.evaluate<{ x: number; y: number }>(`(async () => {
-      const selector = ${JSON.stringify(selector)};
-      const until = Date.now() + ${timeoutMs};
-      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      for (;;) {
-        const element = document.querySelector(selector);
-        let problem = 'Missing';
-        if (element) {
-          element.scrollIntoView({ block: 'center', behavior: 'instant' });
-          await frame();
-          const box = element.getBoundingClientRect();
-          if (!box.width || !box.height || element.disabled) problem = 'Unavailable';
-          else if (!element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) problem = 'Covered';
-          else return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    for (let attempt = 1; ; attempt++) {
+      const box = await this.evaluate<PressBox>(`(async () => {
+        const selector = ${JSON.stringify(selector)};
+        const until = Date.now() + ${timeoutMs};
+        const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (;;) {
+          const element = document.querySelector(selector);
+          let problem = 'Missing';
+          if (element) {
+            element.scrollIntoView({ block: 'center', behavior: 'instant' });
+            await frame();
+            const box = element.getBoundingClientRect();
+            if (!box.width || !box.height || element.disabled) problem = 'Unavailable';
+            else if (!element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) problem = 'Covered';
+            else return { x: box.x, y: box.y, width: box.width, height: box.height };
+          }
+          if (Date.now() > until) throw Error(problem + ' ' + selector);
+          await new Promise(resolve => setTimeout(resolve, 40));
         }
-        if (Date.now() > until) throw Error(problem + ' ' + selector);
-        await new Promise(resolve => setTimeout(resolve, 40));
+      })()`, Math.max(this.browser.commandTimeoutMs, timeoutMs + 2_000));
+      const moved = await this.evaluate<string | null>(armPress(selector, box));
+      if (moved !== null) {
+        if (attempt === PRESS_ATTEMPTS) throw new Error(`Click target ${selector} kept moving away from where it was measured: ${moved}`);
+        continue;
       }
-    })()`, Math.max(this.browser.commandTimeoutMs, timeoutMs + 2_000));
-    await this.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
-    await this.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await this.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
+      await this.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+      const landed = await this.evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
+      if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
+      return;
+    }
   }
 
   /** Replaces the text of a field the way a person does: focus by click (which waits for the field, as `click` does), select all, type. */

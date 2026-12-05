@@ -8,6 +8,7 @@ import { IMAGES_DATABASE } from "./database.js";
 import { IMAGES_IMAGE_GENERATION } from "./image-generation.js";
 import { imagesSync } from './replication.js';
 import { IMAGES_PERSON_SETTINGS } from "./connections.js";
+import { imageSearchSource } from "./search.js";
 
 export const IMAGES_UI_CONTRIBUTION_ID = "io.molis.work.native.images.ui.v1";
 const routes: PluginRouteDeclaration[] = [
@@ -36,7 +37,9 @@ export const imagesManifest: PluginManifest = {
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
-  overview_projection: { kinds: ["background_task"] },
+  overview_projection: { kinds: ["background_task"], refresh: { revalidate_on_visible: true } },
+  search: { sources: [imageSearchSource] },
+  mainline: { tasks_action: imagesActions.backgroundTasks.capability_id, refresh: { revalidate_on_visible: true } },
   person_settings: { keys: IMAGES_PERSON_SETTINGS },
   owner_files: IMAGES_OWNER_FILES,
   image_generation: IMAGES_IMAGE_GENERATION,
@@ -65,6 +68,7 @@ export const imagesManifest: PluginManifest = {
       }],
     },
     contributions: [IMAGES_UI_CONTRIBUTION_ID],
-    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make" }],
+    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make",
+      refresh: { interval_ms: 2500, revalidate_on_visible: true } }],
   },
 };

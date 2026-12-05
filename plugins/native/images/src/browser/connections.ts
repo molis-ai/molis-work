@@ -1,9 +1,11 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, text } from "./dom.js";
 import { checkLimits } from "./limits.js";
+import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
 import type { ImageConnection, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
+const paintedConnections = new WeakMap<ImagesPage, string>();
 
 /**
  * The services a person picks by name (PF-A05): each gives the model it uses and the sizes (or aspect ratios) that model takes, so
@@ -55,6 +57,7 @@ export function syncParameters(page: ImagesPage): void {
 
 export function paintConnections(page: ImagesPage): void {
   const { s } = page;
+  paintedConnections.set(page, JSON.stringify(s.conns));
   if (!s.cid) s.cid = s.conns[0]?.id || "";
   page.field("service-options").replaceChildren(...s.conns.map((connection) => {
     const node = button("", "data-images-use-connection", connection.id);
@@ -117,12 +120,21 @@ export function editConnection(page: ImagesPage, id: string): void {
   page.say("", false, "[data-images-connection-note]");
 }
 
-export async function loadConnections(page: ImagesPage, signal = page.s.viewSignal): Promise<void> {
+export async function loadConnections(page: ImagesPage, signal = page.life.signal): Promise<void> {
   const { s } = page;
+  const context = page.projectId();
   const seq = ++s.loadSeq;
-  const payload = await page.request<{ connections?: ImageConnection[] }>("GET", "/connections", undefined, signal);
-  if (seq !== s.loadSeq || !page.root.isConnected) return;
-  s.conns = Array.isArray(payload.connections) ? payload.connections : [];
+  const connections: ImageConnection[] = [];
+  let cursor: string | null = null;
+  do {
+    const path: string = cursor === null ? "/connections" : `/connections?${new URLSearchParams({ cursor })}`;
+    const batch: { connections: ImageConnection[]; next_cursor: string | null } = await page.request("GET", path, undefined, signal);
+    if (signal.aborted || !page.life.alive || seq !== s.loadSeq || !page.root.isConnected || context !== page.projectId()) return;
+    for (const connection of batch.connections) connections.push(connection);
+    cursor = batch.next_cursor;
+  } while (cursor);
+  if (paintedConnections.get(page) === JSON.stringify(connections)) return;
+  s.conns = connections;
   paintConnections(page);
   paintConn(page);
 }
@@ -133,7 +145,7 @@ export function openConnections(page: ImagesPage): void {
   s.resumeConnection = null;
   if (!el.dialog.open) el.dialog.showModal();
   page.root.querySelector<HTMLElement>('[data-images-preset][aria-pressed="true"]')?.focus();
-  const seq = s.loadSeq + 1, signal = s.viewSignal;
+  const seq = s.loadSeq + 1, signal = page.life.signal;
   void loadConnections(page, signal).catch((error: unknown) => {
     if (seq === s.loadSeq && !signal?.aborted && el.dialog.open) page.say(messageOf(error) || uiText.text("images.error.request"), true, "[data-images-connection-note]");
   });
@@ -220,8 +232,9 @@ export async function askAccount(page: ImagesPage, connection: ImageConnection):
   const sized = new ResizeObserver(() => { if (place.offsetHeight > 0) { sized.disconnect(); place.scrollIntoView({ block: "nearest" }); } });
   sized.observe(place);
   try {
-    const outcome = await page.host.connectionNeed(place, { kind: "image", slot_id: connection.id, base_url: connection.base_url }, { signal: page.s.viewSignal });
+    const outcome = await page.host.connectionNeed(place, { kind: "image", slot_id: connection.id, base_url: connection.base_url }, { signal: page.s.connectionCardSignal });
     if (!page.life.alive) return false;
+    if (outcome.status === "connected") page.host.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "image_connection", id: connection.id }] });
     await loadConnections(page).catch(() => undefined);
     return outcome.status === "connected";
   } finally {

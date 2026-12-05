@@ -87,6 +87,7 @@ const figureFor = (page: ImagesPage, job: ImageJob, item: GeneratedImage, signat
 export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   const { s, el } = page;
   if (!job || s.jobId !== job.id) return;
+  s.selectedJob = job;
   el.compose.hidden = true;
   el.result.hidden = false;
   page.field("title").textContent = uiText.text("images.result.title");

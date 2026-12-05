@@ -31,6 +31,37 @@ async function terminal(client:BoundActionClient,id:string):Promise<ImageJob>{
     if(Date.now()>deadline)throw new Error('Image job did not finish');await new Promise(resolve=>setTimeout(resolve,10));}
 }
 
+test("S11 Images keeps more than twenty services, including choices beyond the first page", async t => {
+  const { global: client } = await fixture(t);
+  const saved = new Set<string>();
+  for (let i = 0; i < 23; i++) {
+    const { connection } = await client.invoke(actions.saveConnection,
+      { name: `Service ${i}`, api_format: "openai-images", base_url: "https://images.example/v1", model: "fixture" });
+    saved.add(connection.id);
+  }
+  const first = await client.invoke(actions.connections, { cursor: null, page_size: 8 });
+  assert.equal(first.connections.length, 8);
+  assert.ok(first.next_cursor);
+  const boundary = first.connections.at(-1)!.id;
+  await client.invoke(actions.deleteConnection, { id: boundary });
+  const found = first.connections.map(row => row.id);
+  let cursor: string | null = first.next_cursor;
+  while (cursor !== null) {
+    const page: typeof first = await client.invoke(actions.connections, { cursor, page_size: 8 });
+    assert.ok(page.connections.length > 0 && page.connections.length <= 8);
+    for (const row of page.connections) {
+      assert.ok(!found.includes(row.id), "each service appears once");
+      found.push(row.id);
+    }
+    cursor = page.next_cursor;
+  }
+  assert.deepEqual(new Set(found), saved);
+  saved.delete(boundary);
+  const choices = await client.invoke(actions.connections, {});
+  assert.deepEqual(new Set(choices.connections.map(row => row.id)), saved, "the services.list role still sees every choice");
+  await assert.rejects(client.invoke(actions.connections, { cursor: "bad cursor" }), { code: "images.invalid" });
+});
+
 test('Images actions use real provider bytes, original jobs, retry identity and shared Host lifetime',async t=>{
   const f=await fixture(t);let calls=0;const observed:unknown[]=[];
   const {origin} = await httpsImageProvider(t, async (req, res) => {
@@ -62,19 +93,19 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   const finished=await terminal(f.client,job.id);assert.equal(finished.status,'succeeded');assert.equal(calls,1);
   assert.deepEqual(observed,[{model:'fixture-images',prompt:'验证原始图片'}]);
   const image=await f.client.invoke(actions.image,{id:job.id,image_id:finished.images[0]!.id});assert.equal(image.mime_type,'image/png');assert.deepEqual(Buffer.from(image.base64,'base64'),Buffer.from(PNG,'base64'));
-  assert.deepEqual((await f.bind(f.host,'b').invoke(actions.list,{})).jobs,[]);
+  assert.deepEqual(await f.bind(f.host,'b').invoke(actions.list,{}),{items:[],next_cursor:null});
   await assert.rejects(f.bind(f.host,'b').invoke(actions.image,{id:job.id,image_id:finished.images[0]!.id}),{code:'images.not_found'});
   // RAC-105-A-18: the second Host is refused at Home acquisition, before an inference service can be constructed.
-  const kept=(await f.client.invoke(actions.list,{})).jobs;
+  const kept=await f.client.invoke(actions.list,{});
   assert.throws(() => f.open(), { code: 'storage.owner.busy' }, 'one Home cannot silently acquire a second Host owner');
-  assert.deepEqual((await f.client.invoke(actions.list,{})).jobs,kept);assert.equal(calls,1);
+  assert.deepEqual(await f.client.invoke(actions.list,{}),kept);assert.equal(calls,1);
   await f.host.close();
   const other=f.open(),otherClient=f.bind(other);assert.equal((await otherClient.invoke(actions.get,{id:job.id})).job.id,job.id);
   assert.equal((await otherClient.invoke(actions.start,input)).job.id,job.id);assert.equal(calls,1);
   await otherClient.invoke(actions.deleteConnection,{id:connection.id});assert.equal((await otherClient.invoke(actions.get,{id:job.id})).job.status,'succeeded');
   assert.deepEqual((await otherClient.invoke(actions.connections,{})).connections,[]);
   await other.close();const restarted=f.open(),restartedClient=f.bind(restarted);assert.deepEqual((await restartedClient.invoke(actions.image,{id:job.id,image_id:finished.images[0]!.id})),image);
-  await restartedClient.invoke(actions.delete,{id:job.id});assert.deepEqual((await restartedClient.invoke(actions.list,{})).jobs,[]);
+  await restartedClient.invoke(actions.delete,{id:job.id});assert.deepEqual(await restartedClient.invoke(actions.list,{}),{items:[],next_cursor:null});
 });
 
 test('Images connection revocation rejects late results and cannot fall back to anonymous local requests',async t=>{

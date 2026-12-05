@@ -8,12 +8,12 @@ import type { UiClientScope, UiClientTranslate as Translate, UiPluginClientHost 
 export interface Scope extends UiClientScope {
   listen(target: EventTarget, name: string, callback: (event: Event) => void, capture?: boolean): () => void;
   timeout(callback: () => void, delay: number): number;
-  clearTimeout(id: number | undefined): void;
 }
 
 /** What the workbench hands the Images page's client. */
 export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, Element>,
-  "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "connectionNeed"> {
+  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "connectionNeed">,
+  Required<Pick<UiPluginClientHost, "onRefresh" | "invalidate">> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -56,6 +56,9 @@ export interface ImagesState {
   context: string;
   conns: ImageConnection[];
   jobs: ImageJob[];
+  olderPage?: { cursor: string; after: Pick<ImageJob, "created_at" | "id"> } | null;
+  historyRead: Promise<void>;
+  selectedJob: ImageJob | null;
   cid: string;
   jobId: string;
   editingId: string;
@@ -68,10 +71,8 @@ export interface ImagesState {
   cancelling: boolean;
   listSeq: number;
   loadSeq: number;
-  timer: number;
-  listSignature: string;
   resultSignature: string;
-  viewSignal: AbortSignal | undefined;
+  connectionCardSignal?: AbortSignal;
 }
 
 export interface ImagesPage {

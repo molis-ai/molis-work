@@ -234,6 +234,7 @@ export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unk
 export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const existing = hosts.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing.host;
+  const permissions = ports.localHost.ensureHomePermissions(ports.homeDirectory, ports.storageOwner).service;
   let stopped = false, closed = false;
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
   const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("原记忆服务已关闭"); };
@@ -258,9 +259,9 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       const principal = memoryPrincipal(context);
       if (context.actor_id !== LOCAL_PERSON || (principal.kind === "human" && !isMemoryPerson(context)))
         throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
-      const decision = ports.localHost.permissions?.service.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
+      const decision = permissions.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
         subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect: "local_write" });
-      if (decision?.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+      if (decision.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
     });
   const caller = memoryCaller;
   const input = <T>(value: unknown) => (value ?? {}) as T;

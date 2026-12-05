@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, MEMORY_GATE_RULE, SIGNAL_THRESHOLD, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import type { MemoryItem, MemoryWriteRequest, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, scriptedMemoryExtraction, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
-import { memoryCaller } from "../apps/local-host/dist/memory/memory-effect.js";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 

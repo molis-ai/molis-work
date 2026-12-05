@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryChangeResult, type MemoryWriteResult, type MemoryPrefsView } from "@molis-ai/molis-work-contracts/services/memory";
@@ -10,6 +13,7 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 
 const path = "/api/assistant/memories";
 const headers = (home: TestHome) => ({ origin: home.origin, "content-type": "application/json",
@@ -142,10 +146,12 @@ for (const action of ["update", "remove"] as const) {
 }
 
 test("A2-M1 personal memory edits, restores, undo and batches refuse indirect callers and leave every selected entry unchanged", async t => {
-  const home = await openTestHome(t);
+  const home = await mkdtemp(join(tmpdir(), "memory-asset-permissions-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "web", conversation_ref: "web:memory", message_ref: "web:edit" }, permissions: [...MEMORY_PERMISSIONS] };
-  const client = home.host.homeActionClient(), own = bindActionClient(client, () => person);
+  const client = host.homeActionClient(), own = bindActionClient(client, () => person);
   const first = (await own.invoke(memoryActions.write, { scope: "personal", text: "First original" })).memory!;
   const second = (await own.invoke(memoryActions.write, { scope: "personal", text: "Second original" })).memory!;
   const edited = await own.invoke(memoryActions.change, { memory_id: second.memory_id, action: "update", expected_version: second.version, text: "My correction" });
@@ -159,11 +165,17 @@ test("A2-M1 personal memory edits, restores, undo and batches refuse indirect ca
     items: (await own.invoke(memoryActions.list, {})).items,
     history: await Promise.all([first, second].map(item => own.invoke(memoryActions.history, { memory_id: item.memory_id }))),
     changes: (await own.invoke(memoryActions.changes, {})).changes,
-    pending: await own.invoke(memoryActions.operations, {}),
+    pending: await own.invoke(memoryActions.operations, { scope: "personal" }),
   });
   const before = await snapshot();
+  const plugin = callerPlugin("memory-management", "home", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])),
+    [memoryActions.change.capability_id, memoryActions.undo.capability_id, memoryActions.batch.capability_id]);
+  const probe = registerProbe(host.actionRegistry(), "home");
+  const { runtime } = await host.homePlugins!.ready();
+  const { install } = runtime.install({ definition: registerHostCode(plugin.definition), deployment: "local", grants: plugin.held });
+  await runtime.start(install.install_id);
   const indirect: ActionCallContext[] = [
-    { ...person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: randomUUID() } },
+    callAs(await issuedCaller(probe, plugin), MEMORY_PERMISSIONS, { user_action: person.user_action }),
     { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
     { ...person, audience: "agent", principal: { kind: "assistant" } },
@@ -173,7 +185,7 @@ test("A2-M1 personal memory edits, restores, undo and batches refuse indirect ca
     assert.deepEqual(await snapshot(), before, caller.audience);
   }
   // The person can reach the actions. Deny just the second asset: even the allowed first item of a batch stays untouched.
-  const permissions = home.host.permissions!.service;
+  const permissions = host.permissions!.service;
   const key = { scope: { kind: "home" } as const, subjectKey: "human", capability: capability.assetEdit("memory", second.memory_id), origin: "explicit_grant" as const };
   const deny = await permissions.recordGrant(person, { ...key, effect: "deny" });
   for (const [action, input] of operations) await assert.rejects(client.invoke(person, { ...action, provider_id: MEMORY_PROVIDER_ID }, input), { code: "memory.forbidden" });

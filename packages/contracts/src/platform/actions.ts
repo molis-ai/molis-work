@@ -9,7 +9,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -481,7 +481,7 @@ export type ActionAvailability = { readonly available: true } | {
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
   /**
-   * The words for the person, as a key of the owner's (or a shared `common.*` word) and its arguments; `reason` is then only for logs. A
+   * The words for the person, as a key of the owner's (or a shared refusal word, `isSharedRefusalTextKey`) and its arguments; `reason` is then only for logs. A
    * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
    */
   readonly text_key?: string;
@@ -576,6 +576,22 @@ export interface ActionSceneMismatch {
   readonly choice?: string;
 }
 export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
+/**
+ * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
+ * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
+ * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ */
+const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
+  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+]);
+export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
+
+/** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
+export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
+  return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
+}
 
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;

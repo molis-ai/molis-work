@@ -1,7 +1,20 @@
 // When each part on the board is for, and what it is not for. The words are in the board's locale pack
 // (`workbench.catalog-board.use.<section>-when`, `-avoid`); a section listed here has the first, and the second where `avoid` is set.
 // A rule belongs here only when DESIGN.md or the design skill already states it: the board repeats the rule beside the part, it does not make new ones.
-export const CATALOG_USAGE: Readonly<Record<string, { readonly avoid?: true }>> = {
+// `names` says what the part is called where the specimen's own classes would not (an attribute, a token, a page function).
+export const CATALOG_USAGE: Readonly<Record<string, { readonly avoid?: true; readonly names?: readonly string[] }>> = {
+  "list-stage": { avoid: true, names: [".mw-stage-list-detail", "[data-detail-mode]", "[data-stage-view]", "[data-list-width=wide]"] },
+  "selection-bar": { avoid: true, names: [".mw-selection-bar", "[aria-multiselectable]"] },
+  "detail-bar": { avoid: true, names: [".plugin-stage-detail-bar", ".plugin-stage-back"] },
+  "dimmed-rows": { avoid: true, names: ["[data-dimmed]"] },
+  widths: { avoid: true, names: ["--measure-reading", "--measure-form", "--measure-stage", "--measure-wide", "--master-w", "--master-w-wide"] },
+  "window-blur": { avoid: true, names: ["[data-window-active=false]"] },
+  reflow: { avoid: true, names: ["window.molisReflow"] },
+  "content-states": { avoid: true, names: [".mw-empty", ".mw-empty--error", ".mw-skeleton", ".mw-alert"] },
+  overflow: { avoid: true, names: ["[data-overflow-fade]", "window.molisShowMore"] },
+  diff: { avoid: true, names: [".mw-diff", ".mw-diff-split"] },
+  notifications: { avoid: true, names: [".mw-notice-bell", ".mw-notices", ".mw-notice"] },
+  charts: { avoid: true, names: [".mw-chart", ".mw-share"] },
   button: { avoid: true },
   "button-group": { avoid: true },
   choice: { avoid: true },

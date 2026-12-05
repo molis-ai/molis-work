@@ -9,6 +9,7 @@ import { wireCatalogSplit } from "./catalog-skill-packs.js";
 import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
 import { wireCatalogLanguage } from "./catalog-language.js";
 import { wireCatalogDisplay } from "./catalog-display.js";
+import { wireCatalogStage } from "./catalog-stage.js";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;
@@ -60,6 +61,10 @@ document.addEventListener("click", (event) => {
   };
   follow();
   addEventListener("hashchange", follow);
+  // `?section=<id>` names a part without saying which chapter keeps it: the page opens on that part.
+  const named = location.hash ? null : new URLSearchParams(location.search).get("section");
+  const open = () => { if (named) document.getElementById(named)?.scrollIntoView({ block: "start", behavior: "instant" }); };
+  if (document.readyState === "complete") open(); else addEventListener("load", open, { once: true });
 })();
 
 // What a part is called is copied with one press: the class is what a page writes to use it.
@@ -228,6 +233,7 @@ wireCatalogSplit();
 wireCatalogCapabilityPacks();
 wireCatalogLanguage();
 wireCatalogDisplay();
+wireCatalogStage();
 wireCatalogOnDemandHelp();
 wireCatalogPlatformFeedback();
 

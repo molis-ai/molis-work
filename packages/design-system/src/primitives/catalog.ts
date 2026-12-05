@@ -32,6 +32,11 @@ import { HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./cat
 import { CATALOG_USAGE } from "./catalog-usage.js";
 import { contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection } from "./catalog-display.js";
 import { DIFF_VIEW_STYLES } from "../styles/diff-view.js";
+import { LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES } from "../styles/list-stage.js";
+import { NOTICE_STYLES } from "../styles/notices.js";
+import { CHART_STYLES } from "../styles/charts.js";
+import { chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-notices.js";
+import { detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-stage.js";
 
 /** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
 const CATALOG_COMPONENTS = BASELINE_SPEC.components;
@@ -175,8 +180,8 @@ function sectionNames(entry: CatalogEntry): string[] {
 
 /** A section as its page draws it: under the heading, what its parts are called (each copied with a press) and, where the board says so, when to use it and when not to. */
 function drawEntry(entry: CatalogEntry, say: CatalogSay): string {
-  const names = sectionNames(entry).map(name => `<button type="button" class="mw-catalog__name" data-catalog-name=".${name}" title="${escapeHtml(say("workbench.catalog-board.ds.use-copy"))}"><code>.${name}</code></button>`).join("");
   const guide = CATALOG_USAGE[entry.id];
+  const names = (guide?.names ?? sectionNames(entry).map(name => `.${name}`)).map(name => `<button type="button" class="mw-catalog__name" data-catalog-name="${escapeHtml(name)}" title="${escapeHtml(say("workbench.catalog-board.ds.use-copy"))}"><code>${escapeHtml(name)}</code></button>`).join("");
   const lines = [
     guide ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-when"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-when`))}</p>` : "",
     guide?.avoid ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-avoid"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-avoid`))}</p>` : "",
@@ -632,7 +637,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say)}\n${chapter.entries.map(entry => drawEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -657,10 +662,10 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
     language: [languageSection(say), paletteSection(say), pairingSection(say), typefaceSection(say), lookSections(say), craftSection(say), zonesSection(say)],
     icons: [iconSection(say), micSection(say), iconInventorySection(options.plugins ?? [], say), renderStateRingCatalog(say), badgeSection(say), severityGridSection(say), kindMarkSection(say), iconCountsSection(say)],
     controls: [buttonSection(say), buttonGroupSection(say), choiceSection(say), fieldSection(say), groupsSection(say), advancedFieldSection(say), tagInputSection(say), formSection(say), dropZoneSection(say), composerSection(say, options.delivery), commandsSection(say, options.delivery), calendarSection(say), tabsSection(say), separatorSection(say)],
-    feedback: [feedbackSection(say), platformFeedbackSection(say), without(keepEdits, "field-wash"), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say)],
-    lists: [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
-    motion: [motionSection(say), only(keepEdits, "field-wash")],
-    display: [contentStatesSection(say), overflowSection(say), statSection(say), usageSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
+    feedback: [feedbackSection(say), platformFeedbackSection(say), without(keepEdits, "field-wash"), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],
+    lists: [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
+    motion: [motionSection(say), reflowSection(say), only(keepEdits, "field-wash")],
+    display: [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
     patterns: [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), adoptBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: [examples, connectionCardLink],
     shell: [],

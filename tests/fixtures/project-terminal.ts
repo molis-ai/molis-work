@@ -21,7 +21,7 @@ export function projectTerminalProbe(name = "projectterminal") {
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `terminal-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: TERMINAL, reason: "启动项目终端" }, { permission: WORKSPACE, reason: "启动项目终端" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [start] };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [start] };
   const definition: PluginDefinition = { manifest, start: async context => ({ kind: "app", actions: [{ ...start,
     handle: (_caller: unknown, input: unknown) => context.services!.terminal!.open(input as Parameters<NonNullable<PluginHostServices["terminal"]>["open"]>[0]) }] }) };
   return { id, start, fixtures: { project: [definition] } };

@@ -1,101 +1,97 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createSyncDocument, parseSyncDocumentValue, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { assertPortableConfig, createAtomicFileDocument, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { assertPortableConfig, readStorageSpace } from '@molis-ai/molis-work-storage';
 import { builtinAppearance } from './builtins.js';
-import { APPEARANCE_STATE_FILE, isSelection, parseAppearanceValues, type AppearanceState, type AppearanceValues, type createStateFile } from './state.js';
+import { isSelection, readAppearanceRowForWrite, writeAppearanceRow } from './state.js';
 
 const appearanceKey = 'appearance';
 const invalid = () => new ActionError('actions.input_invalid', '外观的同步选择无效');
 const refuse = (): never => { throw invalid(); };
 
-export function appearanceDocument(home: string, file: ReturnType<typeof createStateFile>, spaceId: string, actor: string,
-  authorize: () => void, changed: (revision: number) => void) {
+/** What the personal space syncs: the chosen selection, null while none was chosen. */
+interface AppearanceValues { selection: UiAppearanceSelection | null }
+
+function parseValues(value: unknown): AppearanceValues {
+  const row = readFields(value, ['selection'], refuse);
+  if (row.selection !== null && !isSelection(row.selection)) throw invalid();
+  return { selection: row.selection };
+}
+
+/**
+ * The personal space's sync document over the `appearance_selection` row: `sync_json` holds the whole document (journal and value) and is
+ * replaced together with `selection_json` in one transaction, so the value the Home uses and the value it syncs are never apart.
+ */
+export function appearanceDocument(home: string, spaceId: string, actor: string, authorize: () => void, changed: () => void) {
   const check = () => {
     authorize();
     const space = readStorageSpace(home);
     if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '外观不属于当前个人空间');
   };
-  const storage = createAtomicFileDocument(file.path, () => {
-    check();
-    file.writable(file.read());
-  }, { durable: true });
-  const { sync: _sync, ...empty } = file.empty;
-  const encode = (state: AppearanceState) => {
-    const { sync, ...data } = state;
-    return sync === null ? null : JSON.stringify({ ...sync, data });
-  };
-  const decode = (source: string | null) => source === null ? file.empty : APPEARANCE_STATE_FILE.parse(JSON.parse(source));
-  const selection = (value: unknown): UiAppearanceSelection => {
+  const received = (value: unknown) => {
     assertPortableConfig(value, 4096);
     const row = readFields(value, ['space_id', 'selection'], refuse);
     if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
-    if (builtinAppearance().resolve(row.selection).problems.length) throw new ActionError('actions.unavailable', '这套外观在当前设备不可用', { details: { sync_waiting: true } });
     return row.selection;
   };
+  // A journal that cannot be read reads as none, so the next write starts a fresh one over it instead of failing on it for good;
+  // compareAndSet compares against the same reading.
+  const readableSync = (text: string | null) => {
+    if (text === null) return null;
+    try {
+      parseSyncDocumentValue(JSON.parse(text), spaceId, parseValues);
+      return text;
+    } catch { return null; }
+  };
   const document = createSyncDocument<AppearanceValues>({
-    spaceId, authorize: check, initial: () => empty, validate: parseAppearanceValues,
+    spaceId, authorize: check, initial: () => ({ selection: null }), validate: parseValues,
     storage: {
-      read: () => encode(decode(storage.read())),
+      read: () => readableSync(readAppearanceRowForWrite(home).sync),
       compareAndSet(expected, value) {
-        const raw = storage.read();
-        const before = decode(raw);
-        if (encode(before) !== expected) return false;
-        const { data, ...sync } = parseSyncDocumentValue(JSON.parse(value), spaceId, parseAppearanceValues);
-        mkdirSync(dirname(file.path), { recursive: true, mode: 0o700 });
-        const written = storage.compareAndSet(raw, JSON.stringify({ ...data, sync }) + '\n');
-        if (written && !isDeepStrictEqual(before.selection, data.selection)) changed(data.selection_revision);
+        const { data } = parseSyncDocumentValue(JSON.parse(value), spaceId, parseValues);
+        let before: UiAppearanceSelection | null = null;
+        const written = writeAppearanceRow(home, check, current => {
+          before = current.selection;
+          return readableSync(current.sync) === expected ? { selection: data.selection, sync: value } : null;
+        });
+        if (written && !isDeepStrictEqual(before, data.selection)) changed();
         return written;
       },
     },
     authorizeKey(_data, key, value) {
       check();
       if (key !== appearanceKey) throw invalid();
-      if (value !== undefined && value !== null) {
-        assertPortableConfig(value, 4096);
-        const row = readFields(value, ['space_id', 'selection'], refuse);
-        if (row.space_id !== spaceId || !isSelection(row.selection)) throw invalid();
-      }
+      if (value !== undefined && value !== null) received(value);
     },
     readReceived: (_key, value) => {
       assertPortableConfig(value, 4096);
       const row = readFields(value, ['space_id', 'selection'], refuse);
       return { space_id: row.space_id, selection: row.selection };
     },
-    observe: data => data.selection_revision ? new Map([[appearanceKey, JSON.stringify(data.selection)]]) : new Map(),
-    read: data => data.selection_revision ? { space_id: spaceId, selection: data.selection } : null,
+    observe: data => data.selection ? new Map([[appearanceKey, JSON.stringify(data.selection)]]) : new Map(),
+    read: data => data.selection ? { space_id: spaceId, selection: data.selection } : null,
     belongsToProject: () => false,
     apply(data, _key, value) {
-      const chosen = value === null ? empty.selection : selection(value);
-      if (isDeepStrictEqual(chosen, data.selection) && data.selection_revision > 0) return;
-      const revision = data.selection_revision + 1;
-      if (!Number.isSafeInteger(revision)) throw invalid();
-      const receipt = { request_id: randomUUID(), selection_revision: revision, selection: chosen };
-      Object.assign(data, { selection: chosen, selection_revision: revision, last_recoverable: data.selection, undo_selection: data.selection,
-        applications: [...data.applications, { actor_id: actor, choice: { kind: 'selection', selection: chosen }, applied: receipt }] });
+      const chosen = value === null ? builtinAppearance().baselineSelection : received(value);
+      if (builtinAppearance().resolve(chosen).problems.length) throw new ActionError('actions.unavailable', '这套外观在当前设备不可用', { details: { sync_waiting: true } });
+      data.selection = chosen;
     },
   });
+  // A choice made before the personal space synced it joins the document once, as this device's change.
   const seed = () => {
-    const state = file.writable(file.read());
-    if (state.sync !== null || !state.selection_revision) return;
-    const { sync: _journal, ...values } = state;
-    document.update(data => Object.assign(data, values));
+    const row = readAppearanceRowForWrite(home);
+    if (readableSync(row.sync) !== null || row.selection === null) return;
+    const chosen = row.selection;
+    document.update(data => { data.selection = chosen; });
   };
   return {
-    update(previous: AppearanceState, next: AppearanceState) {
+    update(selection: UiAppearanceSelection) {
       seed();
-      const { sync: _journal, ...values } = next;
-      document.update(data => {
-        if (data.selection_revision !== previous.selection_revision) {
-          throw new ActionError('actions.conflict', '外观已在别处更新，请读取当前选择');
-        }
-        Object.assign(data, values);
-      });
+      document.update(data => { data.selection = selection; });
+      // The journal already holding this choice writes nothing, so a stored value that could not be read is repaired here.
+      writeAppearanceRow(home, check, current => isDeepStrictEqual(current.selection, selection) ? null : { selection, sync: current.sync });
     },
     replica: {
       ...document.replica, maintain: seed,

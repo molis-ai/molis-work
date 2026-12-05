@@ -23,7 +23,7 @@ const style = styleOf(board);
 const english = withPageText("en", [], renderPrimitiveCatalog);
 const PARTS = ["look-card", "look-proof", "look-fade"];
 
-test("D-1: the appearance picker renders its card actions and every proof state using the startup pack alone", () => {
+test("D-1: the appearance picker renders its card actions and the specimen using the startup pack alone", () => {
   const look = { id: "custom", name: "My look", by: "User", editable: true };
   for (const locale of ["zh", "en", "ja"]) {
     const messages = pagePack("workbench", locale).messages;
@@ -31,10 +31,8 @@ test("D-1: the appearance picker renders its card actions and every proof state 
       assert.ok(Object.hasOwn(messages, key), `${locale}: appearance settings need ${key} before visiting the board`);
       return key;
     };
-    renderLookCard(say, look, { inUse: true, trying: true, fails: true, more: true });
-    for (const state of ["idle", "ready", "loading", "failed", "invalid", "conflict"] as const) {
-      renderLookProof(say, { look, state });
-    }
+    renderLookCard(say, look, { inUse: true, fails: true, more: true });
+    renderLookProof(say, { look });
   }
 });
 
@@ -70,8 +68,7 @@ test("FSS-66: a look card is one button that says whether it is pressed; its mor
 test("FSS-66: the state of a card is a word as well as a colour, and a look in use says why it cannot be removed", () => {
   const section = sectionOf(board, "look-card");
   assert.match(section, /mw-badge--success[^>]*>在用</u, "in use");
-  assert.match(section, /<span class="mw-look-card__trial"><span[^>]*mw-badge--info[^>]*>样张里</u, "in the specimen, visible on the one that is tried");
-  assert.match(section, /<span class="mw-look-card__trial" hidden>/u, "and hidden on the others");
+  assert.match(section, /<span class="mw-look-card__current" hidden>/u, "and hidden on the ones not in use");
   assert.match(section, /mw-badge--warning[^>]*>没通过检查</u, "fails its checks");
   const [soft, teal, warm, , open] = cardsOf(section);
   assert.deepEqual([soft!.id, teal!.id, warm!.id, open!.id], ["soft", "teal", "warm", "teal"]);
@@ -89,21 +86,19 @@ test("FSS-66: the card's rules are in the board, the picture takes its look's to
   assert.match(style, /\.mw-look-card__pick\[aria-pressed="true"\] \{ border-color: var\(--accent\)/u, "pressed is drawn from the page's accent");
 });
 
-test("FSS-67: the specimen card has every state, its canvas is a named picture that cannot be operated, and the card's foot says what is happening", () => {
+test("FSS-67: the specimen card draws the look in use; its canvas is a named picture that cannot be operated, and its foot says a click uses a look", () => {
   const proof = sectionOf(board, "look-proof");
-  const states = [...proof.matchAll(/<article class="mw-card mw-look-proof" data-slot="card" data-state="(\w+)">/gu)].map((match) => match[1]);
-  for (const state of ["idle", "ready", "loading", "failed", "invalid", "conflict"]) assert.ok(states.includes(state), `state ${state}`);
+  const cards = proof.match(/<article class="mw-card mw-look-proof" data-slot="card">/gu) ?? [];
+  assert.equal(cards.length, 3, "the look in use, another after a click, and the most crowded one");
   const pictures = proof.match(/<div class="mw-look-proof__picture" role="img" aria-label="[^"]+">\s*<div class="mw-look-proof__canvas" data-look="\w+"[^>]* inert>/gu) ?? [];
-  assert.equal(pictures.length, states.length + 2, "every card and the light and dark pair draw an inert canvas under one name");
+  assert.equal(pictures.length, cards.length + 2, "every card and the light and dark pair draw an inert canvas under one name");
   assert.equal((proof.match(/data-look-theme="light"/gu) ?? []).length, 1);
   assert.equal((proof.match(/data-look-theme="dark"/gu) ?? []).length, 1);
-  const foots = [...proof.matchAll(/<div class="mw-look-proof__status" role="status" aria-live="polite">(.*?)<\/div><div class="mw-look-proof__actions">/gsu)].map((match) => match[1]!);
-  assert.equal(foots.length, states.length);
-  assert.ok(foots.every((foot) => foot.replace(/<[^>]+>/gu, "").trim().length > 0), "every state says something in words");
-  assert.match(proof, /data-state="loading"[^]*?mw-state-ring/u, "loading is shown with a mark, not only a colour");
-  assert.match(proof, /data-state="invalid"[^]*?<ul><li>.*?<\/li><li>.*?<\/li><\/ul>/su, "a failed check lists what is wrong");
-  assert.match(proof, /data-state="conflict"[^]*?仍然用上/u, "a clash offers the same action, named for what it does");
-  // The canvas has no controls a person could reach; its words stay readable by the picture's one name.
+  const foots = [...proof.matchAll(/<p class="mw-look-proof__status">(.*?)<\/p>/gsu)].map((match) => match[1]!);
+  assert.equal(foots.length, cards.length);
+  assert.ok(foots.every((foot) => foot.trim().length > 0), "the foot says in words what a click does");
+  // A click puts a look to use at once (113 ⑩): the card offers no button of its own to apply, cancel or retry.
+  assert.doesNotMatch(proof, /data-look-(?:apply|cancel|retry)|mw-look-proof__actions/u);
   assert.match(proof, /<div class="mw-look-proof__canvas"[^>]* inert>/u);
 });
 

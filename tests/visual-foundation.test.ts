@@ -177,12 +177,12 @@ test("visual foundation keeps terminal appearance separate and local", () => {
 });
 
 test("live xterm sessions receive the selected terminal palette", () => {
-  // The screens take the palette the Character terminal also uses (apps/workbench/src/terminal-theme.ts).
-  const ptyClientSource = ["../apps/workbench/src/terminal/screens.ts", "../apps/workbench/src/terminal-theme.ts"]
+  // The platform terminal view takes the one palette (apps/workbench/src/terminal-theme.ts) and follows its changes.
+  const ptyClientSource = ["../apps/workbench/src/terminal-view.ts", "../apps/workbench/src/terminal-theme.ts"]
     .map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
   assert.match(ptyClientSource, /theme: terminalPalette\(\)/);
   assert.match(ptyClientSource, /molis-work:terminal-theme-change/);
-  assert.match(ptyClientSource, /term\.options\.theme = palette/);
+  assert.match(ptyClientSource, /term\.options\.theme = terminalPalette\(\)/);
   assert.match(ptyClientSource, /selectionBackground/);
   assert.match(ptyClientSource, /brightWhite/);
 });
@@ -190,7 +190,6 @@ test("live xterm sessions receive the selected terminal palette", () => {
 test("visual foundation defines one wide workbench and one narrow companion", () => {
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\.is-desktop-tui/);
   assert.match(VISUAL_FOUNDATION_STYLES, /@media \(max-width: 760px\)/);
   // The narrow surface switch has no markup since bc79f8a49; its last styles went with W3-A3b and #662.
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mobile-switch/);
@@ -198,7 +197,9 @@ test("visual foundation defines one wide workbench and one narrow companion", ()
   assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.app \{ grid-template-rows: 44px 44px minmax\(0, 1fr\); \}/);
   assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.topbar \{[\s\S]*padding-left: 88px/);
   assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.brand svg \{[^}]*display: block/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /grid-template-columns: var\(--tree-width, clamp\(360px, 30vw, 480px\)\) 5px minmax\(430px, 1fr\) 5px var\(--tui-width, clamp\(440px, 37vw, 620px\)\)/);
+  // Decision 77 retired the object work terminal: the workbench is directory + reading, with no terminal column.
+  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace \{ grid-template-columns: var\(--tree-width, clamp\(292px, 22vw, 380px\)\) 5px minmax\(0, 1fr\); \}/);
+  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /--tui-width|is-desktop-tui/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-workspace-nav/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[\s\S]*background: var\(--action\)/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-now-body \.goal-primary-action/);
@@ -289,7 +290,7 @@ test("desktop shell uses one project directory, project tabs, and soft work surf
   // The Goal-era Inbox/decision page has no producer any more; its skin rules are gone with it.
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.inbox-workspace|\.inbox-item\b|\.decision-(?:empty|summary|groups|owner|stack)\b|\.feed-decision-work\b/);
   assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.desktop-titlebar-drag \{ -webkit-app-region: drag; user-select: none; \}/);
-  // PEQ-08/PEQ-17: work terminals are platform-owned (not gated to data-desktop-surface="goals"), and Goals' own sheet loads on demand.
+  // PEQ-08: Goals' own sheet loads on demand.
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\.trash-goal-document \.trash-goal-workspace \{ min-height: max\(420px, calc\(100dvh - 340px\)\); \}/);
   assert.match(withPlugins, /\.goal-title-kicker \.goal-status \{[\s\S]*min-height: 26px;[\s\S]*padding: 4px 8px;[\s\S]*gap: 8px;[\s\S]*border-radius: 8px;/); // padding and glyph gap on the 4/8 scale
@@ -299,7 +300,6 @@ test("desktop shell uses one project directory, project tabs, and soft work surf
   assert.doesNotMatch(withPlugins, /\.goal-title-status--narrow \.goal-status svg \{[^}]*display: none/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-workspace-panel(?:[^\w-]|$)/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\[data-goal-panel\]/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tui-pane\[data-tui-read-only\] \.tui-tabs,[\s\S]*\.tui-menu \{[\s\S]*display: none !important;/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /body\.settings-page\[data-desktop-shell="true"\] \.settings-content \{[\s\S]*grid-column: 2;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-settings \{[\s\S]*height: 28px;[\s\S]*min-height: 28px;/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /:not\(\[data-native-desktop="true"\]\) \.navigator-project/);
@@ -314,11 +314,8 @@ test("project settings trigger resets inherited navigation-link layout", () => {
   );
 });
 
-test("runtime workbench becomes a two-column layout with a dock at standard widths", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /@media \(min-width: 761px\) and \(max-width: 1180px\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\.is-desktop-tui\.is-tui-collapsed[\s\S]*grid-template-columns: var\(--tree-width,[\s\S]*minmax\(0, 1fr\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\.is-desktop-tui \.tui-pane \{[\s\S]*position: absolute;[\s\S]*width: min\(430px, 48vw\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\.is-desktop-tui \.tui-expand/);
+test("the graph workbench narrows its side column at standard widths", () => {
+  assert.match(VISUAL_FOUNDATION_STYLES, /@media \(min-width: 761px\) and \(max-width: 1180px\) \{\s*\.workspace\.is-graph-view \{\s*grid-template-columns: minmax\(520px, 1fr\) 5px minmax\(300px, 36vw\);/);
 });
 
 test("visual foundation keeps the Goal navigator dense and relationships progressive", () => {
@@ -369,15 +366,11 @@ test("Goal Tree keeps each stable Goal id visible beside its title", () => {
   assert.match(goalIdRule, /text-overflow:\s*clip/);
 });
 
-test("runtime separates app chrome from a configurable terminal canvas", () => {
+test("runtime keeps a configurable terminal canvas", () => {
   assert.match(VISUAL_FOUNDATION_STYLES, /--terminal-muted: #b5b5bd;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--terminal-faint: #92929b;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-terminal-theme="light"[\s\S]*--terminal: #fbfbfc;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-terminal-theme="dark"[\s\S]*--terminal: #101012;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tui-pane,[\s\S]*background: var\(--paper\);[\s\S]*color: var\(--ink\);/);
-  assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tui-parent-guard-copy p,[\s\S]*color: var\(--muted\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tui-chrome \.tui-advance:disabled[\s\S]*background: var\(--rail\);[\s\S]*color: var\(--faint\)/);
-  assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tui-terminal \{[\s\S]*background: var\(--terminal\);[\s\S]*color: var\(--terminal-ink\);/);
 });
 
 test("visual foundation makes the default Goal view an action-led Focus", () => {
@@ -505,12 +498,9 @@ test("visual foundation gives Goal momentum a left-to-right topology and action 
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   // The momentum-* rules of the retired skin went with A1+H2: no markup draws those classes (the view is goal-canvas-*).
   assert.doesNotMatch(withPlugins, /\.momentum-[a-z]/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\.is-desktop-tui\.is-graph-view/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.workspace\.is-desktop-tui\.is-graph-view/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace\.is-graph-view \{\s*grid-template-columns: minmax\(620px, 1fr\) 5px minmax\(310px, 370px\);/);
   assert.match(VISUAL_FOUNDATION_STYLES, /:has\(> \.tree-pane\[data-navigator-view="graph"\]\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace\.is-desktop-tui\[data-navigator-view="graph"\]/);
   assert.match(withPlugins, /\.goal-momentum/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /tree-pane > \.tree-scroll \{ grid-row: 4; \}/);
   assert.match(withPlugins, /\.graph-zoom/);
   assert.match(withPlugins, /#momentum-arrow-selected path \{ fill: var\(--blue\); \}/);
   assert.match(VISUAL_FOUNDATION_STYLES, /workspace\[data-workspace-mode="graph"\] > \.workbench-header \{[\s\S]*display: block;/);

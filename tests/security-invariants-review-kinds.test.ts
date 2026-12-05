@@ -31,7 +31,7 @@ import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.j
 // plugin, so the generic proofs ask through a plugin's own `services.reviews`; the Git proofs ask through Git's actions.
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
-const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" }, notHeld = { code: "plugin.grant_denied" };
+const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" };
 const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
 const READ = "workspace:read", VCS = "vcs:run";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
@@ -560,7 +560,7 @@ test("P1AH4-04 revocation withdraws only the pending review of the affected kind
     const executed: string[] = [], own = askerActions("holder", executed, host.workspaceId);
     const declared = [...asker("holder", "first"), { permission: "review:second", reason: "Review the second kind" },
       { permission: READ, reason: "Read the workspace" }];
-    await host.start("holder", declared, declared.map(item => item.permission), [], own);
+    await host.start("holder", declared, declared.map(item => item.permission), own);
     const person = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
     const grant = async (capability: string, partitionId = host.projectId) => (await host.permissions.recordGrant(person, {
       scope: { kind: "partition", partitionId }, subjectKey: `plugin:${pluginId("holder")}`, capability, origin: "explicit_grant",

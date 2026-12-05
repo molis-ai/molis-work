@@ -125,7 +125,7 @@ test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt
   });
   // The prompts' bodies are the package's own `prompts/<prompt_id>.md` (X-3); a stray field supplies neither a body nor a permission and is
   // ignored with a reminder (S-105, main #2652).
-  const bodies = (files: Record<string, string>) => { files["prompts/reviewer.md"] = "逐条审阅。"; files["prompts/checker.md"] = "逐项核对。"; };
+  const bodies = (files: PackageFiles) => { files["prompts/reviewer.md"] = "逐条审阅。"; files["prompts/checker.md"] = "逐项核对。"; };
   const clean = textPackage(undefined, (manifest, files) => { Object.assign(manifest, { agent: agent(false) }); bodies(files); });
   const { publisher, payload } = textPackage(clean.publisher, (manifest, files) => { Object.assign(manifest, { agent: agent(true) }); bodies(files); });
   const read = readCodePackage(payload);

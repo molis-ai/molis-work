@@ -22,6 +22,8 @@ export function installStatus(page: PptPage): void {
   const wordOf = () => s.saveError ? uiText.text("ppt.save.failed") : s.saveRun ? uiText.text("ppt.save.saving") : s.editRev > s.savedRev ? uiText.text("ppt.save.unsaved") : s.busy ? uiText.text("ppt.save.busy") : uiText.text("ppt.save.saved");
 
   page.paintStatus = (record: Ppt) => {
+    // The deck's fields save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", !s.saveError);
     el.statusEl.className = "mw-status mw-status--" + (s.saveError ? "blocked" : "quiet");
     el.statusEl.dataset.mwState = stateOf();
     el.statusEl.textContent = uiText.text("ppt.slides.count", { count: (record.slides || []).length }) + " · " + wordOf();

@@ -15,7 +15,6 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { newPublisher, packageFiles, payloadOf, signedPackage } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
@@ -39,8 +38,8 @@ const LIST = (id = ID) => `fixture.${tagOf(id)}.list`, ADD = (id = ID) => `fixtu
 const DATABASE = ["notes:read", "notes:write"], FILES = ["owner-files:read", "owner-files:write"];
 const MATERIALS = ["materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 const ALL = ["storage:private", ...DATABASE, ...FILES, "connections:use", ...MATERIALS];
-/** The library's store: one per package, so two packages in one partition keep two files. */
-const partitionStore = (id = ID) => "sbxdb-" + createHash("sha256").update(id).digest("hex").slice(0, 32);
+/** A package's library file under a root: named for its UUID, so two packages in one partition keep two files. */
+const libraryUnder = (root: string, id = ID) => join(root, "libraries", `${id}.db`);
 
 /**
  * The code: each action runs one command against the Host's services and keeps (or returns) what it answered, or the refusal's code.
@@ -105,9 +104,9 @@ function resources(manifest: PluginManifest, options: ResourceOptions): void {
       { capability_id: ADD(manifest.plugin_uuid), version: 1, operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
         effect: "local_write", permissions: writes, input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "boolean" } } },
     ],
-    ...options.database ? { databases: { partition: { store_name: partitionStore(manifest.plugin_uuid), version: 1, schema: options.database.schema ?? SCHEMA,
+    ...options.database ? { databases: { partition: { version: 1, schema: options.database.schema ?? SCHEMA,
       read_permission: DATABASE[0], write_permission: DATABASE[1] } } } : {},
-    ...options.files ? { owner_files: { store_name: "files", entries: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }], read_permission: FILES[0], write_permission: FILES[1] } } : {},
+    ...options.files ? { owner_files: { entries: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }], read_permission: FILES[0], write_permission: FILES[1] } } : {},
     ...options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...options.binding ? { binding: options.binding } : {} }] } } : {},
     ...options.dependencies ? { dependencies: options.dependencies } : {},
   });
@@ -169,8 +168,8 @@ async function partitionRig(t: TestContext) {
     const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; state: string }> };
     return plugins.find(plugin => plugin.plugin_id === id)!;
   };
-  /** The installation's own files in a partition: `<partition root>/plugin-files/<installation>/files/`. */
-  const ownerFiles = (installId: string, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "plugin-files", installId);
+  /** The package's own files in a partition: `<partition root>/plugin-files/<plugin_uuid>/`. */
+  const ownerFiles = (id = ID, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "plugin-files", id);
   const base = (index = 0) => `/projects/${projects[index]!.project_id}/api/plugin-trust`;
   // An uninstall names the row's installation and an enable the row it showed, as the project's 插件 page does (BL-915, SCS-08).
   const control = async (action: string, keep_data?: boolean, id = ID, index = 0) => {
@@ -178,7 +177,7 @@ async function partitionRig(t: TestContext) {
     return served.web.post(`${base(index)}/installed/${action}`, { plugin_id: id, ...(keep_data === undefined ? {} : { keep_data }),
       ...(action === "uninstall" && target ? { target } : {}), ...(action === "enable" && target ? { expected_installation: projectInstallation(target) } : {}) });
   };
-  const library = (id = ID, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "libraries", `${partitionStore(id)}.db`);
+  const library = (id = ID, index = 0) => libraryUnder(partitionRoot(realpathSync(h.home), projects[index]!.project_id), id);
   /** The person deletes the project at `index` from its settings, as the 项目设置 page does. */
   const deleteProject = (index: number, idempotency_key: string) => served.web.post(`/api/settings/projects/${projects[index]!.project_id}/delete`, { delete_confirmed: true, idempotency_key });
   const pending = async (id = ID, index = 0) => (await served.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Omit<SurfaceInstallationRef, "scope"> }> }>(base(index) + "/overview"))
@@ -211,7 +210,7 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   assert.deepEqual(notesIn(r.library()), ["one"], "the rows are in the partition's own library file");
   assert.deepEqual(notesIn(r.library(second)), ["two"]);
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
-  assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore())), false, "and the Home has none");
+  assert.equal(existsSync(libraryUnder(r.h.home)), false, "and the Home has none");
   await assert.rejects(r.install(partitionBundle(newPublisher())), { code: "plugin.definition_conflict" });
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
@@ -219,7 +218,7 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   // (user 2026-11-29).
   const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { manifest.databases = { home: { ...manifest.databases!.partition! } }; });
   await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
-  assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(idFor("homelib")))), false, "a refused Home library leaves no file");
+  assert.equal(existsSync(libraryUnder(r.h.home, idFor("homelib"))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file is refused at preview, before any record of the package exists: the preview's Manifest parse
   // reads the DDL, so the package never gets as far as a library.
   await assert.rejects(r.install(unsignedPartitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.manifest_invalid", message: /ATTACH DATABASE/u });
@@ -495,18 +494,17 @@ test("RAC2868 true signed slots use the person's existing service binding over c
 });
 
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
-  // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<installation>/files/`).
+  // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<plugin_uuid>/`).
   const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher);
   await r.install(pkg);
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const beside = idFor("files-beside");
   await r.install(bundle(publisher, { id: beside })); await r.call(writeFile("beside"), beside);
-  const besideId = (await r.installation(beside)).install_id;
-  const otherFile = join(r.ownerFiles(besideId), "files", "notes.txt");
+  const otherFile = join(r.ownerFiles(beside), "notes.txt");
   const external = mkdtempSync(join(tmpdir(), "t397-outside-")); t.after(() => rmSync(external, { recursive: true, force: true }));
   const sentinel = join(external, "sentinel"); writeFileSync(sentinel, "untouched");
-  const owned = join(r.ownerFiles((await r.installation()).install_id), "files", "notes.txt");
+  const owned = join(r.ownerFiles(), "notes.txt");
   for (const link of [() => symlinkSync(sentinel, owned), () => linkSync(sentinel, owned)]) {
     unlinkSync(owned); link();
     assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "host.owner_file_unsafe", "a link in place of the file is refused");
@@ -516,7 +514,7 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   unlinkSync(owned); execFileSync("mkfifo", [owned]);
   assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "host.owner_file_unsafe", "a fifo in place of the file is refused");
   unlinkSync(owned); writeFileSync(owned, "kept");
-  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../../${besideId}/files/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "host.owner_file_invalid", path);
+  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../${beside}/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "host.owner_file_invalid", path);
   assert.equal(readFileSync(otherFile, "utf8"), "beside");
   // A plugin's own files have no size limit (decision 70): a large write is kept like any other.
   assert.equal(await r.call(writeFile("x".repeat(256 * 1024 + 1), "notes.txt", "replace")), "written");
@@ -526,8 +524,8 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   await r.control("uninstall", true); await r.install(pkg);
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const installId = (await r.installation()).install_id;
-  const root = r.ownerFiles(installId), parent = dirname(root), moved = parent + "-held";
-  mkdirSync(join(external, installId));
+  const root = r.ownerFiles(), parent = dirname(root), moved = parent + "-held";
+  mkdirSync(join(external, ID));
   renameSync(parent, moved); symlinkSync(external, parent);
   await assert.rejects(r.control("uninstall", false), { code: "plugin.declaration_invalid" });
   // The retired row stays listed with the clean-up still to do (BL-915); it is not an ordinary package or an enable target.

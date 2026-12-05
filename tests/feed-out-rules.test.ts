@@ -21,7 +21,7 @@ import {
   feedManifest,
   createFeedRuleHandlers, feedRuleActions,
 } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_CAPTURE_SCENE_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 
@@ -426,6 +426,7 @@ test("Attention records an Inbox entry for a failed 成果 output", () => {
   const attention = new AttentionModule(db, { exists: () => true });
   const created = attention.commands.create({
     project_id: "board",
+    owner_plugin_uuid: FEED_PLUGIN_ID,
     subject_type: "feed_item",
     subject_id: "item-new",
     reason: "artifact_out_failed",

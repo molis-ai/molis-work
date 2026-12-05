@@ -16,7 +16,7 @@ import { describeSqliteBaseline, describeSqliteSchema, listSqliteObjects } from 
 
 const PATH = "/home/projects/p-1/molis-work.db";
 const NOTES: PluginDatabaseDeclaration = {
-  store_name: "notes", version: 1, read_permission: "storage:private", write_permission: "storage:private",
+  version: 1, read_permission: "storage:private", write_permission: "storage:private",
   schema: `
     CREATE TABLE IF NOT EXISTS notes_items (
       project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
@@ -73,7 +73,7 @@ test("PLIB-02 the first open makes the declared tables in one transaction with t
   const first = open(db);
   assert.equal(first.created, true);
   assert.deepEqual(first.record, {
-    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", store_name: "notes", version: 1,
+    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", version: 1,
     objects: ["notes_items", "notes_items_body_idx", "notes_links"], created_at: "2026-10-20T01:00:00.000Z",
   });
   const tables = describeSqliteSchema(db).tables, declared = describeSqliteBaseline({ version: 1, schema: NOTES.schema }).tables;
@@ -144,10 +144,10 @@ test("PLIB-03 tried on the scratch database, a declaration may make only its own
     "CREATE TABLE notes_items (project_id TEXT REFERENCES project_root, note_id TEXT PRIMARY KEY); CREATE TABLE notes_tags (note_id TEXT REFERENCES notes_items);" } }).created, true);
 });
 
-test("PLIB-03 RAC-300 the Manifest's databases declare a project library and a Home library, each with a store name, a positive version, statements and declared permissions; a Home library is never split by project (batch 107: a library in each partition is `databases.partition`)", () => {
+test("PLIB-03 RAC-300 the Manifest's databases declare a project library and a Home library, each with a positive version, statements and declared permissions; a Home library is never split by project (batch 107: a library in each partition is `databases.partition`)", () => {
   assert.deepEqual(parsePluginManifest(manifest({ project: NOTES })).databases, { project: NOTES });
   assert.deepEqual(parsePluginManifest(manifest({ home: NOTES })).databases, { home: NOTES });
-  assert.deepEqual(parsePluginManifest(manifest({ project: NOTES, home: { ...NOTES, store_name: "notes-home" } })).databases, { project: NOTES, home: { ...NOTES, store_name: "notes-home" } });
+  assert.deepEqual(parsePluginManifest(manifest({ project: NOTES, home: NOTES })).databases, { project: NOTES, home: NOTES });
   assert.equal(parsePluginManifest(manifest(undefined)).databases, undefined);
   for (const [databases, mentions] of [
     [[], /databases 必须为对象/u],
@@ -155,8 +155,6 @@ test("PLIB-03 RAC-300 the Manifest's databases declare a project library and a H
     [{ project: NOTES, plugin: NOTES }, /不认 plugin/u],
     [{ home: "notes" }, /databases\.home 必须为对象/u],
     [{ home: { ...NOTES, tables: ["notes_items"] } }, /databases\.home 不认这些字段：tables/u],
-    [{ home: { ...NOTES, store_name: "Notes" } }, /databases\.home\.store_name/u],
-    [{ home: { ...NOTES, store_name: "../notes" } }, /databases\.home\.store_name/u],
     [{ home: { ...NOTES, version: 0 } }, /databases\.home\.version/u],
     [{ home: { ...NOTES, schema: "  " } }, /databases\.home\.schema/u],
     [{ home: { ...NOTES, read_permission: "notes:read" } }, /databases\.home\.read_permission/u],
@@ -165,8 +163,6 @@ test("PLIB-03 RAC-300 the Manifest's databases declare a project library and a H
     [{ project: { ...NOTES, partition: "project" } }, /databases\.project 不认这些字段：partition/u],
     [{ project: "notes" }, /databases\.project 必须为对象/u],
     [{ project: { ...NOTES, tables: ["notes_items"] } }, /不认这些字段：tables/u],
-    [{ project: { ...NOTES, store_name: "Notes" } }, /store_name/u],
-    [{ project: { ...NOTES, store_name: "../notes" } }, /store_name/u],
     [{ project: { ...NOTES, version: 0 } }, /version/u],
     [{ project: { ...NOTES, version: 1.5 } }, /version/u],
     [{ project: { ...NOTES, schema: "  " } }, /schema/u],
@@ -175,7 +171,7 @@ test("PLIB-03 RAC-300 the Manifest's databases declare a project library and a H
   ] as const) refused("plugin.manifest_invalid", () => parsePluginManifest(manifest(databases)), mentions);
 });
 
-test("PLIB-04 with no ledger row, a library that already holds a name of the declaration, or its store name under another plugin, is refused and left as it was", () => {
+test("PLIB-04 with no ledger row, a library that already holds a name of the declaration is refused and left as it was", () => {
   for (const setup of ["CREATE TABLE notes_links (x TEXT);", "CREATE INDEX notes_items_body_idx ON feed_items(project_id);", "CREATE TABLE Notes_Items (x TEXT);"]) {
     const db = library();
     db.exec(setup);
@@ -184,12 +180,6 @@ test("PLIB-04 with no ledger row, a library that already holds a name of the dec
     assert.deepEqual(objects(db), before, setup);
     assert.deepEqual(ledger(db), [], setup);
   }
-  const db = library();
-  open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, schema: "CREATE TABLE other_items (x TEXT);" } });
-  const before = objects(db);
-  refused("plugin.project_database.object_taken", () => open(db), /库名已归插件 661f4d3b-9195-4a1a-be96-257c8abd521e/u);
-  assert.deepEqual(objects(db), before);
-  assert.equal(ledger(db).length, 1);
 });
 
 test("PLIB-04 a recorded library opens only for the publisher that made it, at its version, with its tables as declared; a version apart stops only that plugin", () => {
@@ -198,18 +188,17 @@ test("PLIB-04 a recorded library opens only for the publisher that made it, at i
   const recorded = ledger(db);
 
   refused("plugin.project_database.publisher_mismatch", () => open(db, inspector(), { ...OWNER, publisher_signature: "publisher-b" }), /另一个发布者/u);
-  refused("plugin.project_database.shape_mismatch", () => open(db, inspector(), { ...OWNER, declaration: { ...NOTES, store_name: "notes-renamed" } }), /notes-renamed/u);
   refused("plugin.project_database.shape_mismatch", () => open(db, inspector(), { ...OWNER, declaration: { ...NOTES,
     schema: NOTES.schema.replace("CREATE INDEX IF NOT EXISTS notes_items_body_idx ON notes_items(project_id, body);", "") } }));
   assert.throws(() => open(db, inspector(), { ...OWNER, declaration: { ...NOTES, version: 2 } }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.project_database.version_mismatch");
-    for (const part of [PATH, "2be19f6f-5834-4668-8ffa-2f41b1a12c89", "notes", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
-    assert.deepEqual(error.details, { path: PATH, store_name: "notes", recorded_version: 1, declared_version: 2 });
+    for (const part of [PATH, "2be19f6f-5834-4668-8ffa-2f41b1a12c89", "第 1 版", "第 2 版"]) assert.ok(error.message.includes(part), error.message);
+    assert.deepEqual(error.details, { path: PATH, plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", recorded_version: 1, declared_version: 2 });
     return true;
   });
   // Only that plugin: another one still opens in the same library, and the refused one's ledger row is as it was.
-  assert.equal(open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, store_name: "other", schema: "CREATE TABLE other_items (x TEXT);" } }).created, true);
+  assert.equal(open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, schema: "CREATE TABLE other_items (x TEXT);" } }).created, true);
   assert.deepEqual(ledger(db).filter(row => row.plugin_id === "2be19f6f-5834-4668-8ffa-2f41b1a12c89"), recorded);
 
   // A library changed by hand under the same version no longer matches the declaration.

@@ -3,12 +3,11 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 const RISK_EDITOR_VERSIONS = "CREATE TABLE risk_editor_versions (risk_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);";
 
 /**
- * Risk's own library in each partition (`<partition>/libraries/risk.db`): the risks themselves, what each is linked to, and its
+ * Risk's own library in each partition (`<partition>/libraries/<plugin_uuid>.db`): the risks themselves, what each is linked to, and its
  * history; deleting a project takes the whole file. Only this plugin reads and writes them. A risk's reviews are not here: they are Schedule's tasks, found by the risk they
  * are about (specs/risk-plugin/implementation.md §4.5), so no second copy of their time or state is kept.
  */
 export const RISK_DATABASE: PartitionPluginDatabaseDeclaration = {
-  store_name: "risk",
   deletion: { label: { key: "risk.project-deletion.data" }, order: 70 },
   version: 1,
   schema: `

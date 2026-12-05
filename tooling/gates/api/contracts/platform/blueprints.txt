@@ -42,12 +42,8 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                         readonly type: "string";
                         readonly minLength: 1;
                     };
-                    readonly version: {
-                        readonly type: "string";
-                        readonly minLength: 1;
-                    };
                 };
-                readonly required: readonly ("kind" | "version" | "plugin_id")[];
+                readonly required: readonly ("kind" | "plugin_id")[];
             }, {
                 readonly type: "object";
                 readonly properties: {
@@ -86,12 +82,8 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
                 readonly type: "string";
                 readonly minLength: 1;
             };
-            readonly version: {
-                readonly type: "string";
-                readonly minLength: 1;
-            };
         };
-        readonly required: readonly ("kind" | "version" | "plugin_id")[];
+        readonly required: readonly ("kind" | "plugin_id")[];
     }, {
         readonly type: "object";
         readonly properties: {
@@ -180,7 +172,6 @@ export type BlueprintProposal = {
 export type BlueprintSource = {
     kind: "package";
     plugin_id: string;
-    version: string;
 } | {
     kind: "draft";
     draft_id: string;

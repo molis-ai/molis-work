@@ -1,6 +1,7 @@
 import { ActionError, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxActionPorts } from "./actions.js";
 import { briefsOf, inboxOrigin, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
@@ -44,7 +45,7 @@ async function visibleEntries(ports: InboxContentPorts, caller: ActionCallContex
       if (!originUnavailable(error)) throw error;
       return { items: new Map(), sources: new Map() } satisfies Awaited<ReturnType<typeof briefsOf>>;
     }),
-    recommendations?.(caller, new Set(entries.map(entry => entry.entry_id))).catch(error => {
+    recommendations?.(caller, new Set(entries.map(attentionEntryKey))).catch(error => {
       if (!originUnavailable(error)) throw error;
       return { judgments: [] };
     }),
@@ -58,7 +59,7 @@ async function visibleEntries(ports: InboxContentPorts, caller: ActionCallContex
       throw error;
     }) : undefined;
     if (!item && !source && !goal || item?.disposition === "archived") return undefined;
-    const judgment = suggested?.judgments.some(record => record.subject.id === entry.entry_id && record.outcome === "ok" && (record.recommended_actions?.length || record.suggested_behavior_ids.length) > 0);
+    const judgment = suggested?.judgments.some(record => record.subject.id === attentionEntryKey(entry) && record.outcome === "ok" && (record.recommended_actions?.length || record.suggested_behavior_ids.length) > 0);
     return { entry, title: item?.title ?? source?.name ?? goal?.title, origin: item?.source_label ?? source?.name, judgment };
   }));
   await caller.validate_permissions?.(["inbox:read"]);
@@ -66,7 +67,7 @@ async function visibleEntries(ports: InboxContentPorts, caller: ActionCallContex
   caller.signal?.throwIfAborted();
   return results.flatMap(result => {
     if (!result) return [];
-    const current = entryAt(ports, result.entry.entry_id);
+    const current = entryAt(ports, attentionEntryKey(result.entry));
     return current && isOpen(current) && sameInboxEntry(current, result.entry) ? [result] : [];
   });
 }
@@ -77,10 +78,10 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
       const subjects = input.subjects.filter(subject => subject.kind === "inbox_entry");
       const entries = subjects.flatMap(subject => { const entry = entryAt(ports, subject.id); return entry && isOpen(entry) ? [entry] : []; });
       const readable = new Map((await visibleEntries(ports, caller, entries, input.fields.includes("judgment") ? recommendations : undefined))
-        .map(result => [result.entry.entry_id, result]));
+        .map(result => [attentionEntryKey(result.entry), result]));
       return { items: subjects.map((subject): PresentationValueItem => {
         const found = readable.get(subject.id);
-        if (!found) return noItem(subject, entries.some(entry => entry.entry_id === subject.id) ? "forbidden" : "deleted");
+        if (!found) return noItem(subject, entries.some(entry => attentionEntryKey(entry) === subject.id) ? "forbidden" : "deleted");
         const { entry, title, origin, judgment } = found;
         return { subject, revision: String(entry.revision), state: "ok", values: { title, status: entry.status, updated_at: entry.updated_at,
           ...(origin ? { origin } : {}), summary: { key: `inbox.presentation.${entry.reason}` },
@@ -91,7 +92,7 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
       const entries = ports.entries().filter(isOpen).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
       const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
-        subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: entry.entry_id })), start: [] };
+        subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),
   ];
 }

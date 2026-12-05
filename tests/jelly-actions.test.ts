@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, jellyActions as a, jellyManifest } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, jellyActions as a, jellyManifest, JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
@@ -21,7 +21,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   const month = () => bound.invoke(a.calendar, { start: "2026-09-01", end: "2026-09-30" });
   // The partition's overview rows Jelly keeps beside its entries, as the platform reads them.
   const events = () => {
-    const db = openPartitionLibraryDatabase(home, "a", "jelly");
+    const db = openPartitionLibraryDatabase(home, "a", JELLY_PLUGIN_ID);
     try { return db.prepare("SELECT row_id, title, starts_at, ends_at, all_day, time_zone, remind_at FROM molis_overview_rows WHERE kind = 'event' ORDER BY row_id").all() as Array<{
       row_id: string; title: string; starts_at: string; ends_at: string; all_day: number; time_zone: string | null; remind_at: string | null;
     }>; }
@@ -34,7 +34,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   const f = fixture(t), other = fixture(t);
   assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
-  assert.equal(jellyManifest.databases?.partition?.store_name, "jelly");
+  assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
   assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90 });
   assert.equal(jellyManifest.routes, undefined); assert.equal(jellyManifest.settings_entries, undefined);
   assert.ok(!JELLY_ACTION_PERMISSIONS.includes("model:invoke"));

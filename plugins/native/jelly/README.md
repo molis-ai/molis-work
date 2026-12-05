@@ -13,7 +13,7 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 块级富文本、关联。
 - 整库 JSON 导入导出、预览令牌和全库历史快照。
 
-收想法、读文件与网页都在灵光（`specs/archive/post-merge-review/spec.md` PMR-22）。每个分区的数据存在 `<分区根>/libraries/jelly.db`（`databases.partition` 是 `JELLY_DATABASE`），不访问也不覆盖原 Jelly App 的数据。
+收想法、读文件与网页都在灵光（`specs/archive/post-merge-review/spec.md` PMR-22）。每个分区的数据存在 `<分区根>/libraries/<plugin_uuid>.db`（`databases.partition` 是 `JELLY_DATABASE`），不访问也不覆盖原 Jelly App 的数据。
 
 数据合同：`@molis-ai/molis-work-plugin-jelly/contract`（`src/contract.ts`）。插件协议：`@molis-ai/molis-work-contracts/platform/plugin`。
 

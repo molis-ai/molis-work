@@ -4,9 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
-import { feedLedgerPort, unassignedFeedAttention } from "./fixtures/feed-ledger.js";
+import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -23,7 +24,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const ledger = createContextLedger(store.db, { authorize: () => true });
     let feed: FeedModule;
     const attention = new AttentionModule(store.db, { exists: (_projectId, _type, id) => feed.query.exists(id) });
-    feed = new FeedModule(fromProjectConnection(store.db), unassignedFeedAttention(attention), { ledger: feedLedgerPort(ledger) });
+    feed = new FeedModule(fromProjectConnection(store.db), feedOwnedAttention(attention), { ledger: feedLedgerPort(ledger) });
     return { coordinator, library, ledger, feed, attention };
   };
   try {

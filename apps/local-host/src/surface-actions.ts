@@ -8,8 +8,7 @@ import { readPresentationOverview, type PresentationOverviewPage, type Presentat
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
-import { attentionDeclarationsOf } from "./plugin-inbox-declarations.js";
+import { attentionSurfaceEntries } from "./attention-reader.js";
 import { createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { HomePluginHost } from "./home-plugins.js";
 import { hostLog } from "./host-log.js";
@@ -66,7 +65,6 @@ export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.va
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
   const service = new SurfaceCompositionService();
-  const attention = new AttentionModule(store.db, { exists: () => true });
   const forCall = (caller: ActionExecutionContext, slot?: SurfaceSlot["kind"]): SurfaceComposePorts & SurfaceCorrectPorts => {
     const needsAttention = slot === "attention" && caller.audience === "plugin";
     const sample = slot && caller.audience === "user" ? surfaceSampleFor(store, slot) : undefined;
@@ -107,7 +105,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
       attention: () => {
-        const entries = attention.listSurfaceEntries(projectId, attentionDeclarationsOf(store.db));
+        const entries = attentionSurfaceEntries(store.db, ports.homeDirectory, projectId);
         if (sample) sample.attention = entries;
         return entries;
       },

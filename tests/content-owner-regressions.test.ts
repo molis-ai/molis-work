@@ -14,7 +14,7 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesContentActions, pagesManifest, PAGES_ACTION_PERMISSIONS, ownPagesStores, type PagesActionPorts } from "@molis-ai/molis-work-plugin-pages";
 import { createPptActionHandlers, pptActions, pptManifest, PPT_ACTION_PERMISSIONS, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
-import { createCogniaActionHandlers, ownCogniaStores, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-cognia";
+import { createCogniaActionHandlers, ownCogniaStores, cogniaActions, cogniaManifest, COGNIA_ACTION_PERMISSIONS, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -187,7 +187,7 @@ test("W2-18-PAGES-SOURCES-01: prepared clipped snapshots generate once, disclose
 test("W2-18-COGNIA-EFFECT-01: only the originating grant is revoked during real IO; no staged preview is written", async t => {
   const home = await mkdtemp(join(tmpdir(), "cognia-origin-"));
   // Cognia's library in the personal space (batch 108: one per partition).
-  const store = openCogniaStore(home), db = openPartitionLibraryDatabase(home, "personal", "cognia"), service = new ActionService();
+  const store = openCogniaStore(home), db = openPartitionLibraryDatabase(home, "personal", COGNIA_PLUGIN_ID), service = new ActionService();
   t.after(async () => { db.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const entered = deferred(), release = deferred(), grants = new Set(Object.values(cogniaActions).map(action => action.capability_id));
   const check = (reference?: { capability_id: string }) => { if (reference && !grants.has(reference.capability_id)) throw new ActionError("actions.forbidden", "Origin grant revoked"); };

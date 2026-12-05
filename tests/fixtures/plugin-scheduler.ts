@@ -42,7 +42,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
       publisher: { publisher_id: "probe", signature: "probe-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "schedule:read", "schedule:write"].map(permission => ({ permission, reason: "保存任务与闹钟" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, wake], background: { jobs: [], wakeups: [{ action: { capability_id: wakeupId, version: 1 }, reason: "Execute a scheduled task" }] },
-      databases: { project: { store_name: name.replaceAll("_", "-"), version: 1, read_permission: "schedule:read", write_permission: "schedule:write",
+      databases: { project: { version: 1, read_permission: "schedule:read", write_permission: "schedule:write",
         schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
       async start(context) { services = context.services; return { kind: "app", views: [], actions: [{ ...command, handle: async caller => { await work(caller); return {}; } }, { ...wake, handle: (caller, input) => onWake(caller, input) }] }; } };
     const started = await platform.start([{ definition: registerHostCode(definition) }]);

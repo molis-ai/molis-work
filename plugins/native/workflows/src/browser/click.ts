@@ -84,6 +84,15 @@ export function wireClicks(page: WorkflowsPage) {
         return;
       }
       if (act === "continue") { await resumeRun(page, Number(tgt.dataset.index)); return; }
+      if (act === "undo-step") {
+        const run = ui.instance!;
+        const button = tgt as HTMLButtonElement;
+        button.disabled = true;
+        try { ui.instance = (await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/undo-step", { step: Number(tgt.dataset.index), ...(tgt.dataset.retry ? { retry: true } : {}) })).instance; }
+        finally { button.disabled = false; }
+        drawRun(page);
+        return;
+      }
       if (act === "retry-action") { await resumeRun(page, Number(tgt.dataset.index), undefined, { retry: true }); return; }
       if (act === "handoff-cancel") { cancelHand(page); return; }
     } catch (error) { toast(page, messageOf(error), "error"); }

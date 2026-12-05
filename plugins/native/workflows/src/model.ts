@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
-import type { ActionAvailability, ActionResultPresentation, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -131,6 +132,47 @@ export interface WorkflowStep {
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
   readonly result_presentation?: ActionResultPresentation;
+  /** The owner's own undo command for what this action did, kept only when the caller could reach that command when it ran. */
+  readonly undo?: DeclaredUndo;
+  /** Set before the owner's undo is sent for this step and kept until it returns: left behind, the undo's outcome is not known. */
+  readonly undo_sent_at?: string;
+  /** What the owner's undo said when it failed after it was sent, as words read in the page's language (`undoErrorText`); only the person's "undo again" sends it once more. */
+  readonly undo_error?: OwnedTextRef;
+  /** Set once the owner's undo for this step returned; later steps are not touched. */
+  readonly undone_at?: string;
+}
+
+const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, ...step }: WorkflowStep) => step;
+/** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+
+/** The same undo command and input, however its objects were built: what was checked is what is sent. */
+export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);
+
+/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
+export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
+  return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
+    && canonical(previous.chain) === canonical(latest.chain)
+    && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
+}
+
+/** `next`, computed from `previous`, over the stored run's undo marks: a step whose marks this write did not change keeps the stored ones. */
+export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
+  return { ...next, steps: next.steps.map((step, index) => {
+    const before = previous.steps[index], stored = latest.steps[index];
+    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at) return step;
+    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
+      ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+  }) };
+}
+
+/** What an action step brings to the station it arrives at. */
+export interface WorkflowArrival {
+  readonly payload?: WorkflowPayload;
+  readonly result?: unknown;
+  readonly result_presentation?: ActionResultPresentation;
+  readonly undo?: DeclaredUndo;
 }
 
 export function handoffKey(instance: Pick<WorkflowInstance, "instance_id">, from: number): string {
@@ -434,7 +476,7 @@ export function advanceInstance(
   handoff: WorkflowHandoff,
   arrived: WorkflowStepItem,
   at: string,
-  arrival: { readonly payload?: WorkflowPayload; readonly result?: unknown; readonly result_presentation?: ActionResultPresentation } = {},
+  arrival: WorkflowArrival = {},
 ): WorkflowInstance {
   if (instance.status !== "active") throw workflowsErrors.invalid("这一次已经结束");
   if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
@@ -444,7 +486,7 @@ export function advanceInstance(
     if (index === from) { const { pending: _pending, ...rest } = step; return { ...rest, status: "done", handoff }; }
     if (index === next) return { ...step, status: next === instance.steps.length - 1 ? "done" : "current", item: arrived, arrived_at: at,
       ...(arrival.payload ? { payload: arrival.payload } : {}), ...(arrival.result !== undefined ? { result: arrival.result } : {}),
-      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}) };
+      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}), ...(arrival.undo ? { undo: arrival.undo } : {}) };
     return step;
   });
   const finished = next === instance.steps.length - 1;

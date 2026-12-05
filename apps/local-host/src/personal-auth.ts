@@ -38,7 +38,7 @@ export function personalCloudConfig(env?: NodeJS.ProcessEnv): PersonalCloudConfi
 }
 type Authentication = ReturnType<typeof createAccountAuthentication>;
 interface SessionOwner { manager:AccountSessionManager; authentication:Authentication; record:unknown|null; persistent:boolean }
-/** The installation owns one active V2 session. A replacement has no Home authority until explicitly adopted. */
+/** The installation owns one active Auth session. A replacement has no Home authority until explicitly adopted. */
 export class PersonalAuth {
   private epoch=0;
   private controller=new AbortController();
@@ -57,7 +57,7 @@ export class PersonalAuth {
   constructor(readonly config:PersonalCloudConfig, private readonly secrets:AccountSecrets, private readonly http:typeof fetch=fetch, private readonly now=()=>Date.now()) {
     const generation = localAccountGeneration();
     const scope = generation ? { config, generation } : config;
-    this.key=`molis.installation.account.v2:${createHash('sha256').update(JSON.stringify(scope)).digest('hex')}`;
+    this.key=`molis.installation.account:${createHash('sha256').update(JSON.stringify(scope)).digest('hex')}`;
     this.active=this.owner(true);
     // Home borrows this stable port, while its original installation lease fences every operation.
     this.sessions=new Proxy(this.active.manager,{get:(_target,key)=>{
@@ -137,7 +137,7 @@ export class PersonalAuth {
     this.cancelLogin();this.candidate=this.owner(false);this.pending=randomBytes(32).toString('base64url');this.expires=this.now()+600000;
     return `${this.config.productOrigin}/?accountLogin=${encodeURIComponent(this.pending)}`;
   }
-  /** Candidate tokens are validated by the V2 session owner before the installation receives them. */
+  /** Candidate tokens are validated by the account session owner before the installation receives them. */
   async adoptLogin(attachOnly:boolean):Promise<void>{
     this.assertVaultWritable();
     const candidate=this.candidate,nonce=this.pending;

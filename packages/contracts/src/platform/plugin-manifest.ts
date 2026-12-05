@@ -142,7 +142,7 @@ export interface PluginRuntimeDeclaration {
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
 export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
 
-/** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01, PEQ-17). */
+/** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 export const isUiSubjectContextKind = (value: unknown): value is UiSubjectContextKind =>
   typeof value === "string" && new RegExp(UI_SUBJECT_CONTEXT_KIND_PATTERN, "u").test(value);
@@ -330,8 +330,6 @@ export interface PluginManifest {
    * `parsePluginManifest` checks it with the SDK's `validatePresentationDeclaration`.
    */
   presentation?: import("./presentation.js").PresentationDeclaration;
-  /** Which of this plugin's object kinds support the platform's object work terminal (`platform/work-terminal`, PEQ-17). */
-  work_terminals?: readonly import("./work-terminal.js").WorkTerminalObjectDeclaration[];
   /**
    * The scene this plugin's sessions and runs belong to (PEQ-09): its own short lowercase name (such as `code`), or `common`
    * for none of its own. Memory and Skills use the name; plugins that declare the same one share it (BL-b44-coding-scene-enum).

@@ -3,8 +3,7 @@
     "characters.launch",
     "connectors.cli.connect",
     "connectors.connection.check",
-    "connectors.local.execute",
-    "work_terminals.open"
+    "connectors.local.execute"
   ],
   "external_send": [
     "account.invitation.accept",
@@ -16,16 +15,10 @@
     "account.ownership.accept",
     "account.ownership.cancel",
     "account.ownership.create",
-    "account.platform-subscription.create",
-    "account.platform-subscription.renew",
-    "account.platform-subscription.update",
     "account.platform-tenant.create",
     "account.platform-tenant.disable",
     "account.platform-tenant.enable",
     "account.profile.update",
-    "account.seat.assign",
-    "account.seat.reassign",
-    "account.seat.release",
     "account.tenant.create",
     "account.tenant.leave",
     "account.tenant.update"
@@ -73,7 +66,6 @@
     "assistant.panel.followups.remove",
     "goals.deliverables.remove",
     "goals.artifact_inputs.remove",
-    "risk.links.remove",
-    "work_terminals.close"
+    "risk.links.remove"
   ]
 }

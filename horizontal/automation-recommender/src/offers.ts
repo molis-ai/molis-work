@@ -34,11 +34,11 @@ interface State { schema_version: typeof version; rows: readonly Row[]; quiet: r
 const unavailable = () => new ActionError("actions.service_unavailable", "项目建议记录暂时读不到，原记录已保留");
 const same = (a: Subject, b: Subject) => a.actor === b.actor && a.project === b.project && a.incarnation === b.incarnation;
 const ID = /^[a-f0-9]{64}$/, UUID = /^[0-9a-f-]{36}$/, NAME = /^[A-Za-z0-9._:-]{1,200}$/;
-const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+const text = (value: unknown, max?: number): value is string => typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
 const EMPTY_OFFER_RECORD: OfferRecord = { told: [], offered: [], looked_at: null, adoptions: [] };
 
 function item(value: unknown): OfferedItem {
-  if (!isRecord(value) || !text(value.id, 64) || !ID.test(value.id) || !text(value.title, 200)) throw unavailable();
+  if (!isRecord(value) || !text(value.id, 64) || !ID.test(value.id) || !text(value.title)) throw unavailable();
   if (value.kind === "skill" && text(value.install_id, 200) && NAME.test(value.install_id) && text(value.skill_id, 200) && NAME.test(value.skill_id)
     && text(value.installation_generation, 200)) return { id: value.id, title: value.title, kind: "skill", install_id: value.install_id, skill_id: value.skill_id, installation_generation: value.installation_generation };
   if (value.kind === "connection" && text(value.service_id, 100) && /^[a-z0-9-]+$/.test(value.service_id)) return { id: value.id, title: value.title, kind: "connection", service_id: value.service_id };
@@ -49,7 +49,7 @@ function adoption(value: unknown): Adoption {
   if (!isRecord(value) || !text(value.adoption_id, 36) || !UUID.test(value.adoption_id) || !text(value.at, 40) || !Array.isArray(value.skills)
     || value.skills.length > AUTOMATION_OFFER_LIMIT || typeof value.undone !== "boolean") throw unavailable();
   const skills = value.skills.map(row => {
-    if (!isRecord(row) || !text(row.install_id, 200) || !text(row.skill_id, 200) || !text(row.title, 200) || !Number.isSafeInteger(row.revision)) throw unavailable();
+    if (!isRecord(row) || !text(row.install_id, 200) || !text(row.skill_id, 200) || !text(row.title) || !Number.isSafeInteger(row.revision)) throw unavailable();
     return { install_id: row.install_id, skill_id: row.skill_id, title: row.title, revision: row.revision as number };
   });
   return { adoption_id: value.adoption_id, at: value.at, skills, undone: value.undone };

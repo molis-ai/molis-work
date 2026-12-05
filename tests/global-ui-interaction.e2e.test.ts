@@ -154,7 +154,7 @@ test("RAC-2800 RAC-2802: native search chords cross the Todo bridge without stea
     const record = (event, phase) => { if (!['KeyK','KeyF'].includes(event.code)) return;
       window.searchKeys.push({phase, trusted:event.isTrusted, key:event.key, code:event.code, meta:event.metaKey, ctrl:event.ctrlKey,
         prevented:event.defaultPrevented, composing:event.isComposing, repeat:event.repeat,
-        field:event.target.getAttribute('data-todo-field'), terminal:!!event.target.closest('[data-tui-pane],.xterm'), focused:document.activeElement===event.target}); };
+        field:event.target.getAttribute('data-todo-field'), terminal:!!event.target.closest('.xterm'), focused:document.activeElement===event.target}); };
     document.addEventListener('keydown', event => record(event, 'before-window'));
     window.addEventListener('keydown', event => record(event, 'after-bridge'));
   })()`);
@@ -192,14 +192,14 @@ test("RAC-2800 RAC-2802: native search chords cross the Todo bridge without stea
   await b.evaluate('new Promise(resolve => setTimeout(resolve, 100))');
   assert.equal(await b.evaluate(closed), true, 'a bridge-before handled native key remains handled');
   // A DOM-only terminal target checks selector exclusion; it does not claim a running terminal/Agent test.
-  await child.evaluate(`(() => { const pane=document.createElement('div'); pane.dataset.tuiPane='';
+  await child.evaluate(`(() => { const pane=document.createElement('div'); pane.className='xterm';
     pane.style='position:fixed;inset:20px;z-index:99999;background:white'; pane.innerHTML='<textarea data-terminal-probe></textarea>'; document.body.append(pane); })()`);
   await child.click('[data-terminal-probe]'); await press('KeyK'); await press('KeyF');
   await b.evaluate('new Promise(resolve => setTimeout(resolve, 100))');
   assert.equal(await b.evaluate(closed), true, 'terminal input must not reach search');
   const terminal = await child.evaluate<Array<{prevented:boolean;terminal:boolean;trusted:boolean}>>('window.searchKeys.slice(-4)');
   assert.ok(terminal.every(event => event.terminal && event.trusted && !event.prevented), JSON.stringify(terminal));
-  await child.evaluate("document.querySelector('[data-tui-pane]').remove()");
+  await child.evaluate("document.querySelector('.xterm').remove()");
   await child.click(notes);
   // Local synthetic state probes exercise composing/repeat, never substitute for the native positive path.
   await child.evaluate(`(() => { for (const state of [{repeat:true},{isComposing:true}]) document.activeElement.dispatchEvent(new KeyboardEvent('keydown',

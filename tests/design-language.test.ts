@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
-import { presentationOwnerHue } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CHART_STYLES, COMPOSITION_BUDGET, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 
 // The design language the board opens with (specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
@@ -34,17 +34,97 @@ test("UXUP-02 an owner's identity hue is a cool one, the same for the same plugi
 });
 
 test("UXUP-05 the board opens with the design language and its index is grouped by chapter, with a find field", () => {
-  const chapters = [...index.matchAll(/data-catalog-group[^>]*>([^<]+)</gu)].map(([, name]) => name);
-  assert.deepEqual(chapters.slice(0, 6), ["设计语言", "图标与状态", "控件", "反馈与浮层", "列表与条目", "模式与场景"]);
+  const chapters = [...index.matchAll(/data-catalog-group="[^"]*"[^>]*><span>([^<]+)</gu)].map(([, name]) => name);
+  assert.deepEqual(chapters.slice(0, 9), ["设计语言", "组装", "图标与状态", "控件", "反馈与浮层", "列表与条目", "动效与机制", "展示逻辑", "模式"]);
   assert.match(index, /<input class="mw-input" type="search" data-catalog-find [^>]*aria-label="[^"]+"/u, "the index has a named find field");
   assert.match(index, /data-catalog-none hidden/u, "the line for a name nobody has starts hidden");
   const order = [...board.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/gu)].map(([, id]) => id);
   assert.equal(order[0], "language", "the first section is the design language");
-  for (const id of ["language", "palette", "pairing", "zones", "motion"]) {
+  for (const [id, chapter] of [["language", "language"], ["palette", "language"], ["pairing", "language"], ["zones", "language"], ["motion", "motion"], ["content-states", "display"]] as const) {
     assert.ok(order.includes(id), `section ${id}`);
-    const link = index.indexOf(`<a href="#${id}"`);
-    assert.ok(link > index.indexOf(">设计语言<") && link < index.indexOf(">图标与状态<"), `${id} is in the index, in the design-language chapter`);
+    assert.ok(index.includes(`<a href="#${id}" data-catalog-section="${id}" data-catalog-in="${chapter}"`), `${id} is in the index, in the ${chapter} chapter`);
   }
+});
+
+test("CBC-01 CBC-02 the board is an overview and a page a chapter: a chapter's page draws its own specimens only, and a section names its chapter's page", () => {
+  const sections = (page: string) => [...page.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/gu)].map(([, id]) => id);
+  const overview = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "overview" }));
+  assert.deepEqual(sections(overview), [], "the overview draws no specimen");
+  for (const chapter of ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns"]) {
+    assert.ok(overview.includes(`data-catalog-card="${chapter}"`), `the overview has a card for ${chapter}`);
+  }
+  const motion = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "motion" }));
+  assert.deepEqual(sections(motion), ["motion", "reflow", "field-wash"], "the motion chapter's page");
+  assert.match(motion, /data-catalog-group="motion"[^>]*aria-current="page"/u, "the index marks the chapter in view");
+  const named = withPageText("zh", [], () => renderPrimitiveCatalog({ section: "dimmed-rows" }));
+  assert.ok(sections(named).includes("dimmed-rows") && sections(named).includes("rows") && !sections(named).includes("motion"), "a section opens the page of the chapter it is in");
+  assert.deepEqual(sections(withPageText("zh", [], () => renderPrimitiveCatalog({ section: "no-such-part" }))), [], "a name nobody has opens the overview");
+});
+
+test("CBC-03 a specimen says what its parts are called and, where the rules say so, when to use it and when not to", () => {
+  const button = sectionOf("button"), stage = sectionOf("list-stage");
+  assert.match(button, /data-catalog-use/u, "the usage strip is under the heading");
+  assert.match(button, /data-catalog-name="\.mw-btn"/u, "a class the specimen writes is offered for copying");
+  for (const name of [".mw-stage-list-detail", "[data-detail-mode]"]) assert.ok(stage.includes(`data-catalog-name="${name}"`), `${name} is named on the list–detail stage`);
+  assert.ok(sectionOf("dimmed-rows").includes('data-catalog-name="[data-dimmed]"'));
+  assert.doesNotMatch(board, /<h2>[^<]* \/ [A-Z][^<]*<\/h2>/u, "a title is written once, in the page's language");
+});
+
+test("CBC-04 the composition chapter draws one page the way the language asks: one filled button, one lead, rows on rails, nothing in a frame", () => {
+  const page = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "composition" }));
+  assert.deepEqual([...page.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/gu)].map(([, id]) => id), ["composition", "composition-levels", "composition-settings", "composition-budget"]);
+  // A group of rows is a section of its own, so this chapter's specimens are cut at the next specimen's heading.
+  const part = (id: string) => { const from = page.indexOf(`<section class="mw-catalog__section" id="${id}"`); const next = page.indexOf('<section class="mw-catalog__section"', from + 1); return page.slice(from, next < 0 ? undefined : next); };
+  const stages = part("composition").split("data-budget-stage>").slice(1);
+  const [good, was] = [stages[0]!, stages[1]!];
+  const times = (text: string, part: string) => text.split(part).length - 1;
+  assert.equal(times(good, "mw-btn--primary"), 1, "the page has one filled button");
+  assert.equal(times(good, 'class="mw-lead-row"'), 1, "and one lead: the row that waits on the person");
+  assert.equal(times(good, 'class="mw-item"'), 5, "the other five rows are the same part");
+  assert.equal(times(good, 'data-tone="waiting"'), 1, "amber is used once");
+  for (const framed of ["mw-card", "mw-badge", "mw-alert"]) assert.ok(!good.includes(framed), `no ${framed} on the sheet`);
+  const railNames = [...good.matchAll(/<strong>([^<]+)<\/strong>/gu)].map(match => match[1]);
+  const cardNames = [...was.matchAll(/mw-comp-was__card"><div><strong>([^<]+)<\/strong>/gu)].map(match => match[1]);
+  assert.deepEqual(cardNames, railNames, "both versions present the same tasks in order");
+  assert.ok(was.includes("mw-card") && was.includes("mw-badge") && was.includes("mw-alert"), "the contrast is drawn from the same parts pages used to be made of");
+  assert.equal(times(part("composition").split('class="mw-comp-rules"')[1]!, "<li><strong>"), 8, "eight rules");
+  assert.equal(times(part("composition-settings"), 'class="mw-well__row"'), 5, "a settings page is rows of a name and its value");
+});
+
+test("CBC-05 a stage carries the budget it is read against, and the budget is the one the table shows", () => {
+  const page = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "composition" }));
+  const composition = page.slice(page.indexOf('id="composition"'), page.indexOf('id="composition-levels"')), budget = sectionOf("composition-budget");
+  const limits = [...composition.matchAll(/data-budget-limits="([^"]+)"/gu)].map(([, json]) => JSON.parse(json!.replaceAll("&quot;", '"')) as Record<string, number>);
+  assert.equal(limits.length, 2, "both stages are read");
+  for (const read of limits) assert.deepEqual(read, COMPOSITION_BUDGET);
+  assert.deepEqual(COMPOSITION_BUDGET, { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 }, "DESIGN「Composition → Budget」");
+  for (const limit of Object.values(COMPOSITION_BUDGET)) assert.ok(budget.includes(`<td>≤ ${limit}</td>`), `the table shows ${limit}`);
+  assert.match(source("packages/design-system/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
+});
+
+test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no glow, no colour of their own", () => {
+  for (const [name, styles] of [["charts", CHART_STYLES], ["composition", COMPOSITION_STYLES]] as const) {
+    assert.doesNotMatch(styles, /gradient\(|drop-shadow|blur\(|#[0-9a-f]{3,8}\b|rgba?\(/iu, `${name}: only tokens, nothing lit`);
+    for (const [shadow] of styles.matchAll(/box-shadow:[^;]+;/gu)) assert.match(shadow, /inset 0 -?1px 0 |0 0 0 2px var\(--paper\)/u, `${name}: a shadow is a hairline or a ring of paper, never a lift: ${shadow}`);
+  }
+  const charts = sectionOf("charts");
+  assert.equal(charts.split('class="mw-figure"').length - 1, 1, "one large figure");
+  assert.equal(charts.split('data-current="true"').length - 1, 1, "one column is today");
+  const emptyTrend = renderSparkline({ values: [], label: "No observations" });
+  assert.doesNotMatch(emptyTrend, /<circle|NaN|Infinity/u, "an empty trend has no last observation to mark");
+  const shares = renderShareBar({ caption: "By type", total: "10", parts: [
+    { name: "None", value: "0", share: 0, shareLabel: "0%" },
+    { name: "All", value: "10", share: 1, shareLabel: "100%" },
+  ] });
+  assert.ok(shares.includes("0%") && shares.includes("100%"), "both categories remain readable in the legend");
+  assert.deepEqual([...shares.matchAll(/<i class="mw-share__seg mw-share__seg--(\d+)"/gu)].map(match => match[1]), ["2"], "only a positive share takes space, in its own colour");
+  const columns = renderColumnChart({ caption: "c", series: "s", columns: [{ label: "<a>", value: 2, valueLabel: "2" }, { label: "b", value: 8, valueLabel: "8", compare: 16, compareLabel: "16", current: true }] });
+  assert.ok(columns.includes("&lt;a&gt;") && !columns.includes("<a>"), "a label is text");
+  assert.deepEqual([...columns.matchAll(/block-size:([\d.]+)%/gu)].map(([, size]) => Number(size)), [12.5, 50], "columns share one scale, the earlier period's included");
+  assert.match(columns, /aria-label="b, 8, 16" data-current="true"/u, "a column says its figures without the hover");
+  assert.doesNotMatch(renderSparkline({ values: [5], label: "one" }), /NaN/u, "one observation still draws");
+  const rails = renderRails({ label: "l", groups: [{ label: "g", rows: [{ state: "running", name: "<b>", fact: "f", agent: "working", progress: 2, end: "e" }] }] });
+  assert.ok(rails.includes("&lt;b&gt;") && rails.includes("--at:100%") && rails.includes('data-agent="working"'), "a row's name is text and its progress stays within the meter");
 });
 
 test("UXUP-01 the principles name the three questions; UXUP-02 each colour has one meaning and the contrast is measured on the board", () => {

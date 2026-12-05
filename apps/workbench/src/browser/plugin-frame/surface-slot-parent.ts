@@ -26,7 +26,7 @@ const renderers = () => {
 };
 
 const visibleArea = (entry: Entry, document: Document) => !document.hidden && entry.box !== null
-  && entry.area && !entry.area.holder.hidden && !entry.area.holder.inert;
+  && entry.area?.shown;
 
 const commandControl = (entry: Entry, { owner, subject, command }: FramedSurfaceControl) =>
   command ? JSON.stringify([entry.slot_id, owner, subject.kind, subject.id, command]) : null;
@@ -34,7 +34,8 @@ const commandControl = (entry: Entry, { owner, subject, command }: FramedSurface
 function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSurfaceActions>,
   confirmation?: { label: string; consequence: readonly string[] }) {
   const { area, render } = entry, sdk = renderers();
-  if (!area || !sdk) return;
+  const surface = area?.surface;
+  if (!area || !surface || !sdk) return;
   entry.corrections.clear();
   let unknown = entry.note?.kind === "unknown";
   const labels = (entry.choices ?? render?.controls ?? []).flatMap(control => {
@@ -48,7 +49,7 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
   const button = (kind: string, key: string, primary = false) => '<button class="mw-btn mw-btn--' + (primary ? "primary" : "secondary") +
     '" type="button" data-framed-control="' + kind + '">' + escapeHtml(uiText.text(key)) + "</button>";
   const note = entry.note && (entry.note.title ?? uiText.text(slotNotes[entry.note.kind]));
-  const template = area.surface.ownerDocument.createElement("template");
+  const template = surface.ownerDocument.createElement("template");
   template.innerHTML = '<div class="surface-slot-body"><div data-framed-area-head class="surface-slot-edge"></div><div data-framed-scroll>' +
     (entry.description ? '<p>' + escapeHtml(entry.description) + '</p>' : '') + (content || "") + '</div><div data-framed-area-foot class="surface-slot-edge">' +
     (entry.correcting ? '<span>' + escapeHtml(sdk.surfaceCorrectionWord("confirm-reset")) + ' · ' + escapeHtml(sdk.surfaceCorrectionWord("scope.plugin-slot")) + '</span>'
@@ -68,11 +69,11 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
   }
   area.redraw(template.innerHTML, true);
   markPending(entry);
-  const focus = entry.focusAfter, doc = area.surface.ownerDocument;
+  const focus = entry.focusAfter, doc = surface.ownerDocument;
   entry.focusAfter = undefined;
   if (focus && (doc.activeElement === doc.body || doc.activeElement === focus.original))
-    (area.surface.querySelector<HTMLElement>(focus.selector) ?? (focus.fallback ? area.surface.querySelector<HTMLElement>(focus.fallback) : null)
-      ?? area.surface.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus({ preventScroll: true });
+    (surface.querySelector<HTMLElement>(focus.selector) ?? (focus.fallback ? surface.querySelector<HTMLElement>(focus.fallback) : null)
+      ?? surface.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus({ preventScroll: true });
 }
 
 function correctionFocus(input: SurfaceDisplayCorrection, original: HTMLElement) {
@@ -179,7 +180,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
     const correction = id === "correction-confirm" ? entry.correcting : entry.corrections.get(id);
     if (correction && !correction.subject && id !== "correction-confirm") {
       entry.correcting = correction; draw(entry);
-      area.surface.querySelector<HTMLElement>('[data-framed-control="correction-cancel"]')?.focus(); return;
+      area.surface?.querySelector<HTMLElement>('[data-framed-control="correction-cancel"]')?.focus(); return;
     }
     entry.correcting = undefined;
     const preparation = entry.preparation;
@@ -216,7 +217,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       entry.preparation = result.preparation;
       if (result.preparation) {
         draw(entry, { label: result.label ?? "", consequence: result.consequence ?? [] });
-        area.surface.querySelector<HTMLElement>('[data-framed-control="cancel"]')?.focus();
+        area.surface?.querySelector<HTMLElement>('[data-framed-control="cancel"]')?.focus();
       } else if (result.choices) { entry.choices = result.choices; entry.description = result.description; draw(entry); }
       else if (result.result?.kind === "stage") navigate?.(result.result);
       else if (result.result?.kind === "peek") { entry.peek = result.result.row; draw(entry); }
@@ -247,7 +248,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       }
       hit.removeAttribute("aria-busy");
       if (id === "confirm") entry.commandSource = undefined;
-      if ((id === "confirm" || correction) && shown(entry)) void read(entry);
+      if ((id === "confirm" || correction || !entry.render) && shown(entry)) void read(entry);
     }
   }
   async function reserve(entry: Entry) {
@@ -258,14 +259,15 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       if (!current(entry)) return;
       const area = entry.area = areas.open({ heights: result.heights,
         onHeight: height => { if (entry.ready && current(entry)) send({ type: "surface-slot-size", id: entry.id, height }); },
+        mount(surface) {
+          surface.addEventListener("pointerdown", event => { if (event.isTrusted) entry.press = entry.render?.render; }, true);
+          surface.addEventListener("click", event => { void click(entry, event); });
+          surface.addEventListener("keydown", positionMenuKey);
+        },
         onShown: visible => { if (visible) void read(entry); else forgetSlot(entry); },
-      }) ?? undefined;
-      if (!area) throw new Error("Surface slot unavailable");
+      });
       entry.slot = held; held = undefined;
       if (!entry.ready) { entry.ready = true; send({ type: "surface-slot-ready", id: entry.id }); }
-      area.surface.addEventListener("pointerdown", event => { if (event.isTrusted) entry.press = entry.render?.render; }, true);
-      area.surface.addEventListener("click", event => { void click(entry, event); });
-      area.surface.addEventListener("keydown", positionMenuKey);
       area.layout(entry.box);
     } catch {
       if (current(entry) && !entry.ready) { send({ type: "surface-slot-ready", id: entry.id, error: "unavailable" }); close(entry); }

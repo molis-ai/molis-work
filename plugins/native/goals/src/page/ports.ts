@@ -1,4 +1,3 @@
-import type { StageTerminalPaneModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalInputsCreatableKind } from "./inputs.js";
 
@@ -13,16 +12,13 @@ export interface GoalsHintOptions {
   iconName?: PluginIconName;
 }
 
-/** The platform terminal pane beside the Goal document, in the platform's own neutral model (`StageTerminalPaneModel`). */
-export type GoalsTerminalPaneModel = StageTerminalPaneModel;
-
 /** Mounts one surface of a registered contribution where the contribution declares it, and returns what it draws. */
 export type MountSurface = (contributionId: string, surface: string, model: unknown) => string;
 
 /**
  * What the Goals page takes from the workbench that Goals does not own: the request's words and formats, the way a registered
- * contribution is mounted, and the four things the shell or another plugin draws (an Artifacts reference, the kinds the page's
- * plugins can make new, the terminal pane, the design system's hint). `TView` is the page view the workbench holds; Goals reads
+ * contribution is mounted, and the three things the shell or another plugin draws (an Artifacts reference, the kinds the page's
+ * plugins can make new, the design system's hint). `TView` is the page view the workbench holds; Goals reads
  * the part of it that `GoalsPageView` names and hands the rest back untouched.
  *
  * Every port is a property with a function type, never a method: a method's parameters are checked both ways, so a port whose model gains
@@ -42,6 +38,5 @@ export interface GoalsPagePorts<TView> {
   renderReference: (value: string, label?: string) => string;
   /** The kinds a Goal's inputs offer to make new, from the plugins the page shows. */
   creatableKinds: (view: TView) => readonly GoalInputsCreatableKind[];
-  renderTerminalPane: (model: GoalsTerminalPaneModel) => string;
   renderHint: (options: GoalsHintOptions) => string;
 }

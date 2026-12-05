@@ -15,7 +15,7 @@ test("SAI-06/10/11: original question client in the public float retains fields,
   }));
   const bundle = await build({ entryPoints: ["tests/fixtures/subtask-question-probe.ts"], bundle: true, write: false, format: "iife", globalName: "QuestionProbe", platform: "browser" });
   const b = await openBoardBrowser(t, "empty"); if (!b) return;
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=en` }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en` }, b.sessionId));
   await b.waitFor("globalThis.molisComposerProgram && window.molisFollow");
   await b.evaluate(bundle.outputFiles[0]!.text);
   await b.evaluate(`globalThis.qp=QuestionProbe.mountQuestionProbe(${JSON.stringify(forms)}, (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})); qp.handle.open('a')`);

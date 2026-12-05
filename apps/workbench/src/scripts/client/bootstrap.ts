@@ -24,8 +24,6 @@ export const CLIENT_BOOTSTRAP_SCRIPT = `  (() => {
     const workspace = q("[data-workspace]");
     const treePane = q("[data-directory-pane]");
     const treeResizer = q("[data-tree-resizer]");
-    const tuiResizer = q("[data-tui-resizer]");
-    const tuiPane = q("[data-tui-pane]");
     const desktopDirectoryPanels = [...document.querySelectorAll("[data-directory-panel]")];
     const desktopWorkSurfaces = [...document.querySelectorAll("[data-work-surface]")];
     const projectMenus = [...document.querySelectorAll("[data-project-menu]")];

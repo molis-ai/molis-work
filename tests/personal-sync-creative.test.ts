@@ -150,7 +150,7 @@ async function platformConfigPair(t: TestContext) {
     attention.commands.setStatus(projectId, entry.entry_id, 'done', entry.revision);
   });
   const definitions = homeAgentDefinitions(source.home);
-  definitions.save(promptKey, 'Check the saved facts.', null, owner);
+  definitions.save(promptKey, 'Check the saved facts.', owner);
   const blueprints = new AdoptionStore(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
@@ -183,7 +183,7 @@ async function platformConfigPair(t: TestContext) {
     await pin(3, '1');
     const prompt = definitions.prompt(promptKey).user;
     assert.ok(prompt);
-    definitions.save(promptKey, 'Recheck the saved facts.', prompt.revision, owner);
+    definitions.save(promptKey, 'Recheck the saved facts.', owner);
     const title = { literal: 'Updated planning' };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });

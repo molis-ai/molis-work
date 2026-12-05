@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
@@ -10,6 +9,7 @@ import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { gatewayActionErrorResponse } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
 
@@ -21,7 +21,7 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "调用连接已断开"));
   const abortSignal = disconnected.signal;
   const fail = (error: unknown) => {
-    const failure = actionErrorResponse(error);
+    const failure = gatewayActionErrorResponse(error, lastUsedLocale(home));
     if (!response.destroyed) sendJson(response, failure.status, failure.body);
   };
   try {

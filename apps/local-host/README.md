@@ -60,7 +60,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/plugin-host-services.ts](src/plugin-host-services.ts) | 一个插件启动时宿主交给它的身份和服务（动作、私人存储、成果、事件、输入输出）；`PluginHostExecutor` 只管启停 |
 | [src/project-plugin-enablement.ts](src/project-plugin-enablement.ts) | 每个项目的 Runtime 监督器按项目插件名单启用与停用插件；和 Home 监督器一样，关闭项目时先停、保留启用，再撤监督器（`preserve_enabled`），启动时跳过已卸载的、以及名单不管的已停用的安装，名单也不把已卸载的装回来（BL-755，`tests/shipped-plugin-lifecycle.test.ts` RAC-1032～1034） |
 | [src/plugin-interaction.ts](src/plugin-interaction.ts) | `services.interaction`（PG-062）：插件自己的页面要的问题卡、操作卡与下一步行，用助理同一套画法、按调用的语言画；只画不写、不要权限，交来的值形状不对就拒（S-56） |
-| [src/plugin-route-operations.ts](src/plugin-route-operations.ts) | Runtime 插件 HTTP 共用的那一段：重启、解除隔离、升级、已卸载的 404（`actions.missing`，与 Home 插件同一个答复）、未运行的 503、视图版本号、已声明路由的分发；不认识任何插件，属于某个插件或项目输入图的部分由调用方经钩子给（项目一侧的调用方是 `project-plugin-http.ts`） |
+| [src/plugin-route-operations.ts](src/plugin-route-operations.ts) | Runtime 插件 HTTP 共用的那一段：拒绝应答（含流式拒绝行）经 `ui-error-words.ts` 的 `withPluginRefusalWords` 用这次分发的插件自己的词包解析其前缀下的 `text_key`（与动作出口 `resolveActionErrorText` 同一个 `pluginRefusalWords`，动作出口的词包来自插件运行时门口记下的激活 `refusingActivation`；MCP 两个网关 `action-gateway-http.ts`、`mcp-context-gateway.ts` 经 `gatewayActionErrorResponse` 按 Home 最近用的语言给插件自己的话，其余失败照旧只去路径与堆栈）；重启、解除隔离、升级、已卸载的 404（`actions.missing`，与 Home 插件同一个答复）、未运行的 503、视图版本号、已声明路由的分发；不认识任何插件，属于某个插件或项目输入图的部分由调用方经钩子给（项目一侧的调用方是 `project-plugin-http.ts`） |
 | [src/project-plugin-http.ts](src/project-plugin-http.ts) | 项目插件的 HTTP 入口，与 Home 一侧的 `home-plugin-http.ts` 对称：升级候选、事件的恢复与跳过、`/api/plugins/<插件 id>/…` 都在这里，交给 `plugin-route-operations.ts`；不认识任何插件，路由前后也没有调用方塞进来的步骤（读工作区产物的插件先刷新一次的钩子随 BL-521 删掉：工作区设置的变化经 `host.workspace.changed@1` 通知 Git）；插件回答之后不再加料（PG-062） |
 | [src/project-plugin-ports.ts](src/project-plugin-ports.ts) | 项目里内置插件和已安装插件用到的端口（`MolisWorkLocalHost` 的两个入口转到这里） |
 | [src/home-side.ts](src/home-side.ts) | 宿主与它的 Home 的登记：宿主构造时绑定（`bindHomeSide`，Agent 服务照旧在这里装配）、关闭时撤下；项目的插件平台经它拿到本宿主的 Home（模型注入在调用时读，不在启动时拷）和测试夹具，`PluginPlatformOptions.home` 的值（`pluginHomeFor`）也由它给 |
@@ -403,7 +403,7 @@ WORK-05 的资料更新与登录方式读取映射到 `system.account` 动作提
 
 WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台租户操作经现有账号入口和同一动作目录接入，中央负责权限与版本；不切换本地 Home。专项验证：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`（临时 Home/D1、Chrome，外部服务 mock）。
 
-WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-billing.test.mjs` 运行（按机器 browser 时段包裹）。使用真实 Auth/Host、临时 Home/D1 和 Chrome，外部服务 mock。平台库存只读合同为 Auth 1.1.0，席位写操作仍由租户管理角色授权。
+订阅与席位由 Billing 管理。Work 只打开当前已校验的 Auth 来源下的 `/console`，不携带凭据、用户或租户参数。浏览器需要自己的登录会话。用 `scripts/account-tenants.test.mjs` 检查跳转，用 `tests/security-invariants-account-host.test.ts` 验证退役路径不再转发。
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 

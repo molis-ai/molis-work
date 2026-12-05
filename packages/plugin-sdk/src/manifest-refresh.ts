@@ -9,7 +9,10 @@ const topics = {
 type Reader = (value: unknown) => unknown;
 const string = (value: unknown) => typeof value === "string" ? value : undefined;
 const boolean = (value: unknown) => typeof value === "boolean" ? value : undefined;
-const topic = (value: unknown) => typeof value === "string" && (Object.hasOwn(topics, value) || value.startsWith("view:")) ? value : undefined;
+/** Author checks and the effective manifest recognize exactly the same topics. */
+export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
+  return typeof value === "string" && (Object.hasOwn(topics, value) || value.startsWith("view:"));
+}
 
 /** Read only the optional refresh controls. Preserve extension fields and share unchanged declarations with the original manifest. */
 function fields(value: unknown, readers: Readonly<Record<string, Reader>>): Record<string, unknown> | undefined {
@@ -79,7 +82,7 @@ export function readManifestRefreshFields(manifest: Record<string, unknown>): un
     badges: badges => fields(badges, { refresh, query_action: string }),
     actions: actions => list(actions, definition => fields(definition, {
       action: action => fields(action, {
-        invalidates: targets => list(targets, topic),
+        invalidates: targets => list(targets, target => isInvalidateTopic(target) ? target : undefined),
         search_source: searchSource,
       }),
     })),

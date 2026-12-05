@@ -6,7 +6,7 @@ import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Folders a plugin's approved operation is changing right now (batch 109-2, design §2(b) B4): an executing review of a kind that declares
  * `writes_workspace`, and the folders it asked to be left alone (`quiet_directories`, a `source_run`'s place). Process-local and kept
- * nowhere: a hold ends with its execution. Other writers (a work terminal, a Characters run, the Agent) read it when they start writing in
+ * nowhere: a hold ends with its execution. Other writers (a Characters run, the Agent) read it when they start writing in
  * a folder and show the person the platform's own sentence, naming the plugin by its own `name_text`; platform code never names a plugin.
  */
 interface Hold { readonly directories: readonly string[]; readonly plugin_text: OwnedTextRef }

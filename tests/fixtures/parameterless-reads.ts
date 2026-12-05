@@ -37,16 +37,12 @@ export const unavailableInFixture: Record<string, string> = {
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.
 // Each read must be refused. The authenticated reads are covered against Auth in account-management.test.mjs.
 const accountReadsRequiringConfiguration = new Set([
-  "account.features.list@1",
   "account.login-methods.read@1",
   "account.tenant-creation-policy.read@1",
   "account.tenants.list@1",
   "account.invitations.list@1",
   "account.ownership.list@1",
   "account.platform-tenants.list@1",
-  "account.plans.list@1",
-  "account.subscriptions.list@1",
-  "account.platform-subscriptions.list@1",
   "account.platform-audit.list@1",
 ]);
 

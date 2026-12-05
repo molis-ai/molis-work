@@ -234,7 +234,7 @@ export async function askAccount(page: ImagesPage, connection: ImageConnection):
   try {
     const outcome = await page.host.connectionNeed(place, { kind: "image", slot_id: connection.id, base_url: connection.base_url }, { signal: page.s.connectionCardSignal });
     if (!page.life.alive) return false;
-    if (outcome.status === "connected") page.host.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "image_connection", id: connection.id }] });
+    if (outcome.status === "connected") page.host.invalidate?.({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "image_connection", id: connection.id }] });
     await loadConnections(page).catch(() => undefined);
     return outcome.status === "connected";
   } finally {

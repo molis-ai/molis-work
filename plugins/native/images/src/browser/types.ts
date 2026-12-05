@@ -12,8 +12,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the Images page's client. */
 export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, Element>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "connectionNeed">,
-  Required<Pick<UiPluginClientHost, "onRefresh" | "invalidate">> {
+  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "connectionNeed" | "onRefresh" | "invalidate"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 

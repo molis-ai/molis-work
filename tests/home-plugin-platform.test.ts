@@ -194,14 +194,14 @@ test("W5-01-HPR-01 a partition route answers in the project its path names and l
   const personal = await f.request(root + `/jobs?project_id=${project.project_id}`, { method: "POST", body: {} });
   assert.notEqual(personal.status, 200, "a query field cannot establish trusted project context");
   await personal.text();
-  assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { jobs: [] });
+  assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { items: [], next_cursor: null });
   const { install, regrant } = await partitionInstallation(f.host, project, plugin);
   await regrant(install.grants.filter(permission => permission !== "images:generate"));
   const denied = await f.request(scoped + "/jobs", { method: "POST", body: {} });
   assert.equal(denied.status, 403);
   assert.equal((await denied.json()).code, "actions.forbidden", "a live installation cannot lend a revoked permission");
   assert.equal((await f.request(scoped + "/connections")).status, 200, "the remaining read grant still works");
-  assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { jobs: [] });
+  assert.deepEqual(await (await f.request(scoped + "/jobs")).json(), { items: [], next_cursor: null });
 });
 
 // AVC-1 AVC-3 AVC-8 (P line, 113): a listing keeps what it read of an installation's record for the next listing until something is written

@@ -46,7 +46,7 @@ export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-r
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";
-export { actionPermission, createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, recordInstallConsent, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { actionPermission, createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, recordInstallConsent, recordShippedEnabledConsentAtHome, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";

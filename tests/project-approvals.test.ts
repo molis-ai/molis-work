@@ -7,7 +7,7 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
-  type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+  type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
 import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
@@ -18,7 +18,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -1138,6 +1138,48 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   for (const definition of Object.values(placementActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
   // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
   for (const definition of Object.values(functionAuthoringActions)) assert.equal(definition.action.space, "personal", definition.capability_id);
+});
+
+test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a Host built to run every one of them and by the person's sample entries: a person's Home records nothing on its own, no call reaches it, and a refusal the person chose stays", async (t) => {
+  // 统筹 12-05 ruling (not the user's words), on 决定 70 行为即授权: a disposable Host built with `membersWithoutCatalog` (a test's, the demo
+  // seed's throwaway Home, the development door's) turns every shipped plugin on by being built so; the person's sample entries record the
+  // same. Only what has no record yet is written.
+  const feed = "04e96c4f-993a-405f-8b01-d65d1b47ef51", subjectKey = `plugin:${feed}`, partitionId = "project-shipped-consent";
+  const personCaller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: partitionId, permissions: [] };
+  const scope: PermissionScope = { kind: "partition", partitionId };
+  const held = async (service: UnifiedPermissionService) => (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+  const started = async (host: ReturnType<typeof createMolisWorkLocalHost>, home: string) => {
+    const databasePath = join(home, "project.db");
+    seedDemoBoard(databasePath, partitionId);
+    await host.inspectActions(personCaller, molisWorkHostProjectReference({ databasePath, projectId: partitionId }));
+  };
+  // A Host serving a person's Home is not built so: it starts no plugin its catalog does not list, and records nothing on its own.
+  // Each Host closes before its Home is removed (the Homes' own cleanup runs after the test body).
+  const closing: Array<() => unknown> = [];
+  try {
+  const personHome = hostHome(t), personal = createMolisWorkLocalHost({ homeDirectory: personHome });
+  closing.push(() => personal.close());
+  await started(personal, personHome);
+  assert.deepEqual(await held(personal.permissions!.service), [], "a person's Home: nothing recorded without the person");
+  // No action reaches the sample entries: they are the person's settings page and the command line, not the Host's directory.
+  const agent: ActionCallContext = { actor_id: "local-person", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [] };
+  assert.ok(!(await personal.homeActionClient().discover(agent)).some(view => /demo/u.test(view.capability_id)), "no Assistant, MCP or plugin action makes the sample");
+  // A disposable Host built to run every shipped plugin: building it so is the setup that turned Feed on, recorded as the person's enable.
+  const throwaway = hostHome(t), disposable = createMolisWorkLocalHost({ homeDirectory: throwaway, membersWithoutCatalog: "every shipped plugin" });
+  closing.push(() => disposable.close());
+  await started(disposable, throwaway);
+  const service = disposable.permissions!.service, recorded = await held(service);
+  assert.ok(recorded.length > 0 && recorded.every(row => row.effect === "allow"), JSON.stringify(recorded));
+  // C-09: the person turns one off. The sample entry records again (as making the sample again does) and it stays off.
+  const off = recorded[0]!.capability;
+  await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, { scope, subjectKey, capability: off, enabled: false });
+  await recordShippedEnabledConsentAtHome(throwaway, partitionId, ["feed"]);
+  const fresh = createHostPermissions(throwaway, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  closing.push(fresh.close);
+  const now = await held(fresh.service);
+  assert.equal(now.find(row => row.capability === off)?.effect, "deny", "the one the person turned off stays off");
+  assert.deepEqual(now.filter(row => row.capability !== off).map(row => row.effect), recorded.slice(1).map(() => "allow"), "the others are unchanged");
+  } finally { for (const close of closing.reverse()) await close(); }
 });
 
 test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its records, its MCP tools) only when the connection is bound to its own installation or the personal space ticks its project", async (t) => {

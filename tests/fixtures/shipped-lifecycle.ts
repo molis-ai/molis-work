@@ -13,6 +13,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -38,8 +39,9 @@ export interface Shipped {
   /** Another plugin's key whose removal takes this one out of the project (it needs that one, or that one embeds it); adding this back brings it too. */
   readonly removed_by?: string;
   /**
-   * A held service the plugin reaches as it starts (running a command or a tool, sending out), which the walk takes back to see the start
-   * refused. Without one the walk takes back `storage:private`, a scope-default write that no longer stops it (batch 113 P3).
+   * A held service the plugin's `write` uses (running a command or a tool, sending out): the walk turns it off in the permission service
+   * and sees the plugin still start, that write refused and nothing written. Without one the walk takes back `storage:private`, a
+   * scope-default write that no longer stops it (batch 113 P3).
    */
   readonly revoke?: string;
   /** What `titles` answers after `write("first")`; `["first"]` unless the plugin names what it keeps otherwise. */
@@ -153,20 +155,23 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);
 
-    // A permission taken back. Install means grant (batch 109): nothing checks the grants before the start, so only the Runtime's own
-    // grant() narrows them. A held service it reaches as it starts refuses the start, and nothing of it is called; a failed start is the
-    // system's stop (`crashed`), recovered once given back. Its private storage is a scope-default write: narrowed, it still starts with its data (batch 113 P3).
-    const running = await at.platform();
-    await running.runtime.stop(first.install_id);
-    running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== (plugin.revoke ?? "storage:private")));
+    // A permission taken back. A held service the person turns off in the permission service (batch 113 P3): nothing is checked at the
+    // start any more, so the plugin still starts and answers with its data; the call that would use the service is refused where it is used
+    // and writes nothing (统筹 12-05 approved, under the user's 12-05 「改测仍存在的拒绝」). Without a held service, the walk narrows the
+    // Runtime's own grant of `storage:private`, a scope-default write: it still starts with its data.
     if (plugin.revoke) {
-      await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
-      assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
-      assert.deepEqual(await at.callable(), []);
-      assert.equal((await at.installation())?.state, "crashed");
-      running.runtime.grant(first.install_id, first.grants);
-      await running.runtime.recover(first.install_id);
+      const service = served.host.permissions!.service;
+      const toggle = (enabled: boolean) => service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+        { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${plugin.plugin_id}`, capability: capability.service(plugin.revoke!), enabled });
+      await toggle(false);
+      assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: with ${plugin.revoke} off it still starts, with its data`);
+      assert.equal(await answer(plugin.write(served.web, at.routes, "refused", at.call)), "400 plugin.grant_denied", `${plugin.key}: using ${plugin.revoke} is refused`);
+      assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the refused call wrote nothing`);
+      await toggle(true);
     } else {
+      const running = await at.platform();
+      await running.runtime.stop(first.install_id);
+      running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== "storage:private"));
       await running.runtime.start(first.install_id);
       assert.equal((await at.installation())?.state, "running", `${plugin.key}: its private storage narrowed, it starts on its scope's default`);
       await running.runtime.stop(first.install_id);

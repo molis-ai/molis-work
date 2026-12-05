@@ -9,6 +9,7 @@ import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { createLocalUninstallService } from "./local-uninstall.js";
+import { recordShippedEnabledConsentAtHome } from "./permission-host.js";
 import type { MolisWorkUninstallPlan } from "./installer/uninstall-contract.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostAddress, residentHostOrigin } from "./resident-host-request.js";
@@ -129,6 +130,12 @@ export async function runLocalDemoCli(args: string[], withMolisWorkProjectCatalo
               idempotency_key: `demo-remove-${randomId()}`,
             })
           : null;
+    // No Molis Work is running here, so the person's confirmed command is their agreement to the plugins the sample turns on, recorded in the
+    // Home's permission library for the next Host to read (user 12-05 popup 「算作允许」; the running Host's path records it at the settings entry).
+    if (result && action !== "remove" && "project" in result && result.project) {
+      const projectId = result.project.project_id;
+      await recordShippedEnabledConsentAtHome(homeDirectory ?? resolveConfiguredHome(), projectId, catalog.listProjectPlugins(projectId));
+    }
     printDemoResult(action, result, args.includes("--json"), locale);
     return result == null ? 1 : 0;
   });

@@ -39,6 +39,13 @@ export interface ProjectPluginPorts {
   actions: import("./plugin-platform.js").PluginPlatformOptions["actions"];
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
   servicePermits?: import("./plugin-platform.js").PluginPlatformOptions["servicePermits"];
+  /**
+   * Given only by a disposable Host built to run every shipped plugin (`membersWithoutCatalog`: a test's, the demo seed's throwaway Home, the
+   * plugin-development door's own Home; never a Host that serves a person's Home, RAC-995). Its being built so is the setup that turns them on,
+   * so it is recorded as the person's enable of the shipped plugins about to start (决定 70 行为即授权, 统筹 12-05 ruling): only what has no
+   * record yet, so a refusal already there stays.
+   */
+  consentEveryMember?: (pluginIds: readonly string[]) => Promise<void>;
   routePrefix?: string;
   homeDirectory?: string;
   /**
@@ -358,6 +365,10 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
+    if (!uninstalled && ports.consentEveryMember && builtinPluginByManifestId(scope.plugin_id)
+      && (await projectPluginEnablement(ports.homeDirectory, ports.projectId, ports.membersWithoutCatalog === "every shipped plugin")).state === "every") {
+      await ports.consentEveryMember([scope.plugin_id]);
+    }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }]);
     // A start the platform recorded as failed is no instance: the assembly forgets it and the next use tries again.
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.
@@ -423,6 +434,8 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     // with no Home at all enables every one.
     const read = await projectPluginEnablement(ports.homeDirectory, ports.projectId, ports.membersWithoutCatalog === "every shipped plugin");
     const enabled = (pluginId: string) => read.state === "known" ? read.value.get(pluginId) ?? true : read.state === "every" || !builtinPluginByManifestId(pluginId);
+    if (read.state === "every" && ports.consentEveryMember) await ports.consentEveryMember(entries.map(entry => entry.definition.manifest.plugin_uuid)
+      .filter(pluginId => builtinPluginByManifestId(pluginId) && !installationSwitchedOff(platform, pluginId)));
     await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;
       return { ...entry, enabled: enabled(pluginId) && !installationSwitchedOff(platform, pluginId) };

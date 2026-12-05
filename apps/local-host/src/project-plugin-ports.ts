@@ -401,6 +401,8 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     ...(source.localHost ? { acceptDemoRequirements: items => acceptDemoProjectRequirements(source.localHost!, reference, items) } : {}),
+    ...(source.localHost && options.membersWithoutCatalog === "every shipped plugin"
+      ? { consentEveryMember: (ids: readonly string[]) => source.localHost!.recordPersonEnabledConsent(runtime.project_id, ids) } : {}),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

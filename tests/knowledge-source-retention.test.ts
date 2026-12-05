@@ -8,6 +8,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { knowledgeActions, type KnowledgeGrepResponse, type KnowledgeListResponse, type KnowledgeLocateResponse, type KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { knowledgeRef } from "@molis-ai/molis-work-service-knowledge";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -148,6 +149,9 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   }));
   const runtime = await projectPluginRuntime(host, reference);
   const install = runtime.install({ definition: definition(true), deployment: "local", grants: ["artifact:read"] }).install.install_id;
+  // Installed straight into the project's Runtime, beside its supervisors: registered there as the developer entry does, so the permission
+  // service counts it enabled while it is installed or running (batch 113 P3: its platform services ask the service, C-09).
+  t.after(runsOutsideSupervisors(host, project, runtime));
   await runtime.start(install); await freshCaller();
   try {
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());

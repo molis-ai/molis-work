@@ -1,5 +1,5 @@
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 
 type CatalogRunner = ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
@@ -13,6 +13,8 @@ export async function catalogProject(home: string, options: { name?: string; plu
   try {
     const project = await catalog.createProject({ display_name: options.name ?? "Fixture", actor_id: "web-user" });
     for (const plugin_id of options.plugins ?? []) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+    // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
+    await recordShippedEnabledConsentAtHome(home, project.project_id, options.plugins ?? []);
     if (options.output) catalog.changeDirectories({ project_id: project.project_id, actor_id: "web-user",
       change: { kind: "set_output", target: { workspace_path: options.output } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
     const output = catalog.listWorkspaceDirectory(project.project_id).find(item => options.output ? item.canonical_path === options.output : true);

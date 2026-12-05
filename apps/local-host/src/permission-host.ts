@@ -11,6 +11,7 @@ import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work
 import { heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, isHeldEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { spaceOf } from "./personal-space.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
@@ -246,4 +247,27 @@ export async function recordInstallConsent(service: UnifiedPermissionService, ma
     if (held.items.some(row => row.capability === item)) continue;
     await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
   }
+}
+
+/**
+ * The person's agreement to the shipped plugins a step only they or trusted setup reach turned on in a space (决定 70 行为即授权, batch 113
+ * P3, 统筹 12-05 ruling, not the user's words): each by its registered Manifest, through `recordInstallConsent`, so only what has no record yet
+ * is written and an allow or refusal already there stays (C-09). A key that names no shipped plugin records nothing.
+ */
+export async function recordShippedEnabledConsent(service: UnifiedPermissionService, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId };
+  for (const key of pluginKeys) {
+    const manifest = (builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key))?.manifest;
+    if (manifest) await recordInstallConsent(service, manifest, partitionId, caller);
+  }
+}
+
+/**
+ * The same, for an entry that runs with no Host of this Home in its process: the command line making or rebuilding the sample project when no
+ * Molis Work is running (`molis-work demo … --confirm`, whose running-Host path goes through the settings entry instead). The Home's permission
+ * library is opened for this write and let go; the next Host reads it when it starts.
+ */
+export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

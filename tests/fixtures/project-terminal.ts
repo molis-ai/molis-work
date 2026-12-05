@@ -4,6 +4,7 @@ import { molisWorkHostProjectReference, runningPluginPlatform, type MolisWorkLoc
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { holdServicesAsGranted } from "./home-runtime.js";
 
 // A live project terminal has one door left (decision 77 removed the object work terminals): a plugin's own user command calling the
 // platform's `services.terminal.open` (S-103) in the project's output folder. The `/pty` channel only attaches to what it started.
@@ -47,6 +48,8 @@ export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Pr
   assert.ok(install, "the probe is installed in the project");
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, [TERMINAL, WORKSPACE]);
+  // Running a command is a held service: the person's grant is their stored allow in the permission service, as their enable records it (batch 113 P3).
+  await holdServicesAsGranted(host, project.project_id, probe.id, [TERMINAL, WORKSPACE]);
   await platform.supervisor.restart(probe.id);
 }
 

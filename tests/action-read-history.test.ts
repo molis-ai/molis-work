@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalEventHistoryKinds, materializeGoalEventHistory } from "./goal-event-history-fixture.js";
@@ -51,6 +51,9 @@ test("Coding state propagates workspace permission and availability failures", a
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const copy = join(home, "project.sqlite"); seedDemoBoard(copy);
+  // The catalog below lists every shipped plugin as written there, not as the person turned it on: their agreement to what runs programs
+  // (Git's and Coding's vcs:run; batch 113 #2627) is recorded as their enable records it, or Git and Coding do not start.
+  await recordShippedEnabledConsentAtHome(home, DEMO_PROJECT_ID, [...BUILTIN_PLUGIN_IDS]);
   let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture");
   let reads = 0;
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production

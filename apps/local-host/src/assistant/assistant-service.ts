@@ -456,7 +456,11 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
   if (!characters) throw assistantErrors.invalid("角色服务尚未接通");
   const catalog = await characters(work.project_ref ?? null), found = catalog ? catalogChoice(catalog, ref) : null;
   if (!found) throw assistantErrors.invalid(work.project_ref ? "这个项目里没有这个角色" : "没有这个角色");
-  if (!found.available) throw assistantErrors.character_unavailable("所选角色当前不可用，请另选一个，或不指定角色", { action: "重新选择角色" });
+  if (!found.available) {
+    const originalDisabled = found.reason === "original_disabled";
+    throw assistantErrors.character_unavailable(originalDisabled ? "所选角色的原件已停用，请重新选择。" : "所选角色已停用，请重新选择。",
+      { action: "重新选择角色", reason: found.reason }, { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" });
+  }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;
   assertCurrent?.();

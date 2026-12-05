@@ -35,11 +35,13 @@ function fixture() {
   return { host, authority, request, character, captured, cancelled: () => cancelled, widen: () => { widen = true; }, previous: (character: AgentFrozenCharacter) => { previous = character; } };
 }
 
-test("Host freezes authoritative Character after built-in role and before project, narrows tools, ignores supplied role body", async () => {
+test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
   f.request.role = { role_id: "forged", version: 99, execution: "workspace-write", prompts: [{ prompt_id: "forged", version: 99, body: "forged" }], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
-  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", f.character.instructions, "project"]);
+  const role = f.captured[0]!.role!;
+  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.equal(role.character_instructions, f.character.instructions);
   assert.equal(f.captured[0]!.task, f.request.task); assert.deepEqual(result.frozen.host_tools, ["read-file"]);
   assert.equal(result.frozen.execution, "read-only"); assert.deepEqual(result.frozen.character, f.character);
   f.character.instructions = "later edit"; f.character.host_tools!.push("search");
@@ -53,6 +55,7 @@ test("no Character preserves ordinary execution and never calls the source resol
   const result = await f.host.start("probe", f.request, f.authority);
   assert.equal(result.frozen.character, undefined); assert.deepEqual(result.frozen.host_tools, ["read-file", "search"]);
   assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.equal(f.captured[0]!.role!.character_instructions, undefined);
 });
 
 test("S-character-role-scope ROLE-11 ROLE-16: undeclared, disallowed, wrong-owner, wrong-project, mismatched, versioned, disabled and wider-tool Character selections never start", async () => {
@@ -107,7 +110,7 @@ test("imported Character rules and text Skill attachments reach the adapter as f
     skills: [{ id: "skill", name: "Verifier", description: "Verify evidence", path: "/tmp/config/skills/verify", compatibility: "portable",
       files: [{ path: "SKILL.md", encoding: "utf8", content: "Use references/check.md" }, { path: "references/check.md", encoding: "utf8", content: "ATTACHMENT_CONTENT" }] }] };
   const result = await f.host.start("probe", f.request, f.authority);
-  const body = f.captured[0]!.role!.prompts.map(p => p.body).join("\n");
+  const body = f.captured[0]!.role!.character_instructions!;
   assert.match(body, /RULE_CONTENT/); assert.match(body, /only \*\.ts/); assert.match(body, /ATTACHMENT_CONTENT/);
   assert.match(body, /references\/check.md/); assert.match(body, /Verify results/);
   f.character.import_snapshot.skills[0]!.files[1]!.content = "LATER_EDIT";
@@ -125,7 +128,7 @@ test("incompatible imported skills, oversize content and other project scopes fa
   }
 });
 
-test("per-run Character Skill selection excludes unused native packages while preserving the published source", async () => {
+test("per-run Character Skill selection excludes unused native packages while preserving the saved source", async () => {
   const f = fixture();
   f.character.import_snapshot = { runtime_id:"codex",config_root:"/tmp/config",captured_at:"2026-09-23T00:00:00Z",rules:[],skills:[
     {id:"text",name:"Portable",description:"",path:"/tmp/config/text",compatibility:"portable",files:[{path:"SKILL.md",encoding:"utf8",content:"SELECTED_TEXT"}]},
@@ -137,7 +140,9 @@ test("per-run Character Skill selection excludes unused native packages while pr
   assert.deepEqual(result.frozen.character!.ref,f.character.ref);
   assert.equal(result.frozen.character!.import_snapshot!.skills.length,1);
   assert.equal(f.character.import_snapshot.skills.length,2);
-  const body=f.captured[0]!.role!.prompts.map(p=>p.body).join("\n");assert.match(body,/SELECTED_TEXT/);assert.doesNotMatch(body,/DO_NOT_LOAD/);
+  const body = f.captured[0]!.role!.character_instructions!;
+  assert.match(body, /SELECTED_TEXT/);
+  assert.doesNotMatch(body, /DO_NOT_LOAD/);
 });
 
 const actionView: ActionView = { capability_id: "unknown.read", version: 1, operation: "query", provider: { provider_id: "unknown", kind: "plugin", title: "Unknown" },

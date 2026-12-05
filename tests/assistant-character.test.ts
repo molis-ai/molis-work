@@ -38,7 +38,7 @@ function reply(text = "好的。"): Response {
 }
 
 // The person's original 「严格的编辑」 and its member in this project (role-service-design §2): a round names the stable choice and the
-// Host pins the version. A second member, 旧编辑, is turned off.
+// Host captures its content at startup. A second member, 旧编辑, is turned off.
 const EDITOR_REF = { kind: "project" as const, member_id: "m-editor", original: { kind: "personal" as const, character_id: "editor" } };
 const EDITOR: AgentFrozenCharacter = { ref: EDITOR_REF, character_id: "editor", title: "严格的编辑", instructions: "你是严格的编辑：每次回答先列出三处可改进的地方。", host_tools: null,
   project_id: "project", owner_actor_id: "web-user", saved_at: "2026-09-28T00:00:00.000Z" };
@@ -59,16 +59,17 @@ function roleCatalog(project: unknown, editor: MemberState): CharacterRoleCatalo
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 }
 
-/** Characters' two answers to the Host: the current version of a choice (a turned-off one is refused), and a fixed version (gone once removed). */
+/** Characters resolves a new selection and checks whether the running round's member still exists. */
 function roleAuthority(state: () => MemberState, tools: () => string[] | null = () => null) {
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return { ...structuredClone(EDITOR), host_tools: tools() };
-      throw new Error("所选角色已停用或不在本项目里");
+      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new Error("角色已移出");
+      if (state() === "disabled") throw new Error("所选角色已停用");
+      return { ...structuredClone(EDITOR), host_tools: tools() };
     },
-    readCharacter: (version: AgentFrozenCharacter["ref"]) => {
-      if (version.kind === "personal") return structuredClone(ORIGINAL);
+    readCharacter: (ref: AgentFrozenCharacter["ref"]) => {
+      if (ref.kind === "personal") return structuredClone(ORIGINAL);
       if (state() === "removed") throw new Error("角色已移出");
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
@@ -149,7 +150,7 @@ test("a Character the person chose really carries the round: its instructions re
     assert.deepEqual(sent.work.character, editorChoice, "the work keeps the stable choice, never a version");
     const done = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "completion");
     assert.ok(JSON.stringify(f.requests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions are part of the role the model runs");
-    assert.deepEqual(done.rounds[0]!.character, editorChoice, "the round says which version the Host pinned");
+    assert.deepEqual(done.rounds[0]!.character, editorChoice, "the round identifies the role it ran with");
 
     // The choice stays with the work; clearing it hands the next round back to the Assistant itself.
     const again = await f.service.send({ text: "继续", request_id: "req-character-2", work_id: sent.work.work_id, character: null }, {});
@@ -176,7 +177,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     const calls = f.requests.length;
     await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}));
     assert.equal(f.requests.length, calls);
-    // Removed from the project: its version is gone, and the round refuses rather than running as someone else.
+    // Removing the member prevents the next round from starting under it.
     f.set("removed");
     const before = f.requests.length;
     await assert.rejects(f.service.send({ text: "第三轮", request_id: "req-character-7", work_id: sent.work.work_id }, {}), /已移出/);

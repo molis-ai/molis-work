@@ -127,7 +127,7 @@ class RoleDrawerView extends RoleDrawerState {
   protected controls(): void {
     const locked = this.busy || this.isReading();
     this.host.actions.controls(locked);
-    this.dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button, [data-character-drawer-notices] button")
+    this.dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
       .forEach(control => { control.disabled = locked || control.dataset.rolesDisabled === "true"; });
   }
 

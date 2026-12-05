@@ -21,7 +21,7 @@ export interface CharactersUiModel {
 /** What the page calls each import source: a saved snapshot holds only `runtime_id`, and the register stays out of the browser. */
 const RUNTIME_NAMES = JSON.stringify(Object.fromEntries(CHARACTER_IMPORT_RUNTIMES.map(id => [id, externalTool(id).display_name])));
 
-/** The editor over the page: its head, notices, versions and footer are drawn by the program; the fields stay put while it is open. */
+/** The editor refreshes its header and footer while the fields stay in place. */
 function renderDrawer(): string {
   return `<dialog class="mw-drawer mw-drawer--right roles-drawer" data-character-drawer aria-labelledby="roles-drawer-title">
     <form class="mw-form mw-drawer__shell" data-character-editor novalidate>

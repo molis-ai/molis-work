@@ -65,7 +65,7 @@ import { MemoryUpkeep } from "./upkeep.js";
 import { memoryUses } from "./usage.js";
 import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_TTL_MS, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE } from "./policy.js";
 import { memoryErrors } from "./errors.js";
-import { applies, disownAutomatic, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
+import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { MAX_TEXT, candidateView, changeView, pairKey, useTitle } from "./shapes.js";
 import { UNCHECKED, UNSAID, theirWords } from "./spoken.js";
 import { keywordScore, looksLikeInstruction, looksLikeSecret, recallKeywords, sameText, sameWords, similarity } from "./text.js";
@@ -561,7 +561,7 @@ export class MemoryService {
         this.operations.committed(caller, commitMark, { memory_id: updated.memory_id, version: updated.version });
         this.promotions.link(caller.actor_id, updated.memory_id, input.sources ?? []);
         this.ports.ledger.addRevision(updated.memory_id, { version: updated.version, change: "replaced", by: automatic ? "policy" : "person", at });
-        if (!automatic) disownAutomatic(this.ports.ledger, updated.memory_id);
+        if (!automatic) disableEarlierContentUndo(this.ports.ledger, updated.memory_id, updated.version);
         return this.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", scope: input.scope, owner: where.owner, project_id: where.project, memory_id: updated.memory_id, text,
           applied_version: updated.version, by: automatic ? "policy" : "person", rule: automatic ? rule : null,
           ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
@@ -883,7 +883,7 @@ export class MemoryService {
         memory_version: located.entry.version });
       this.promotions.link(caller.actor_id, located.entry.memory_id, candidate?.sources ?? record.source_refs ?? []);
       this.ports.ledger.addRevision(located.entry.memory_id, revision);
-      if (change === "replaced") disownAutomatic(this.ports.ledger, located.entry.memory_id);
+      if (change === "replaced") disableEarlierContentUndo(this.ports.ledger, located.entry.memory_id, located.entry.version);
       this.recordChange(holder, { kind: change, scope: record.scope, owner: record.owner, project_id: record.project_id, memory_id: located.entry.memory_id, text: located.entry.text,
         applied_version: located.entry.version, by: "person", rule: null, reason: `依据：${record.why.slice(0, 120)}`, undo: null });
       this.ports.ledger.saveCandidate(kept);

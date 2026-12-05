@@ -251,8 +251,10 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const result = await api(command.path, JSON.parse(command.body), command.base || base, "provider" in command ? command.provider : (sessionMode ? providerId : null));
         if (command.path === "/import") toast(readText("workbench.settings-memory.imported-count", { count: result.written }) + (result.skipped ? " · " + readText("workbench.settings-memory.skipped-n", { n: result.skipped }) : "") + (result.refused ? " · " + readText("workbench.settings-memory.not-imported-n", { n: result.refused }) : ""));
         if (command.path === "/batch") paintBatchResults(result.items);
-        if (command.path === "/clear" && (sessionMode || command.base)) { paintSessionResults(result.items); showClear(result.complete ? readText("workbench.settings-memory.session-memory-cleanup-complete") : readText("workbench.settings-memory.operation-unfinished-continue-original-operation")); }
-        else if (command.path === "/clear") showClearResult(result);
+        if (command.path === "/clear" && (sessionMode || command.base)) {
+          paintSessionResults(result.items);
+          showClear(result.complete ? readText("workbench.settings-memory.session-memory-cleanup-complete") : readText("workbench.settings-memory.clear-incomplete-retrying-only-handles-confirmed-memories"));
+        } else if (command.path === "/clear") showClearResult(result);
         if (result.complete === false) {
           pendingCommands.set(command.id, command); paintRetries();
           if (command.path === "/batch") fail(new Error(readText("workbench.settings-memory.operation-unfinished-continue-original-operation")));

@@ -1,4 +1,4 @@
-import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleCatalog, type CharacterRoleResolution, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleResolution, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter, AssistantCharacterRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonActions } from "./assistant-executor.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -54,15 +54,14 @@ export function characterSelectionView(value: AssistantCharacter | undefined, ex
 }
 
 /** One role of the catalog the person may choose here, as a work keeps it; its availability says whether it can be chosen now. */
-export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantCharacterRef): { character: AssistantCharacter; available: boolean; reason?: string } | null {
+export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantCharacterRef): ({ character: AssistantCharacter } & CharacterRoleAvailability) | null {
   if (ref.kind === "personal") {
     const entry = catalog.originals.find(item => item.ref.character_id === ref.character_id);
-    return entry ? { character: { ref: entry.ref, title: entry.title, character_id: entry.ref.character_id }, available: entry.availability.available,
-      ...(entry.availability.available ? {} : { reason: entry.availability.reason }) } : null;
+    return entry ? { character: { ref: entry.ref, title: entry.title, character_id: entry.ref.character_id }, ...entry.availability } : null;
   }
   const entry = catalog.members.find(item => item.role.current.member_id === ref.member_id);
   return entry ? { character: { ref: { kind: "project", member_id: ref.member_id }, title: entry.title, character_id: entry.role.current.original.character_id },
-    available: entry.availability.available, ...(entry.availability.available ? {} : { reason: entry.availability.reason }) } : null;
+    ...entry.availability } : null;
 }
 
 /** The roles a round may hand a part to: those the person can choose here now (members in a project, originals in personal work). */

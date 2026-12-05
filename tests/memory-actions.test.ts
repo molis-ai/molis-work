@@ -117,7 +117,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     "memory.changes.undo", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
-  assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"], "the settings read is listed alongside ordinary memory actions");
+  assert.deepEqual(agentViews, ["memory.batch.change", "memory.change", "memory.changes.undo", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
+    "agents can discover reversible edits and Undo alongside read and write");
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
@@ -137,7 +138,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   const off = await asAgent.invoke(memoryActions.recall, { query: "总结一下" });
   assert.equal(off.state, "off");
   assert.match(off.reason ?? "", /AI 任务执行/);
-  // Management is the person's own: an agent cannot reach it at all.
+  // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }));
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };

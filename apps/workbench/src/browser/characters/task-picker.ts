@@ -209,7 +209,7 @@ class TaskRolePicker {
     holder.append(styles, shell);
     const { q, find } = partsOf(holder), status = document.createElement("p");
     status.className = "roles-hint"; status.setAttribute("role", "status");
-    q("drawer-notices").before(status);
+    q("drawer-foot").before(status);
     const actions = characterActionClient({ q: find, request, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
       q, scope: projectId ? "project" : "personal", request, actions, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),

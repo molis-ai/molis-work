@@ -196,9 +196,10 @@ export class CharacterRoles {
     const project = projectLayerOf(projectId);
     if (selection) {
       if (selection.kind === "assistant") return { kind: "assistant", source: "task" };
-      const role = this.activeRole(project, selection);
-      if (!role) throw characterErrors.disabled("所选角色已停用或不在了，请另选一个或不指定角色");
-      return { kind: "role", source: "task", role };
+      const role = this.roleFor(project, selection);
+      if (!role) throw characterErrors.disabled("所选角色已移出或删除，请重新选择。", undefined, { key: "common.error.character-removed" });
+      if (role.state !== "active") throw characterErrors.disabled("所选角色已停用，请重新选择。", undefined, { key: "common.error.character-disabled" });
+      return { kind: "role", source: "task", role: role.current };
     }
     const defaults = this.defaults(projectId);
     if (project && defaults.project) {
@@ -212,10 +213,13 @@ export class CharacterRoles {
 
   /** The current identity of a selectable role. */
   activeRole(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRoleRef | null {
-    if (ref.kind === "personal") { const role = this.personalRole(ref.character_id); return role?.state === "active" ? role.current : null; }
-    if (!project) return null;
-    const role = this.memberRole(project, ref.member_id);
+    const role = this.roleFor(project, ref);
     return role?.state === "active" ? role.current : null;
+  }
+
+  private roleFor(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef): CharacterRole | null {
+    if (ref.kind === "personal") return this.personalRole(ref.character_id);
+    return project ? this.memberRole(project, ref.member_id) : null;
   }
 
   // ---- what the picker and settings read ------------------------------------------------------------------------------------------
@@ -262,7 +266,7 @@ export class CharacterRoles {
   /**
    * Creates or reuses a role for a template, once per request: the same request id with the same request replays the receipt, with
    * another request is `conflict`. Reusing a member transfers its release claim, so the earlier creator can no longer release it.
-   * `createOriginal` writes the draft and its first version in the caller's transaction.
+   * `createOriginal` saves the current role in the caller's transaction.
    */
   adopt(projectId: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord): CharacterTemplateAdoptionResult {
     const project = projectLayerOf(projectId);

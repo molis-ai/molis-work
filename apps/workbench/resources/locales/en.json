@@ -1201,7 +1201,9 @@
     "workbench.assistant-choosers.project-default": "Project default",
     "workbench.assistant-choosers.role-reason-disabled": "Turned off",
     "workbench.assistant-choosers.role-reason-original_disabled": "Original turned off",
-    "workbench.assistant-choosers.role-reason-unsaved": "Not saved as a version yet",
+    "common.error.character-disabled": "This role is turned off. Choose again.",
+    "common.error.character-original-disabled": "This role’s original is turned off. Choose again.",
+    "common.error.character-removed": "This role was removed or deleted. Choose again.",
     "workbench.assistant-choosers.unavailable-now": "unavailable now",
     "workbench.assistant-choosers.who-does": "Who does it",
     "workbench.assistant-code-grow.code": "Code",
@@ -6154,7 +6156,7 @@
         "other": "Clearing finished · {count} memories deleted"
       }
     },
-    "workbench.settings-memory.clear-incomplete-retrying-only-handles-confirmed-memories": "This clear is incomplete; retrying only handles the confirmed memories.",
+    "workbench.settings-memory.clear-incomplete-retrying-only-handles-confirmed-memories": "Cleanup is incomplete. Retrying will only process the items you confirmed.",
     "workbench.settings-memory.clear-memories": "Clear memories",
     "workbench.settings-memory.clear-personal-memories": "Clear personal memories",
     "workbench.settings-memory.clear-project-s-memories": "Clear this project’s memories",

@@ -134,6 +134,7 @@ test("ROLE-06: a turned-off project default gives the Assistant naming it, witho
   service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: mine.character_id } });
   service.roles.setDefault(PROJECT, { layer: "project", selection: memberRef });
   service.roles.setMemberState(PROJECT, memberRef.member_id, "disabled")!;
+  assert.throws(() => service.roles.resolve(PROJECT, memberRef), { code: "characters.disabled", text_key: "common.error.character-disabled" });
   assert.deepEqual(service.roles.effective(PROJECT), { kind: "assistant", source: "assistant", stopped_project_default: memberRef });
   assert.deepEqual(service.roles.defaults(PROJECT).project, memberRef, "the project's setting is kept");
   // The member back on, its original turned off: the same.
@@ -142,6 +143,8 @@ test("ROLE-06: a turned-off project default gives the Assistant naming it, witho
   service.setState(original.character_id, "disabled");
   assert.deepEqual(service.roles.effective(PROJECT), { kind: "assistant", source: "assistant", stopped_project_default: memberRef });
   assert.equal(service.roles.resolve(PROJECT).selection.kind, "assistant");
+  service.roles.setMemberState(PROJECT, memberRef.member_id, "removed");
+  assert.throws(() => service.roles.resolve(PROJECT, memberRef), { code: "characters.disabled", text_key: "common.error.character-removed" });
 });
 
 test("ROLE-09: personal work can use roles: the person's default resolves and a chosen original is kept as a stable choice", t => {

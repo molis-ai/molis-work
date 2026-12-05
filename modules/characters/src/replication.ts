@@ -99,8 +99,8 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
     },
     apply(key, value) {
       const id = idFromKey(key);
-      const current = db.prepare("SELECT owner_actor_id,updated_at FROM character_records WHERE character_id=?").get(id) as {
-        owner_actor_id: string; updated_at: string;
+      const current = db.prepare("SELECT owner_actor_id FROM character_records WHERE character_id=?").get(id) as {
+        owner_actor_id: string;
       } | undefined;
       if (current && current.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
       if (value === null) {
@@ -112,11 +112,9 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       exactOptional(wire, ["format", "spaceId", "record"]);
       if (wire.format !== 1 || wire.spaceId !== context.spaceId) invalid();
       const record = parseRecord(wire.record, id, actorId);
-      const updated = new Date(Math.max(Date.now(), Date.parse(record.updated_at), current ? Date.parse(current.updated_at) + 1 : 0)).toISOString();
-      const target = { ...record, updated_at: updated };
       db.prepare(`INSERT INTO character_records(character_id,owner_actor_id,updated_at,record) VALUES (?,?,?,?)
         ON CONFLICT(character_id) DO UPDATE SET updated_at=excluded.updated_at,record=excluded.record`)
-        .run(id, actorId, updated, JSON.stringify(target));
+        .run(id, actorId, record.updated_at, JSON.stringify(record));
       context.authorize();
     },
   });

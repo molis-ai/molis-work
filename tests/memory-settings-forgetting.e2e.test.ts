@@ -408,7 +408,7 @@ for (const action of ["batch", "clear"] as const) test(`B4 ${action} physical fa
     await page.wait("document.querySelector('dialog.memory-confirm [data-memory-confirm-yes]')");
     await page.click("dialog.memory-confirm [data-memory-confirm-yes]");
     await page.wait(`document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-error]')?.textContent.includes('清理未完成')`);
-    assert.equal(await page.evaluate<string>(`document.querySelector('${root} [data-memory-retry-list] strong').textContent`), action === "batch" ? "遗忘选中项" : "清空记忆");
+    assert.equal(await page.evaluate<string>(`document.querySelector('${root} [data-memory-retry-list] strong').textContent`), action === "batch" ? "遗忘选中项" : "清空这个项目的记忆");
     assert.equal(String(await page.evaluate("document.body.textContent")).includes(text), false);
     assert.equal(inspectMemoryForgetting(env.home).decisions.length, 1);
     assert.equal((await withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", person: true,

@@ -3,6 +3,7 @@ import type { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-deskt
 import { molisWorkHostProjectReference, runningPluginPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { agreeStoredServices } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 // A live project terminal has one door left (decision 77 removed the object work terminals): a plugin's own user command calling the
@@ -37,9 +38,13 @@ export async function linkOutputFolder(catalog: Catalog, projectId: string, fold
     change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(projectId).revision }));
 }
 
-/** Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does. */
+/**
+ * Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does, with the install sheet's
+ * agreement to run programs recorded as the person's stored `service:terminal:run` allow (S-103 ②: no terminal opens without it).
+ */
 export async function grantProjectTerminal(host: MolisWorkLocalHost, project: Project, probe: ProjectTerminalProbe): Promise<void> {
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  await agreeStoredServices(host, { project_id: project.project_id, reference }, probe.id, [TERMINAL]);
   await host.actionClient(reference).discover(await host.localPersonContext(reference));
   const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probe.id));
   assert.ok(platform, "the project's plugins run");

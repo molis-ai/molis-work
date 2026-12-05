@@ -1,3 +1,16 @@
+import type { TextArg, TextRef } from "./ui-text.js";
+
+/**
+ * One argument to a prompt's localized usage place (`used_by`): either a raw `TextArg` value or a nested `TextRef`
+ * resolved in the reader's language when shown, so a composite place never concatenates half-sentences in source code.
+ */
+export type PromptPlaceArg = TextArg | { readonly name: string; readonly kind: "ref"; readonly ref: TextRef };
+
+/** One place where an instruction prompt is used, stored as key + args (or a literal) and translated when shown. */
+export type PromptPlaceText =
+  | { readonly key: string; readonly args?: readonly PromptPlaceArg[]; readonly fallback?: string }
+  | { readonly literal: string };
+
 /**
  * Instructions a Plugin (or the system) gives a text model when it calls one directly — a writing helper, a summary,
  * a naming step. They are registered with the Host like every Agent prompt, so the person can see and edit them in
@@ -42,8 +55,8 @@ export interface InstructionPrompt extends LocalizedAgentBody {
   readonly version: number;
   readonly title: string;
   readonly purpose: string;
-  /** Which features use it, as the person reads them. */
-  readonly used_by: readonly string[];
+  /** Which features use it, as key + args or literals resolved in the reader's language when shown. */
+  readonly used_by: readonly PromptPlaceText[];
   /**
    * The role these instructions work for: a role the same owner declares in `agent.roles` (the Host refuses the owner's registration
    * otherwise, `agent_definitions.instruction_role_unknown`). Absent, they belong to the personal assistant, which runs them by default
@@ -64,7 +77,15 @@ export function defineInstructionPrompt(prompt: InstructionPrompt): InstructionP
     || (prompt.role_id !== undefined && !ROLE_TOKEN.test(prompt.role_id)) || !validPolicy || !prompt.title.trim() || !prompt.body.trim()) {
     throw new Error(`指令 Prompt ${prompt.owner_id}/${prompt.prompt_id} 的声明不完整`);
   }
-  return Object.freeze({ ...prompt, used_by: Object.freeze([...prompt.used_by]) });
+  const freezePlace = (place: PromptPlaceText): PromptPlaceText => {
+    if ("literal" in place) return Object.freeze({ ...place });
+    const args = place.args?.map(arg => arg.kind === "ref" ? Object.freeze({ ...arg, ref: Object.freeze({ ...arg.ref }) }) : Object.freeze({ ...arg }));
+    return Object.freeze({ ...place, ...(args ? { args: Object.freeze(args) } : {}) });
+  };
+  return Object.freeze({
+    ...prompt,
+    used_by: Object.freeze(prompt.used_by.map(freezePlace)),
+  });
 }
 
 /** What a caller hands the Host's text model: registered instructions, and this call's data kept apart from them. */

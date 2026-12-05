@@ -11,7 +11,9 @@ import {
   DEMO_PROJECT_ID,
   ensureProjectPlugins,
   LocalProjectDatabase,
+  MolisWorkLocalHost,
   openProjectVersionStores,
+  projectPluginPlatform,
   releaseProjectPlugins,
   renderProjectRuntimeStages,
   seedDemoBoard,
@@ -32,11 +34,13 @@ const model = (shown: readonly string[] = SHOWN) => () => ({ route_prefix: "/p",
 async function withProject<T>(run: (store: LocalProjectDatabase, state: State) => Promise<T>): Promise<T> {
   const directory = mkdtempSync(join(tmpdir(), "coding-companions-"));
   try {
+    // In a Home, as every project is: Coding keeps a library in each partition (batch 113 B1), so it runs as its own instance there.
+    await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
     const file = join(directory, "board.db");
     seedDemoBoard(file);
     const store = new LocalProjectDatabase(file);
     try {
-      const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID,
+      const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: directory, membersWithoutCatalog: "every shipped plugin",
         actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => ({})), actorId: "web-user", translate: (value: string) => value });
       return await run(store, state);
     } finally {
@@ -56,18 +60,32 @@ function overriding<T extends object>(target: T, override: Record<string, unknow
   } });
 }
 
-/** The state with `contribution(pluginId)` answered by `change`, which gets the real answer; everything else is the real one. */
+type Platform = NonNullable<State["platform"]>;
+/**
+ * The state with `contribution(pluginId)` answered by `change`, which gets the real answer; everything else is the real one. Every platform the
+ * state answers is decorated alike: the group's and each plugin's own instance in the partition (Coding's).
+ */
 function withContribution(state: State, change: (pluginId: string, real: unknown) => unknown): State {
-  const real = state.platform!.supervisor;
-  const decorated = new Map<string, { real: unknown; value: unknown }>();
-  const supervisor = overriding(real, { contribution: (pluginId: string) => {
-    const current = real.contribution(pluginId), cached = decorated.get(pluginId);
-    if (cached && cached.real === current) return cached.value;
-    const value = change(pluginId, current);
-    decorated.set(pluginId, { real: current, value });
-    return value;
-  } });
-  return overriding(state, { platform: overriding(state.platform!, { supervisor }) });
+  const decorated = new Map<string, { real: unknown; value: unknown }>(), platforms = new Map<Platform, Platform>();
+  const of = (platform: Platform | null | undefined): Platform | undefined => {
+    if (!platform) return undefined;
+    let wrapped = platforms.get(platform);
+    if (!wrapped) {
+      const real = platform.supervisor;
+      const supervisor = overriding(real, { contribution: (pluginId: string) => {
+        const current = real.contribution(pluginId), cached = decorated.get(pluginId);
+        if (cached && cached.real === current) return cached.value;
+        const value = change(pluginId, current);
+        decorated.set(pluginId, { real: current, value });
+        return value;
+      } });
+      platforms.set(platform, wrapped = overriding(platform, { supervisor }));
+    }
+    return wrapped;
+  };
+  const partitions = state.partitions;
+  return overriding(state, { platform: of(state.platform), ...partitions ? { partitions: overriding(partitions, {
+    platform: (pluginId: string) => of(partitions.platform(pluginId)), platforms: () => partitions.platforms().map(platform => of(platform)!) }) } : {} });
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
@@ -226,14 +244,13 @@ test("RAC-439 BL-521 the Host has no route hook that reads Files for a consumer 
 
 test("RAC-449 every surface an embedded plugin puts into Coding's page targets a slot Coding declares and in a format the slot accepts", async () => {
   await withProject(async (_store, state) => {
-    const supervisor = state.platform!.supervisor;
-    const coding = supervisor.contribution("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+    const coding = projectPluginPlatform(state, "4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.supervisor.contribution("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     if (coding?.kind !== "app") throw new Error("Coding is not running as an app");
     const slots = new Map((coding.views ?? []).flatMap(view => view.descriptor.slots).map(slot => [slot.slot_id, slot.accepts as readonly string[]] as const));
     assert.deepEqual([...slots.keys()].sort(), [CODING_COMPANION_DIRECTORY_SLOT, CODING_COMPANION_RESULT_SLOT].sort());
     const targets: string[] = [];
     for (const embeddedId of codingManifest.ui.embedded_plugins ?? []) {
-      const embedded = supervisor.contribution(embeddedId);
+      const embedded = projectPluginPlatform(state, embeddedId)?.supervisor.contribution(embeddedId);
       if (embedded?.kind !== "app") continue;
       for (const surface of (embedded.views ?? []).flatMap(view => view.descriptor.surfaces ?? [])) {
         if (!surface.target_slot_id?.startsWith("coding.")) continue;

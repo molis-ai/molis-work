@@ -122,7 +122,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];
   const instruction = defineInstructionPrompt({ owner_id: id, prompt_id: "summarize", version: 1, title: "Home 摘要", purpose: "概括本次材料",
-    used_by: ["Home 探针"], body: "用一句话概括材料。" });
+    used_by: [{ literal: "Home 探针" }], body: "用一句话概括材料。" });
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });

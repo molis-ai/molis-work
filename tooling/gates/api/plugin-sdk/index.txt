@@ -459,6 +459,8 @@ export type { ProjectCopyAsset } from "@molis-ai/molis-work-contracts/services/p
 export type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
+export type { PromptPlaceArg } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 export declare const QUESTION_REASK: Readonly<{
     task: "请按现在的情况重新问我刚才那个问题；我之前写的草稿附在后面，可以当默认值，但要我确认后再交。";

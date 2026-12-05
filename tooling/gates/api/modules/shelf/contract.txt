@@ -186,7 +186,7 @@ export interface ShelfJobRecord {
 export type ShelfJobStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface ShelfMaterialPorts {
-    readWebsite?: MaterialWebsiteReader;
+    readWebsite?(...args: Parameters<MaterialWebsiteReader>): Promise<Awaited<ReturnType<MaterialWebsiteReader>> | undefined>;
     extract?: MaterialExtractor;
     imageTextAvailable?(): boolean;
     claimOriginal?(item_id: string): Promise<void>;
@@ -296,6 +296,11 @@ export interface ShelfTextMaterial {
         job_id: string | null;
         artifact?: ShelfArtifactSource;
     };
+}
+
+export interface ShelfWebsiteReceipt {
+    item: ShelfItemRecord;
+    status?: number;
 }
 
 export declare function shelfPreferenceKey(key: string): key is ShelfPreferenceKey;

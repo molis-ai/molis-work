@@ -34,9 +34,9 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
     try { await client.connect(transport); } catch (error) { throw new Error(`${String(error)}\n${errors}`); }
     return client;
   };
-  // 对外接入 is a settings category in the workbench (specs/artifact-positioning S6b): its address opens it there.
+  // What a client may use is the second part of 外部 AI 工具, a settings category in the workbench: its address opens it there.
   const shown = (condition = "true") => waitFor(`!!document.querySelector('[data-work-surface=settings] [data-mcp-access]') && (${condition})`, 15_000);
-  const visit = async (query = "") => { await navigate(() => command("Page.navigate", { url: `${b.origin}/capabilities/access${query}` }, sessionId)); await shown(); };
+  const visit = async (query = "") => { await navigate(() => command("Page.navigate", { url: `${b.origin}/settings/runtimes${query}` }, sessionId)); await shown(); };
   const search = async (q: string, filter = "") => {
     await evaluate(`document.querySelector('[data-mcp-access-search] [name=q]').value=${JSON.stringify(q)};document.querySelector('[data-mcp-access-search] [name=filter]').value=${JSON.stringify(filter)}`);
     await click('[data-mcp-access-search] button[type=submit]');

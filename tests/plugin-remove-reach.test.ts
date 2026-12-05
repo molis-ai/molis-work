@@ -196,7 +196,9 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
       await assert.rejects(client.invoke(person, ref, input), { code: refused });
       if (!ownerBound.has(agentId + "/" + id)) await assert.rejects(callAsAgent(ref, input), { code: refused });
       const denied = await callTool(ref, input);
-      const wireRefusals = installedView ? [refused, "actions.mcp_unavailable", "mcp.action_revoked"] : ["mcp.tool_unknown", refused];
+      // An action the runtime client was never granted (only its owner may call it) was never in that client's directory, so its name stays
+      // unknown there whether or not the plugin's switched-off provider is still listed (a plugin with a library in each partition keeps one).
+      const wireRefusals = installedView && !ownerBound.has(runtimeId + "/" + id) ? [refused, "actions.mcp_unavailable", "mcp.action_revoked"] : ["mcp.tool_unknown", refused];
       assert.ok(denied.failed && wireRefusals.includes(denied.value.code), `${id}: ${JSON.stringify(denied.value)}`);
     }
     const survivor = probes.find(other => other.id !== id && shown.includes(other.id) && !ownerBound.has(runtimeId + "/" + other.id) && !ownerBound.has(agentId + "/" + other.id));

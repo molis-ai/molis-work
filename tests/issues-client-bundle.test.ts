@@ -5,13 +5,16 @@ import test from "node:test";
 
 import { ISSUES_CLIENT_FACTORY_SCRIPT, ISSUES_INSTRUCTIONS, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
 import { pluginTextOwner, inspectLocaleSet, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertPageWords, promptPlaceKeys } from "./fixtures/page-text.js";
 
 const SRC = "plugins/native/issues/src";
 const BROWSER = join(SRC, "browser");
 const browserFiles = () => readdirSync(BROWSER).map(file => join(BROWSER, file));
 
 test("RAC-138 every word the Issue page says has a stable key with both languages, and none is a Chinese key", () => {
-  const used = new Set<string>();
+  const places = promptPlaceKeys(ISSUES_INSTRUCTIONS);
+  assertPageWords("issues", places);
+  const used = new Set(places.filter(key => key.startsWith("issues.")));
   for (const file of [join(SRC, "ui.ts"), join(SRC, "naming.ts"), ...browserFiles()]) {
     const source = readFileSync(file, "utf8");
     assert.doesNotMatch(source, /data-issue-i18n|\bt(?:\.text)?\(["'][^"']*\p{Script=Han}/u, `${file} must draw with stable keys`);

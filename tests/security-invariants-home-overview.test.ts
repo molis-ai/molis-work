@@ -3,7 +3,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { LocalProjectDatabase, openPluginProjectLibrary, pluginOverviewFor } from "@molis-ai/molis-work-app-local-host";
 import { defineBackgroundTasksAction, defineRunsOverviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE_SQL, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
@@ -17,15 +17,20 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const ROW = { row_id: "s1", title: "会话", state: "running", waiting: false, updated_at: "2026-11-26T10:00:00.000Z" } as const;
 
+// A main-database plugin that declares overview kinds: Coding's Manifest with its tables in the project's library, as a plugin without a
+// library of its own keeps them (Coding itself now keeps one in each partition). The overview table there is the platform's, not the plugin's.
+const { deletion: _deletion, pinned_rows: _pinned, ...codingTables } = codingManifest.databases!.partition!;
+const mainDatabasePlugin: PluginManifest = { ...codingManifest, databases: { project: { ...codingTables, schema: codingTables.schema.replace(OVERVIEW_TABLE_SQL, "") } } };
+
 test("S-49 UPP-37 services.overview stamps the installation, writes only declared kinds, refuses a stopped installation, and changes with the business write or not at all", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Overview", ["coding"]);
   const store = new LocalProjectDatabase(project.database_path);
   t.after(() => store.close());
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, codingManifest, () => {}, { install_id: "overview-security", installation_generation: "1" }).client;
-  const installId = installIdentity(codingManifest);
+  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, mainDatabasePlugin, () => {}, { install_id: "overview-security", installation_generation: "1" }).client;
+  const installId = installIdentity(mainDatabasePlugin);
   let state: PluginInstanceRecord["state"] = "running";
-  const record = () => ({ install_id: installId, plugin_id: codingManifest.plugin_uuid, state }) as PluginInstanceRecord;
+  const record = () => ({ install_id: installId, plugin_id: mainDatabasePlugin.plugin_uuid, state }) as PluginInstanceRecord;
   const context = { install_id: installId };
   const changed: string[] = [];
   // As the overview index joins: one copy of its read per transaction, after the commit; a rolled-back savepoint drops what it registered.
@@ -37,7 +42,7 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
     (db.prepare("SELECT count(*) AS n FROM plugin_overview_rows WHERE install_id = ?").get(installId) as { n: number }).n;
   const marks: Array<{ readonly inside: number; readonly outside: number }> = [];
   const mark = () => { marks.push({ inside: ownRows(store.db), outside: ownRows(outside) }); };
-  const overview = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, record, hooks => { hooks.beforeCommit(mark, true); hooks.afterCommit(read, true); });
+  const overview = pluginOverviewFor(mainDatabasePlugin, context, library, store.db, () => {}, record, hooks => { hooks.beforeCommit(mark, true); hooks.afterCommit(read, true); });
   assert.ok(overview, "a plugin that keeps its data in the main database and declares overview kinds is given the client");
   const rows = () => store.db.prepare("SELECT install_id, kind, row_id, state FROM plugin_overview_rows ORDER BY install_id, row_id").all() as Array<{ install_id: string; kind: string; row_id: string; state: string }>;
   const write = (body: Parameters<NonNullable<typeof overview>["join"]>[1]) => library.transaction(async () => {}, tx => overview!.join(tx, body));

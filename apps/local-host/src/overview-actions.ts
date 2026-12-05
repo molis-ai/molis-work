@@ -29,7 +29,7 @@ function availability(caller: ActionCallContext) {
  */
 export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRegistration {
   return {
-    provider: { provider_id: OVERVIEW_PROVIDER_ID, kind: "system", title: "跨项目总览" },
+    provider: { provider_id: OVERVIEW_PROVIDER_ID, kind: "system", title: "跨项目总览", title_text: { owner: "workbench", key: "workbench.provider.overview" } },
     definitions: [overviewReadAction],
     handlers: [{ ...bindActionHandler(overviewReadAction, async (input, caller): Promise<OverviewReadResult> => {
       const reader = overviewReaderKind(caller);

@@ -258,6 +258,7 @@
     "workflows.verdict.no-result": "Result “None”",
     "workflows.verdict.result": "Result “{choice}”",
     "workflows.agent-prompt.workflows-ai-handoff.title": "AI handoff",
+    "workflows.agent-prompt.workflows-ai-handoff.used-by-1": "Workflows · AI handoff",
     "workflows.agent-prompt.workflows-ai-handoff.purpose": "Organize the previous step’s result into content the next step can use, following this handoff’s requirements",
     "workflows.help.title": "Workflows",
     "workflows.help.what": "Chains plugins into a repeatable sequence and lets you choose how each step’s result passes to the next, keeping every run isolated.",

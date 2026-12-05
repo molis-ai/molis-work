@@ -439,6 +439,70 @@ test("formDraft never rejects: an unreadable draft or one of another shape gives
   assert.equal(store.unsaved, true, "the draft that could not be taken away still shows as not saved");
 });
 
+test("page drafts with no `t`, or a `t` without `text`, still redo an update and put a draft back, with the key for the words", async () => {
+  for (const page of [undefined, {}]) {
+    if (page === undefined) Reflect.deleteProperty(globalThis, "t"); else Reflect.set(globalThis, "t", page);
+    try {
+      const storage = drafts(), sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+      const add = (name: string) => (items: string[] | null) => [...items ?? [], name];
+      await sidebar.write("shots", ["a"]);
+      await tab.read("shots");
+      await sidebar.write("shots", ["a", "b"]);
+      await (await tab.update<string[]>("shots", add("c"))).saved;
+      assert.deepEqual(JSON.parse(storage.saved.get("shots")!), ["a", "b", "c"], "the change is redone on what the other view wrote");
+
+      const first = noteForm();
+      formDraft(new DraftStore(storage), "note:r14", asForm(first));
+      first.type(first.fields[1]!, "words kept");
+      await settled();
+      const status = { textContent: "", hidden: true }, again = noteForm();
+      assert.equal(await formDraft(new DraftStore(storage), "note:r14", asForm(again), { status: element(status) }).restore(), true);
+      assert.equal(again.fields[1]!.value, "words kept");
+      assert.equal(status.textContent, "common.form-draft.restored");
+    } finally { Reflect.set(globalThis, "t", sdkText); }
+  }
+});
+
+test("DraftStore: while the read of a key hangs, writes wait unsent and show as saving and not yet saved", async () => {
+  const storage = drafts(), sent: string[] = [], swap = storage.compareAndSwap.bind(storage);
+  storage.compareAndSwap = async (key, expected, value) => { sent.push(String(value)); return swap(key, expected, value); };
+  storage.read = () => new Promise<string | null>(() => {});
+  const store = new DraftStore(storage);
+  void store.read("k").catch(() => {});
+  store.edit("k", "t"); store.edit("k", "ty");
+  await settled();
+  assert.deepEqual(sent, [], "nothing is handed over before the read answers");
+  assert.equal(store.state, "saving");
+  assert.equal(store.unsaved, true, "a reload now would lose the typing");
+  assert.equal(store.entry<string>("k").value, "ty");
+});
+
+test("DraftStore: a key whose base is unknown is still handed over as a swap, which never writes over another view's text", async (t) => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), swap = storage.compareAndSwap.bind(storage), swaps: Array<[string | null, string | null]> = [];
+  storage.compareAndSwap = async (key, expected, value) => { swaps.push([expected, value]); return swap(key, expected, value); };
+  const sidebar = new DraftStore(storage), tab = new DraftStore(storage);
+  await sidebar.write("k", "a");
+  await tab.read("k");
+  await tab.write("k", "b");
+  await sidebar.write("k", null); // not made: the key changed elsewhere, so the sidebar no longer knows what it holds
+  assert.equal(JSON.parse(storage.saved.get("k")!), "b");
+
+  swaps.length = 0;
+  await assert.rejects(sidebar.write("k", "c"), /another window just changed this draft/);
+  assert.deepEqual(swaps, [[JSON.stringify("c"), JSON.stringify("c")]], "handed over, as a swap that holds only over this very text");
+  assert.equal(JSON.parse(storage.saved.get("k")!), "b", "the other view's text stays");
+
+  // Unknown again, and the key already holds this very text: the swap holds.
+  await sidebar.write("k", null);
+  await tab.write("k", "d");
+  swaps.length = 0;
+  await sidebar.write("k", "d");
+  assert.equal(swaps.length, 1);
+  assert.equal(JSON.parse(storage.saved.get("k")!), "d");
+  assert.equal(sidebar.state, "ready");
+});
+
 // Decision 93: a page that saves its own fields after a pause marks them kept, so before a reload it saves at once and the page waits for it.
 test("saveOnDraftFlush saves at once when the platform flushes, hands that save to waitUntil settled either way, and stops with its signal", async () => {
   const page = new EventTarget(), stop = new AbortController();

@@ -27,14 +27,14 @@ pub(crate) struct RuntimeState {
     pub(crate) loaded_host_pid: AtomicU32,
 }
 
-/// 设置 › 运行 in the main window, on the proved origin.
+/// 设置 › 运行与更新 (its 运行 section) in the main window, on the proved origin.
 pub(crate) fn running_settings_source(label: &str, url: Option<&Url>) -> bool {
     label == "main"
         && url.is_some_and(|url| {
             host_port::is_host_url(url)
                 && url.username().is_empty()
                 && url.password().is_none()
-                && url.path() == "/settings/running"
+                && url.path() == "/settings/update"
         })
 }
 
@@ -219,16 +219,16 @@ mod tests {
         directory
     }
 
-    // RES-08 / S-14: the settings commands answer 设置 › 运行 in the main window only.
+    // RES-08 / S-14: the settings commands answer 设置 › 运行与更新 in the main window only.
     #[test]
     fn res08_s14_runtime_commands_refuse_every_other_window_and_origin() {
-        let settings = Url::parse("http://127.0.0.1:4173/settings/running?desktop=1").unwrap();
+        let settings = Url::parse("http://127.0.0.1:4173/settings/update?desktop=1").unwrap();
         assert!(running_settings_source("main", Some(&settings)));
         assert!(!running_settings_source("capsule", Some(&settings)));
         for address in [
-            "http://127.0.0.1:4173/settings/update",
-            "http://127.0.0.1:4174/settings/running",
-            "http://localhost:4173/settings/running",
+            "http://127.0.0.1:4173/settings/running",
+            "http://127.0.0.1:4174/settings/update",
+            "http://localhost:4173/settings/update",
             "tauri://localhost/index.html",
         ] {
             assert!(

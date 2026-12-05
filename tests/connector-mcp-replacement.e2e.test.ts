@@ -68,7 +68,7 @@ async function openConnections(t: TestContext, oldName = "旧 Notion") {
         seen.push(input);
         if (receive) { const deliver = receive; receive = undefined; deliver(input); } else held.push(input);
       });
-    } else if (url.startsWith("/settings/connectors") || url.startsWith("/capabilities/connections")) {
+    } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(renderMolisWorkSettings(settings(stage, oldName), "replacement-control-0123456789"));
     } else if (language) {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(language.body);

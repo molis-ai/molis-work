@@ -21,7 +21,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 7 | (no longer used) the former Alchemist market pulse | — | Removed with the old Alchemist; the number is kept and not reused |
 | 8 | On this machine | Loopback addresses | Never leaves your computer |
 | 9 | (no longer used) the former plugin studio build check | — | Removed with the old studio in 113-5; the number is kept and not reused |
-| 10 | Public DNS fallback for host names | `dns.google`, `dns.alidns.com` | **Site names** (only where a proxy hands out placeholder addresses) |
+| 10 | System DNS checks for proxy placeholders | Configured system DNS | Target site name and record type |
 | 11 | (No longer used) On-device transcription model download | — | Removed with on-device transcription in batch 112; the number is not reused |
 | 12 | Side-panel browser | The pages you or the assistant open | Ordinary browser visits |
 | 13 | Feed research-library source | `github.com` | `git fetch` |
@@ -29,14 +29,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 15 | Central account login & session management (Auth v1) | Your environment's configured Auth service origin (HTTPS in test/production, e.g. `https://auth.test.molis.ai`; numeric loopback in local dev) | Sign-in/verification/OAuth callback exchange, session read/refresh, logout revocation, profile, tenant and audit queries (tokens stay inside the Host, never exposed to plugins or the browser) |
 | 16 | Personal cloud sync (Cloudflare Worker / R2) | Only when a sync origin (`MOLIS_WORK_SYNC_ORIGIN`, e.g. `https://work.test.molis.ai`) is explicitly configured and you sign in and opt this device in | Incremental changes for collections you explicitly select, SHA-256-verified private attachment chunks (within the shared 100 MB account quota), and quota/retained-history/trash queries; carries only your Auth access token, never model keys or third-party connection credentials |
 
-Only class 10 sends a **name** (a site name) to a third party that has nothing to do with the feature itself, and what it sends contains none of your content. These two cases are described below.
-
-## The two cases that tell a third party a name
-
-1. **Proxy placeholder addresses (class 10, 10a).** If your computer runs proxy software that answers every host name lookup with a placeholder address first (`198.18.0.0` through `198.19.255.255`), Molis Work sends the **site name** it needs to reach to Google (`dns.google`) and Alibaba Cloud (`dns.alidns.com`) public DNS services to ask for the real address. The site names concerned are the model, image and judgement services you configured, and AnySearch (`api.anysearch.com`, used by the Feed web search). This only happens when a proxy environment variable is set (one of `https_proxy`, `HTTPS_PROXY`, `all_proxy`, `ALL_PROXY`) and the system answer is a placeholder address; an ordinary network never does it.
-2. **Jelly page import behind placeholder addresses (class 10, 10b).** When every address the system returns is a placeholder (the proxy variables are not consulted), Jelly sends the **site name of the page being read** to Google's public DNS service. This is closer to "which sites you read", so it is listed on its own.
-
-Both exist so that the product still works in unusual environments. Only a name is sent, never credentials or content, and the proxy software can already see those names.
+DNS follows your system configuration. Work does not send a separate connectivity probe to a public resolver.
 
 ## Class by class
 
@@ -65,14 +58,15 @@ Both exist so that the product still works in unusual environments. Only a name 
 
 - **When:** a Feed web-search source is pulled, manually or on a schedule; and each search through the platform web search when its built-in source is the default (one search call, no page extraction).
 - **Where to:** only `api.anysearch.com:443/mcp`, anonymous, without credentials.
-- **Limits:** there is **one implementation** of the outbound path to AnySearch (`apps/local-host/src/anysearch-transport.ts`): a fixed host; the resolved address must be public and is pinned, the certificate is verified and the connected peer address is checked; redirects are not followed; requests up to 64 KiB, responses up to 1 MiB. See class 10 for placeholder-address environments; Feed web search works there.
+- AnySearch uses one anonymous HTTPS endpoint. Work checks every DNS answer, pins the connection to a public address and verifies the site certificate. A direct connection checks its peer. A proxy tunnels to the checked numeric address. Redirects are refused. The request limit is 64 KiB and the response limit is 1 MiB.
 - **What is sent:** the search words, whole and not shortened; for a Feed pull, also the page addresses to extract.
 
 ### 4. Pages and links you name
 
-- **When:** material import reads a web page; Jelly reads a source you give.
-- **Where to:** the http(s) address you give. Jelly's Bilibili adapter also contacts the fixed `api.bilibili.com` and downloads the subtitle addresses it returns; the Xiaohongshu adapter downloads the image addresses the note lists (public https only). Audio and video are neither downloaded nor transcribed.
-- **Limits:** material import is an explicit fetch you asked for: no credentials, 12 seconds, 4 MiB, at most 5 redirects, and **local and internal addresses are not blocked** (local pages included). Jelly accepts public addresses only, re-checks each hop, pins the resolved address, sends only public headers and no cookies; pages and APIs up to 4 million bytes, images up to 25 MiB each.
+- **When:** you import a web page into Shelf or read a link in Lingguang.
+- **Where to:** the http(s) address you give. The material reader's Bilibili adapter also contacts the fixed `api.bilibili.com` and downloads the subtitle addresses it returns; the Xiaohongshu adapter downloads the image addresses the note lists (public https only). Audio and video are neither downloaded nor transcribed.
+- The workbench paste field can read the exact HTTP(S) link you submit. A company name may resolve to a private address. A loopback service must be named explicitly as `localhost`, `127.0.0.1` or `[::1]`, with only loopback answers. A loopback answer for any other name stops the request. Each redirect is checked again. Private access continues only within the same private origin. A public page cannot redirect to a private or loopback address. Assistants, scheduled actions, plugin self-calls and links found in a page use the public-address policy. Markdown, JSON and PDF imports and HTTP failures carry the site’s HTTP status.
+- Requests omit credentials and cookies. Link-local addresses, known cloud metadata and workload credential endpoints, and Work’s own loopback service ports stay protected. Private model, MCP and OAuth endpoints have their own policies. Document and AnySearch requests honor the system HTTP(S) proxy and `NO_PROXY`. If a destination requires a proxy and only SOCKS is configured, the request stops and the workbench explains how to switch to an HTTP proxy.
 
 ### 5. Plugins made in the plugin studio
 
@@ -92,12 +86,9 @@ Molis Work's own components talk over loopback (`127.0.0.1`): the action gateway
 
 Class 9 was the old plugin studio's build check downloading dependencies from npm, removed with the old studio in 113-5; the number is kept and not given to another class. The new studio bundles on this machine and does not go online to build.
 
-### 10. Public DNS fallback for host names
+### 10. System DNS for placeholder addresses
 
-See cases 2 and 3 above.
-
-- **10a (model, image, judgement services and AnySearch):** only when a proxy variable is set and the system lookup returns a placeholder address, A and AAAA records are asked from `https://dns.google/resolve` and `https://dns.alidns.com/resolve`; the resolver that answered last time goes first and the other is tried only if the transport fails. Only the site name and record type are sent; 8 seconds; answers are not cached; every returned address still has to pass the public-address check.
-- **10b (Jelly page reading):** when the system lookup returns only placeholder addresses, A records are asked from `https://dns.google/resolve` (Google only). Only the site name of the page being read is sent; 6 seconds; the answer must be a fully public IPv4; cached for 60 seconds; the returned address still has to pass the public-address check.
+Work resolves the requested site using the machine’s configured resolver. If the system lookup gives a proxy placeholder, an unrestricted document read checks the A and AAAA records for that name. Model services and AnySearch use the same records when a proxy is configured. An unverified placeholder cannot establish a public destination. A plugin reading an explicitly permitted domain retains its existing IPv4 fake-IP rule.
 
 ### 11. (No longer used)
 
@@ -134,4 +125,3 @@ When the Feed "research library" source syncs, Molis Work starts a `git` child p
 - Do not connect services, add feed sources, or use web search, and the matching classes do not happen.
 - Staying in a local space without signing in avoids classes 14, 15, and 16; even when signed in, leaving device cloud sync disabled (the default) prevents class 16.
 - Model requests go only to the service you configured, never to another vendor.
-- Class 10 happens only where a proxy hands out placeholder addresses; without a proxy environment variable 10a is never triggered.

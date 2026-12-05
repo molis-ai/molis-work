@@ -44,3 +44,9 @@ export function isPublicAddress(address: string, options: PublicAddressOptions =
   if (IPV4.test(address)) return publicIpv4(address, options.fakeIpProxy === true);
   return address.includes(":") && publicIpv6(address);
 }
+
+/** The IPv4 benchmarking block and the paired IPv6 prefix used as placeholders by fake-IP proxies. */
+export function isProxyPlaceholderAddress(address: string): boolean {
+  return (IPV4.test(address) && /^198\.(?:18|19)\./u.test(address))
+    || (address.toLowerCase().startsWith("fdfe:dcba:9876:") && IPV6_CHARS.test(address) && URL.canParse(`http://[${address}]/`));
+}

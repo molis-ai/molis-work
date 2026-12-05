@@ -33,7 +33,7 @@ function settingsContextHref(
   project: Pick<WebProjectNavigation, "project_id"> | null,
   desktopShell: boolean,
 ): string {
-  const scopedPath = project && (path.startsWith("/settings/") || path.startsWith("/capabilities/"))
+  const scopedPath = project && path.startsWith("/settings/")
     ? path + (path.includes("?") ? "&" : "?") + "project=" + encodeURIComponent(project.project_id)
     : path;
   return desktopShell ? withDesktopQuery(scopedPath) : scopedPath;
@@ -148,7 +148,7 @@ function renderSettingsNavigation(
     ${scopeSwitch}
     <div class="settings-nav-filter"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
     <div class="settings-nav-body">
-      ${groupedGlobalSettingsSections(shownPlugins, desktopShell, dynamicPlugins).map(({ group, sections }) => `<div class="settings-nav-group-label">${escapeHtml(group)}</div>
+      ${groupedGlobalSettingsSections(shownPlugins, dynamicPlugins).map(({ group, sections }) => `<div class="settings-nav-group-label">${escapeHtml(group)}</div>
       ${sections.map((section) => `<a href="${href(settingsSectionPath(section.id))}"${current(section.id)}>${icon(section.icon)}${escapeHtml(section.label)}</a>`).join("")}`).join("")}
     </div>
     <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>

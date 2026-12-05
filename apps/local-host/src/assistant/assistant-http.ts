@@ -442,7 +442,7 @@ export const assistantPanelActions = {
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
-export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions));
+export const assistantPanelProvider = () => webEntryProvider("system.assistant-panel", "助理面板", Object.values(assistantPanelActions), { owner: "workbench", key: "workbench.provider.assistant-panel" });
 
 type Panel<S> = { readonly definition: ActionDefinition<InferActionInput<S>, unknown> };
 const named = <T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined => key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;

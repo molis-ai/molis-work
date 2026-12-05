@@ -80,6 +80,8 @@ function safeErrorCode(error: unknown): string {
  * failing subscriber never blocks the publisher. Every accepted event is stored
  * before anyone is woken. Restart resumes unstarted work and isolates handler
  * outcomes that could not be confirmed; external effects are never blindly replayed.
+ * Several buses may share one log (a partition's instances over its main library): what one accepts, the Host offers to the others
+ * (`offer`), and each wakes only its own subscribers from its own cursors, so delivery is the same whichever instance published.
  */
 export class PluginEventBus implements PluginEventBusApi {
   readonly #projectId: string;
@@ -88,6 +90,7 @@ export class PluginEventBus implements PluginEventBusApi {
   readonly #now: () => Date;
   readonly #createId: () => string;
   readonly #failureListeners = new Set<(failure: PluginEventDeliveryFailure) => void>();
+  readonly #acceptedListeners = new Set<(record: PluginEventRecord) => void>();
   readonly #tails = new Map<string, Promise<void>>();
   readonly #queued = new Set<string>();
   readonly #controllers = new Map<string, Set<AbortController>>();
@@ -163,16 +166,10 @@ export class PluginEventBus implements PluginEventBusApi {
       occurred_at: this.#now().toISOString(),
     });
 
-    for (const subscriberPluginId of this.#match(record)) {
-      const generation = this.#lifecycle.generation(subscriberPluginId);
-      const subscriber = this.#lifecycle.installation(subscriberPluginId);
-      if (generation === undefined || !subscriber) continue;
-      this.#cursor(subscriberPluginId, record, subscriber, record.sequence - 1);
-      // A prior enablement may have left work queued but never dispatched. Wake
-      // the pending source in order instead of stranding it behind this event.
-      for (const pending of this.#pending(subscriberPluginId, subscriber, record.source_plugin_id)) {
-        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record: pending, identity: subscriber, version: subscriber.version });
-      }
+    this.#wake(record);
+    // Then the other buses over this same log (the partition's other instances) hear it; a listener's failure is not the publisher's.
+    for (const listener of this.#acceptedListeners) {
+      try { listener(structuredClone(record)); } catch { /* delivery elsewhere never undoes an accepted event */ }
     }
 
     const ref: PluginEventRef = {
@@ -185,6 +182,39 @@ export class PluginEventBus implements PluginEventBusApi {
       source_install_id: record.source_install_id,
     };
     return { accepted: true, ref };
+  }
+
+  /**
+   * Another bus over this same log accepted `record` (a partition's instances share its main library's log): this bus's own subscribers
+   * hear it exactly as if it had been published here, from their own cursors. A record that is not in this bus's log, as it stands,
+   * under the same id and sequence (another partition's, another project's) is ignored.
+   */
+  offer(record: PluginEventRecord): void {
+    if (this.#closed || record.project_id !== this.#projectId) return;
+    const [stored] = this.#repository.list(this.#projectId, { since_sequence: record.sequence - 1, limit: 1 });
+    if (stored?.event_id !== record.event_id || stored.sequence !== record.sequence) return;
+    this.#wake(stored);
+  }
+
+  /** Host seam for the partition's relay: hears each event this bus accepts, after its own subscribers are woken. Not a Plugin API. */
+  observeAccepted(listener: (record: PluginEventRecord) => void): () => void {
+    this.#acceptedListeners.add(listener);
+    return () => { this.#acceptedListeners.delete(listener); };
+  }
+
+  /** Wake this bus's enabled subscribers of `record`, each from its own cursor and in its source's order. */
+  #wake(record: PluginEventRecord): void {
+    for (const subscriberPluginId of this.#match(record)) {
+      const generation = this.#lifecycle.generation(subscriberPluginId);
+      const subscriber = this.#lifecycle.installation(subscriberPluginId);
+      if (generation === undefined || !subscriber) continue;
+      this.#cursor(subscriberPluginId, record, subscriber, record.sequence - 1);
+      // A prior enablement may have left work queued but never dispatched. Wake
+      // the pending source in order instead of stranding it behind this event.
+      for (const pending of this.#pending(subscriberPluginId, subscriber, record.source_plugin_id)) {
+        this.#enqueue({ generation, subscriber_plugin_id: subscriberPluginId, record: pending, identity: subscriber, version: subscriber.version });
+      }
+    }
   }
 
   revoke(projectId: string, pluginId: string): void {
@@ -202,6 +232,7 @@ export class PluginEventBus implements PluginEventBusApi {
   /** Stop accepting work before the database owner closes its connection. */
   async close(): Promise<void> {
     this.#closed = true;
+    this.#acceptedListeners.clear();
     for (const pluginId of [...this.#controllers.keys()]) this.revoke(this.#projectId, pluginId);
     await this.drain();
   }

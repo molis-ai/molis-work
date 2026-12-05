@@ -240,6 +240,7 @@
     "workflows.verdict.no-result": "结果「无」",
     "workflows.verdict.result": "结果「{choice}」",
     "workflows.agent-prompt.workflows-ai-handoff.title": "AI 交接",
+    "workflows.agent-prompt.workflows-ai-handoff.used-by-1": "工作流程 · AI 交接",
     "workflows.agent-prompt.workflows-ai-handoff.purpose": "把上一步的结果按这段交接的要求整理成下一步能接着用的内容",
     "workflows.help.title": "工作流程",
     "workflows.help.what": "把几个插件按顺序串成一条固定流程，定好每一步结果怎么交给下一步；每走一次都保留各自记录，互不串扰。",

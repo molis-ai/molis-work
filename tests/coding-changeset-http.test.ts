@@ -13,7 +13,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 // specs/ai-interaction-experience AC-09 (Coding's Diff): the edits reviewed are the ones frozen, feedback lands on their lines.
 test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact lines and restores the same output without runtime reads", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-changeset-http-")), path = join(root, "board.db"); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
+  const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
   for (const id of ["app", "foreign"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, id === "app" ? "sdk" : "other-sdk", new Date().toISOString()); }
   const ref = { session_id: "sdk", run_id: "r" };
   let readable = true, reads = 0;
@@ -109,7 +109,7 @@ function integration(id: string, files: Array<{ path: string; before_text: strin
 // specs/post-anticorruption-roadmap/reference/batches/99.md#acceptance DEL-01～DEL-06, DEL-08.
 test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integration of this round's subtask brought back, removals included, and nothing a command, a worktree integration or an unknown outcome may have", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-changeset-deletions-")), path = join(root, "board.db"); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
+  const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
   const edit = { request: { reference: { owner, id: "edit", version: "proposal-1" }, review_id: "edit", project_id: DEMO_PROJECT_ID, plugin_id: CODING, run: ref, kind: "text-edit",

@@ -98,7 +98,7 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     const search = searchActions(host);
     const answer = await search.query({ query: "interview evidence" });
     assert.deepEqual(seen.calls, ["search"], "one search request, and no page is fetched to make a snippet");
-    assert.equal(seen.publicDnsQueries, 0);
+    assert.equal(seen.recordQueries, 0);
     assert.equal(answer.source.source_id, WEB_SEARCH_BUILTIN_SOURCE);
     assert.deepEqual(answer.results, [{ title: "Interview research", url: "https://research.example/interviews", snippet: "Original evidence" }]);
     assert.equal((await search.settings()).last_use?.source_id, WEB_SEARCH_BUILTIN_SOURCE);
@@ -322,6 +322,17 @@ test("SLIM-09: a connected search the caller stops ends with the caller's reason
     stop.abort(reason);
     assert.equal(await outcome, reason);
     assert.equal(seen.length, 1);
+    assert.equal((await search.settings()).last_use, null);
+  });
+});
+
+test("C-04 D-19 default web search reports the SOCKS-only setting without sending or recording a search", async t => {
+  await withBuiltin(t, {}, async (seen, search) => {
+    process.env.ALL_PROXY = "socks5h://proxy.example:1080";
+    await assert.rejects(search.query({ query: "interview evidence" }), {
+      name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy",
+    });
+    assert.equal(seen.connections, 0);
     assert.equal((await search.settings()).last_use, null);
   });
 });

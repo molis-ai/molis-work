@@ -61,9 +61,11 @@ test("the bar toggles back, covers close four ways, and history walks covers and
   // and Back walks back through the pages inside it.
   await click('[data-directory-open="settings"]');
   await waitFor(`${exclusive} === 'settings'`);
-  // 能力 is four of the categories (specs/artifact-positioning S6b); 工作记录 sits under 个人 after 记忆 (specs/observation-collection/spec.md §2.4).
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-directory-panel=settings] [data-settings-section]')].map(row => row.dataset.settingsSection).slice(0, 18)"),
-    ["appearance", "directories", "memory", "work-records", "sync", "models", "assistant", "characters", "kit", "runtimes", "library", "connections", "web-search", "access", "authorizations", "history", "update", "diagnostics"]);
+  // The platform's rows in their groups (batch 113 settings regroup, specs/post-anticorruption-roadmap/reference/batches/113.md UI requirement):
+  // 本机 (界面与语言, 运行与更新, 诊断), 个人 (同步, 记忆, 工作记录), AI (模型, 助理, 角色, 能力包), 工具与接入 (服务连接, 外部 AI 工具), 权限与放行.
+  // Pages with no row of their own (提示词, 全部能力, 判断规则, 调用记录) are not listed; plugins' settings rows follow these.
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-directory-panel=settings] [data-settings-section]')].map(row => row.dataset.settingsSection).slice(0, 13)"),
+    ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations"]);
   await click('[data-directory-panel=settings] [data-settings-section="characters"]');
   // 设置 › 角色 is the Host's settings page for the person's own roles (plan C), drawn inside the settings cover.
   const rolesShown = "(() => { const page = document.querySelector('[data-work-surface=settings] [data-settings-panel=characters]'); return Boolean(page?.getClientRects().length); })()";

@@ -40,14 +40,17 @@ export interface HostTextOptions { homeDirectory?: string; selection?: TextModel
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number }
 const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
 
-// No text model yet: what is missing and where the person adds one, by the name the settings page shows (settings-sections.ts).
+// No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
+// navigation row's own word (platform-settings-registry.ts), passed in, so the two cannot drift apart.
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
 const TEXT_MODEL_MISSING = "workbench.host-complete-text.connect-text-model-settings-models-first";
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
+const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
 /** Why the work cannot start without a text model, in the person's language; `purpose` is what it was for, already translated. */
 export function textModelMissing(purpose?: string): string {
-  return purpose ? uiText.text(TEXT_MODEL_MISSING_FOR, { purpose }) : uiText.text(TEXT_MODEL_MISSING);
+  const page = uiText.text(MODEL_SETTINGS_PAGE);
+  return purpose ? uiText.text(TEXT_MODEL_MISSING_FOR, { page, purpose }) : uiText.text(TEXT_MODEL_MISSING, { page });
 }
 
 /** The same, thrown when the work starts anyway (the model went away after the action was offered). */

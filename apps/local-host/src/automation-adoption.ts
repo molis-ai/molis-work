@@ -202,7 +202,7 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
 
 export function automationAdoptionProvider(ports: AutomationAdoptionPorts): ActionProviderRegistration {
   return {
-    provider: { provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, title: "项目自动化建议", kind: "system" },
+    provider: { provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, title: "项目自动化建议", title_text: { owner: "workbench", key: "workbench.provider.automation-adoption" }, kind: "system" },
     definitions: [actions.adopt, actions.undo],
     handlers: [
       bindActionHandler(actions.adopt, (input, caller) => adopt(ports, input, caller)),

@@ -1,10 +1,11 @@
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
+import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { SKILL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -167,6 +168,12 @@ export async function dispatchRuntimePluginRoute(
   if (!["GET", "HEAD"].includes(request.method ?? "GET")) {
     try {
       body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebJson(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
+      // The isolated frame bridge strips this header. Only the workbench can attach it after its own paste field was submitted.
+      const field = request.headers[MATERIAL_PASTED_FIELD_HEADER];
+      if (request.method === "POST" && typeof field === "string" && active.install_id && controls.execution && body && typeof body === "object" && Object.hasOwn(body, field)) {
+        const text = (body as Record<string, unknown>)[field];
+        if (typeof text === "string") offerRoutedMaterialLink(controls.execution, active.install_id, text.trim());
+      }
       body = takeNamedSkills(takeOriginalInput(body, active.install_id, controls.execution), active.install_id, controls.execution);
     }
     catch (error) {

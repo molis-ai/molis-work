@@ -27,7 +27,7 @@ export function connectorSetupExecuteHandler(home: string, remember: ConnectorMc
     if (!setup || !request) throw errors.invalid("接入请求不存在，请重新准备");
     if (request.status !== "prepared") return request;
     if (request.commit_held) return { ...request, awaiting_intent: true, reason: "接入因新要求暂缓，请按最新要求保留或取消接入" };
-    if (setup.method !== "mcp" || setup.authentication !== "none" || !["http", "sse"].includes(setup.transport ?? "")) return { status: "needs_person", authorization_id: id, url: `/capabilities/connections?setup=${id}` };
+    if (setup.method !== "mcp" || setup.authentication !== "none" || !["http", "sse"].includes(setup.transport ?? "")) return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
     return withConnectorRequest(home, id, caller.signal, async signal => {
       const result = await startMcpConnection(home, { serviceId: setup.service_id, displayName: setup.display_name, endpoint: setup.endpoint,
         authentication: "none", transport: setup.transport as "http" | "sse", setupId: id }, { signal, beforeDispatch: () => caller.beforeEffect(), assertCurrent });

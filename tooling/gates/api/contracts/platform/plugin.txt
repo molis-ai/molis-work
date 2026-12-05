@@ -676,6 +676,7 @@ export interface ActionProvider {
     readonly provider_id: string;
     readonly title: string;
     readonly title_text?: OwnedTextRef;
+    readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
     readonly text_prefix?: string;
     readonly kind: "system" | "plugin" | "mcp";
     readonly project_id?: string;
@@ -3372,6 +3373,7 @@ export interface MaterialSourceContent {
     text: string;
     title?: string;
     source_url: string;
+    status?: number;
     provider: string;
     extractor: string;
     coverage: MaterialExtraction["coverage"];

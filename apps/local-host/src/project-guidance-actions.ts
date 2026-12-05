@@ -26,7 +26,7 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
     bindActionHandler(a.add, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.add(projectId, who, input); }),
     bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
   ];
-  return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", kind: "system", project_id: projectId },
+  return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", title_text: { owner: "workbench", key: "workbench.provider.project-guidance" }, kind: "system", project_id: projectId },
     definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };
 }
 

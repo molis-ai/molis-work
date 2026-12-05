@@ -77,6 +77,8 @@
 
 能力包是设置里把「做一类事要用的东西」放在一起看的地方：技能、MCP、工具，以及搭配的角色和角色的提示词。
 
+能力包的「在哪用」按读者语言显示指令的 `used_by`。每个位置写本插件的词条和参数，或用 `{ literal }` 保留原文。提供方显示名来自清单的 `name_text`，缺译时使用清单原名。
+
 - **插件就是包**：每个插件（以唯一 UUID 标识）是一个包，Manifest 不加任何键。包里有什么由各自的主人替你上报：你的角色（`agent.roles`）、提示词（`agent.prompts` 和你登记的模型指令）、技能（`methods`、`agent.skills`）、你的角色 `host_tools` 里的工具、你提供连接驱动的连接所带的 MCP。另有两个包不属于任何插件：「Molis Work 自带」和「你的角色」。
 - **一般不用写上报动作**：上面这些由各自的主人替你报（宿主的 Agent 定义登记、技能目录、Agent Host、连接器和插件安装服务）。只有你的插件自己保存了别的提示词、角色或 MCP 服务器（不经 Agent 定义登记、不在 Agent Host 的 MCP 库）时，才写一个上报动作：`defineKitReportAction`（`@molis-ai/molis-work-contracts/platform/kit-report`），只读、不连服务器，只能报 `prompt`、`role`、`mcp` 三类；来源和所属的包由汇总处按你的插件 UUID 盖，回答里自称的丢掉；技能、工具和包头报了也不认。写法见能力包设计稿第 4.6 节。
 - **提示词属于哪个角色**：`agent.prompts` 按角色的 `prompts` 点名归属（不写就归这个插件的全部角色）。直接调模型的指令（`defineInstructionPrompt`）可选写 `role_id`，说这段指令为哪个角色做事；必须是你自己在 `agent.roles` 里声明的角色，否则登记被拒（`agent_definitions.instruction_role_unknown`）。不写就归个人助理，因为默认都由个人助理执行。

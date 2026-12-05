@@ -4,7 +4,6 @@ import type { PluginSyncBinding, SyncSectionsDefinition } from '@molis-ai/molis-
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { relationEdgesReplicationDefinition, relationEdgesTriggerCondition, CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
 import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
-import { SINGLE_PROJECT_ROOT_SQL } from '@molis-ai/molis-work-module-projects';
 import { createProjectChunkedContent } from './project-chunked-content.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createProjectEvidenceContent } from './project-replication-content.js';
@@ -12,6 +11,8 @@ import { replicaError } from './project-replication-errors.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
 import { hasApprovalOutcomes, verifyPluginApprovalLinks } from './project-approval-sync-links.js';
 
+/** The project the open library is bound to (`bindPluginSyncProject`); the namespaced database names its own `sync_context`. */
+const LIBRARY_PROJECT_SQL='(SELECT project_id FROM sync_context WHERE id=1)';
 type Context = ReturnType<typeof pluginSyncAuthority>;
 interface Port { readonly home: string; readonly manifest: PluginManifest; projectId(): string; assertActive(): void; authorize(permission: string): void }
 type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => SyncReplicaAdapter) => SyncReplicaAdapter;
@@ -25,8 +26,9 @@ function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): P
       ...(table.projectColumn?{projectColumn:table.projectColumn}:{}),
       ...(table.parent?{where:`${table.parent.column} IN (SELECT ${table.parent.key} FROM ${table.parent.table} WHERE ${table.parent.projectColumn??'project_id'}=?)`,
         projectExpression:`(SELECT ${table.parent.projectColumn??'project_id'} FROM ${table.parent.table} WHERE ${table.parent.key}=$row.${table.parent.column})`}:{}),
-      // A table that names no partition holds only its library's (U3, batch 109-1): read whole, journaled under the library's one root.
-      ...(!table.parent&&!table.columns.includes(table.projectColumn??'project_id')?{where:`? = ${SINGLE_PROJECT_ROOT_SQL.id}`,projectExpression:SINGLE_PROJECT_ROOT_SQL.id}:{}) })) }));
+      // A table that names no partition holds only its library's (U3, batch 109-1): read whole, under the project the library is bound to
+      // (`sync_context`, as tracking keys it), whether that library is the project's own or the plugin's partition library.
+      ...(!table.parent&&!table.columns.includes(table.projectColumn??'project_id')?{where:`? = ${LIBRARY_PROJECT_SQL}`,projectExpression:LIBRARY_PROJECT_SQL}:{}) })) }));
   for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_uuid));}
   return result;
 }

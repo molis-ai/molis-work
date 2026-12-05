@@ -82,6 +82,6 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.revert, (input, caller) => undo("revert", caller, input)),
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),
   ];
-  return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "场景采用" },
+  return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "场景采用", title_text: { owner: "workbench", key: "workbench.provider.blueprints" } },
     definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
 }

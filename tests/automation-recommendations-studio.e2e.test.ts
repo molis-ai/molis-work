@@ -5,7 +5,7 @@ import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA }
 import type { AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { openAutomationBrowser } from "./fixtures/automation-recommendations-browser.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage, withStage } from "./fixtures/code-package.js";
-import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 
 // The old Studio's suggestion button went with it (113-5 K1); saving a suggestion as a Pages document is the same from the Home entry.
 // The file keeps its name because scripts/run-tests/pool.mjs times it by that name.
@@ -25,7 +25,8 @@ test("AUT-07: a suggestion saves one editable Pages document and opens it", { ti
   await page.wait("document.querySelector('iframe[data-plugin-frame=pages]')?.checkVisibility() || new URL(location.href).searchParams.get('openItem') === " + JSON.stringify(saved.documents[0]!.id));
 });
 
-test("BLIND-28 saves only to the document plugin the person selects in this project", { timeout: 95_000 }, async t => {
+// A signed package runs only in the macOS sandbox: the macOS CI job runs this case.
+test("BLIND-28 saves only to the document plugin the person selects in this project", { ...mac, timeout: 95_000 }, async t => {
   const { fixture, project, base, page, go, loaded } = await openAutomationBrowser(t);
   const pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
   const bundle = signedPackage(undefined, (files, manifest) => {

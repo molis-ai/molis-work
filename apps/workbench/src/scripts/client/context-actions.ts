@@ -166,7 +166,6 @@ const PANE_PART = String.raw`  const readText = host.translate;
     document.addEventListener("molis-work:select-item", (event) => {
       const surf = event.target;
       if (!(surf instanceof Element) || !surf.hasAttribute("data-work-surface")) return;
-      if (event.detail?.invalidate && event.detail.itemId === undefined) return;
       const itemId = event.detail && typeof event.detail.itemId === "string" ? event.detail.itemId : "";
       const seq = (selectSeq.get(surf) || 0) + 1;
       selectSeq.set(surf, seq);

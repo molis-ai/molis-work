@@ -7,7 +7,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { fromProjectConnection, listListenerRuns } from "@molis-ai/molis-work-plugin-feed/store";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -23,10 +23,10 @@ async function openFeed(t: TestContext, b: Browser) {
   await pluginFrameInitScript(t, b, `
     window.feedback = { reads: 0, pending: 0, toasts: [] };
     window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) {
-      target[key] = key === "feed" ? host => {
+      target[key] = key === "feed" ? host => {${observePageRefresh}
         const read = host.view.readDocument, toast = host.showToast;
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
-        feedback.refresh = () => host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));
+        feedback.refresh = () => window.notifyPageRefresh();
         host.view.readDocument = async (...args) => {
           feedback.reads++; feedback.pending++;
           try { return await read(...args); } finally { feedback.pending--; }

@@ -32,7 +32,6 @@ import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { openProjectSchedulers, closeProjectSchedulers } from "./project-schedulers.js";
-import { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
 import { precompileActionSchemas, refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
 import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import { projectPluginMembershipActionProvider, openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
@@ -103,7 +102,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { existingPartitionPluginHost, partitionCommandCompleted, partitionPluginHostFor } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
@@ -113,9 +112,10 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import { settledPluginRefresh } from "./plugin-refresh.js";
-import { commandFromPluginPage, homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { homePluginEntries } from "./plugin-registry.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { hostLog, logSearchIndexFailure, repeatingFailure } from "./host-log.js";
@@ -323,13 +323,14 @@ export class MolisWorkLocalHost {
     const home = options.homeDirectory;
     if (home) {
       const pages = pluginPagesFor(home);
+      const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
       const attention = onAttentionChangeOf(project => pages.events.attention(project));
       const search = pages.events.listen(frame => {
         if (frame.kind !== "invalidate" || !frame.topics.includes("search")) return;
         const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
         if (live) this.search?.changed(live.owner.provider_id, frame.partition_id, frame.revision);
       });
-      this.stopShellEvents = () => { attention(); search(); };
+      this.stopShellEvents = () => { attention(); search(); unbind(); };
     }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
@@ -796,7 +797,7 @@ function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
   return {canonicalHome, storageOwner: ensureHomeStorageOwner(host, canonicalHome, preflightMemoryHome)};
 }
 
-function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">, home: () => string | undefined): Required<CallReports> {
+function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "observation">, home: () => string | undefined): Required<CallReports> {
   return { observed: (caller, action, observation) => {
     try { host.observation?.observed(caller, action, observation); }
     finally {
@@ -806,19 +807,6 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     }
   }, settled: (caller, action, outcome) => {
     host.callLog?.record(caller, action, outcome);
-    // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
-    // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
-    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
-    // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
-    const provider = action.provider_id, projectId = caller.project_id, askedByPage = caller.user_action && commandFromPluginPage(caller, action.plugin?.uuid);
-    if (outcome.ok && action.operation === "command" && provider) {
-      // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
-      // (plugin-scheduler-owner.ts); every other command that succeeded tells them.
-      refreshAfterScheduledAction(caller, action, () => {
-        host.homePlugins?.invalidateView(provider);
-        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage?.plugin_id);
-      });
-    }
   } };
 }
 

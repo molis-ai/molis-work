@@ -30,7 +30,6 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
   };
   bench.addEventListener("molis-work:select-item", (event) => {
     const id = event.detail?.itemId;
-    if (event.detail?.invalidate && id === undefined) return;
     if (!id) { selectSeq++; openingId = null; return; }
     if (sel?.id === id) {
       bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return;

@@ -55,9 +55,6 @@ export class HomePluginExecutor implements PluginExecutor {
     storage: SqlitePluginPrivateStorage;
     active(): boolean;
     record(installId: string): PluginInstanceRecord | null;
-    /** The Home platform's `invalidateView`: what a Home instance's `services.ui.invalidate` reaches (PG-061). */
-    invalidateView(pluginId: string): void;
-    wakeView(pluginId: string): void;
     /** The Home's own installation records, read when an instance starts; none before the platform has them. */
     installations(): InstallationDirectoryClient | undefined;
     /** A definition's language files, registered while its instance runs (`pluginTextFor`); absent: none. */
@@ -93,7 +90,6 @@ export class HomePluginExecutor implements PluginExecutor {
         if (activeRecord().state !== "running") return;
         const pages = pluginPagesFor(this.options.home), live = pages.refreshOwner(manifest.plugin_uuid, null);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
-        if (manifest.ui.views?.length) this.options.invalidateView(manifest.plugin_uuid);
       }, active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
     let database: ReturnType<typeof openPluginDatabase> | undefined;
     let background: ReturnType<typeof pluginBackgroundFor>;
@@ -162,7 +158,7 @@ export class HomePluginExecutor implements PluginExecutor {
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
-      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
+      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
       return { contribution: pluginTextViews(refreshOnDelivery(contribution, manifest, given, null, pluginPagesFor(this.options.home)), context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }

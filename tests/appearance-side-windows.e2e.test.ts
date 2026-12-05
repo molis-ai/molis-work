@@ -332,11 +332,12 @@ test("X1-03 two windows share one shell stream and the successor resumes after t
   let cursor = -1;
   const off = pages.events.listen(frame => { if (frame.kind === "attention" && frame.partition_id === b.projectId) cursor = frame.seq; });
   pages.events.attention(b.projectId!); off();
-  const saved = `Object.keys(localStorage).some(key => key.includes('molis-work-events') && Number(localStorage.getItem(key)) >= ${cursor})`;
+  const saved = `Object.keys(localStorage).some(key => key.includes('molis-work-events') && localStorage.getItem(key)?.startsWith(${JSON.stringify(pages.events.epoch + ":")}) && Number(localStorage.getItem(key).split(":")[1]) >= ${cursor})`;
   await peer.wait(saved);
   const peerIsLeader = first.source === "second";
   const original = await b.command<{ targetInfo: { targetId: string } }>("Target.getTargetInfo", {}, b.sessionId);
   await b.command("Target.closeTarget", { targetId: peerIsLeader ? peer.targetId : original.targetInfo.targetId });
   await until(() => first.closed && current().length === 1 && current()[0]!.source !== first.source);
-  assert.ok(Number(current()[0]!.cursor) >= cursor, "the successor used the cursor of a delivered frame");
+  assert.equal(current()[0]!.cursor?.split(":")[0], pages.events.epoch);
+  assert.ok(Number(current()[0]!.cursor?.split(":")[1]) >= cursor, "the successor used the cursor of a delivered frame");
 });

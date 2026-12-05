@@ -1022,12 +1022,12 @@ test("X1-03 each session shares one channel without publishing its name and stop
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
   const channelNames: string[] = [], locks: string[] = [];
-  const followers: Array<{ onmessage?: (message: { data: ShellEventFrame }) => void }> = [];
+  const followers: Array<{ onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void }> = [];
   function open(session: string) {
     const win = new EventTarget(), doc = Object.assign(new EventTarget(), { body: { dataset: {} },
       querySelector: (selector: string) => selector.startsWith("meta") ? { content: "test-proof.account." + session } : undefined });
     class Channel {
-      onmessage?: (message: { data: ShellEventFrame }) => void;
+      onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void;
       constructor(name: string) { channelNames.push(name); followers.push(this); }
       close() {}
     }
@@ -1043,11 +1043,38 @@ test("X1-03 each session shares one channel without publishing its name and stop
   assert.notEqual(channelNames[0], channelNames[1]);
   assert.equal(new Set(locks).size, 2);
   assert.ok(locks.every(key => !key.includes("test-proof") && !key.includes("b".repeat(32)) && !key.includes("d".repeat(32))));
-  const send = (seq: number) => followers[0]!.onmessage!({ data: { kind: "attention", partition_id: null, seq } });
+  const send = (seq: number) => followers[0]!.onmessage!({ data: { id: "host:" + seq, frame: { kind: "attention", partition_id: null, seq } } });
   send(1); a.win.dispatchEvent(new Event("pagehide")); send(2);
   a.win.dispatchEvent(new Event("pageshow")); send(3);
   one.close(); two.close(); send(4); peer.close();
   assert.deepEqual(seen, [1, 3]);
+});
+
+test("X1-12 a change between server rendering and page subscription reaches the mounted owner", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const boot = "3f7d8a8c-c685-47a4-8830-558ed41f9f95";
+  const doc = Object.assign(new EventTarget(), { body: { dataset: {} },
+    querySelector: (selector: string) => selector.includes("event-cursor") ? { content: boot + ":4" } : null });
+  const data = { seq: 5, kind: "invalidate", partition_id: "p", plugin_uuid: "owner", topics: ["self"],
+    subjects: [{ kind: "note", id: "visible-at-publication" }] };
+  const body = new TransformStream<Uint8Array, Uint8Array>(), writer = body.writable.getWriter();
+  let resume: string | undefined;
+  const subscribe = runInNewContext(script + "; Shell.subscribeShellEvents", { document: doc, window: new EventTarget(),
+    AbortController, AbortSignal, TextDecoder, clearTimeout, setTimeout,
+    molisWorkRequest: (_path: string, options: { headers: Record<string, string> }) => {
+      resume = options.headers["last-event-id"]; return Promise.resolve(new Response(body.readable));
+    } });
+  const delivered = Promise.withResolvers<void>();
+  const shell = subscribe({ frame() { delivered.resolve(); } });
+  await writer.write(new TextEncoder().encode(`id: ${boot}:5\nevent: invalidate\ndata: ${JSON.stringify(data)}\n\n`));
+  await delivered.promise;
+  assert.equal(resume, boot + ":4");
+  const hints: ShellEventFrame[] = [];
+  const page = subscribe({ frame(frame: ShellEventFrame) { hints.push(frame); } }, true);
+  const { subjects: _subjects, ...expected } = data;
+  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected]);
+  page.close(); shell.close(); await writer.close();
 });
 
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
@@ -1134,4 +1161,38 @@ test("X1-04 a shell-rendered page uses its grant to refresh, invalidate and abor
   for (const clean of owned) clean();
   await closed.promise;
   assert.equal(delivered.signal.aborted, true);
+});
+
+test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
+  const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
+  // Exercise the actual factory, including its serialized dependencies, in the emitted project client.
+  const end = CLIENT_SCRIPT.indexOf(")({ translate: readText, route, projectId: project.project_id,");
+  const begin = CLIENT_SCRIPT.lastIndexOf("((host) => {", CLIENT_SCRIPT.indexOf("const { translate: readText, projectId, openItem, route: contextRoute,"));
+  assert.ok(begin >= 0 && end > begin);
+  let surface = "", resume: (() => void) | undefined;
+  const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
+    querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
+      : selector.includes("[aria-current]") && surface ? { dataset: { pluginId: surface } } : null });
+  const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
+  const paths: string[] = [], drawn: string[][] = [];
+  doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
+  let channel: { onmessage?(event: { data: unknown }): void } | undefined;
+  class Channel { constructor() { channel = this; } onmessage?: (event: { data: unknown }) => void; }
+  const start = runInNewContext(CLIENT_SCRIPT.slice(begin, end + 1), {
+    window: new EventTarget(), document: doc, BroadcastChannel: Channel, navigator: { locks: { async request() {} } },
+    AbortController, CustomEvent, performance, clearTimeout() {}, setTimeout(fn: () => void) { resume = fn; },
+    molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<{ line: { events: string[] } }>(); pending.push(reply); return reply.promise; },
+  });
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  start({ projectId: "p", route: (path: string) => "/projects/p" + path });
+  assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
+  surface = "feed";
+  pending.shift()!.resolve({ line: { events: ["old"] } }); await settle(); resume?.();
+  assert.deepEqual(paths.slice(1), ["/projects/p/api/attention?surface=feed"]);
+  pending.shift()!.resolve({ line: { events: ["feed:done"] } }); await settle(); resume?.();
+  const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
+  tell(1, "other"); assert.equal(paths.length, 2);
+  tell(2, "p"); assert.equal(paths.length, 3);
+  pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
+  assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
 });

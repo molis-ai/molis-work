@@ -4,7 +4,6 @@ import { openPluginInstallationDirectory } from "./plugin-installation-directory
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { bindProjectArtifacts } from "./declared-types.js";
-import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { homelessInstallDatabase, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -167,10 +166,6 @@ export interface PluginPlatform {
   /** What the Host itself tells one running installation (X-6, S-54): not stored, never replayed. */
   readonly hostEvents: PluginHostEvents;
   readonly wiring: PluginInputGraph;
-  /** Ephemeral projection hints, never business delivery acknowledgements. */
-  invalidateView(pluginId: string): void;
-  viewRevision(pluginId: string): string;
-  waitForView: PluginViewRevisions["waitForView"];
   /** Stop input refresh/delivery and events before stopping plugins or closing storage. */
   closeCoordination(): Promise<void>;
   /** Cancel this project's activation jobs and wait for their actual cleanup before storage is released. */
@@ -253,11 +248,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   }
   const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
   let closed = false;
-  const views = new PluginViewRevisions(id => !closed && supervisor.state(id)?.status === "running");
-  const { invalidateView, viewRevision, waitForView } = views;
   const installations = openPluginInstallationDirectory(installDb, records, pluginId => supervisor.manifest(pluginId));
   const executor = new PluginHostExecutor({
-    installations: installations.client, record: installId => records.get(installId), invalidateView,
+    installations: installations.client, record: installId => records.get(installId),
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
@@ -308,12 +301,12 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   return {
     runtime, installRecords: records,
     invokeOwnedAction: (expected, reference, input, control) => executor.invokeOwnedAction(expected, reference, input, control),
-    supervisor, events, hostEvents, wiring, invalidateView, viewRevision, waitForView,
+    supervisor, events, hostEvents, wiring,
     stopProjectJobs: projectId => executor.stopProjectJobs(projectId),
     hasProjectWork: projectId => executor.hasProjectWork(projectId),
     activeWorkCount: () => executor.activeWorkCount(),
     async closeCoordination() {
-      closed = true; views.close(); installations.dispose(); unwatchArtifacts(); unbindArtifacts();
+      closed = true; installations.dispose(); unwatchArtifacts(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
       for (const pluginId of rememberedScenes) forgetInstalledMemoryScene(options.project_id, pluginId);
       rememberedScenes.clear();

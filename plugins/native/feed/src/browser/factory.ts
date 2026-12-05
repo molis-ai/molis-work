@@ -8,7 +8,7 @@ import { feedFocusReplacement } from "./focus.js";
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidateView" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
@@ -154,10 +154,10 @@ export function feedClient(host: FeedHost): void {
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();
   };
+  host.onRefresh?.(() => page.refresh("notice"));
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string; invalidate?: boolean }>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;
-    if (detail.invalidate) { if (scope.visible) void page.refresh("notice").catch(error => page.error(error)); return; }
     event.preventDefault();
     page.select(detail.view ?? "all", detail.intent, detail.panel);
     if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));

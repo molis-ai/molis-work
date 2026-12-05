@@ -566,9 +566,11 @@ export interface UnifiedPermissionService {
    - `services.ui.invalidate(target?)` 和帧内 `host.invalidate(target?)` 的范围取自可信调用上下文。目标可含 `topics`、`subjects`、`revision` 和诊断用的 `reason`。无参等于 `{ topics: ["self"] }`。其余主题为 `view:<id>` 或 `home | overview | search | mainline | badges`。没有接收面时静默完成，停用后调用仍拒绝（`C-09`）。
    - `operation: "command"` 成功后按 `action.invalidates` 通知，缺省为 `["self"]`，显式 `[]` 表示不刷新，取代 `view_changed: false`。发起页自己重读，外壳跳过回声。帧用 `host.onRefresh` 接收 `{ trigger, target?, signal }`，同一面串行处理，隐藏时合并待办，撤权或卸载时中止。非 iframe 面在根元素接收不冒泡的 `molis-work:view-refresh`。
    - 外壳按 `navigator.locks` 选主，经 BroadcastChannel 分发一条 SSE。失效帧带 `seq, partition_id, plugin_uuid, topics` 及可选的 `subjects, revision, origin_page`。聚合面按插件、分区和修订号缓存切片，搜索按 `search` 失效与修订号重列。首页的 3 秒等待、4 路并发与主线每来源的 5 秒等待属于资源参数，迟到的切片经 SSE 补送。断线无法补发时的 `reset` 仅给可见且已注册回调的面送 `trigger: "invalidated"`、不带 target。聚合面只标脏带修订号的切片，下次打开核对。启用或停用插件的 `directory` 帧让目录原地更新。原有 attention 推送与 S21 OAuth 完成按本批范围接入。
-   - X1-02 / X1-09：实时和重放都按当前连接的读权限过滤，让对象主人核实每个对象。撤权、停用、断开后停止交付。迟到补推只发给发起读取的会话和分区；迟到帧携带宿主生成的 `reader_partition_id`，Home 自身用 `null`。同一会话的窗口共用一条 `/api/events`。
-   - 后续接线逐项拆除 `/view-revision` 的 1500ms/2000ms 轮询、总览和侧栏的轮询、三套 OAuth 轮询、`system.shelf` 中继、借用 `select-item` 的失效广播和非必需的整页重载。平台自设的周期任务收口至 `PeriodicTasks` 或事件驱动的 `AbortSignal`。插件自己的定时器只做开发期提示。
-   - 合同定义见 [刷新、失效与游标分页](../../packages/contracts/src/platform/refresh.ts) 和[宿主到外壳的帧](../../packages/contracts/src/platform/shell-events.ts)。C1 发布声明，X1 接入宿主，插件适配后由 C2 与 X2 清理旧链。
+   - X1-02 / X1-09：宿主按帧通过发布安装的本地只读动作核实对象。独立的帧可先完成并取得投递序号。实时与重放均在写出前同步检查会话、账号、来源、分区和当前安装。迟到补推只给原会话和读取分区。续传游标含宿主启动标识和序号，启动标识不符或历史缺口立即发 reset。
+   - X1-10：分区日志提交后，外壳经同一条 SSE 收到 attention 并重读当前地址。首读期间切换显示面、主从窗口交接或收到 reset 时，当前页面的工作栏能追到主人数据。真实验收沿用 P1-1 的 Feed 办完计数和交付操作。
+   - X1-11：每帧的 topics、revision、subjects 合计至多 16 KiB 序列化 UTF-8 元数据。对象列表为空或元数据超限时投递分区内的整个主题，省去对象与超限修订；重放采用同一表示。可表示的具名对象若全无读取权限则该帧不下发。
+   - X1-12：移除旧视图修订号查询、轮询和重复通知。项目、Home、页内及嵌入插件、桌面设备设置通过同一外壳流接收对应变化。文档读取前后继续校验本页授权。自动验证进入各自 owner 测试；监听端口和真实浏览器验收由统筹执行。
+   - 合同定义见[刷新、失效与游标分页](../../packages/contracts/src/platform/refresh.ts)和[宿主到外壳的帧](../../packages/contracts/src/platform/shell-events.ts)。其余总览、侧栏、OAuth 等独立功能按各自批次接线。
 
 #### 5.7.2 业务限额主权归插件：清零 241 项越权限额（`L1..L4`），100% 保留 14 项安全底线（`L5`）
 

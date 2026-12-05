@@ -337,7 +337,7 @@ test("X1-09 C-09 C-10 C-11 late notices keep their reader and requesting partiti
   const owner = { plugin_uuid: pluginId, provider_id: pluginId, partition_id: null, current: () => active };
   const listen = (session: AbortSignal) => {
     const frames: ShellEventFrame[] = [];
-    t.after(events.subscribe(0, frame => frames.push(frame), session));
+    t.after(events.subscribe(events.epoch + ":0", frame => frames.push(frame), session));
     return frames;
   };
   const same = listen(first.signal), peer = listen(other.signal);

@@ -46,6 +46,11 @@ export function observePluginFrames(server: Server): (source: string) => void {
   return value => { source = value; };
 }
 
+/** Inject a peer notice at the registered page callback in client interaction tests. */
+export const observePageRefresh = `const registerRefresh=host.onRefresh;
+  host.onRefresh=handler=>{window.notifyPageRefresh=()=>handler({trigger:'invalidated',signal:host.scope.signal,target:{topics:['self']}});
+    return registerRefresh(handler);};`;
+
 /** Observe the public factory in every actual opaque document, keeping its sandbox and CSP unchanged. */
 export async function pluginFrameInitScript(t: TestContext, browser: Browser & { setFrameInitScript(source: string): void }, source: string, prepare?: (session: string) => Promise<void>): Promise<void> {
   browser.setFrameInitScript(source);

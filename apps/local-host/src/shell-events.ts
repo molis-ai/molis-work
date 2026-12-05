@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,45 +7,63 @@ import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-con
 import { isInvalidateTopic, mergeInvalidateTargets, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
-type Word = Omit<Invalidation, "seq"> | { kind: "attention" | "directory"; partition_id: string | null };
-type PendingChange = { target: InvalidateTarget; origin?: string; scoped: boolean; onlyIfChanged: boolean };
+type Change = Omit<Invalidation, "seq">;
+type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
+type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 type Listener = (frame: ShellEventFrame) => void;
-type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal>; localOnly?: boolean };
+type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
+export type CheckSubjects = (frame: Change, signal: AbortSignal) => Promise<NonNullable<InvalidateTarget["subjects"]>>;
 export interface RefreshOwner {
   readonly plugin_uuid: string;
   readonly partition_id: string | null;
   readonly provider_id: string;
+  readonly lifetime?: AbortController;
   current(): boolean;
 }
 
-// At most 4 MiB of serialized subject metadata across the 256 retained frames.
-const SUBJECT_BYTES = 16 * 1024;
-function frameSubjects(subjects: NonNullable<InvalidateTarget["subjects"]>, budget = SUBJECT_BYTES): InvalidateTarget["subjects"] {
-  const result = [];
-  let bytes = 2; // JSON array brackets
-  if (budget < bytes) return undefined;
-  for (const { kind, id } of subjects) {
-    if (kind.length + id.length > budget - bytes) return undefined;
-    const subject = { kind, id };
-    bytes += Buffer.byteLength(JSON.stringify(subject)) + (result.length ? 1 : 0);
-    if (bytes > budget) return undefined;
-    result.push(subject);
+// topics, revision and subjects together use at most 16 KiB of serialized UTF-8 per retained frame
+// (4 MiB across 256 frames, excluding the fixed transport envelope and JS object overhead).
+const METADATA_BYTES = 16 * 1024;
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+function boundedTarget(topics: readonly InvalidateTopic[], revision?: string, subjects?: InvalidateTarget["subjects"]): InvalidateTarget {
+  // A set of long view names is split at publication; a revision too large to retain is a whole-topic change.
+  const emptyTopics = jsonBytes({ topics: [] });
+  let bytes = emptyTopics;
+  for (const [index, topic] of topics.entries()) {
+    bytes += jsonBytes(topic) + Number(index > 0);
+    if (bytes > METADATA_BYTES) return { topics };
   }
-  return result;
+  if (revision !== undefined) {
+    if (revision.length > METADATA_BYTES || (bytes += jsonBytes(revision) + ',"revision":'.length) > METADATA_BYTES) return { topics };
+  }
+  const whole = { topics, ...(revision === undefined ? {} : { revision }) };
+  if (!subjects?.length) return whole;
+  bytes += ',"subjects":[]'.length;
+  const kept = [];
+  for (const { kind, id } of subjects) {
+    if (kind.length + id.length > METADATA_BYTES - bytes) return whole;
+    const subject = { kind, id };
+    bytes += jsonBytes(subject) + Number(kept.length > 0);
+    if (bytes > METADATA_BYTES) return whole;
+    kept.push(subject);
+  }
+  return { ...whole, subjects: kept };
 }
 
-/** The service port has no HTTP body reader. Bound the same wire metadata before copying it into a queued notification. */
-function subjectBudget(topics?: readonly string[], revision?: string, reason?: string): number {
-  let minimum = (topics?.length ?? 0) + (revision?.length ?? 0) + (reason?.length ?? 0);
-  for (const topic of topics ?? []) {
-    minimum += topic.length;
-    if (minimum > LOCAL_WEB_BODY_BYTES) break;
+function* topicBatches(topics: readonly InvalidateTopic[]) {
+  let batch: InvalidateTopic[] = [], bytes = jsonBytes({ topics: [] });
+  for (const topic of topics) {
+    // A single unrepresentable view name refreshes this installation’s own views.
+    const size = jsonBytes(topic);
+    if (bytes + size + Number(batch.length > 0) > METADATA_BYTES && batch.length) {
+      yield batch;
+      batch = []; bytes = jsonBytes({ topics: [] });
+    }
+    bytes += size + Number(batch.length > 0);
+    batch.push(topic);
   }
-  // Check a lower bound before serializing escaped strings, so even an oversize in-process call has bounded allocations.
-  const bytes = minimum > LOCAL_WEB_BODY_BYTES ? minimum : Buffer.byteLength(JSON.stringify({ topics, revision, reason }));
-  if (bytes > LOCAL_WEB_BODY_BYTES) throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
-  const propertyBytes = bytes === 2 ? '"subjects":'.length : ',"subjects":'.length;
-  return Math.min(SUBJECT_BYTES, LOCAL_WEB_BODY_BYTES - bytes - propertyBytes);
+  if (batch.length) yield batch;
 }
 
 export function invalidationTarget(input: unknown): InvalidateTarget {
@@ -54,8 +74,15 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
     if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
       && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
       && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
-      const budget = subjectBudget(topics, revision, reason);
-      return { topics: topics && [...topics], ...(subjects === undefined ? {} : { subjects: frameSubjects(subjects, budget) }), revision };
+      if (reason !== undefined && (reason.length > LOCAL_WEB_BODY_BYTES || jsonBytes({ reason }) > LOCAL_WEB_BODY_BYTES))
+        throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
+      const unique = new Set<InvalidateTopic>();
+      let whole = false;
+      for (const topic of topics ?? ["self"]) {
+        if (topic.length > METADATA_BYTES || jsonBytes({ topics: [topic] }) > METADATA_BYTES) { unique.add("self"); whole = true; }
+        else unique.add(topic);
+      }
+      return whole ? { topics: [...unique] } : boundedTarget([...unique], revision, subjects);
     }
   }
   throw new ActionError("actions.input_invalid", "刷新目标无效");
@@ -64,6 +91,11 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
 /** One Home's transport history. Oversize subject lists invalidate the entire matching topic. */
 export class ShellEvents {
   readonly slices = new AggregateSlices();
+  private startup = randomUUID();
+  get epoch(): string { return this.startup; }
+  get cursor(): string { return this.epoch + ":" + this.seq; }
+  private subjectReader?: CheckSubjects;
+  private readonly local = new Set<Listener>();
   private readonly history: RetainedFrame[] = [];
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
@@ -71,23 +103,32 @@ export class ShellEvents {
   private seq = 0;
   private scheduled = false;
 
-  listen(listener: Listener): () => void {
-    const receive = (entry: RetainedFrame) => listener(entry.frame);
-    this.listeners.add(receive);
-    return () => { this.listeners.delete(receive); };
+  bindSubjectReader(read: CheckSubjects): () => void {
+    this.startup = randomUUID();
+    this.seq = 0; this.pending.clear(); this.history.length = 0;
+    const lifetime = new AbortController();
+    // The proof belongs to this Home's person, independently of the request or page which published the change.
+    const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
+    this.subjectReader = bound;
+    return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
   }
-  subscribe(after: number | undefined, listener: (frame: ShellEventFrame, current: () => boolean) => void, session?: AbortSignal): () => void {
-    const receive = ({ frame, owner, reader, localOnly }: RetainedFrame) => {
-      if (localOnly) return;
+  listen(listener: Listener): () => void {
+    this.local.add(listener);
+    return () => { this.local.delete(listener); };
+  }
+  subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal): () => void {
+    const receive = ({ frame, owner, reader }: RetainedFrame) => {
       const current = () => !session?.aborted && (!owner || owner.deref()?.current() === true)
         && (!reader || (session !== undefined && reader.deref() === session));
-      if (current()) listener(frame, current);
+      if (current()) listener(frame, current, this.epoch + ":" + frame.seq);
     };
     if (after === undefined) receive({ frame: { kind: "attention", partition_id: null, seq: this.seq } });
-    else if (!Number.isSafeInteger(after) || after < (this.history[0]?.frame.seq ?? 1) - 1 || after > this.seq) {
-      receive({ frame: { kind: "reset", seq: this.seq } });
-    } else for (const entry of this.history) {
-      if (entry.frame.seq > after) receive(entry);
+    else {
+      const [epoch, serial] = after.split(":");
+      const seq = Number(serial);
+      if (epoch !== this.epoch || after !== this.epoch + ":" + seq || !Number.isSafeInteger(seq)
+        || seq < (this.history[0]?.frame.seq ?? 1) - 1 || seq > this.seq) receive({ frame: { kind: "reset", seq: this.seq } });
+      else for (const entry of this.history) if (entry.frame.seq > seq) receive(entry);
     }
     this.listeners.add(receive);
     return () => { this.listeners.delete(receive); };
@@ -113,19 +154,19 @@ export class ShellEvents {
     if (reader.aborted || !owner.current()) return;
     // This is the completion of one reader's request. Never coalesce it with a public invalidation.
     this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: [topic],
-      reader_partition_id: partition, ...(revision === undefined ? {} : { revision }) }, owner, reader);
+      reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
   }
 
   private queue(owner: RefreshOwner, target: InvalidateTarget, origin?: string, onlyIfChanged = false): void {
     const byPage = this.pending.get(owner) ?? new Map<string, PendingChange>();
     // An independently requested whole-topic change cannot broaden another call's object scope.
-    const scoped = "subjects" in target, key = JSON.stringify([origin, scoped]);
+    const key = JSON.stringify([origin, !!target.subjects]);
     const previous = byPage.get(key);
     if (previous) {
       target = mergeInvalidateTargets(previous.target, target);
-      if (target.subjects) target = { ...target, subjects: frameSubjects(target.subjects) };
+      target = boundedTarget(target.topics ?? ["self"], target.revision, target.subjects);
     }
-    byPage.set(key, { target, origin, scoped, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
+    byPage.set(key, { target, origin, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
     this.pending.set(owner, byPage);
     if (!this.scheduled) {
       this.scheduled = true;
@@ -139,13 +180,15 @@ export class ShellEvents {
     this.pending.clear();
     for (const [owner, changes] of pending) {
       const revisions = this.revisions.get(owner) ?? new Map<InvalidateTopic, string>();
-      for (const { origin: origin_page, target, onlyIfChanged, scoped } of changes.values()) {
+      for (const { origin: origin_page, target, onlyIfChanged } of changes.values()) {
         if (!owner.current()) break;
         const { subjects, revision } = target;
         const topics = (target.topics ?? ["self"]).filter(topic => !onlyIfChanged || revision === undefined || revisions.get(topic) !== revision);
         if (!topics.length) continue;
-        this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics,
-          ...(subjects ? { subjects } : {}), ...(revision === undefined ? {} : { revision }), ...(origin_page ? { origin_page } : {}) }, owner, undefined, scoped && !subjects?.length);
+        for (const batch of topicBatches(topics)) {
+          this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: batch,
+            ...boundedTarget(batch, revision, subjects), ...(origin_page ? { origin_page } : {}) }, owner);
+        }
       }
       // Commit revisions after every origin was delivered. One origin must still hear a peer's change at the same revision.
       if (owner.current()) {
@@ -157,17 +200,28 @@ export class ShellEvents {
     }
   }
 
-  private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal, localOnly = false): void {
-    const frame = { ...word, seq: ++this.seq };
-    const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader), localOnly };
-    // A broad cache invalidation is safe inside the Host. Without identities a connection cannot prove a scoped read.
-    if (!localOnly) {
+  private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal): void {
+    const commit = (subjects?: InvalidateTarget["subjects"]) => {
+      if (owner && !owner.current() || reader?.aborted) return;
+      const frame = { ...word, seq: ++this.seq };
+      // In-process invalidation still reaches the source's cache when no object can be disclosed to a shell.
+      for (const listener of this.local) {
+        try { listener(frame); } catch { /* Other readers still receive their notice. */ }
+      }
+      if (subjects && !subjects.length) return;
+      const entry = { frame: subjects ? { ...frame, subjects } : frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
       this.history.push(entry);
       if (this.history.length > 256) this.history.shift();
-    }
-    for (const listener of this.listeners) {
-      if (reader?.aborted || owner && !owner.current()) break;
-      try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
-    }
+      for (const listener of this.listeners) {
+        try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
+      }
+    };
+    if (word.kind === "invalidate" && word.subjects?.length) {
+      const read = this.subjectReader;
+      if (!read || !owner) { commit([]); return; }
+      const signal = owner.lifetime?.signal ?? new AbortController().signal;
+      // Allocate the transport sequence when the proof completes. Later ready frames can be consumed and resumed independently.
+      void read(word, signal).then(subjects => { if (!signal.aborted && this.subjectReader === read) commit(subjects); }, () => { if (!signal.aborted && this.subjectReader === read) commit([]); });
+    } else commit();
   }
 }

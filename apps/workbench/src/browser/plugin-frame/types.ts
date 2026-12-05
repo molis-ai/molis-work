@@ -37,7 +37,6 @@ export interface FrameHost {
   readRefusal?(status: number, code: unknown): string;
   status?(...args: unknown[]): void;
   openView?(root: HTMLElement, selection: UiViewSelection): void;
-  invalidateView?(root: HTMLElement): void;
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
 }
@@ -135,7 +134,6 @@ export type FrameUp =
   | { type: "connection-slot-cancel"; id: number }
   | { type: "view-open"; selection: UiViewSelection }
   | { type: "automation-suggestions" }
-  | { type: "view-invalidate" }
   | { type: "connection-slot"; id: number; slot_id: string; record_key: string; mode: "read" | "choose"; box?: { x: number; y: number; width: number; height: number } }
   | { type: "on-closing"; action: Parameters<UiPageView["onClosing"]>[0] }
   | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; home: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }

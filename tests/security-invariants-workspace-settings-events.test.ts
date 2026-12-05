@@ -287,7 +287,8 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
   assert.equal(platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/view-revision`);
+  // An empty session list exercises this plugin’s ordinary read route with the fixture’s actual ports.
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions?archived=false`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

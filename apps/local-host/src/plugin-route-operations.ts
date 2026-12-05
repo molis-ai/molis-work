@@ -103,13 +103,13 @@ export function matchPluginRoute<Match extends { readonly plugin_id: string }>(
 }
 
 /**
- * The HTTP operations every Runtime plugin shares: restart and release-quarantine, upgrade, "not running", the view revision, then
+ * The HTTP operations every Runtime plugin shares: restart and release-quarantine, upgrade, "not running", then
  * the plugin's own declared route. Runtime registration, not a list of plugin ids, decides whose route this is: returns false
  * (the caller falls through to the next handler) for a plugin the platform never registered and for a path the plugin did not
  * declare, true once it has answered.
  */
 export async function dispatchRuntimePluginRoute(
-  platform: Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade" | "viewRevision" | "waitForView">,
+  platform: Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade">,
   pluginId: string, operation: string, request: IncomingMessage, response: ServerResponse,
   url: URL, actorId: string, hooks: RuntimePluginRouteHooks = {}, controls: RuntimePluginRouteControls = {},
 ): Promise<boolean> {
@@ -147,16 +147,6 @@ export async function dispatchRuntimePluginRoute(
   }
   const router = platform.router();
   if (active.status !== "running") { sendLocalWebJson(response, 503, { error: active.message ?? "插件未能启动" }); return true; }
-  if (operation === "view-revision" && request.method === "GET") {
-    response.setHeader("cache-control", "no-store");
-    const after = url.searchParams.get("after"), control = controls.execution;
-    let revision: string;
-    try { revision = after && control?.signal ? await platform.waitForView(pluginId, after, control.signal) : platform.viewRevision(pluginId); }
-    catch (error) { if (response.destroyed || response.writableEnded) return true; throw error; }
-    control?.assert_authority_current?.(); control?.signal?.throwIfAborted();
-    sendLocalWebJson(response, 200, { revision });
-    return true;
-  }
   // Bad percent-encoding in the path is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise not its route.
   const match = matchPluginRoute((method, pathname) => router.match(method, pathname), pluginId, request.method ?? "GET", url.pathname);
   if (!match) return false;

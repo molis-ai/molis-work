@@ -25,7 +25,9 @@
 
 ### 刷新总线和插件页面
 
-C-01、C-10 要求 `/api/events` 核对回环、同源和 Home 凭据，插件页与生成的首页返回 403。页面失效只接受本插件的页面授权。C-11 和 D-13 要求宿主在实时下发和重放每一帧前，核对当前读者的分区权限；有对象的帧逐项经该安装自己的读取动作核对，过滤后为空则不下发。迟到补推只给原会话与读取分区，连接关闭或在对象核验时撤权均停止发送。外壳按实际安装、分区与页面授权中的视图 ID 转发，个人空间和普通项目双向隔离。同分区内，嵌入方只接收已绑定来源的对象 kind 和 id，读取正文仍经原权限。C-09 要求撤权或停用立即中止动作、丢弃迟到结果，重放前再次核对激活。拒绝测试见 `tests/attention-route.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/plugin-ui-invalidate.test.ts` 和 `tests/plugin-frame-browser-diagnostics.test.ts`。
+C-01 and C-10 require loopback, same-origin access and the Home credential for `/api/events`. Plugin pages and generated home pages receive 403. A bounded subject list is checked once at publication using the publishing installation’s own read action. An entirely unreadable list produces no outbound frame. Empty lists and over-budget metadata publish only a whole-topic hint, without object IDs. Before every live or replay write, the Host synchronously checks the receiving session, account, source activation and partition access. A late aggregate result also requires its original session and requesting partition. These checks enforce C-09 and C-11 while independent frames continue during a slow read.
+
+D-13 binds forwarded topics to the granted view, installation and partition. Embedded sources require the actual selected mount. The shell rechecks the page grant before and after reading its document. A restart UUID mismatch or an expired replay cursor returns a content-free reset. The owner tests are `tests/attention-route.test.ts`, `tests/security-invariants-plugin-pages.test.ts`, `tests/plugin-ui-invalidate.test.ts` and `tests/plugin-frame-browser-diagnostics.test.ts`.
 
 ### S-15 插件权限
 

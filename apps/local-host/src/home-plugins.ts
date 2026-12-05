@@ -5,7 +5,6 @@ import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/p
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -36,11 +35,10 @@ export interface HomePluginEntry {
   readonly package_name: string;
   readonly factory_export: string;
 }
-export type HomePluginPlatform = Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade" | "viewRevision" | "waitForView" | "invalidateView">;
+export type HomePluginPlatform = Pick<PluginPlatform, "runtime" | "supervisor" | "router" | "upgrade">;
 
 /** Owned by the already unique local Host. Concurrent discovery and HTTP share this one startup promise. */
 export class HomePluginHost {
-  private readonly views = new PluginViewRevisions(id => !this.closed && this.platform?.supervisor.state(id)?.status === "running");
   private opening?: Promise<HomePluginPlatform>;
   private platform?: HomePluginPlatform;
   private executor?: HomePluginExecutor;
@@ -117,10 +115,6 @@ export class HomePluginHost {
     return this.installations().find(record => (record.plugin_id === id || record.install_id === id) && record.state !== "uninstalled") ?? null;
   }
 
-  invalidateView(id: string): void {
-    const record = this.installation(id);
-    if (record) this.platform?.invalidateView(record.plugin_id);
-  }
   /** A project closed: the Home instances' jobs kept in it stop (PG-038). Their bounded executions keep their call's authority and go on. */
   async stopProjectJobs(projectId: string): Promise<void> {
     await this.executor?.stopProjectJobs(projectId);
@@ -134,7 +128,7 @@ export class HomePluginHost {
     return this.executor?.activeWorkCount() ?? 0;
   }
   close(): Promise<void> {
-    this.closed = true; this.views.close();
+    this.closed = true;
     return this.closing ??= (async () => {
       try { await this.opening; } catch { /* Startup failure was reported to its callers and released by open(). */ }
       await this.installationScope.settled();
@@ -160,7 +154,7 @@ export class HomePluginHost {
     this.retryable = false; this.startFailure = undefined;
     try {
       return await startHomePlatformRuntime({
-        options: this.options, views: this.views, installationScope: this.installationScope,
+        options: this.options, installationScope: this.installationScope,
         active: () => !this.closed, closed: () => this.closed || this.options.ownerClosing?.() === true,
         setLive: live => {
           this.db = live.db; this.executor = live.executor; this.platform = live.platform;
@@ -181,7 +175,6 @@ export class HomePluginHost {
 
 async function startHomePlatformRuntime(input: {
   options: ConstructorParameters<typeof HomePluginHost>[0];
-  views: PluginViewRevisions;
   installationScope: ReturnType<typeof createHomeInstallationScope>;
   active(): boolean;
   closed(): boolean;
@@ -194,7 +187,7 @@ async function startHomePlatformRuntime(input: {
     unwatchArtifacts: () => void;
   }): void;
 }): Promise<HomePluginPlatform> {
-  const { options, views, installationScope } = input;
+  const { options, installationScope } = input;
   const identity = pluginEntryIdentity();
   const shipped = options.entries.map(entry => {
     const binding = { project_data: entry.project_data };
@@ -215,10 +208,9 @@ async function startHomePlatformRuntime(input: {
   identity.remember(entries);
   const { db, storage } = openHomePluginStore(options.home);
   const repository = pluginInstallRecords(db);
-  let livePlatform: HomePluginPlatform | undefined;
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
   const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
-    invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
+    installations: () => installationDirectory?.client, database: identity.databaseFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
@@ -230,8 +222,7 @@ async function startHomePlatformRuntime(input: {
   const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
   installationDirectory = openPluginInstallationDirectory(db, repository, pluginId => supervisor.manifest(pluginId));
   const unwatchArtifacts = installedArtifacts.watch(supervisedArtifacts(supervisor, runtime, input.active, null));
-  const platform: HomePluginPlatform = livePlatform = { runtime, supervisor, upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
-    invalidateView: views.invalidateView, viewRevision: views.viewRevision, waitForView: views.waitForView,
+  const platform: HomePluginPlatform = { runtime, supervisor, upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
     router: () => new PluginRouteRouter(supervisor, supervisor.states().flatMap(state => {
       const manifest = supervisor.manifest(state.plugin_id);
       return manifest ? [manifest] : [];

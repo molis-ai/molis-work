@@ -1,4 +1,4 @@
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -102,10 +102,10 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   await pluginFrameInitScript(t, b, `
     window.inboxFeedback = { reads: 0, pending: 0, toasts: [] };
     window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) {
-      target[key] = key === "inbox" ? host => {
+      target[key] = key === "inbox" ? host => {${observePageRefresh}
         const read = host.view.readDocument, toast = host.showToast;
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
-        inboxFeedback.refresh = () => host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));
+        inboxFeedback.refresh = () => window.notifyPageRefresh();
         host.view.readDocument = async (...args) => {
           inboxFeedback.reads++; inboxFeedback.pending++;
           try { return await read(...args); } finally { inboxFeedback.pending--; }

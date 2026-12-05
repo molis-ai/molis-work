@@ -192,3 +192,7 @@ WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台�
 审查按钮取自 AgentReviewQueue 的 `decisions/readMany`，pending 本身不表示仍可批准或拒绝。原安装授权失效仅给拒绝，无执行处理器则说明暂不能提交；已批准但结果未知保持原核对路径。必跑：`tests/agent-review-surface.test.ts`、`tests/agent-review-http.test.ts`、`tests/agent-review-availability.e2e.test.ts`、`tests/plugin-page-reviews.e2e.test.ts`。
 
 父页临时遮住插件时，子页留住当前审查空占位的实测高度，可信控件和旧请求随原可见期释放。重新可见后，新的审查槽从 Host 当前回答重算内容和高度。离开挂载与断开元素沿原清理路径。
+
+### Workbench refresh
+
+One visible tab per Home session holds the event stream. The work bar reads attention at mount and when the shared stream reports a relevant change. If tab restoration changes the active surface during the initial request, it reads the new surface. Plugin frames receive their own and explicitly embedded sources through the granted page’s `onRefresh` handler. Closing the page releases the subscription.

@@ -393,10 +393,8 @@ export class PluginPageAuthority {
     const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
     const operation = pathname.startsWith(ownPrefix) ? pathname.slice(ownPrefix.length) : null;
     if (operation !== null && PLUGIN_MANAGEMENT_OPERATIONS.has(operation)) throw refused();
-    const embeddedRevision = page.activation.manifest.ui.embedded_plugins?.some(id => pathname === `/api/plugins/${id}/view-revision`);
     const invalidate = operation === "invalidate" && request.method === "POST";
     if (pathname === "/api/events" || (pathname.endsWith("/invalidate") && pathname.startsWith("/api/plugins/") && !invalidate)) throw refused();
-    const revision = (operation === "view-revision" || embeddedRevision) && request.method === "GET";
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
     // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
     const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
@@ -426,7 +424,7 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !revision && !action && !files && !checkOnly && !objectRead) throw refused();
+    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {

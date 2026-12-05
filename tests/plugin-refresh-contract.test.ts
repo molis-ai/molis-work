@@ -153,7 +153,7 @@ test("SLIM-20 K1 checks direct invalidate calls only when there is code and no r
     ["invalidate-without-receiver", "index.mjs"], ["invalidate-without-receiver", "client.mjs"],
   ]);
   assert.deepEqual(manifestAdvisories(empty, new Map([
-    ["client.ts", "/* host.invalidate() */ const help = 'services.ui.invalidate()'; // host.invalidate()\noutputs.invalidate(); host.invalidateView();"],
+    ["client.ts", "/* host.invalidate() */ const help = 'services.ui.invalidate()'; // host.invalidate()\noutputs.invalidate(); host.revalidate();"],
     ["README.md", "host.invalidate()"],
   ])), []);
   for (const receiver of [{ ui: { contributions, views: [view] } }, { home: {} }, { mainline: {} }, { badges: {} },

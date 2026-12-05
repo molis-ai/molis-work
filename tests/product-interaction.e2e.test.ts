@@ -5,7 +5,7 @@ import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 test("Goal Frame keeps the outer tabs and layout offers explicit bottom splitting", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, {}, undefined, undefined, true); if (!b) return;
@@ -46,9 +46,9 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, b, "feed");
   await pluginFrameInitScript(t, b, `
     const state=window.__creationRefresh={armed:false,started:0,creator:0,nextCreator:false,held:{},completed:[],documents:{},releaseAll(){this.armed=false;Object.values(this.held).forEach(release=>release());}};
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{${observePageRefresh}
       state.host=host;
-      const invalidate=host.invalidateView;host.invalidateView=(...args)=>{const result=invalidate(...args);if(state.armed&&!state.creator&&document.querySelector('[data-feed-add-form]')?.dataset.createdSourceId)state.nextCreator=true;return result;};
+      const invalidate=host.invalidate;host.invalidate=(...args)=>{const result=invalidate(...args);if(state.armed&&!state.creator&&document.querySelector('[data-feed-add-form]')?.dataset.createdSourceId)state.nextCreator=true;return result;};
       const read=host.view.readDocument;host.view.readDocument=async query=>{
         const id=state.armed&&!query?.object?++state.started:0;
         if(id&&state.nextCreator){state.creator=id;state.nextCreator=false;}
@@ -83,7 +83,7 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
     // While the creation's own read is held, a change announced from outside starts a later read that overtakes it. Feed's own saves
     // are not echoed back to its page (batch 109), so the overtaking read is an outside notice, as a sync from another window sends.
     await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator]');
-    await evaluate("window.__creationRefresh.host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}))");
+    await evaluate("window.notifyPageRefresh()");
     await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator] && Object.keys(window.__creationRefresh.held).some(id=>Number(id)>window.__creationRefresh.creator)');
     assert.deepEqual(await evaluate(`(()=>{const state=window.__creationRefresh,id=document.querySelector('[data-feed-add-form]').dataset.createdSourceId,next=Object.keys(state.held).map(Number).find(id=>id>state.creator);return [state.documents[state.creator],state.documents[next]].map(html=>Boolean(id&&html.includes(id)));})()`), [true,true], 'both real document reads contain the newly persisted source');
     const created = await evaluate("document.querySelector('[data-feed-add-form]').dataset.createdSourceId");
@@ -176,7 +176,7 @@ test("Feed configuration cancels drafts and saves its schedule independently", {
   const child = await pluginFrameBrowser(t, b, "feed"), { evaluate, waitFor, click } = child;
   await pluginFrameInitScript(t, b, `
     const state=window.__scheduleBusy={hold:false};
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{
+    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{${observePageRefresh}
       state.host=host;const read=host.view.readDocument;host.view.readDocument=async query=>{
         const whole=!query?.object,hold=state.hold&&whole;if(hold)state.hold=false;if(whole)state.asked=(state.asked||0)+1;
         try{const html=await read(query);if(hold)await new Promise(resolve=>state.releaseRead=resolve);return html;}
@@ -235,7 +235,7 @@ test("Feed configuration cancels drafts and saves its schedule independently", {
     // QEA-03/08: capture before the write; a revision notice may redraw before the next CDP call.
     await evaluate(`window.__scheduleBusy.oldButton=document.querySelector('${panel} [data-source-schedule-save]')`);
     const externalSource = createLocalFeedSourceService(b.store.db, DEMO_PROJECT_ID).register({kind:"web_query",query:"保存期间到达的来源"}).source;
-    await evaluate(`(()=>{const state=window.__scheduleBusy;state.hold=true;state.host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));})()`);
+    await evaluate(`(()=>{const state=window.__scheduleBusy;state.hold=true;window.notifyPageRefresh();})()`);
     await waitFor('window.__scheduleBusy.releaseRead');
     await evaluate('window.__scheduleBusy.releaseRead()');
     await waitFor(`!window.__scheduleBusy.oldButton.isConnected && document.querySelector('${panel} [data-source-schedule-save]')!==window.__scheduleBusy.oldButton`);
@@ -271,7 +271,7 @@ test("Feed configuration cancels drafts and saves its schedule independently", {
   assert.equal(await evaluate(`document.querySelector('${panel} [data-source-config-field=name]').value`),"保留中的名称");
   // The poll that follows a save (or any notice of a change already drawn) reads the same page. It leaves the panel alone:
   // the error just shown stays, and the controls under the pointer are not swapped out.
-  const asked = await evaluate<number>(`(()=>{const state=window.__scheduleBusy;state.panel=document.querySelector('${panel}');const asked=state.asked||0;state.host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));return asked;})()`);
+  const asked = await evaluate<number>(`(()=>{const state=window.__scheduleBusy;state.panel=document.querySelector('${panel}');const asked=state.asked||0;window.notifyPageRefresh();return asked;})()`);
   await waitFor(`window.__scheduleBusy.asked>${asked}&&window.__scheduleBusy.answered===window.__scheduleBusy.asked`);
   assert.deepEqual(await evaluate(`({same:document.querySelector('${panel}')===window.__scheduleBusy.panel,error:document.querySelector('${panel} [data-source-action-status]').textContent.includes('无法保存配置')})`),{same:true,error:true},"a refresh with nothing new keeps the panel and the error shown in it");
   await b.evaluate('window.restoreConfigFetch()');
@@ -311,7 +311,7 @@ test("Feed reader keeps one title, tracks read state, collapses and retries a fa
   const b=await openGoalBrowser(t,true);if(!b)return;
   const {command,sessionId,navigate,origin,projectId}=b;
   const child=await pluginFrameBrowser(t,b,'feed'),{evaluate,waitFor,click}=child;
-  await pluginFrameInitScript(t,b,`window.__detailFails=true;window.__retryPressing=false;addEventListener('click',event=>{if(event.target.closest?.('[data-retry-feed-detail]')){window.__detailFails=false;window.__retryPressing=event.isTrusted;}},true);addEventListener('click',()=>window.__retryPressing=false);window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{const read=host.view.readDocument;host.view.readDocument=async query=>{if(query?.object?.surface==='persisted-detail'){if(window.__detailFails)throw new Error('failed detail');window.__firstDetailAfterRetry??=window.__retryPressing?'the press':'something else';}return read(query);};return value(host);}:value;return true;}});`);
+  await pluginFrameInitScript(t,b,`window.__detailFails=true;window.__retryPressing=false;addEventListener('click',event=>{if(event.target.closest?.('[data-retry-feed-detail]')){window.__detailFails=false;window.__retryPressing=event.isTrusted;}},true);addEventListener('click',()=>window.__retryPressing=false);window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}const read=host.view.readDocument;host.view.readDocument=async query=>{if(query?.object?.surface==='persisted-detail'){if(window.__detailFails)throw new Error('failed detail');window.__firstDetailAfterRetry??=window.__retryPressing?'the press':'something else';}return read(query);};return value(host);}:value;return true;}});`);
   const source=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID).register({kind:'web_query',query:'阅读测试'}).source;
   const feed=createLocalFeedApplication(b.store.db);
   const item=feed.ingestItem({source,externalId:'reader-test',title:'一次清楚的阅读',summary:'列表摘要',body:'## 核心内容\n\n阅读正文与完整来源。\n\n'+Array.from({length:30},(_,i)=>`### 检查项 ${i+1}\n\n保持标题和操作在视野内，让阅读区独立滚动。`).join('\n\n'),priority:'normal',occurredAt:'2026-09-16T00:00:00.000Z',attention:false}).item;
@@ -353,7 +353,7 @@ test("Feed reader keeps one title, tracks read state, collapses and retries a fa
   // A refresh while the item is open (a new message arrives) draws the page again and reads the item again; the reader
   // keeps the place being read, through the redrawn reader and the detail read again.
   feed.ingestItem({source,externalId:'reader-test-later',title:'阅读时到达的消息',summary:'新到的摘要',body:'新到的正文',priority:'normal',occurredAt:'2026-09-16T00:01:00.000Z',attention:false});
-  const place=await evaluate<number>(`(()=>{const slot=document.querySelector('[data-feed-entry-detail="${item.item_id}"] .feed-stage-item-detail');window.__readingSlot=slot;window.__readingDetail=slot.querySelector('[data-feed-detail]');document.querySelector('[data-ui-client-root]').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));return slot.scrollTop;})()`);
+  const place=await evaluate<number>(`(()=>{const slot=document.querySelector('[data-feed-entry-detail="${item.item_id}"] .feed-stage-item-detail');window.__readingSlot=slot;window.__readingDetail=slot.querySelector('[data-feed-detail]');window.notifyPageRefresh();return slot.scrollTop;})()`);
   await waitFor(`(()=>{const slot=document.querySelector('[data-feed-entry-detail="${item.item_id}"] .feed-stage-item-detail'),detail=slot?.querySelector('[data-feed-detail]');return slot!==window.__readingSlot&&Boolean(detail)&&detail!==window.__readingDetail;})()`);
   assert.equal(await evaluate<number>(`document.querySelector('[data-feed-entry-detail="${item.item_id}"] .feed-stage-item-detail').scrollTop`),place,'a refresh keeps the place being read');
   await click(`[data-feed-entry-detail="${item.item_id}"]:not([hidden]) [data-feed-collapse]`);

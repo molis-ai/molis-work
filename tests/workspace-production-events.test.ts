@@ -3,9 +3,9 @@ import test from "node:test";
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "node:http";
+import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, pluginPagesFor, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -25,7 +25,7 @@ function projectOutput(actions: ReturnType<typeof pluginActions>, answer: () => 
 }
 // G2b (PG-044): the Host sends a settled review to the installation that asked for it as `host.review.settled@1` (S-54); Git
 // subscribes, publishes its own `operation-updated` and reads again (Files, its other reader, retired in batch 06).
-test("committed SDK receipts notify real project consumers once; history, other projects, other installations and stopped plugins do not", { timeout: 60_000 }, async () => {
+test("committed SDK receipts notify real project consumers once; history, other projects, other installations and stopped plugins do not", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "workspace-notifications-")), file = join(root, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
@@ -34,18 +34,10 @@ test("committed SDK receipts notify real project consumers once; history, other 
   const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Effects must not request a model"); } });
   let adapter = await makeAdapter();
-  const base = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user" };
+  const base = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user" };
   const ports = { ...base, observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener),
     escapeHtml: String, translate: (value: string) => value };
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://fixture"), ports)
-    .then(handled => { if (!handled) { response.writeHead(404); response.end(); } }).catch(error => { response.writeHead(500); response.end(String(error)); }); });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();assert.ok(address && typeof address !== "string");
-  const revision = async (plugin: string) => {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${plugin}/view-revision`);
-    assert.equal(response.status, 200);assert.equal(response.headers.get("cache-control"), "no-store");
-    return (await response.json()).revision;
-  };
+  const revision = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
   try {
     // Discovery may precede the web/Agent adapter. Late wiring must connect without restarting the plugin.
     const platform = (await ensureProjectPlugins(base)).platform!;
@@ -97,14 +89,15 @@ test("committed SDK receipts notify real project consumers once; history, other 
     await queue.respond({ review_id: stopped.review_id, version: stopped.reference.version, decision: "approve", actor_id: "tester" });
     await drain();
     assert.equal(log().length, 3, "a stopped activation has no publication authority");
+    const oldOwner = pluginPagesFor(root).refreshOwner(GIT, DEMO_PROJECT_ID)?.owner;
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);await adapter.close();
     queue = new AgentReviewQueue();adapter = await makeAdapter();
     const restored = (await ensureProjectPlugins(ports)).platform!;
     await queue.refresh(DEMO_PROJECT_ID);await restored.hostEvents.drain();await restored.events.drain();
     assert.equal(restored.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT).length, 3, "SDK recovery restores receipts without producing new notifications");
-    assert.notEqual(await revision(GIT), gitRevision, "new epoch makes reconnecting views read current facts");
+    const currentOwner = pluginPagesFor(root).refreshOwner(GIT, DEMO_PROJECT_ID)?.owner;
+    assert.ok(currentOwner?.current() && currentOwner !== oldOwner, "a reopened installation has fresh page authority");
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);await adapter.close();store.close();await rm(root, { recursive: true, force: true });
   }
 });
@@ -149,19 +142,20 @@ test("a settled operation reaches Git even when another installation's action se
 // BL-379 (PG-044): a settlement goes as `host.review.settled@1` only to the installation that asked (S-54), so another installation's
 // reviewed operation never reaches Git as its own. The Host also broadcasts `host.workspace.changed@1` for every one whose kind declared it
 // writes the workspace (batch 109-2, `writes_workspace`), whoever asked and whatever the outcome; a derived folder (a separate worktree) never.
-test("BL-379 a settled workspace operation another installation asked for makes Git's pages read again, whatever the outcome", { timeout: 60_000 }, async () => {
+test("BL-379 a settled workspace operation another installation asked for makes Git's pages read again, whatever the outcome", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "workspace-changed-")), file = join(root, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
-  let settle: ((settlement: ReviewSettlement) => void) | undefined;
-  const ports = { store, projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user",
-    observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { settle = listener; return () => { settle = undefined; }; } };
+  const listeners = new Set<(settlement: ReviewSettlement) => void>();
+  const settle = (event: ReviewSettlement) => { for (const hear of listeners) hear(event); };
+  const ports = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user",
+    observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
   try {
     const platform = (await ensureProjectPlugins(ports)).platform!;
     await platform.wiring.drain();
-    assert.ok(settle, "the Host forwards this project's settlements");
+    assert.ok(listeners.size, "the Host forwards this project's settlements");
     const coding = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.install_id;
-    const revisions = () => [platform.viewRevision(GIT)];
+    const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
     const changed = { workspace_id: "one", cause: "plugin-operation" } as const;
     const cases: { kind: string; outcome: "succeeded" | "failed" | "unknown"; recipient: ReviewSettlement["recipient"] }[] = [
       { kind: "git-integration", outcome: "succeeded", recipient: coding ? { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: coding } : null },
@@ -170,22 +164,22 @@ test("BL-379 a settled workspace operation another installation asked for makes 
       { kind: "git-operation", outcome: "unknown", recipient: null },
     ];
     for (const [index, { kind, outcome, recipient }] of cases.entries()) {
-      const before = revisions();
+      const before = await count(GIT);
       settle!({ recipient, payload: { review_id: `review-${index}`, kind, operation_id: `operation-${index}`, workspace_id: "one", outcome }, changed });
       await platform.hostEvents.drain(); await platform.events.drain();
-      const after = revisions();
-      assert.notEqual(after[0], before[0], `${kind} ${outcome}: Git's pages read again`);
+      const after = await count(GIT);
+      assert.notEqual(after, before, `${kind} ${outcome}: Git's pages read again`);
     }
     // An Agent's own write has nobody to answer and still changed the workspace (BL-366).
-    { const before = revisions();
+    { const before = await count(GIT);
       settle!({ recipient: null, changed: { workspace_id: "one", cause: "agent-change" } });
       await platform.hostEvents.drain(); await platform.events.drain();
-      assert.notEqual(revisions()[0], before[0], "an Agent's write: Git's pages read again"); }
+      assert.notEqual(await count(GIT), before, "an Agent's write: Git's pages read again"); }
     // A kind that declared it does not write the workspace (a separate worktree) is broadcast to nobody, and no one else's reaches Git.
-    { const before = revisions();
+    { const before = await count(GIT);
       settle!({ recipient: null, payload: { review_id: "review-worktree", kind: "git-worktree", operation_id: "operation-worktree", workspace_id: "one", outcome: "succeeded" }, changed: null });
       await platform.hostEvents.drain(); await platform.events.drain();
-      assert.equal(revisions()[0], before[0], "a derived folder is never broadcast (S-54)"); }
+      assert.equal(await count(GIT), before, "a derived folder is never broadcast (S-54)"); }
     assert.deepEqual(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT), [],
       "Git publishes `operation-updated` only for operations it asked for");
   } finally {

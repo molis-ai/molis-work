@@ -312,9 +312,10 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
   }
   const rendered = await f.request(prefix + "/"); assert.equal(rendered.status, 200);
   for (const [source, capabilities] of [["git", ["diff.state"]], ["coding", ["diff.state"]]] as const) {
-    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: builtinPluginUuid(source)}});
+    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: builtinPluginUuid(source),
+      mount: { contribution_id: `io.molis.work.native.${source}.ui.v1`, surface: "workbench", target_slot_id: "workbench.main" }}});
     assert.equal(opened.status, 200, await opened.clone().text());
-    const {page_id} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
+    const {page_id, refresh} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
     for (const capability_id of capabilities) {
       const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id, version: 1}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
@@ -322,10 +323,10 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
     // SYS-15-U7: embedding declares only a presentation invalidation hint; ordinary routes retain their own authority.
-    assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision", {headers})).status, source === "coding" || source === "git" ? 200 : 403);
+    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 200);
     if (source === "coding") {
       assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
-      assert.equal((await f.request(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/view-revision", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "94020ba8-1177-4976-a21a-f2ee58b702e2"}})).status, 403);
     }
     assert.equal((await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
       body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}})).status, 403);
@@ -998,7 +999,7 @@ test("X1-06 C-09 revocation aborts a running page refresh and refuses its late o
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(calls, 1); assert.equal(writes, 0); assert.ok(!frames.includes("invalidate"));
   const replayed: string[] = [];
-  pages.events.subscribe(cursor, frame => replayed.push(frame.kind))();
+  pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => replayed.push(frame.kind))();
   assert.ok(replayed.includes("directory"));
   assert.equal(replayed.includes("invalidate"), false, "a revoked activation cannot replay a previously delivered frame");
 });

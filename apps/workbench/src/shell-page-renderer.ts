@@ -304,7 +304,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument, stageModel } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
-  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false): string {
+  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false, eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
       enabled: enabledPlugins,
@@ -333,7 +333,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
       title,
-      head_before_title_html: controlTokenMeta(controlToken) + projectedPageText(view, owners.catalogTextPacks),
+      head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${homeToolKeysScript()};${widthPreference}</script>
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${pluginShellStyleLinks(enabledPlugins)}${appearanceHead(appearance)}`,
       body_attributes: {

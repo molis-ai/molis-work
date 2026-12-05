@@ -4,7 +4,7 @@ import { INBOX_ORIGIN_SLOT } from "../identity.js";
 
 const uiText = globalThis.t;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "showToast" | "invalidateView">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh">;
 interface ComposeDraft { entry_keys: string[]; title: string; instructions: string; request_id: string }
 interface ComposeResult extends ComposeDraft { document_id: string | null; status: string; error?: string }
 
@@ -96,7 +96,8 @@ export function inboxClient(host: InboxHost): void {
     const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form); if (title) title.value = draft.title; if (instructions) instructions.value = draft.instructions;
     if (!dialog.open) dialog.showModal(); const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
-  listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null; invalidate?: boolean }>).detail; if (detail?.invalidate) { if (scope.visible) void refresh().catch(failure => error(failure)); } else if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
+  host.onRefresh?.(() => refresh());
+  listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
   listen("input", event => { if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) remember(); });
   listen("cancel", () => remember());
   listen("click", event => {
@@ -110,7 +111,7 @@ export function inboxClient(host: InboxHost): void {
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const action = target.closest<HTMLButtonElement>("[data-inbox-action],[data-inbox-evaluate]");
       if (action) { if (action.disabled) return; const check = guard(); action.disabled = true; const status = q("[data-inbox-action-status]", action.closest("[data-inbox-detail]") || root) || q("[data-inbox-evaluate-status]");
-        try { const evaluate = action.hasAttribute("data-inbox-evaluate"); if (evaluate) await api("/judgment/evaluate", "POST", { entry_keys: action.dataset.inboxEvaluate ? [action.dataset.inboxEvaluate] : all('[data-inbox-row][data-inbox-status="open"],[data-inbox-row][data-inbox-status="in_progress"]').slice(0, 20).map(row => row.dataset.inboxEntryKey) }); else await api("/entries/" + encodeURIComponent(action.dataset.inboxEntryKey!) + "/status", "POST", { status: action.dataset.inboxAction, ...(Number(action.dataset.inboxRevision) > 0 ? { seen_revision: Number(action.dataset.inboxRevision) } : {}) }); check(); if (evaluate) evaluatedNotice = uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"); host.invalidateView(); await refresh(); }
+        try { const evaluate = action.hasAttribute("data-inbox-evaluate"); if (evaluate) await api("/judgment/evaluate", "POST", { entry_keys: action.dataset.inboxEvaluate ? [action.dataset.inboxEvaluate] : all('[data-inbox-row][data-inbox-status="open"],[data-inbox-row][data-inbox-status="in_progress"]').slice(0, 20).map(row => row.dataset.inboxEntryKey) }); else await api("/entries/" + encodeURIComponent(action.dataset.inboxEntryKey!) + "/status", "POST", { status: action.dataset.inboxAction, ...(Number(action.dataset.inboxRevision) > 0 ? { seen_revision: Number(action.dataset.inboxRevision) } : {}) }); check(); if (evaluate) evaluatedNotice = uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"); host.invalidate?.(); await refresh(); }
         catch (failure) { try { check(); error(failure, status); } catch { /* A new entry or hidden mount owns the UI. */ } }
         finally { try { check(); action.disabled = false; } catch { /* No old-finally writes. */ } } return;
       }
@@ -124,7 +125,7 @@ export function inboxClient(host: InboxHost): void {
     const controls = all<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>("input,textarea,button[type=submit]", form); controls.forEach(control => control.disabled = true);
     if (status) status.textContent = uiText.text("inbox.client.writing-materials-can-continue-editing-pages-when-ready");
     void (async () => {
-      try { const result = await api<{ document: { id: string; title: string } }>("/pages", "POST", request); check(); if (status) status.textContent = uiText.text("inbox.client.saved-pages-original-inbox-items-still-await-review"); await results(); check(); host.invalidateView(); if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) openPage(result.document.id, result.document.title); }
+      try { const result = await api<{ document: { id: string; title: string } }>("/pages", "POST", request); check(); if (status) status.textContent = uiText.text("inbox.client.saved-pages-original-inbox-items-still-await-review"); await results(); check(); host.invalidate?.(); if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) openPage(result.document.id, result.document.title); }
       catch (failure) { try { check(); error(failure, status); } catch { /* Keep the saved request id for explicit retry. */ } }
       finally { try { check(); composeBusy = false; controls.forEach(control => control.disabled = false); } catch { /* No late UI or draft writes. */ } }
     })();

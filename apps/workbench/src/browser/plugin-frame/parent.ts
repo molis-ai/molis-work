@@ -1,4 +1,3 @@
-import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage, pageRefreshTransport } from "./view.js";
@@ -329,28 +328,8 @@ function codeClientModule(page: unknown): string | undefined {
   return resolved.href;
 }
 
-/** Structured surfaces follow the Runtime's display revision only while their frame is visible. */
-function observeFrameRevision(scope: FrameScope, route: (path: string) => string, pluginId: string, pageId: string, invalidate: () => void): void {
-  let revision: string | undefined;
-  scope.whenVisible(() => {
-    const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
-        const value = await molisWorkRequest<{ revision: string }>(route(pluginRouteBase(pluginId) + "/view-revision"), { scope, signal: controller.signal, headers: { "x-molis-plugin-page": pageId } });
-        scope.assertCurrent(); if (controller.signal.aborted) return;
-        if (revision !== undefined && revision !== value.revision) invalidate();
-        revision = value.revision;
-      } catch { /* A hidden or withdrawn page cannot publish a display update. */ }
-      if (!controller.signal.aborted && scope.alive) timer = setTimeout(() => void read(), 1500);
-    };
-    void read(); return () => { controller.abort(); clearTimeout(timer); };
-  });
-}
-
 /**
  * The trusted shell binds a real frame, channel and server authorization; child-supplied identity never selects them.
- * A page's `invalidateView()` tells the other views; the page refreshes itself (BL-131). The workbench dispatches the invalidation
- * synchronously, so while it runs this page's own copy is the echo of its request and is not sent back: it would read the page twice.
  */
 function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined): HTMLIFrameElement {
   const frame = document.createElement("iframe");
@@ -363,7 +342,7 @@ function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string
 /** Only source frames may open a task; task frames return through their original close owner. */
 function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHost, pack: FramePack, scope: FrameScope, port: MessagePort,
   pageId: string, route: (path: string) => string, task?: TaskFrameContext) {
-  const open = pageTaskFloat({ root, frame, pack, scope, port, pageId, route, mount: (child, context) => {
+  const open = pageTaskFloat({ root, frame, scope, port, pageId, route, mount: (child, context) => {
     const fresh = { ...pack }; delete fresh.authorization;
     return mountFrame(child, { ...host, side: false }, fresh, context);
   } });
@@ -459,7 +438,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     settleSlow();
     readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
   });
-  let invalidated = false, shellRefreshed = false, ownInvalidation = false;
+  let shellRefreshed = false;
   const claimReload = () => {
     if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false;
     shellRefreshed = true;
@@ -476,7 +455,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
-  const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root);
+  let childSubscribed = false, slotsSubscribed = false;
+  const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
+  const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root,
+    active => { slotsSubscribed = active; updateSubscription(); });
   const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);
   const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible), connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   // 原处的安装单: the sheet's 「打开」 reloads the project on the installed plugin's place (it is not in this document yet), and
@@ -485,16 +467,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const state = () => {
     const shown = visible(); reviews.sync(shown);
-    if (shown && invalidated) {
-      invalidated = false;
-      port.postMessage({ type: "select", detail: { invalidate: true }, itemTab: ownItemTab(root, pack) });
-    }
     environment.publishState(shown);
   };
   environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
-  if (clientMount) observeFrameRevision(scope, route, pack.plugin_id, grant.page_id,
-    () => port.postMessage({ type: "select", detail: { invalidate: true }, itemTab: ownItemTab(root, pack) }));
   const fail = (error: Error) => {
     settleSlow();
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
@@ -525,7 +501,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "frame-asset-layout") { assetLayout(message); return; }
     if (message.type === "connection-slot-cancel") { connectionSlot.cancel(message.id); return; }
     if (message.type === "connection-slot") { void connectionSlot(message); return; }
-    if (message.type === "view-invalidate") { if (scope.visible) { ownInvalidation = true; try { host.invalidateView?.(root); } finally { ownInvalidation = false; } } return; }
     if (message.type === "automation-suggestions") {
       if (visible() && root.isConnected && document.body.dataset.projectId) {
         document.dispatchEvent(new CustomEvent("molis:automation-suggestions-open", { detail: { trigger: frame } }));
@@ -566,7 +541,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { returns.receive(message); return; }
-    if (message.type === "refresh-subscribe") { refresh.subscribe(message.active); return; }
+    if (message.type === "refresh-subscribe") { childSubscribed = message.active; updateSubscription(); return; }
     if (message.type === "invalidate") { refresh.invalidate(message.target); return; }
     if (message.type === "fetch" || message.type === "abort" || message.type === "pull") { void requests(message); return; }
     if (message.type === "draft") {
@@ -614,7 +589,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-document") {
       if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
       const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, pack, grant.page_id, scope, message.object, controller.signal, message.input)
+      void readPageDocument(port, message.id, root, route, grant.page_id, scope, message.object, controller.signal, message.input)
         .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
@@ -666,7 +641,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       }
     } catch (error) { host.showToast?.(error instanceof Error ? error.message : String(error), true); }
   };
-  scope.listen(root, "molis-work:select-item", event => { const detail = (event as CustomEvent).detail; if (detail?.invalidate && ownInvalidation) return; if (detail?.invalidate && !visible()) { invalidated = true; return; } port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) }); });
+  scope.listen(root, "molis-work:select-item", event => { const detail = (event as CustomEvent).detail; port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) }); });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });

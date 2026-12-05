@@ -16,7 +16,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
- * The HTTP operations every Runtime plugin shares (restart, release-quarantine, upgrade, "not running", the view revision, then the
+ * The HTTP operations every Runtime plugin shares (restart, release-quarantine, upgrade, "not running", then the
  * plugin's own route) live in one place, `apps/local-host/src/plugin-route-operations.ts`, so that the project's instance and the
  * Home-level instance (W3-06 F) answer them the same way. This pins their answers through the product's web server, with Coding
  * as the plugin, before and after the code moved out of the Coding surface into the project's entry (`project-plugin-http.ts`).
@@ -70,7 +70,8 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
     const route = (operation: string) => `${base}/api/plugins/${CODING}/${operation}`;
     // The first request starts the project's platform; the plugin comes up crashed and says why.
     assert.match(await (await request(base)).text(), /Plugin 当前状态 crashed 不能直接启动/);
-    for (const operation of ["state", "view-revision"]) {
+    {
+      const operation = "state";
       const notRunning = await request(route(operation));
       assert.equal(notRunning.status, 503, `${operation} while the plugin is not running`);
       assert.match((await notRunning.json()).error, /不能直接启动/);
@@ -90,15 +91,7 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
     const page = await (await request(base)).text();
     assert.doesNotMatch(page, /请检查插件状态后重新打开/);
     assert.match(page, /data-coding/);
-    // The view revision is served only while the plugin runs, as a GET, uncached, and stays the same until the plugin says its view changed.
-    const revision = await request(route("view-revision"));
-    assert.equal(revision.status, 200);
-    assert.equal(revision.headers.get("cache-control"), "no-store");
-    const first = (await revision.json()).revision;
-    assert.equal(typeof first, "string");
-    assert.equal((await (await request(route("view-revision"))).json()).revision, first);
-    // Only what a running plugin declared is dispatched; everything else falls through to the next handler.
-    assert.equal((await request(route("view-revision"), "POST", {})).status, 404);
+    // Only registered plugin operations dispatch.
     assert.equal((await request(route("not-declared"))).status, 404);
     assert.equal((await request(`${base}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, "POST", {})).status, 404);
   });
@@ -120,7 +113,7 @@ test("an upgrade that does not happen answers 409 with the supervisor's reason a
   });
 });
 
-test("the shared route operations know no plugin: they are the only place that runs a restart, an upgrade or a view revision (route operations)", async () => {
+test("the shared route operations know no plugin: they are the only place that runs a restart or an upgrade (route operations)", async () => {
   const shared = await readFile(path.join(repoRoot, "apps/local-host/src/plugin-route-operations.ts"), "utf8");
   assert.match(shared, /export async function dispatchRuntimePluginRoute\(/);
   // One implementation for the project's instance and the Home-level one: neither a plugin id nor a plugin package is written in it.
@@ -128,7 +121,7 @@ test("the shared route operations know no plugin: they are the only place that r
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-module-/);
   const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
-  for (const operation of [/supervisor\.restart\(/, /platform\.upgrade\(/, /\.viewRevision\(/]) {
+  for (const operation of [/supervisor\.restart\(/, /platform\.upgrade\(/]) {
     assert.doesNotMatch(entry, operation, "the project's entry hands these to the shared operations");
     assert.match(shared, operation);
   }

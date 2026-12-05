@@ -168,7 +168,6 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
     try {
       tabWorkspace = (${TAB_WORKSPACE_FACTORY_SCRIPT})({
         prepareSurface: (surface, intent) => deferredClients?.prepare(surface, intent),
-        refreshHome: () => { projectHome?.sync(); tabWorkspace?.syncHomeClones?.(); },
         mountMaterialsClone: (surface) => materialsStage?.mountClone?.(surface) || null,
         mountHomeClone: (surface) => globalThis.molisWorkHomeView?.mountHome({
           root: surface,

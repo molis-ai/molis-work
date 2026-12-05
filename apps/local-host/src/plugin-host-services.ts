@@ -103,7 +103,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-      if (definition.manifest.ui.views?.length) options.invalidateView?.(context.plugin_id);
     }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;

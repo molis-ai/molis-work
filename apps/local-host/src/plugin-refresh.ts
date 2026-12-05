@@ -22,12 +22,12 @@ export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionC
     const input = observation.input as PluginRefreshInput | undefined, output = observation.result as PluginRefreshOutput | undefined;
     if (output?.changed !== true || !Array.isArray(input?.topics)) return;
     const target = { topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision };
-    refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, target, origin, true), "invalidate");
+    refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, target, origin, true));
   } else if (action.operation === "command") {
     const subject = actionResultSubject(definition.action, observation.input, observation.result)?.subject;
     refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, {
       topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}),
-    }, origin), "invalidate");
+    }, origin));
   }
 }
 

@@ -1,4 +1,4 @@
-import { serveShellEvents, shellSubjectReader } from "./attention-http.js";
+import { serveShellEvents } from "./attention-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
@@ -90,7 +90,7 @@ export async function handleMolisWorkWebRequest(
       const reader = localPersonCaller(undefined, [], webSurfaceSession());
       serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events,
         partition => localHost.overviewReadable(reader, [partition]).includes(partition),
-        { readSubjects: shellSubjectReader(localHost), assertAccountCurrent: serverOptions.assertAccountCurrent });
+        serverOptions.assertAccountCurrent);
       return;
     }
     if (await homePluginsRoute.handle(context)) return;

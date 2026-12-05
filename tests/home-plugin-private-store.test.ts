@@ -74,7 +74,7 @@ for (const version of [2, 1] as const) {
     // A Home plugin's own entry keeps its own failure. Since batch 109-3 the Home runs only its own surfaces (Shelf), a platform part with
     // no lifecycle operations, reached at `/api/platform/<name>/…` only (S-34), so its own route stands in for the probe's former `enable`.
     const part = host.homePlugins!.registered()[0]!.manifest.plugin_uuid.slice("system.".length);
-    const own = await request(`/api/platform/${part}/view-revision`, { method: "POST", body: {} });
+    const own = await request(`/api/platform/${part}/preferences/read`, { method: "POST", body: {} });
     assert.equal(own.status, 503, "the unavailable Home entry keeps its own failure");
     assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations, releases, version or schema were changed");
     assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");

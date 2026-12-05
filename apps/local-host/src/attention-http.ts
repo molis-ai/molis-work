@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveActionSubject, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -11,7 +10,7 @@ import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 
-import type { ShellEvents } from "./shell-events.js";
+import type { CheckSubjects, ShellEvents } from "./shell-events.js";
 import { captureWebSessionAuthority, webSurfaceSession } from "./web-sessions.js";
 
 const attentionPartFailures = repeatingFailure("attention", "part_failed");
@@ -78,10 +77,7 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   return true;
 }
 
-type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
-type CheckSubjects = (frame: Invalidation, signal: AbortSignal) => Promise<readonly ActionSubject[]>;
-
-/** Resolve object identities through the publishing installation's own local reader under the receiving person's grants. */
+/** Resolve subjects once under the publishing Home’s local person and the installation’s own read action. */
 export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
   return async (frame, signal) => {
     const partition = frame.partition_id;
@@ -106,12 +102,12 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
 
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
 export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
-  canReadPartition: (id: string) => boolean, access: { readSubjects?: CheckSubjects; assertAccountCurrent?(): void } = {}): void {
+  canReadPartition: (id: string) => boolean, assertAccountCurrent?: () => void): void {
   if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
   }
   const sessionCurrent = captureWebSessionAuthority(), session = webSurfaceSession();
-  const current = () => { sessionCurrent(); access.assertAccountCurrent?.(); };
+  const current = () => { sessionCurrent(); assertAccountCurrent?.(); };
   current();
   response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
   response.flushHeaders();
@@ -119,27 +115,16 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
   const closed = new AbortController();
   const signal = session ? AbortSignal.any([closed.signal, session]) : closed.signal;
   const end = () => { closed.abort(); response.end(); };
-  // Live events run in the publisher's async context. Object reads must retain the request which opened this connection.
-  const deliver = AsyncLocalStorage.bind(async (frame: ShellEventFrame, sourceCurrent: () => boolean) => {
-    const readable = () => {
-      if (signal.aborted || response.destroyed || response.writableEnded || !sourceCurrent()) return false;
-      try { current(); } catch { end(); return false; }
-      if (frame.kind === "reset") return true;
-      if (frame.partition_id !== null && !canReadPartition(frame.partition_id)) return false;
-      return frame.kind !== "invalidate" || frame.reader_partition_id == null || canReadPartition(frame.reader_partition_id);
-    };
-    if (!readable()) return;
-    if (frame.kind === "invalidate" && frame.subjects?.length) {
-      const subjects = await access.readSubjects?.(frame, signal);
-      if (!subjects?.length || !readable()) return;
-      frame = { ...frame, subjects };
-    }
-    response.write(`id: ${frame.seq}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
+  // Live publication and replay both enter the receiving request’s context for this final synchronous check and write.
+  const deliver: Parameters<ShellEvents["subscribe"]>[1] = AsyncLocalStorage.bind((frame, sourceCurrent, id) => {
+    if (signal.aborted || response.destroyed || response.writableEnded) return;
+    try { current(); } catch { end(); return; }
+    if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
+    if (frame.kind === "invalidate" && frame.reader_partition_id != null && !canReadPartition(frame.reader_partition_id)) return;
+    if (!sourceCurrent() || signal.aborted) return;
+    response.write(`id: ${id}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
   });
-  let pending = Promise.resolve();
-  const stop = events.subscribe(cursor === undefined ? undefined : Number(cursor), (frame, sourceCurrent) => {
-    pending = pending.then(() => deliver(frame, sourceCurrent)).catch(() => { /* An unreadable frame carries no hint. */ });
-  }, session);
+  const stop = events.subscribe(Array.isArray(cursor) ? "" : cursor, deliver, session);
   session?.addEventListener("abort", end, { once: true });
   response.once("close", () => { closed.abort(); stop(); session?.removeEventListener("abort", end); });
 }

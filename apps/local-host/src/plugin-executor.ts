@@ -88,11 +88,6 @@ export interface PluginHostExecutorOptions {
    * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
    */
   commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
-  /**
-   * The pages of a running plugin read again (`PluginPlatform.invalidateView`): what a plugin's `services.ui.invalidate` reaches
-   * (PG-061). Absent: nothing watches this executor's pages (a developed plugin, a bare executor in a test), and the call does nothing.
-   */
-  invalidateView?(pluginId: string): void;
   privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -14,6 +14,16 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { testPluginUuid } from "./plugin-uuids.js";
+
+/** Count self invalidations published by the actual activation, after the current publication turn. */
+export function watchSelfRefresh(t: TestContext, home: string, partition: string | null) {
+  const counts = new Map<string, number>();
+  t.after(pluginPagesFor(home).events.listen(frame => {
+    if (frame.kind === "invalidate" && frame.partition_id === partition && frame.topics.includes("self"))
+      counts.set(frame.plugin_uuid, (counts.get(frame.plugin_uuid) ?? 0) + 1);
+  }));
+  return async (id: string) => { await new Promise<void>(resolve => setImmediate(resolve)); return counts.get(id) ?? 0; };
+}
 
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>

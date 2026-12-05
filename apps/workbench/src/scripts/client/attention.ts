@@ -193,8 +193,13 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     // Let the Host do other work between passive reads. Changes during the read or the next half second share one follow-up.
     finally {
       if (reading === current) {
-        reading = null; void patchLine();
-        scheduled = { address, timer: setTimeout(() => { scheduled = null; if (again) void read(); }, 500) };
+        reading = null;
+        // Restoring a tab can select its rail entry without a click or an SSE frame.
+        if (address !== readAddress()) void read(true);
+        else {
+          void patchLine();
+          scheduled = { address, timer: setTimeout(() => { scheduled = null; if (again) void read(); }, 500) };
+        }
       }
     }
   };
@@ -206,13 +211,14 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     stream = (${subscribeShellEvents.toString()})({
       frame(frame) {
         if (frame.kind === "reset") {
+          void read(true);
           for (const slice of lastAttention?.line?.slices ?? []) if (slice.revision !== undefined) dirtyLine.add(JSON.stringify([slice.plugin_uuid, slice.partition_id]));
         }
         if (frame.kind === "invalidate" && frame.topics.includes("mainline") && (frame.partition_id === null || readerPartition(frame.partition_id))
           && (frame.reader_partition_id === undefined || readerPartition(frame.reader_partition_id))) {
           pendingLine.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame); void patchLine();
         }
-        if (frame.kind === "attention" && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
+        if ((frame.kind === "attention" || frame.kind === "directory") && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
       },
       status(state) {
         if (state === "gone") { gone.add(route("/api/attention")); discardRead(); close(); }

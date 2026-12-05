@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentDelegatedWork } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
@@ -43,6 +43,48 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
 // The text a part is handed keeps the rule for every brought text: past one material's text it brings its beginning and its title says so.
 const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
+
+test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost();
+  const service = new AssistantService(store, { host: async () => host, pages: async () => [],
+    authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
+  t.after(() => { service.continuations.close(); db.close(); });
+  const base = { actor_id: "person", scope: { kind: "personal" as const }, origin: null };
+  const work = store.create({ ...base, title: "Parent" });
+  const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "board" });
+  const child = store.create({ ...base, title: "Child", delegated_by: { taskboard_id: "board", node_id: "child", title: "Parent", acceptance: "Draft" } });
+  const run = { session_id: "child-session", run_id: "child-round" };
+  store.update("person", child.work_id, null, { session_id: run.session_id });
+  for (const run_id of [run.run_id, "other-round"]) {
+    host.reviews.request({ review_id: run_id, project_id: "project", plugin_id: ASSISTANT_PLUGIN_ID, run: { ...run, run_id },
+      reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: run_id, version: "v1" },
+      kind: "text-edit", document: { kind: "text-edit", target_path: "draft", exists: false, before_text: "", after_text: "Draft" },
+      requested_at: new Date().toISOString() });
+  }
+  const parentRound = new AbortController();
+  let stopped = false;
+  t.mock.method(host, "adapter", () => ({
+    readSession: async () => ({ latest_run: { ref: run, phase: "awaiting-review" } }),
+    observe: () => () => {},
+    control: async (ref: AgentRunRef, control: AgentRunControl) => {
+      assert.deepEqual(ref, run); assert.equal(control.kind, "stop");
+      assert.equal(host.reviews.receipt(run.run_id)?.status, "pending");
+      stopped = true;
+    },
+    read: async () => {
+      if (stopped) parentRound.abort();
+      return { ref: run, phase: stopped ? "stopped" : "awaiting-review" };
+    },
+  }));
+  const delegate = service.delegation(parent)!;
+  await assert.rejects(delegate.stop(child.work_id, AbortSignal.abort()), { name: "AbortError" });
+  assert.equal(stopped, false);
+  assert.equal(host.reviews.receipt(run.run_id)?.status, "pending");
+  await assert.rejects(delegate.stop(child.work_id, parentRound.signal), { name: "AbortError" });
+  assert.equal(stopped, true);
+  assert.equal(host.reviews.receipt(run.run_id)?.status, "cancelled");
+  assert.equal(host.reviews.receipt("other-round")?.status, "pending");
+});
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-delegation-stop-"));

@@ -80,6 +80,14 @@ test("RAC-2920 the packed SDK starts a round with over 50 ordinary and fixed mat
   } finally { await adapter?.close(); await f.close(); }
 });
 
+test("P1FX3-03 malformed text material metadata reports a structured input error", () => {
+  const material = { material_id: "note", title: "Note", text: "Body" };
+  for (const fields of [{ title: "x".repeat(2001) }, { material_id: "" }, { source_artifact_id: "", source_version: 1 },
+    { subject: { kind: "note", id: "" } }, { read_revision: "" }]) {
+    assert.throws(() => agentTextMaterialContent({ ...material, ...fields }), { name: "ActionError", code: "actions.input_invalid", kind: "invalid" });
+  }
+});
+
 test("RAC-2920 malformed sources and over-limit material envelopes are refused before dispatch", { timeout: 30_000 }, async () => {
   const f = await fixture(), adapter = await f.make();
   try {

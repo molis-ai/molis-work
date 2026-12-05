@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
-import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -506,6 +506,40 @@ test("RAC-2442 a plugin page cancels its in-flight requests when the person leav
   }
 });
 
+test("P1FX3-01 plugin pages and word grants share slots only within the issuing session or credential", t => {
+  const home = mkdtempSync(join(tmpdir(), "plugin-page-slots-"));
+  const sessions = new WebSessions(home), pages = pluginPagesFor(home);
+  const { definition: { manifest } } = homeProbe();
+  const instance = { install_id: "inst-slots", installation_generation: "generation" };
+  const source = { ...instance, plugin_id: manifest.plugin_uuid, project_id: null, actor_id: "web-user" };
+  const disconnect = pages.connect({ ...source, manifest, instance, assertCurrent() {} });
+  t.after(() => { sessions.close(); disconnect(); rmSync(home, { recursive: true, force: true }); });
+
+  const open = () => pages.open(manifest.plugin_uuid, null, source.actor_id);
+  const grant = () => pages.grantText(null, source, new Set(["title"]), () => {});
+  const full = { code: "actions.unavailable", message: /打开的插件页面过多/u };
+  for (const kind of ["native", "browser"] as const) {
+    const issuer = pageIssuer(sessions, kind);
+    withWebSessionRequest(issuer, () => {
+      const first = open();
+      const text = grant();
+      assert.ok(text);
+      for (let i = 2; i < 256; i++) open();
+      assert.throws(open, full);
+      assert.equal(grant(), undefined);
+      pages.releaseText([text], null);
+      open();
+      assert.throws(open, full);
+      pages.close(first.page_id);
+      assert.ok(grant());
+      assert.throws(open, full);
+    });
+  }
+  assert.throws(() => withWebSessionRequest(pageIssuer(sessions, "native"), open), full, "the same credential on another socket shares its slots");
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "browser"), open).page_id, "a second WebSession still has room");
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "native", "other-control"), open).page_id, "another control scope still has room");
+});
+
 test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSession and refuses effects after logout or session expiry", async t => {
   t.mock.timers.enable({ apis: ["Date"] });
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
@@ -558,7 +592,7 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
     assert.equal(nativeBound.signal.aborted, false, "the issuing request's socket can close while its caller is still authorized");
     // Ending the native caller's credential scope withdraws its pages and their pending effects.
     sessions.revokeScope("workbench");
-    assert.ok(nativeBound.signal.aborted, "C-09: the issuing native connection closed its pages and in-flight work");
+    assert.ok(nativeBound.signal.aborted, "C-09: revoking the issuing control credential's scope closes its pages and aborts in-flight work");
     await assert.rejects(nativeBound.beforeEffect(), { code: "actions.forbidden" });
     await assert.rejects(authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
     const active = open(), idle = open(), leaving = open();

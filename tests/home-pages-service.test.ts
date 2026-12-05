@@ -50,7 +50,7 @@ import { openHomeDatabase, registerHomeTables, releaseHeldHomeSqlite, withHomeDa
 
 // A bare Home in these tests has no Host to register the tables; the Host lists them in apps/local-host/src/home-stores.ts.
 registerHomeTables(HOME_PAGES_HOME_TABLES);
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const QUERY_ACTION: ExactActionReference = {
   capability_id: "projects.directories.get",
@@ -94,6 +94,31 @@ function sampleDraft(title: string, extraCss = "", actions: ExactActionReference
     ],
   };
 }
+
+test("P1FX3-01 generated home pages and previews share slots within each issuer across preview lifetimes", t => {
+  const sessions = new WebSessions("home-preview-slots"), pages = new HomePageSessionRegistry();
+  t.after(() => sessions.close());
+  const version: HomePageVersion = { page_id: "home", version: 1, title: "Home", entry: "index.html", files: [],
+    actions: [], author: "person", created_at: new Date().toISOString() };
+  const live = () => pages.openLive("project", LOCAL_PERSON_ACTOR_ID, version, []);
+  const preview = (signal?: AbortSignal) => pages.openPreview("project", LOCAL_PERSON_ACTOR_ID, version, signal);
+  const full = { code: "actions.unavailable", message: /打开的生成首页会话过多/u };
+  for (const kind of ["native", "browser"] as const) {
+    withWebSessionRequest(pageIssuer(sessions, kind), () => {
+      const lifetime = new AbortController();
+      preview(lifetime.signal);
+      for (let i = 1; i < 128; i++) preview(new AbortController().signal);
+      assert.throws(live, full);
+      assert.throws(() => preview(new AbortController().signal), full);
+      lifetime.abort();
+      live();
+      assert.throws(preview, full);
+    });
+  }
+  assert.throws(() => withWebSessionRequest(pageIssuer(sessions, "native"), preview), full);
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "browser"), preview).page_session_id);
+  assert.ok(withWebSessionRequest(pageIssuer(sessions, "native", "other-control"), preview).page_session_id);
+});
 
 test("S-home-page-authority S-web-sessions live and preview actions survive page idle and refuse the next call on logout or WebSession expiry", async t => {
   t.mock.timers.enable({ apis: ["Date"] });
@@ -201,7 +226,7 @@ test("S-home-page-authority SPC-11 C-09 person previews through the registered a
     .invoke(homePageActions.preview, { page_id: draft.page_id, version: draft.version });
   const query = (id: string) => pages.invokeBySessionId({ pageSessionId: id, projectId, body: { reference: QUERY_ACTION, input: {} }, client: actions, permissions: [] });
 
-  // A native caller can omit its own signal: the authenticated connection owns the preview.
+  // A native caller can omit its own signal because its authenticated credential scope owns the preview.
   const sessions = new WebSessions(home), socket = new Socket();
   t.after(() => { socket.destroy(); sessions.close(); });
   const request = new IncomingMessage(socket);

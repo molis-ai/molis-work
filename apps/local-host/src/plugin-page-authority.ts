@@ -15,7 +15,7 @@ import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
 import type { RuntimeStageOwner } from "./project-plugin-stages.js";
-import { capturePageOwner, HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
+import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, type PageOwner, PageOwnerSlots } from "./home-page-authority.js";
 export { installedPageRelease };
 
 type PageRelease = ReturnType<typeof installedPageRelease>;
@@ -76,11 +76,11 @@ interface TextGrant {
   /** The project whose home response showed the words; a Home half's activation has none of its own. */
   readonly project_id: string | null;
   readonly keys: ReadonlySet<string>;
-  readonly owner: ReturnType<typeof capturePageOwner>;
+  readonly owner: PageOwner;
   assertCurrent(): void;
 }
 export interface SurfaceTextSource { readonly id: string; readonly manifest: PluginManifest; readonly reader: PluginTextReader | null; readonly keys: ReadonlySet<string> }
-/** The existing bound on what one Home keeps open, pages and word grants together. */
+/** Pages and word grants share one allowance per caller. */
 const OPEN_LIMIT = 256;
 export type ReadShownProjectPlugins = () => Promise<readonly string[]>;
 type AssertPageScope = (shown?: ReadShownProjectPlugins) => Promise<void>;
@@ -91,7 +91,7 @@ interface Page {
   readonly project_id: string | null;
   readonly requests: Set<AbortController>;
   readonly match: ReturnType<typeof pluginRouteMatcher>;
-  readonly owner: ReturnType<typeof capturePageOwner>;
+  readonly owner: PageOwner;
   closing?: boolean;
   assertScope?: AssertPageScope;
   selection?: PageSelection;
@@ -145,6 +145,7 @@ export class PluginPageAuthority {
   private readonly activations = new Set<Activation>();
   private readonly pages = new Map<string, Page>();
   private readonly texts = new Map<string, TextGrant>();
+  private readonly slots = new PageOwnerSlots(OPEN_LIMIT);
   readonly homePages = new HomePageSessionRegistry();
   constructor(private readonly storageScope: string = randomUUID()) {}
 
@@ -168,11 +169,11 @@ export class PluginPageAuthority {
     selected?.assertCurrent();
     activation.assertCurrent();
     const embedded = capturedEmbedded(this.activations, activation, selected);
-    this.releaseEndedSessions();
-    if (this.pages.size + this.texts.size >= OPEN_LIMIT) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const id = randomUUID();
-    this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), owner: capturePageOwner(() => this.close(id)),
-      match: pluginRouteMatcher(activation.manifest), assertScope, selection: selected });
+    const match = pluginRouteMatcher(activation.manifest);
+    const owner = this.slots.capture(() => this.close(id));
+    if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
+    this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
     return { page_id: id, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
@@ -243,16 +244,6 @@ export class PluginPageAuthority {
     this.homePages.clearProject(projectId);
   }
 
-  /** A closed or expired WebSession can no longer use its entries or occupy the next page's slot (C-09). */
-  private releaseEndedSessions(): void {
-    for (const [id, page] of this.pages) {
-      try { page.owner.assertCurrent(); } catch { this.close(id); }
-    }
-    for (const [id, grant] of this.texts) {
-      try { grant.owner.assertCurrent(); } catch { this.closeText(id); }
-    }
-  }
-
   /**
    * Lets the trusted shell read, in another language, the words a protected home response showed from one exact running source (§14.6).
    * Taken from the request that composed it, after its last check; the response's own session and the source's own checks hold every read.
@@ -264,10 +255,10 @@ export class PluginPageAuthority {
     const activation = matches.length === 1 ? matches[0]! : undefined;
     if (!activation || !keys.size || keys.size > 512) return undefined;
     assertTextSource(activation, this.activations); assertCurrent();
-    this.releaseEndedSessions();
-    if (this.pages.size + this.texts.size >= OPEN_LIMIT) return undefined;
     const id = randomUUID();
-    this.texts.set(id, { activation, project_id: requester, keys, owner: capturePageOwner(() => this.closeText(id)), assertCurrent });
+    const owner = this.slots.capture(() => this.closeText(id));
+    if (!owner) return undefined;
+    this.texts.set(id, { activation, project_id: requester, keys, owner, assertCurrent });
     return id;
   }
 

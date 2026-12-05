@@ -247,8 +247,9 @@ export class AssistantDelegations {
         if (latest && !isTerminalAgentPhase(latest.phase)) {
           const control = assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() });
           await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
-          assertCurrent();
+          // The stopped child loses its pending approvals even if the parent stopped during settlement.
           host.reviews.cancelPending(latest.ref.run_id, "委托它的工作停止了这个子任务");
+          assertCurrent();
         }
         return view(store.get(actorId, child.work_id), await (await this.#graphs(host)).read(child.delegated_by!.taskboard_id), host);
       },

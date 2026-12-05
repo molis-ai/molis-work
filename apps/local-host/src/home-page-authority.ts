@@ -44,31 +44,43 @@ const boundRequests = new WeakMap<IncomingMessage, BoundHomePageRequest>();
 
 const sessionInvalid = (message = "生成首页会话已失效或无权访问") => homeErrors.session_invalid(message);
 
-interface PageOwner {
+export interface PageOwner {
   assertCurrent(reader?: IncomingMessage): void;
   assertCaller(): void;
   detach(): void;
 }
 
-/** A preview belongs to the issuing transport and can also be withdrawn by the call that opened it. */
-export function capturePageOwner(onEnd: () => void, preview?: { signal?: AbortSignal }): PageOwner {
-  const transport = capturePageTransport();
-  const signal = transport && preview?.signal ? AbortSignal.any([transport.signal, preview.signal]) : transport?.signal ?? preview?.signal;
-  if ((preview && !signal) || signal?.aborted) throw pageSessionForbidden();
-  signal?.addEventListener("abort", onEnd, { once: true });
-  return {
-    assertCurrent(reader) {
-      if (signal?.aborted) throw pageSessionForbidden();
-      if (transport) transport.assertCurrent(reader);
-      else if (reader && (webPageToken(reader) || reader.headers[WEB_PAGE_SESSION_HEADER] !== undefined)) throw pageSessionForbidden();
-    },
-    assertCaller() {
-      if (signal?.aborted) throw pageSessionForbidden();
-      if (transport) transport.assertCaller();
-      else if (webSurfaceSession()) throw pageSessionForbidden();
-    },
-    detach() { signal?.removeEventListener("abort", onEnd); },
-  };
+/** A WebSession or control-credential scope gets its own slots. Direct Host calls share the registry's in-process slots. */
+export class PageOwnerSlots {
+  private readonly byCaller = new WeakMap<object, Set<PageOwner>>();
+  constructor(private readonly limit: number) {}
+
+  capture(onEnd: () => void, preview?: { signal?: AbortSignal }): PageOwner | undefined {
+    const transport = capturePageTransport();
+    const caller = transport?.signal ?? this;
+    const slots = this.byCaller.get(caller) ?? new Set<PageOwner>();
+    if (slots.size >= this.limit) return undefined;
+    // A preview's own cancellation can release its slot within the issuing caller's allowance.
+    const signal = transport && preview?.signal ? AbortSignal.any([transport.signal, preview.signal]) : transport?.signal ?? preview?.signal;
+    if ((preview && !signal) || signal?.aborted) throw pageSessionForbidden();
+    const owner: PageOwner = {
+      assertCurrent(reader) {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCurrent(reader);
+        else if (reader && (webPageToken(reader) || reader.headers[WEB_PAGE_SESSION_HEADER] !== undefined)) throw pageSessionForbidden();
+      },
+      assertCaller() {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCaller();
+        else if (webSurfaceSession()) throw pageSessionForbidden();
+      },
+      detach() { signal?.removeEventListener("abort", onEnd); slots.delete(owner); },
+    };
+    slots.add(owner);
+    this.byCaller.set(caller, slots);
+    signal?.addEventListener("abort", onEnd, { once: true });
+    return owner;
+  }
 }
 
 /**
@@ -80,6 +92,7 @@ export function capturePageOwner(onEnd: () => void, preview?: { signal?: AbortSi
  */
 export class HomePageSessionRegistry {
   private readonly sessions = new Map<string, HomePageSession>();
+  private readonly slots = new PageOwnerSlots(HOME_PAGE_SESSION_LIMIT);
 
   private openSession(
     kind: HomePageSubject["kind"],
@@ -89,12 +102,6 @@ export class HomePageSessionRegistry {
     approvedActions: readonly ExactActionReference[],
     lifetime?: AbortSignal,
   ): { page_session_id: string; subject: HomePageSubject } {
-    for (const [id, session] of this.sessions) {
-      try { session.owner.assertCurrent(); } catch { this.close(id); }
-    }
-    if (this.sessions.size >= HOME_PAGE_SESSION_LIMIT) {
-      throw new ActionError("actions.unavailable", "打开的生成首页会话过多，请关闭不用的标签页");
-    }
     const id = randomUUID();
     const subject: HomePageSubject = Object.freeze({
       kind,
@@ -102,14 +109,17 @@ export class HomePageSessionRegistry {
       page_id: version.page_id,
       version: version.version,
     });
+    const declared = new Set(version.actions.map(actionKey)), approved = new Set(approvedActions.map(actionKey));
+    const owner = this.slots.capture(() => this.close(id, pageSessionForbidden), kind === "home-page-preview" ? { signal: lifetime } : undefined);
+    if (!owner) throw new ActionError("actions.unavailable", "打开的生成首页会话过多，请关闭不用的标签页");
     const record: HomePageSession & { withdraw: () => void } = {
       id,
       subject,
       actor_id: actorId,
-      declared: new Set(version.actions.map(actionKey)),
-      approved: new Set(approvedActions.map(actionKey)),
+      declared,
+      approved,
       requests: new Set(),
-      owner: capturePageOwner(() => this.close(id, pageSessionForbidden), kind === "home-page-preview" ? { signal: lifetime } : undefined),
+      owner,
       withdraw: () => {},
       revoked: false,
     };

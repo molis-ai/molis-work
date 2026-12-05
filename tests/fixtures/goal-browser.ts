@@ -447,10 +447,16 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       if (!id) throw new Error('No Goal is shown to open the work view of');
       const workspace = document.querySelector('[data-goal-node-workspace]');
       if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
-      const url = new URL(location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/', location.origin);
-      url.search = new URLSearchParams({ openPlugin: 'goals', openItem: id, openView: 'work' }).toString();
-      return url.href; })()`);
-    if (target) await navigate(() => command("Page.navigate", { url: target }, sessionId));
+      // The link keeps the Goal's own page address (/goals/<id>, or its archive or trash page when it is shown there) and that
+      // page's own parameters (desktop=1, the hash), so its history and address read as they do when a person follows such a link.
+      // Before any page is open (about:blank) the link goes to the Host's root, which serves the default project.
+      const http = location.protocol.startsWith('http');
+      const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;
+      const path = own ? location.pathname : http ? (location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/') + 'goals/' + encodeURIComponent(id) : '/';
+      const params = new URLSearchParams(http ? location.search : '');
+      Object.entries({ openPlugin: 'goals', openItem: id, openView: 'work' }).forEach(([name, value]) => params.set(name, value));
+      return path + '?' + params.toString() + (own ? location.hash : ''); })()`);
+    if (target) await navigate(() => command("Page.navigate", { url: origin + target }, sessionId));
     await waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {

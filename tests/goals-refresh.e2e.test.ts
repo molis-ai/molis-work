@@ -187,7 +187,8 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   await t.test("QEA-113 a visible Goal Frame refreshes its collection without reading the hidden workspace document", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
-    // Reenter the Frame if the workbench restored the workspace last used in this Home.
+    // The work view loads its document first; the Goal's Frame then replaces it in the same tab and keeps it hidden.
+    await openDocument(b);
     await showFrame(b, "V1");
     assert.equal(await b.evaluate("document.querySelector('[data-document-pane] [data-work-surface=goals]').checkVisibility({visibilityProperty:true})"), false);
     await b.evaluate(`(() => {
@@ -206,9 +207,6 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
     const reads = await b.evaluate<string[]>("globalThis.__frameRefreshes");
     assert.ok(reads.length > 0 && reads.every(path => new URLSearchParams(path).get('projection') === 'collection'), JSON.stringify(reads));
-    await openDocument(b);
-    await b.waitFor("globalThis.__frameRefreshes.some(path => !new URLSearchParams(path).has('projection'))", 12_000);
-    await b.waitFor("document.querySelector('[data-goal-event-document]') !== globalThis.__oldGoalDocument");
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 

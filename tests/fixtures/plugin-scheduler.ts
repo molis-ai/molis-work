@@ -14,13 +14,13 @@ import { pluginActions } from "./plugin-actions.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 
-export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled } = {}) {
+export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled; permits?: Parameters<typeof pluginActions>[3] } = {}) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), "plugin-scheduler-")), file = join(directory, "project.db");
   if (!existsSync(file)) seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const scheduler = createScheduleService(store.db, { now: options.now });
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
-  const actions = pluginActions(store, DEMO_PROJECT_ID, options.settled);
+  const actions = pluginActions(store, DEMO_PROJECT_ID, options.settled, options.permits);
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions, scheduler,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });

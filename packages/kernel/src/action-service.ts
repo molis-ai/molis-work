@@ -201,9 +201,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
-          // A plugin calling as itself, and, where the Host answers, a call a plugin's action directory handed on (`delegated_by`): the Host's
-          // permission service also asks the delegating plugin about what the action names (C-11, 统筹 12-05 security review).
-          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined && this.effects.pluginPermits !== undefined;
+          // A plugin calling as itself, and a call a plugin's action directory handed on (`delegated_by`): the Host's permission service also
+          // asks the delegating plugin about what the action names (C-11, 统筹 12-05 security review). With no answer either is refused.
+          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }

@@ -56,6 +56,32 @@ test("SYS-15-S1: the Runtime scheduler joins its owner's project transaction and
   assert.equal(f.scheduler.list().length, 1);
 });
 
+test("113 P3 C-11 S-15 a wakeup a plugin registers in another plugin's call answers to that plugin at every wakeup: refused once it is, nothing written, and the record says why", async t => {
+  // 统筹 12-05 security review (not the user's words): the plugins the registering call came through are kept with the wakeup (persisted with
+  // its binding, so a restart keeps them) and asked at each wakeup; refused because of one of them, the wakeup's record says so.
+  const OUTER = "0f0e0d0c-0b0a-4909-8807-060504030201";
+  let refuseOuter = false;
+  const f = await fixture(t, { permits: caller => !(refuseOuter && (caller.enclosing_plugins ?? []).includes(OUTER)) }), a = await f.start("scheduler_a");
+  let woke = 0;
+  a.onWake(async caller => { await caller.beforeEffect(); woke++; return {}; });
+  const register = (object_ref: string) => a.invoke(async () => {
+    await a.database.transaction(async () => {}, tx => a.schedule.join(tx, schedule => schedule.register(job(object_ref))));
+  }, { enclosing_plugins: [OUTER] });
+  await register("allowed");
+  await a.stop(); await a.restart();
+  await f.scheduler.tick();
+  assert.equal(woke, 1, "kept through a restart of the plugin, the wakeup runs while the outer plugin is still allowed");
+  await register("refused");
+  refuseOuter = true;
+  const before = a.count();
+  await f.scheduler.tick();
+  assert.equal(woke, 1, "refused because of the outer plugin, the wakeup does not run");
+  assert.equal(a.count(), before, "nothing is written");
+  const refused = a.schedule.list().find(item => item.object_ref === "refused");
+  assert.equal(refused?.last_wakeup?.status, "failed", "the record says the wakeup failed");
+  assert.ok(refused?.last_wakeup?.detail, "with the reason");
+});
+
 test("SYS-15-S2: foreign, copied and expired transaction handles and foreign jobs are refused", async t => {
   const f = await fixture(t), a = await f.start("scheduler_a"), b = await f.start("scheduler_b");
   const second = await fixture(t), elsewhere = await second.start("scheduler_a");

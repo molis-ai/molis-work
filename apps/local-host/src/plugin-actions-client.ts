@@ -170,6 +170,9 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       // delegated or a scene call, never the person acting directly (`isDirectHuman`).
       ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
       ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
+      // So do the plugins it came through (C-11, 统筹 12-05 security review): the plugin's own action, run as this plugin inside another
+      // plugin's call, still answers to that plugin and to those before it.
+      ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id),
       ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
       // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
       audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,

@@ -18,13 +18,14 @@ const services = new WeakMap<object, Map<string, ActionService>>();
  * provider passes unless the test has the person deny that action with `denyToPlugins` (PW-4).
  */
 const denials = new WeakMap<ActionService, Set<string>>();
-export function pluginActions(owner: object, project_id: string, settled?: CallSettled) {
+/** `permits` narrows the port further (it can only refuse more): a test's stand-in for what the Host's permission service answers. */
+export function pluginActions(owner: object, project_id: string, settled?: CallSettled, permits?: (caller: ActionCallContext, definition: ActionDefinition) => boolean) {
   let projects = services.get(owner);
   if (!projects) { projects = new Map(); services.set(owner, projects); }
   let service = projects.get(project_id);
   if (!service) {
     const denied = new Set<string>();
-    service = new ActionService(undefined, { pluginPermits: (_caller, definition) => !denied.has(definition.capability_id), ...settled ? { settled } : {} });
+    service = new ActionService(undefined, { pluginPermits: (caller, definition) => !denied.has(definition.capability_id) && (permits?.(caller, definition) ?? true), ...settled ? { settled } : {} });
     denials.set(service, denied);
     projects.set(project_id, service);
   }

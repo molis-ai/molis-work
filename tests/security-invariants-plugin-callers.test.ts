@@ -801,6 +801,33 @@ test("113 P3 C-11 C-06 S-15 three plugins deep the first is still asked: A calls
     "when the first plugin holds vcs:run too, Git is reached");
 });
 
+test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's call keeps that plugin in the question: B's relay calls B's own reader, which reads Git", async t => {
+  // 统筹 12-05 security review (not the user's words): the call to the plugin's own action carries the plugins it came through, so B's own
+  // action reading Git as B is still asked of A.
+  const base = consumer("callerownrelay", "required", ["vcs:run"]);
+  let reads = 0;
+  const reader: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.reader`, version: 1, operation: "command",
+    action: { title: "读仓库", description: "以自己的身份读 Git", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["plugin"],
+      permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
+  const relay: ActionDefinition<Record<string, never>, unknown> = { ...reader, capability_id: `${base.id}.relay`, action: { ...reader.action, audiences: ["user", "plugin"] } };
+  const b = { ...base, relay, definition: { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay, reader] }, async start(context: PluginStartContext) {
+    await base.definition.start(context);
+    return { kind: "app" as const, views: [], actions: [
+      { ...relay, handle: () => context.services!.actions!.invoke(reader, {}) },
+      { ...reader, handle: async () => { reads++; return context.services!.actions!.invoke(gitActions.state, {}); } },
+    ] };
+  } } as PluginDefinition };
+  const bare = consumer("callerownbare", "required"), holder = consumer("callerownholder", "required", ["vcs:run"]);
+  const { space, client, probe } = await homeSetup(t, [b, bare, holder], ["git"]);
+  const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === relay.capability_id);
+  assert.ok(view, "the relay is in the directory");
+  const reference = { capability_id: relay.capability_id, version: 1, provider_id: view.provider.provider_id };
+  await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {}), plugin_permission);
+  assert.equal(reads, 1, "B's own reader ran: its read of Git, asked of A too, is what was refused");
+  assert.notEqual(await reached(client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {})), "actions.plugin_permission",
+    "a caller holding vcs:run itself reaches Git through B's own action");
+});
+
 test("113 P3 C-11 S-15 a Home-level plugin's agreement kept in the Home scope counts when it is asked from a space: not refused there, and its turning off still refuses", async () => {
   // 统筹 12-05 security review (not the user's words): a Home-level plugin's lasting allows are kept in the Home scope, where its Runtime asks;
   // asked from a space (a nested call made there), it is asked in the Home scope too, so no refusal is added by the scope it is asked from.

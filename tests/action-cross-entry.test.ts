@@ -114,6 +114,28 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   for (const result of results) assert.ok(persisted.tasks.some(task => task.task_id === result.task.task_id && task.title === input.title && task.clock_label === time && task.enabled));
 });
 
+test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a page request and an MCP call naming a delegating plugin are recorded and judged as the caller's own", { timeout: 60_000 }, async t => {
+  // 统筹 12-05 security review (not the user's words): `delegated_by` is set only by the Host where a plugin's action directory or scene hands a
+  // call on; the permission service asks that plugin too. Neither a page request (a header) nor an MCP call (its params and `_meta`) can name one.
+  const home = await openTestHome(t), project = await home.createProject("Forged delegation", ["schedule"]);
+  await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
+  const mcp = mcpFor(home, project); t.after(() => mcp.close());
+  const forged = "133dbe5c-6e23-4645-85f1-2a500d1ac090";
+  const target = new Date(Date.now() + 12 * 60 * 60_000), time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
+  const response = await fetch(home.origin + (subject.path(project.project_id) + "/tasks").replace("/list/tasks", "/tasks"), { method: "POST", headers: { origin: home.origin, "content-type": "application/json",
+    "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-delegated-by": forged },
+    body: JSON.stringify(subject.input("页面带来的转交标记", time)) });
+  assert.equal(response.status, 201, await response.clone().text());
+  const fromPage = row(home, response.headers.get("x-molis-work-call-id"), subject.create.capability_id);
+  assert.deepEqual([fromPage.ok, fromPage.audience, fromPage.delegated_by], [true, "user", undefined], "the page request is the person's own");
+  const name = `molis_work_v1_action_${subject.create.capability_id}__v1`;
+  const result = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name, arguments: subject.input("MCP 带来的转交标记", time), delegated_by: forged, _meta: { delegated_by: forged } } }))?.result);
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  const fromMcp = row(home, isCrossEntryObject(result._meta) ? result._meta["molis-work/callId"] : undefined, subject.create.capability_id);
+  assert.deepEqual([fromMcp.ok, fromMcp.audience, fromMcp.delegated_by], [true, "mcp", undefined], "the MCP call is the client's own");
+});
+
 // R8 batches 3 and 4 (RAC-180, RAC-182): the Agent service is plugin-only actions, so the refusals here are the action service's, each
 // recorded, and the identity a session is opened for is never the request's to give.
 test("W3-09-1-01 T4: the Agent service records refusals, requires its original plugin identity and leaves successful reads unrecorded", { timeout: 60_000 }, async t => {

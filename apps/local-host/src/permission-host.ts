@@ -194,8 +194,9 @@ function holdsService(permissions: UnifiedPermissionService, pluginUuid: string,
   const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
   if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
   // A Home-level plugin keeps the person's agreements in the Home scope, where its Runtime asks (`recordHomeEnabledConsent`), so one asked
-  // from a space is asked there too; the person turning it off in that space still refuses, and a plugin not enabled in the Home is
-  // refused there (C-09), so nothing else gains by it (统筹 12-05 security review: no refusal is added by asking in the wrong scope).
+  // from a space is asked there too. It counts only for a Home-level plugin (any other is not enabled in the Home and is refused there, C-09)
+  // and only after the space gave no explicit deny: the person turning it off in that space comes first (统筹 12-05 security review; the
+  // evaluator itself never lets a Home allow reach a space, `THIS_COMPUTER_SERVICES` in permission-evaluate.ts).
   return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
 }
 
@@ -225,7 +226,12 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // ones whose running actions it is made inside (`enclosing_plugins`). Each is asked about what the action names (C-11: only narrows).
     const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
       .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
-    if (plugin === undefined && through.length === 0) return false;
+    if (plugin === undefined) {
+      // Asked only for a plugin's own call or one a plugin handed on. Handed on back into the delegating plugin's own actions (its scene, its
+      // page through its directory), there is no other plugin to ask: the original caller's own permissions decide, as before (C-11 only narrows).
+      if (caller.delegated_by === undefined) return false;
+      if (through.length === 0) return true;
+    }
     const own = plugin !== undefined && provider.plugin_id === plugin;
     if (own && through.length === 0) return true;
     const permissions = service();

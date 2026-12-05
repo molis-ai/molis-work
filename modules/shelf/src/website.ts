@@ -6,6 +6,7 @@ export interface ShelfWebsiteCapture {
   readonly url: string;
   readonly markdown: string;
   readonly captured: boolean;
+  readonly status?: number;
 }
 export const WEBSITE_MIME = "text/x-shelf-website";
 
@@ -13,13 +14,20 @@ export async function captureWebsite(url: string, read?: MaterialWebsiteReader, 
   const trimmed = url.trim();
   options.signal?.throwIfAborted();
   let page: Awaited<ReturnType<MaterialWebsiteReader>> | undefined;
-  try { page = await read?.(trimmed, options); }
-  catch { options.signal?.throwIfAborted(); /* Ordinary capture failure still preserves the person's link. */ }
+  let status: number | undefined;
+  try { page = await read?.(trimmed, options); status = page?.status; }
+  catch (error) {
+    options.signal?.throwIfAborted();
+    const failure = error as { code?: string; kind?: string; details?: { status?: number } } | null;
+    if (failure?.kind === "forbidden" || failure?.kind === "cancelled" || failure?.code === "material.source.private_address" || failure?.code === "material.source.invalid_url") throw error;
+    // An HTTP error keeps the original link and the upstream status. Offline failures have no status.
+    status = failure?.details?.status;
+  }
   options.signal?.throwIfAborted();
   const title = page?.title || hostOf(trimmed) || "page", body = page?.text ?? "";
   // A truncated extraction is useful, but its incompleteness must survive saving as Markdown.
   const content = page?.coverage.truncated ? `${body}\n\n（正文超过提取上限，仅保存了部分内容。）` : body;
-  return { title, url: trimmed, markdown: websiteMarkdown(title, trimmed, content), captured: Boolean(body) };
+  return { title, url: trimmed, markdown: websiteMarkdown(title, trimmed, content), captured: Boolean(body), status };
 }
 
 export function websiteMarkdown(title: string, url: string, body: string): string {

@@ -40,8 +40,11 @@ export interface MaterialExtractionOptions {
 /** Source identity, saved originals, business conversions and citation rules remain with consumers. */
 export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtractionOptions) => Promise<MaterialExtraction>;
 
+/** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
+export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */
-export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }) => Promise<MaterialExtraction>;
+export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }) => Promise<MaterialExtraction & { status?: number }>;
 
 /** Transport form; the Host validates and decodes it before parsing. */
 export interface MaterialUpload { file_name: string; data_base64: string }
@@ -56,11 +59,13 @@ export interface MaterialDocumentBatch { documents: MaterialDocument[]; warnings
 export interface MaterialDocumentOptions { signal?: AbortSignal; timeoutMs?: number }
 export type MaterialDocumentReader = (sources: readonly MaterialSource[], options?: MaterialDocumentOptions) => Promise<MaterialDocumentBatch>;
 
-/** The readable content and provenance of a public source; business conversions remain with the plugin. */
+/** The readable content and provenance of a fetched source; business conversions remain with the plugin. */
 export interface MaterialSourceContent {
   text: string;
   title?: string;
   source_url: string;
+  /** Actual status of the final HTTP response to the source URL. */
+  status?: number;
   provider: string;
   extractor: string;
   coverage: MaterialExtraction["coverage"];

@@ -56,32 +56,32 @@ test("Feed web search reaches AnySearch on an ordinary network and never asks pu
     const result = await runtime.intelligenceCollect.executeExact(webQuery());
     assert.equal(result.materials[0]?.canonicalUrl, "https://research.example/interviews");
     assert.deepEqual(seen.calls, ["search", "extract"]);
-    assert.equal(seen.publicDnsQueries, 0);
+    assert.equal(seen.recordQueries, 0);
   } finally { await runtime.shutdown(); }
 });
 
-test("Feed web search works behind a fake-IP proxy: the AnySearch host name is checked over public DNS", { timeout: 15_000 }, async t => {
+test("Feed web search works behind a fake-IP proxy: the AnySearch host name is checked with the system DNS records", { timeout: 15_000 }, async t => {
   const f = fixture(t);
-  const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", publicDns: "1.1.1.1", proxy: true });
+  const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });
   const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content });
   try {
     const result = await runtime.intelligenceCollect.executeExact(webQuery());
     assert.equal(result.materials[0]?.canonicalUrl, "https://research.example/interviews", "a fake-IP answer must not make the Feed source unavailable");
     assert.deepEqual(seen.calls, ["search", "extract"]);
-    assert.ok(seen.publicDnsQueries >= 2, "the synthetic answer is replaced by the public resolver's answer (A and AAAA)");
+    assert.ok(seen.recordQueries >= 2, "the synthetic answer is replaced by the system resolver's A and AAAA records");
     assert.equal(seen.systemLookups >= 1, true);
   } finally { await runtime.shutdown(); }
 });
 
 test("a fake-IP answer without a configured proxy is still refused before any connection", { timeout: 15_000 }, async t => {
   const f = fixture(t);
-  const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", publicDns: "1.1.1.1", proxy: false });
+  const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: false });
   const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content });
   try {
     const result = await runtime.intelligenceCollect.executeExact(webQuery());
     assert.equal(result.materials.length, 0);
     assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
-    assert.equal(seen.publicDnsQueries, 0, "public DNS is only consulted when a proxy is configured");
+    assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
   } finally { await runtime.shutdown(); }
 });
 
@@ -129,16 +129,15 @@ const anysearchCall = (signal: AbortSignal, query = "public evidence") => ({ app
 
 /** A scripted TLS connection to AnySearch: only DNS and socket I/O are fakes, the Host transport itself runs. */
 function scriptedAnysearch(t: test.TestContext) {
+  // This fixture exercises the direct TLS peer check, including NO_PROXY overriding a configured proxy.
+  const oldBypass = process.env.no_proxy;
+  process.env.no_proxy = "api.anysearch.com";
+  t.after(() => { if (oldBypass === undefined) delete process.env.no_proxy; else process.env.no_proxy = oldBypass; });
   const state = { addresses: [{ address: "1.1.1.1", family: 4 }], peer: "1.1.1.1", mode: "success" as "success" | "redirect" | "oversized",
     connections: 0, bodies: 0, dnsRequests: 0, holdSecureConnect: null as null | Promise<void> };
   t.mock.method(dns, "lookup", async () => state.addresses);
-  t.mock.method(globalThis, "fetch", async (input: string | URL) => {
-    const url = new URL(input);
-    assert.ok(["dns.google", "dns.alidns.com"].includes(url.hostname));
-    assert.equal(url.searchParams.get("name"), "api.anysearch.com");
-    state.dnsRequests++;
-    return Response.json({ Status: 0, Answer: url.searchParams.get("type") === "1" ? [{ type: 1, data: "1.1.1.1" }] : [] });
-  });
+  t.mock.method(dns, "resolve4", async (name: string) => { assert.equal(name, "api.anysearch.com"); state.dnsRequests++; return ["1.1.1.1"]; });
+  t.mock.method(dns, "resolve6", async (name: string) => { assert.equal(name, "api.anysearch.com"); state.dnsRequests++; return []; });
   t.mock.method(https, "request", (options: https.RequestOptions) => {
     assert.equal(options.hostname, "api.anysearch.com");
     assert.equal(options.servername, "api.anysearch.com");
@@ -183,7 +182,7 @@ test("the AnySearch transport pins the checked address over verified TLS, and re
     assert.equal((await run("ordinary")).status, 200);
     net.addresses = [{ address: "198.18.0.12", family: 4 }];
     assert.equal((await run("placeholder address under a proxy")).status, 200);
-    assert.ok(net.dnsRequests >= 1, "placeholder addresses go through the public DNS resolver");
+    assert.ok(net.dnsRequests >= 1, "placeholder addresses are checked through the system resolver");
     const opened = net.connections, sent = net.bodies;
     net.addresses = [{ address: "198.18.0.12", family: 4 }, { address: "10.0.0.1", family: 4 }];
     await assert.rejects(run("placeholder beside a private answer"), /provider_unavailable/);

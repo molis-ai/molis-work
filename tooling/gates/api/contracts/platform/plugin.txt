@@ -3449,6 +3449,7 @@ export interface MaterialSourceContent {
     text: string;
     title?: string;
     source_url: string;
+    status?: number;
     provider: string;
     extractor: string;
     coverage: MaterialExtraction["coverage"];

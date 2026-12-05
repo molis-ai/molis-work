@@ -187,7 +187,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
     // Action handler rejects malformed base64 strictly.
     const handlers = createShelfActionHandlers({
       snapshot: () => store.snapshot(), settings: () => store.settings(),
-      admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.admitUrl(u),
+      admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.captureUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
       deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), cancelJob: id => store.cancelJob(id),

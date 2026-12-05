@@ -6,6 +6,7 @@ import { readMaterialLocalPage } from "./material-local-page.js";
 import { materialImageTextAvailable } from "./material-native.js";
 import { attachConversationFile, readConversationAttachment } from "./material-attachments.js";
 import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-original-files.js";
+import { isRoutedMaterialLink } from "./plugin-actions-client.js";
 import { readMaterialSource } from "./material-source-providers.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { MATERIAL_PERMISSIONS } from "./plugin-service-permissions.js";
@@ -25,7 +26,8 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
     // The same passive check the Host's own screens use; it starts no helper.
     imageTextAvailable: () => materialImageTextAvailable(),
-    readSource: (url, options) => readMaterialSource(url, { signal: options.signal,
+    readSource: (url, options, caller) => readMaterialSource(url, { signal: options.signal,
+      pastedLink: isRoutedMaterialLink(caller, context.install_id, url) ? url : undefined,
       beforeEffect: options.beforeEffect,
       ...(options.allowedDomains ? { allowed_hosts: options.allowedDomains } : {}) }),
     readLocalPage: (url, options) => readMaterialLocalPage(url, { signal: options.signal, beforeDispatch: options.beforeEffect }),

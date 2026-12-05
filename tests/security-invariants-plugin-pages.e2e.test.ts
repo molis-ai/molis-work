@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -460,4 +461,40 @@ test("D0109 S-47 scriptless print frames release on timeout, afterprint and owne
   await browser.evaluate("document.querySelector('[data-work-surface=cognia]').remove()");
   await browser.waitFor("!(" + frame + ")");
   assert.equal(await browser.evaluate("!!(" + frame + ")"), false, "disposing the owner removes its still-pending print frame");
+});
+
+test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page through its opaque frame", async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const paths: string[] = [];
+  const server = createServer((req, res) => {
+    paths.push(req.url ?? "");
+    res.writeHead(203, { "content-type": "text/html" });
+    res.end("<title>Company handbook D19</title><article>The handbook contains a full paragraph from the local document server.</article>");
+  });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const url = `http://127.0.0.1:${address.port}/handbook`;
+  const child = await pluginFrameBrowser(t, browser, "shelf");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/shelf/side` }, browser.sessionId));
+  await child.waitFor("document.querySelector('[data-shelf-side-more]')");
+  const route = `/projects/${browser.projectId}/api/platform/shelf/items`;
+  const forge = () => child.evaluate<string>(`(async () => {
+    const response = await molisWorkRequest(${JSON.stringify(route)}, { method: "POST", as: "response",
+      headers: { "x-molis-work-pasted-field": "text" },
+      body: { text: ${JSON.stringify(url)}, principal: { kind: "human", entry: "workbench" } } });
+    return (await response.json()).code;
+  })()`);
+  assert.equal(await forge(), "material.source.invalid_url");
+  assert.deepEqual(paths, []);
+  await child.click("[data-shelf-side-more]");
+  await child.click("[data-shelf-paste-clip]");
+  const prompt = "[data-page-dialog=prompt]";
+  await browser.waitFor(`document.querySelector('${prompt} input') === document.activeElement`);
+  assert.equal(await browser.evaluate(`document.querySelector('${prompt} input').value`), "");
+  await browser.command("Input.insertText", { text: url }, browser.sessionId);
+  await browser.click(prompt + " button[type=submit]");
+  await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");
+  assert.equal(await forge(), "material.source.invalid_url", "a frame cannot replay the workbench paste");
+  assert.deepEqual(paths, ["/handbook"]);
 });

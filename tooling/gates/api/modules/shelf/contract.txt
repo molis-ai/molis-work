@@ -298,4 +298,9 @@ export interface ShelfTextMaterial {
     };
 }
 
+export interface ShelfWebsiteReceipt {
+    item: ShelfItemRecord;
+    status?: number;
+}
+
 export declare function shelfPreferenceKey(key: string): key is ShelfPreferenceKey;

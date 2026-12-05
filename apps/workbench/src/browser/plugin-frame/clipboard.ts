@@ -25,3 +25,19 @@ export async function copyFromPage(port: MessagePort, message: Extract<FrameUp, 
     port.postMessage({ type: "copied", id: message.id } satisfies FrameDown);
   } catch (error) { port.postMessage({ type: "copied", id: message.id, error: error instanceof Error ? error.message : uiText.text("workbench.plugin-frame.copy-failed") } satisfies FrameDown); }
 }
+
+/** The frame can open a blank workbench field. It cannot supply its value or submit it. */
+export function childMaterialPaste(port: MessagePort, scope: FrameScope) {
+  let id = 0, pending: ((text: string | null) => void) | undefined;
+  scope.own(() => { pending?.(null); pending = undefined; });
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    const answer = event.data;
+    if (answer.type !== "material-pasted" || answer.id !== id) return;
+    pending?.(answer.text); pending = undefined;
+  });
+  return () => new Promise<string | null>(resolve => {
+    if (!scope.alive || pending) { resolve(null); return; }
+    pending = resolve;
+    port.postMessage({ type: "material-paste", id: ++id } satisfies FrameUp);
+  });
+}

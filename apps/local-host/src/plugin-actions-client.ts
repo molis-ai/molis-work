@@ -1,5 +1,6 @@
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type ActionExecutionContext, type ActionUserAction, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginErrors, type PluginActionClient, type PluginExecutionControl, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
@@ -42,6 +43,24 @@ const ended = () => new ActionError("actions.cancelled", "这次请求已经结�
 export function offerRoutedOriginalFile(control: PluginExecutionControl, file: HostOfferedOriginalFile | undefined): void {
   const routed = routedControls.get(control);
   if (routed && file) routed.original_file = file;
+}
+
+const pastedLinks = new WeakMap<ActionUserAction, { installId: string; url: string }>();
+
+/** Only the trusted paste request binds a URL. The action and plugin receive no token they can reuse. */
+export function offerRoutedMaterialLink(control: PluginExecutionControl, installId: string, url: string): void {
+  if (!/^https?:\/\//iu.test(url)) return;
+  const route = routedControls.get(control);
+  const caller = route?.caller;
+  if (route && !route.ended && caller?.user_action && caller.audience === "user" && isDirectHuman(caller) && caller.principal.kind === "human" && ["workbench", "desktop"].includes(caller.principal.entry)) {
+    pastedLinks.set(caller.user_action, { installId, url });
+  }
+}
+
+/** The very URL from this installation's live UI request, on its direct action only. */
+export function isRoutedMaterialLink(caller: ActionExecutionContext, installId: string, url: string): boolean {
+  const link = caller.user_action && pastedLinks.get(caller.user_action);
+  return !!link && link.installId === installId && link.url === url && caller.audience === "user" && !caller.parent_action && isDirectHuman(caller);
 }
 
 /** The protected HTTP entry alone offers original text; plugin-created/copied controls cannot carry it. */
@@ -95,6 +114,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
   routedControls.set(routed, state);
   const end = () => {
     state.ended = true;
+    if (state.caller) pastedLinks.delete(state.caller.user_action);
     if (asked) pageCommands.delete(asked);
   };
   return { control: routed, end };

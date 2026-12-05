@@ -2,7 +2,7 @@ import { objectSchema as object, createActionDefinition, type ActionShape } from
 import { ActionError, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSnapshot,
-  ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
+  ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
 } from "../contract.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
@@ -64,9 +64,9 @@ export const shelfActions = {
     object({ name: { type: "string", minLength: 1, maxLength: 500 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
       bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) } }),
     object({ item }), write, LOCAL),
-  capture: define<{ url: string }, { item: ShelfItemRecord }>("items.capture", 1, "抓取网页放进 Shelf",
-    "抓取一个公开网页或本机网页的正文，存成置物架里的一份材料；局域网地址不抓，抓不到时只保存链接", "local_write",
-    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item }), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
+  capture: define<{ url: string }, ShelfWebsiteReceipt>("items.capture", 1, "抓取网页放进 Shelf",
+    "把网页正文存为材料。在工作台粘贴的链接可以指向本机或内网，网站没有返回正文时保留链接。", "local_write",
+    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
   original: define<{ item_id: string }, { registered: true }>("items.original", 1, "登记原件",
     "把本机界面这次放进来的文件登记为这份副本的原件，处理前先核对原件没变；路径只由平台保存", "local_write",
     itemId, object({ registered: { const: true } }), [...read, "materials:original"], LOCAL),
@@ -104,7 +104,7 @@ export interface ShelfActionPorts {
   settings(): ShelfDeviceSettings;
   admit(input: ShelfAdmitInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
   admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
-  captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
+  captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt>;
   claimOriginal(itemId: string): Promise<void>;
   admitFolder(input: ShelfAdmitFolderInput): ShelfItemRecord | Promise<ShelfItemRecord>;
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer };
@@ -174,7 +174,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }),
     bind(shelfActions.capture, async (input, caller) => {
       if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("请给出 http 或 https 网址");
-      return { item: await ports.captureUrl(input.url.trim(), { signal: caller.signal, beforeEffect: () => caller.beforeEffect() }) };
+      return ports.captureUrl(input.url.trim(), { signal: caller.signal, beforeEffect: () => caller.beforeEffect() });
     }),
     bind(shelfActions.original, async input => { await ports.claimOriginal(input.item_id); return { registered: true as const }; }),
     bind(shelfActions.sample, async () => ({ item: await ports.seedSample() })),

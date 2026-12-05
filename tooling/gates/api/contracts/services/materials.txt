@@ -52,6 +52,8 @@ export interface ConversationAttachmentUploadRequest {
     expected_kind?: "image";
 }
 
+export declare const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+
 export type MaterialCoverageStatus = "sufficient" | "partial" | "insufficient";
 
 export interface MaterialDocument {
@@ -132,6 +134,7 @@ export interface MaterialSourceContent {
     text: string;
     title?: string;
     source_url: string;
+    status?: number;
     provider: string;
     extractor: string;
     coverage: MaterialExtraction["coverage"];
@@ -147,7 +150,9 @@ export interface MaterialUpload {
 export type MaterialWebsiteReader = (url: string, options?: {
     signal?: AbortSignal;
     beforeDispatch?(): void | Promise<void>;
-}) => Promise<MaterialExtraction>;
+}) => Promise<MaterialExtraction & {
+    status?: number;
+}>;
 
 export declare function codeRootFile(path: string): boolean;
 

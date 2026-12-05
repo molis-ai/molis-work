@@ -14,16 +14,16 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
 }
 
 /** The proxy variables `resolveModelHostname` consults (`hasProxy` in node-model-dns.ts). */
-const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"] as const;
+const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"] as const;
 
 /** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and SEL execution run. */
 /** `hold`: the request is sent and not answered until `seen.answer(status)` or the caller ends it; `sent` settles once a request has gone out.
  *  `status`: AnySearch answers with this HTTP status; `reset`: the connection drops after the request is sent. */
-export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; publicDns?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean }) {
+export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean }) {
   let markSent!: () => void;
-  const seen = { connections: 0, calls: [] as string[], publicDnsQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
+  const seen = { connections: 0, calls: [] as string[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
-  // The resolver reads all four names (a shell behind a fake-IP proxy often exports only the lowercase ones), so all four are set here.
+  // Keep the real machine’s proxy settings out of the scripted transport, including its bypass list.
   const previous = Object.fromEntries(PROXY_VARIABLES.map(name => [name, process.env[name]]));
   for (const name of PROXY_VARIABLES) delete process.env[name];
   if (input.proxy) process.env.HTTPS_PROXY = "http://explicit-test-proxy.invalid";
@@ -32,15 +32,15 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     seen.systemLookups++;
     return [{ address: input.system, family: 4 }];
   });
-  t.mock.method(globalThis, "fetch", async (target: string | URL) => {
-    const url = new URL(String(target));
-    assert.ok(["dns.google", "dns.alidns.com"].includes(url.hostname), "only the public DNS resolvers may be asked");
-    assert.equal(url.searchParams.get("name"), "api.anysearch.com", "only the AnySearch host name goes to public DNS");
-    seen.publicDnsQueries++;
-    return Response.json({ Status: 0, Answer: url.searchParams.get("type") === "1" && input.publicDns ? [{ type: 1, data: input.publicDns }] : [] });
+  t.mock.method(dns, "resolve4", async (name: string) => {
+    assert.equal(name, "api.anysearch.com"); seen.recordQueries++; return input.dnsRecord ? [input.dnsRecord] : [];
   });
+  t.mock.method(dns, "resolve6", async (name: string) => { assert.equal(name, "api.anysearch.com"); seen.recordQueries++; return []; });
+  t.mock.method(globalThis, "fetch", async () => assert.fail("no external resolver or connectivity probe"));
   t.mock.method(https, "request", (options: https.RequestOptions) => {
-    assert.equal(options.hostname, "api.anysearch.com");
+    assert.equal(options.hostname, input.proxy ? input.dnsRecord ?? input.system : "api.anysearch.com");
+    assert.equal(options.servername, "api.anysearch.com");
+    assert.equal(options.agent === false, !input.proxy);
     seen.connections++;
     const request: FakeRequest = Object.assign(new EventEmitter(), { end(_body: Uint8Array) { /* replaced below */ }, destroy() { /* replaced below */ } });
     request.destroy = () => { seen.destroyed++; queueMicrotask(() => request.emit("close")); };
@@ -63,7 +63,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     };
     queueMicrotask(() => {
       // The socket's real peer is the address the transport pinned.
-      const socket = Object.assign(new EventEmitter(), { remoteAddress: input.publicDns ?? input.system, authorized: true });
+      const socket = Object.assign(new EventEmitter(), { remoteAddress: input.proxy ? "127.0.0.1" : input.system, authorized: true });
       request.emit("socket", socket); socket.emit("secureConnect");
     });
     if (!isClientRequest(request)) throw new Error("the scripted request must stand in for a ClientRequest");

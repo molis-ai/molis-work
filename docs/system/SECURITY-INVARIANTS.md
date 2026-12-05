@@ -12,6 +12,10 @@
 - **这一步挡合并**（决定 #14，本次按只许变严合同落实）：`ci.yml` 的 `security-invariants` 与 `security-invariants-macos` 作业均在 `Verify` 的必过结果里。合并队列里跑完整安全不变量清单；PR 上 some 定向，whole、选择故障及不可信输出仍跑整套，只有选择成功且 `security_mode` 明确为 none 时才跳过。Verify 直接读取选择器结果和对应 mode，逐项核合法 skipped；失败或取消的作业不放行。选择器本身是辅助依赖，不替代实际测试结果。直推、每晚、手动整套跑，可信已验 push 按原队列证明复用。
 - Computer Use 已在 main：助理电脑 socket 在 S-04，桌面动作的拒绝在 S-25。
 
+### C-04　资料抓取的发起者
+
+AI、插件及委托调用按 S-10 检查每一跳的全部解析地址，并固定连接目标。本人在可信工作台输入框交给当前安装的那个链接可读 RFC 1918 内网、IPv6 ULA 及本机回环。宿主核对调用上下文的直接本人身份、这次请求和确切网址。输入 JSON 里的身份、插件自行发送的请求头、跨来源跳转均不能授权。链路本地、云元数据及工作台自身的回环服务端口继续拒绝。此例外仅适用于读取资料，模型服务、MCP、OAuth 和 S-44 单独授权的本机页服务各守原边界。拒绝与真实上游状态的用例见 `tests/security-invariants-plugin-local-page.test.ts` 的「C-04 D-19」以及 `tests/jelly-source-providers.test.ts`。
+
 ## 1. 独立记录
 
 子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)，跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称与版本）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。

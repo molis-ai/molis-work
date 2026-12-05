@@ -22,6 +22,23 @@ export function isLoopbackHostname(hostname: string, options: LoopbackOptions = 
   return name === "127.0.0.1" || name === "[::1]" || name === "::1" || (!options.numeric && name === "localhost");
 }
 
+/** Numeric loopback, RFC 1918 or IPv6 unique-local unicast on a person's network (C-04).
+ * Only canonical IP literals are accepted. Link-local addresses and the cloud metadata ULA stay outside this set. */
+export function isPersonalNetworkAddress(address: string): boolean {
+  if (isLoopbackHostname(address, { numeric: true })) return true;
+  if (address.includes(":")) {
+    if (!/^[0-9a-f:]+$/iu.test(address)) return false;
+    try {
+      const host = new URL(`http://[${address}]/`).hostname;
+      return /^\[f[cd][0-9a-f]{2}:/u.test(host) && host !== "[fd00:ec2::254]";
+    } catch { return false; }
+  }
+  const octets = address.split(".");
+  if (octets.length !== 4 || !octets.every(octet => /^(?:0|[1-9]\d{0,2})$/u.test(octet) && Number(octet) <= 255)) return false;
+  const first = Number(octets[0]), second = Number(octets[1]);
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+}
+
 /** A URL that is plain HTTP on a loopback host. Credentials, path, query and fragment are the caller's own rules. */
 export function isLoopbackHttpUrl(url: URL, options: LoopbackOptions = {}): boolean {
   return url.protocol === "http:" && isLoopbackHostname(url.hostname, options);

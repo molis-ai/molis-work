@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import path from "node:path";
 import { hostLog } from "./host-log.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PLUGIN_CONSENT_SCHEMA_SQL,
@@ -148,7 +149,7 @@ export interface HomePluginInstallationManifest {
 }
 
 /**
- * Resolves non-uninstalled Home plugin installations and their release manifests read-only (zero plugin wakes, no lazy DB creation).
+ * Reads installed manifests from the release archive or the installation's verified package without starting plugins.
  * Falls back to `shippedManifest(pluginId)` only when its publisher signature matches the recorded installation.
  */
 export function readHomePluginInstallations(
@@ -156,6 +157,7 @@ export function readHomePluginInstallations(
   shippedManifest?: (pluginId: string) => PluginManifest | undefined,
   selection: { availableOnly?: boolean; installId?: string; pluginId?: string } = {},
 ): HomePluginInstallationManifest[] {
+  const packages = new PluginPackageStore(home);
   return withReadOnlyHomePluginStore(home, db =>
     readPluginRuntimeRecords(db).flatMap(record => {
       if (record.state === "uninstalled" || (selection.installId && record.install_id !== selection.installId)
@@ -164,6 +166,7 @@ export function readHomePluginInstallations(
       try {
         const shipped = shippedManifest?.(record.plugin_id);
         const manifest = readPluginReleaseManifest(db, record)
+          ?? (record.execution === "sandbox" ? packages.installedManifest(record) : undefined)
           ?? (shipped && shipped.publisher.signature === record.publisher_signature ? shipped : null);
         return manifest ? [{ install_id: record.install_id, state: record.state, manifest }] : [];
       } catch (error) {

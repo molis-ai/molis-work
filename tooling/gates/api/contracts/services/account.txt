@@ -60,33 +60,11 @@ export type AccountView = ({
     readonly user: UserView;
 });
 
-export type Assignment = ({
-    readonly assignmentId: Id;
-    readonly subscriptionId: Id;
-    readonly seatTypeId: Id;
-    readonly membershipId: Id;
-    readonly userId: Id;
-    readonly assignedAt: Timestamp;
-    readonly version: Version;
-    readonly status: "ASSIGNED";
-    readonly endedAt: null;
-    readonly endReason: null;
-}) | ({
-    readonly assignmentId: Id;
-    readonly subscriptionId: Id;
-    readonly seatTypeId: Id;
-    readonly membershipId: Id;
-    readonly userId: Id;
-    readonly assignedAt: Timestamp;
-    readonly version: Version;
-    readonly status: "ENDED";
-    readonly endedAt: Timestamp;
-    readonly endReason: "RELEASED" | "REASSIGNED" | "MEMBER_LEFT" | "MEMBER_REMOVED";
-});
-
 export type AuditEvent = {
     readonly auditEventId: Id;
     readonly actorUserId: Id;
+    readonly actorDisplayName?: (string) | (null);
+    readonly tenantName?: (DisplayName) | (null);
     readonly operation: Id;
     readonly target: {
         readonly kind: Id;
@@ -95,48 +73,15 @@ export type AuditEvent = {
     readonly tenantId: (Id) | (null);
     readonly occurredAt: Timestamp;
     readonly result: "SUCCEEDED" | "DENIED";
-    readonly changes: ReadonlyArray<{
+    readonly changes: (ReadonlyArray<{
         readonly field: Id;
         readonly before: (string) | (null);
         readonly after: (string) | (null);
-    }>;
-};
-
-export type EntitlementCheckResult = {
-    readonly scope: Scope;
-    readonly evaluatedAt: Timestamp;
-    readonly revision: Id;
-    readonly decisions: ReadonlyArray<EntitlementDecision>;
-};
-
-export type EntitlementDecision = ({
-    readonly featureId: Id;
-    readonly allowed: true;
-    readonly reason: "GRANTED";
-    readonly validUntil: Timestamp;
-    readonly sources: ReadonlyArray<EntitlementSource>;
-}) | ({
-    readonly featureId: Id;
-    readonly allowed: false;
-    readonly reason: "FEATURE_NOT_GRANTED";
-    readonly validUntil: Timestamp;
-    readonly sources: ReadonlyArray<EntitlementSource>;
-});
-
-export type EntitlementSource = ({
-    readonly kind: "PERSONAL_SUBSCRIPTION";
-    readonly subscriptionId: Id;
-}) | ({
-    readonly kind: "TENANT_SEAT";
-    readonly subscriptionId: Id;
-    readonly seatTypeId: Id;
-    readonly assignmentId: Id;
-});
-
-export type Feature = {
-    readonly featureId: Id;
-    readonly product: "WORK" | "CLUB" | "SHARED";
-    readonly name: DisplayName;
+        readonly capability?: Id;
+        readonly role?: "OWNER" | "ADMIN" | "MEMBER" | "SELF";
+    }>) | (null);
+    readonly reason?: (string) | (null);
+    readonly requestId?: Id;
 };
 
 export type Invitation = {
@@ -176,20 +121,19 @@ export type OwnershipTransfer = {
     readonly version: Version;
 };
 
-export type PlanVersion = {
-    readonly planId: Id;
-    readonly planVersion: PlanVersionNumber;
-    readonly name: DisplayName;
-    readonly personalFeatureIds: ReadonlyArray<Id>;
-    readonly seatTypes: ReadonlyArray<SeatType>;
-};
-
 export type PlatformTenantView = {
     readonly tenantId: Id;
     readonly name: DisplayName;
     readonly status: "ACTIVE" | "DISABLED";
     readonly ownerUserId: Id;
     readonly version: Version;
+    readonly createdAt?: Timestamp;
+    readonly updatedAt?: Timestamp;
+    readonly memberCount?: Version;
+    readonly ownerDisplayName?: (string) | (null);
+    readonly ownerEmail?: (string) | (null);
+    readonly members?: MembershipPage;
+    readonly recentAudit?: ReadonlyArray<AuditEvent>;
 };
 
 export type ProductReauthenticationRequest = ({
@@ -390,16 +334,6 @@ export type ProfileUpdateRequest = {
     readonly expectedVersion: Version;
 };
 
-export type SeatPool = {
-    readonly subscriptionId: Id;
-    readonly tenantId: Id;
-    readonly seatTypeId: Id;
-    readonly quantity: number;
-    readonly assignedCount: number;
-    readonly availableCount: number;
-    readonly version: Version;
-};
-
 export type SessionView = {
     readonly loginSessionId: Id;
     readonly applicationId: Id;
@@ -409,18 +343,6 @@ export type SessionView = {
     readonly idleExpiresAt: Timestamp;
     readonly absoluteExpiresAt: Timestamp;
     readonly sessionRevision: Version;
-};
-
-export type Subscription = {
-    readonly subscriptionId: Id;
-    readonly owner: SubscriptionOwner;
-    readonly planId: Id;
-    readonly planVersion: PlanVersionNumber;
-    readonly enabled: boolean;
-    readonly startsAt: Timestamp;
-    readonly endsAt: Timestamp;
-    readonly version: Version;
-    readonly status: "SCHEDULED" | "ACTIVE" | "EXPIRED" | "DISABLED";
 };
 
 export type TenantCreationPolicyView = {
@@ -433,6 +355,7 @@ export type TenantView = {
     readonly status: "ACTIVE" | "DISABLED";
     readonly myRole: TenantRole;
     readonly membershipId: Id;
+    readonly membershipVersion: Version;
     readonly version: Version;
 };
 
@@ -460,7 +383,6 @@ type ClientEnvironmentConfig = ({
     readonly authOrigin: string;
     readonly productOrigin: string;
     readonly clientId: Id;
-    readonly policyProfile: "unified-account-v2";
     readonly redirectAllowlist: ReadonlyArray<HttpUrl>;
     readonly environmentKind: "LOCAL" | "TEST";
     readonly deliveryMode: "MOCK" | "LIVE";
@@ -470,7 +392,6 @@ type ClientEnvironmentConfig = ({
     readonly authOrigin: string;
     readonly productOrigin: string;
     readonly clientId: Id;
-    readonly policyProfile: "unified-account-v2";
     readonly redirectAllowlist: ReadonlyArray<HttpUrl>;
     readonly environmentKind: "PRODUCTION";
     readonly deliveryMode: "LIVE";
@@ -495,21 +416,24 @@ type LoginMethod = {
 
 type LoginMethodType = "EMAIL" | "PHONE" | "GOOGLE" | "GITHUB";
 
-type PlanVersionNumber = number;
+type MembershipPage = {
+    readonly items: ReadonlyArray<TenantMember>;
+    readonly nextCursor: (string) | (null);
+};
 
-type PlatformCapability = "TENANT_CREATE" | "TENANT_READ" | "TENANT_STATUS" | "CATALOG_WRITE" | "SUBSCRIPTION_READ" | "SUBSCRIPTION_WRITE" | "AUDIT_READ" | "APPLICATION_READ" | "APPLICATION_WRITE" | "CLIENT_READ" | "CLIENT_WRITE" | "USER_READ" | "USER_STATUS" | "USER_EMAIL_WRITE" | "PLATFORM_PERMISSION_WRITE";
+type PlatformCapability = "TENANT_CREATE" | "TENANT_READ" | "TENANT_STATUS" | "AUDIT_READ" | "APPLICATION_READ" | "APPLICATION_WRITE" | "CLIENT_READ" | "CLIENT_WRITE" | "USER_READ" | "USER_STATUS" | "USER_EMAIL_WRITE" | "PLATFORM_PERMISSION_WRITE";
 
 type PngDataUrl = string;
 
-type SeatType = {
-    readonly seatTypeId: Id;
-    readonly name: DisplayName;
-    readonly featureIds: ReadonlyArray<Id>;
-};
-
-type SubscriptionOwner = {
-    readonly kind: "USER" | "TENANT";
-    readonly id: Id;
+type TenantMember = {
+    readonly membershipId: Id;
+    readonly tenantId: Id;
+    readonly userId: Id;
+    readonly role: TenantRole;
+    readonly status: "ACTIVE" | "LEFT" | "REMOVED";
+    readonly version: Version;
+    readonly displayName: string;
+    readonly email: (string) | (null);
 };
 
 type TenantRole = "OWNER" | "ADMIN" | "MEMBER";

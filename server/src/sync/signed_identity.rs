@@ -65,7 +65,7 @@ export async function syncReadIdentity(origin, application, authorization, token
   const cached = proofs.get(cacheKey);
   if (cached?.expires > Math.floor(Date.now() / 1000)) return cached.sub;
   proofs.delete(cacheKey);
-  const response = await fetch(origin + '/api/v2/auth/sync-read-proof', {
+  const response = await fetch(origin + '/api/v1/auth/sync-read-proof', {
     redirect: 'manual', headers: {Authorization: authorization},
   });
   if (response.status >= 500 || response.status === 429) throw new Error('Auth proof issuance unavailable');

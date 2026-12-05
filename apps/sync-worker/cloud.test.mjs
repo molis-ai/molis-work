@@ -13,7 +13,7 @@ test('PCSYNC-OPT-01 signed rounds reuse an Auth proof and mutations still check 
      assert.equal(request.headers.get('Authorization'),null);
      return Response.json({keys:[jwk]});
    }
-   assert.equal(pathname,'/api/v2/auth/sync-read-proof');
+   assert.equal(pathname,'/api/v1/auth/sync-read-proof');
    const user=request.headers.get('Authorization')?.slice(7);
    if(user==='redirect')return new Response(null,{status:302,headers:{Location:'https://elsewhere.example.test/'}});
    if(revoked)return Response.json({}, {status:401});
@@ -31,11 +31,11 @@ test('PCSYNC-OPT-01 signed rounds reuse an Auth proof and mutations still check 
    assert.equal(round.status,200);
    assert.equal((await round.json()).policy.spaceId,f.space('alice'));
  }
- assert.deepEqual(f.requests.map(url=>new URL(url).pathname),['/api/v2/auth/sync-read-proof','/.well-known/molis-sync-jwks.json']);
+ assert.deepEqual(f.requests.map(url=>new URL(url).pathname),['/api/v1/auth/sync-read-proof','/.well-known/molis-sync-jwks.json']);
  for(const user of ['wrong-app','wrong-issuer','stale','forged','wrong-key','redirect'])
    assert.equal((await f.call('/v1/round',user)).status,401,user);
  await f.enable();
- assert.equal(new URL(f.requests.at(-1)).pathname,'/api/v2/users/me');
+ assert.equal(new URL(f.requests.at(-1)).pathname,'/api/v1/users/me');
  revoked=true;
  assert.equal((await f.call('/v1/round','bob')).status,401);
 });
@@ -49,7 +49,7 @@ test('PCSYNC-OPT-01 key rotation evicts unverifiable cached read proof and re-fe
   if(pathname==='/.well-known/molis-sync-jwks.json'){
    return Response.json({keys:publishedJwks});
   }
-  assert.equal(pathname,'/api/v2/auth/sync-read-proof');
+  assert.equal(pathname,'/api/v1/auth/sync-read-proof');
   const user=request.headers.get('Authorization')?.slice(7);
   const iat=Math.floor(Date.now()/1000);
   const payload={iss:origin,aud:'work',sub:user,iat,exp:iat+30,scope:'molis-sync:read',token_sha256:createHash('sha256').update(user).digest('hex')};

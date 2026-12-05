@@ -252,8 +252,8 @@ function pageSizeOf(value: unknown): number {
   return value as number;
 }
 
-function cursorOf(cursor: string | undefined): readonly [string, string] | null {
-  if (cursor === undefined) return null;
+function cursorOf(cursor: string | null | undefined): readonly [string, string] | null {
+  if (cursor === undefined || cursor === null) return null;
   let parsed: unknown;
   try { parsed = JSON.parse(cursor); } catch { parsed = null; }
   if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string") {

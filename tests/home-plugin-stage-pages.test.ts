@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import vm from "node:vm";
 import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installHostUiText, installedStageSection } from "@molis-ai/molis-work-app-local-host";
-import { CLIENT_SCRIPT, clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { packageManifest } from "./fixtures/code-package.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
@@ -46,23 +48,26 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.ok(builtinMarketDirectory().every(entry => !("personal" in entry)));
 });
 
-test("BL-912 an installed stage tells the tab strip the icon its package picked, and says nothing when it picked none", () => {
-  const base = { pluginId: "d3c8bfff-843c-434d-8b8c-41a5526c7346", surface: "d3c8bfff-843c-434d-8b8c-41a5526c7346", label: "Books", prefix: "", installation: { scope: "home" as const, install_id: "books", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } };
-  assert.match(installedStageSection({ ...base, icon: "book" }), /data-installed-plugin="d3c8bfff-843c-434d-8b8c-41a5526c7346"[^>]*data-installed-plugin-icon="book" data-deferred-surface hidden>/u);
-  assert.ok(!installedStageSection(base).includes("data-installed-plugin-icon"), "no icon picked, no attribute");
-  assert.match(installedStageSection({ ...base, icon: 'a"b' }), /data-installed-plugin-icon="a&quot;b"/u, "the value is escaped like the others");
-  // The tab strip's own line, taken from the shipped workbench program: the picked icon wins, a built-in plugin's icon and `package` stay.
-  const line = /document\.querySelectorAll\("\[data-work-surface\]"\)\.forEach\(\(surface\) => \{\s*const id = surface\.dataset\.workSurface;[\s\S]*?\n\s*\}\);/u.exec(CLIENT_SCRIPT)?.[0];
-  assert.ok(line, "the shipped program names the tabs of installed stages");
-  const surfaces = [
-    { dataset: { workSurface: "app-1", installedPluginIcon: "book" } },
-    { dataset: { workSurface: "app-2" } },
-    { dataset: { workSurface: "mine", pluginClient: "goals", installedPluginIcon: "chart" } },
-    { dataset: { workSurface: "built-in", pluginClient: "goals" } },
-  ];
-  const icons: Record<string, string> = { goals: "target" }, titles: Record<string, string> = {};
-  vm.runInNewContext(line, { document: { querySelectorAll: () => surfaces }, PLUGIN_TAB_ICON: icons, PLUGIN_TAB_TITLES: titles });
-  assert.deepEqual(icons, { goals: "target", "app-1": "book", "app-2": "package", mine: "chart", "built-in": "target" });
+test("BL-912 U1 an external package's tab uses its opening Manifest view and carries the individual retention preferences", () => {
+  const manifest = packageManifest("books-publisher", { name: "Books" });
+  const tabFor = (...views: UiViewDeclaration[]) => {
+    const words = projectDirectoryWords({ ...manifest, ui: { ...manifest.ui, views } });
+    const directory = pluginDirectoryFor([{ ...words, id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, chosen: false }]);
+    const tab = clientPluginDirectory(directory).find(entry => entry.id === manifest.plugin_uuid);
+    assert.ok(tab);
+    return tab;
+  };
+  const nav = { view_id: "shelves", title: "Shelves", slot: "navigator", icon: "library" } as const;
+  const stage = { view_id: "reader", title: "Read", slot: "stage", icon: "book", keep_alive: true } as const;
+  const side = { view_id: "notes", title: "Notes", slot: "side", icon: "note", keep_alive: true } as const;
+  const tab = tabFor(nav, stage, side);
+  assert.equal(tab.icon, stage.icon);
+  assert.deepEqual(tab.keep_alive_views, [stage.view_id, side.view_id]);
+  assert.equal(tabFor(nav, { ...stage, icon: undefined }).icon, "package");
+  assert.equal(tabFor(nav, { ...stage, icon: "unregistered-book" }).icon, "package");
+  assert.equal(tabFor(side, nav).icon, nav.icon);
+  assert.equal(tabFor(side).icon, "package");
+  assert.deepEqual(tabFor(nav, { ...stage, keep_alive: false }).keep_alive_views, []);
 });
 
 test("RAC-2621.4 a page key nothing registers has no page, framed or not, even as the first request after a start; a built-in Home plugin's key frames no package", async t => {

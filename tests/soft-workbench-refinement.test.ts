@@ -3,7 +3,8 @@ import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_ICON } from "@molis-ai/molis-work-design-system";
-import { pluginTabGlyphs } from "../apps/workbench/src/plugin-catalog.js";
+import { builtinPluginDirectory, hostSurfaceDirectory } from "../apps/workbench/src/plugin-catalog.js";
+import { clientPluginDirectory } from "../apps/workbench/src/plugin-directory.js";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkPluginBaseStylesheet,
@@ -20,11 +21,18 @@ const sheets = () => [
 ] as const;
 
 // RAC-707 (PG-075): the Manifests are the one source of a plugin's glyph; the design system keeps no table of its own to hold them to.
-test("each plugin has one glyph, the one its Manifest declares, and no two plugins share it", () => {
-  const glyphs = Object.values(pluginTabGlyphs());
-  assert.ok(glyphs.length > 20, "the glyphs are read from the Manifests of the built-in plugins");
-  assert.equal(new Set(glyphs).size, glyphs.length, "plugin glyphs are unique");
-  assert.ok(!glyphs.includes("sparkles" as never), "the AI mark is not a plugin identity");
+test("shipped tabs use the opening view's glyph, with distinct declared marks and a shared default", () => {
+  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const tabs = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
+  const declared = new Map<string, string>();
+  for (const { id, ui: { views } } of directory) {
+    const opening = views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+    assert.equal(tabs.get(id), opening?.icon ?? "package", id);
+    if (!opening?.icon) continue;
+    assert.notEqual(opening.icon, "sparkles", "the shipped plugins reserve the AI mark");
+    assert.equal(declared.get(opening.icon), undefined, `${id} shares a declared glyph with ${declared.get(opening.icon)}`);
+    declared.set(opening.icon, id);
+  }
 });
 
 test("each state has its own fixed glyph", () => {

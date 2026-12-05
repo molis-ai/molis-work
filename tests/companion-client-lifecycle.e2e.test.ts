@@ -10,7 +10,7 @@ import { pluginSurfaceClients, renderAgentReviewSurface } from "@molis-ai/molis-
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
@@ -166,7 +166,7 @@ test("W2-18-DIFF-FILE-01: a real Coding frozen output selects distinct files and
   const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, actions: agentHost.actions,
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }), ui: new UiHost(),
-    home: { directory, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    home: { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } }, installDatabase: installs.db, partitionScope,
     privateStorageFor: () => ({ get: key => privateValues.get(key) ?? null, set: (key, value) => { privateValues.set(key, value); }, delete: key => privateValues.delete(key) }),
   });

@@ -12,7 +12,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase, MolisWorkLocalHost,
-  createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope,
+  createPluginPlatform, openHomePluginStore, partitionPluginScope,
   seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
@@ -48,7 +48,7 @@ function project(directory: string, partition?: PluginManifest) {
     artifacts,
     processItems,
     ui: new UiHost(),
-    home: home ? { directory: home, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(partition && home && installs ? { installDatabase: installs.db,

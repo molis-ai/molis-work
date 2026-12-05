@@ -56,7 +56,7 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
   };
   return {
     read,
-    complete(rows,current=read()){
+    fillFrom(rows,current=read()){
       const result:ProjectReplicaRows={};
       for(const table of definition.tables){
         const mine=current[table.name]??[];
@@ -133,7 +133,7 @@ export interface ProjectReplicaExtras { tables?: Record<string, unknown>; rows?:
 /**
  * Another device's section as this version reads it (decision 105). Each present cell is checked as before: portable, `_json` parses,
  * `project_id` is this partition, keys present, non-empty and unique. A declared table or column the copy lacks is left out, for the
- * section's `complete` to fill from this device; what it carries beyond the declaration comes back as `extras`, never as a column.
+ * section's `fillFrom` to fill from this device; what it carries beyond the declaration comes back as `extras`, never as a column.
  */
 export function receiveProjectReplicaRows(value: unknown, definition: ProjectReplicaDefinition, projectId: string): { rows: ProjectReplicaRows; extras?: ProjectReplicaExtras } {
   const input = splitFields(value, definition.tables.map(table => table.name), () => { throw replicaError('replica_tables_invalid'); });

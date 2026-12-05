@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { isUiSubjectContextKind, UI_SUBJECT_CONTEXT_LIMIT, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { settingsReadActions } from "./view-placement-declarations.js";
 
-// Text a plugin gives about another owner's object, for the person's own page (`ui.subject_context`, BL-911, PEQ-17): the Manifest check,
+// Text a plugin gives about another owner's object, for the person's own page (`ui.subject_context`, BL-911): the Manifest check,
 // the read the Host calls for one kind, and the answer the page receives. Shared by the Manifest parser and the Host, so the two agree.
 
 const READ_RULE = "本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";

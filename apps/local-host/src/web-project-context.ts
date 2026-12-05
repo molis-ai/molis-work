@@ -12,6 +12,7 @@ import { molisWorkHostProjectReference, type MolisWorkProjectRuntime } from "./p
 import { projectPluginEpoch } from "./project-catalog.js";
 import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
+import { webSurfaceSession } from "./web-sessions.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import type { HomeRouteProjectPlugins } from "./home-plugin-http.js";
@@ -160,7 +161,7 @@ export function projectPluginServices({ localHost, hostReference, options, agent
 }
 
 /** The context row's ports for one project: the local person's own authority there, and H3's owner check for 「放进左边」. */
-export function contextualPorts({ localHost, hostReference, serverOptions, request }: ProjectRequestContext): ContextualHttpPorts {
+export function contextualPorts({ localHost, hostReference, serverOptions, composition, request }: ProjectRequestContext): ContextualHttpPorts {
   const homeDirectory = serverOptions.homeDirectory;
   const page = pluginPageRequest(request);
   // One request's prepared authority, shared by the discovery and the calls its route makes (N42). It never outlives the request;
@@ -185,6 +186,7 @@ export function contextualPorts({ localHost, hostReference, serverOptions, reque
   };
   return {
     ...(homeDirectory ? { homeDirectory } : {}), scope: hostReference.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
+    undoLifetime: webSurfaceSession() ?? composition.contextualUndoLifetime.signal,
     actions: () => {
       const client = localHost.actionClient(hostReference);
       return { discover: async select => select ? matchingActions(client, await context(), select) : client.discover(await context()),

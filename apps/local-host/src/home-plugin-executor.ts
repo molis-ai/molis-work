@@ -9,7 +9,7 @@ import { StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginOwnerFilesFor, removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
@@ -36,7 +36,6 @@ import { pluginProjectsFor } from "./plugin-projects-service.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
-import { disposeWorkTerminalsForOwner, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
@@ -99,7 +98,7 @@ export class HomePluginExecutor implements PluginExecutor {
     const dispose = () => {
       active = false; stopped = true;
       const failures: unknown[] = [];
-      try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } catch (error) { failures.push(error); }
+      try { terminal?.dispose(); } catch (error) { failures.push(error); }
       withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.();
       for (const release of [() => database?.close(), () => withdrawAgentDefinitions?.(), () => ui.dispose(), () => withdrawText?.()]) {
         try { release(); } catch (error) { failures.push(error); }
@@ -156,16 +155,7 @@ export class HomePluginExecutor implements PluginExecutor {
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
-      registerWorkTerminalOwner({
-        home: this.options.home, install_id: context.install_id, project_id: null,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        assertActive: () => {
-          assertActive();
-          if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-        },
-        requireGrant: permission => authorize(permission),
-      });
-      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
+      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
       return { contribution: pluginTextViews(contribution, context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }

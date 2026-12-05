@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createChosen, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
@@ -153,6 +155,58 @@ test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo
   const without = [directory[0]!, offers];
   const card = await createChosen(OWNER, without, at, undefined, contextualCandidates(without, at).find(item => item.origin === "intake")!.key, "r3", { actions, ports, signal: live });
   assert.equal(card.created, false);
+});
+
+test("SUP-05 more than 20 live creations keep their own undo until the card is dismissed or its session ends", async () => {
+  const directory = [view("notes.create", { intake: intake(), undo, result_subject: { id: "note.id" } }), offers, view("notes.remove")];
+  const at = focus("many"), key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
+  const notes = new Set<string>();
+  const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
+    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] };
+    if (reference.capability_id === "notes.create") {
+      const id = (input as { request_id: string }).request_id;
+      notes.add(id);
+      return { note: { id } };
+    }
+    assert.equal(reference.capability_id, "notes.remove");
+    assert.ok(notes.delete((input as { id: string }).id));
+  } };
+  const session = new AbortController(), otherSession = new AbortController();
+  const make = async (id: string, lifetime = session.signal) => {
+    const created = await createChosen(OWNER, directory, at, undefined, key, id, { actions, ports, signal: live }, lifetime);
+    assert.equal(created.subject?.id, id);
+    assert.ok(created.undo_token);
+    return created.undo_token;
+  };
+  const tokens: string[] = [];
+  for (let i = 1; i <= 22; i++) tokens.push(await make("note-" + i));
+  const other = await make("other-page", otherSession.signal);
+  const remaining = new Set(notes);
+  for (const number of [1, 2, 21, 22]) {
+    await undoCreated(OWNER, tokens[number - 1]!, actions);
+    remaining.delete("note-" + number);
+  }
+  assert.deepEqual(notes, remaining);
+
+  const dismiss = async (actor: string) => {
+    const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+    request.method = "DELETE";
+    request.push(JSON.stringify({ undo_token: tokens[2] }));
+    request.push(null);
+    await handleContextualHttp(request, response, new URL("http://local/api/contextual/undo"),
+      { scope: OWNER.project, actor_id: actor, actions: () => actions });
+    return response.statusCode;
+  };
+  assert.equal(await dismiss("someone-else"), 409);
+  assert.equal(await dismiss(OWNER.actor), 200);
+  const stale = { code: "contextual.stale" };
+  await assert.rejects(undoCreated(OWNER, tokens[2]!, actions), stale);
+  assert.ok(notes.has("note-3"), "dismissing the card keeps the note");
+  session.abort();
+  await assert.rejects(undoCreated(OWNER, tokens[3]!, actions), stale);
+  assert.ok(notes.has("note-4"), "ending the session keeps the note");
+  await undoCreated(OWNER, other, actions);
+  assert.equal(notes.has("other-page"), false);
 });
 
 // ---- W4-2 (context-program §21.10): 存为文档 is made at once by Pages; 拆成目标步骤 is always a card -----------------------------

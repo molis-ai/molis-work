@@ -9,7 +9,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -32,6 +32,7 @@ import type { WorkflowContentStation } from "./workflow-content.js";
 import type { PlacementRelationDeclaration } from "./placement.js";
 export * from "./workflow-content.js";
 import type { SearchSourceDeclaration } from "./search-sources.js";
+import type { InvalidateTopic } from "./refresh.js";
 export * from "./search-sources.js";
 import type { FragmentOfferChoice } from "./action-fragments.js";
 export * from "./action-fragments.js";
@@ -45,7 +46,6 @@ export * from "./local-person.js";
 export * from "./placement.js";
 export * from "./work-items.js";
 export * from "./work-executors.js";
-export * from "./work-terminal.js";
 export * from "./plugin-role-protocols.js";
 
 export type { ActionSchema } from "./action-schema.js";
@@ -298,6 +298,11 @@ export interface AgentActionScenario {
 }
 
 export interface ActionMetadata {
+  /**
+   * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
+   * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
+   */
+  readonly invalidates?: readonly InvalidateTopic[];
   readonly agent_scenario?: AgentActionScenario;
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
@@ -475,7 +480,7 @@ export type ActionAvailability = { readonly available: true } | {
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
   /**
-   * The words for the person, as a key of the owner's (or a shared `common.*` word) and its arguments; `reason` is then only for logs. A
+   * The words for the person, as a key of the owner's (or a shared refusal word, `isSharedRefusalTextKey`) and its arguments; `reason` is then only for logs. A
    * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
    */
   readonly text_key?: string;
@@ -570,6 +575,22 @@ export interface ActionSceneMismatch {
   readonly choice?: string;
 }
 export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
+/**
+ * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
+ * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
+ * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ */
+const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
+  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+]);
+export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
+
+/** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
+export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
+  return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
+}
 
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;

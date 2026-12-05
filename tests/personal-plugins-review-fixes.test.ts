@@ -142,7 +142,8 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     bindDatabaseSpace(ledgerDb, ensureStorageSpace(home));
     ledgerDb.exec(`PRAGMA user_version = ${ledger.library!.baseline.version}`);
     const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
-    ledgerDb.prepare("INSERT INTO plugin_home_libraries VALUES (?, 1, ?, ?)").run(installedUuid, "0".repeat(64), "2026-10-24T00:00:00.000Z");
+    ledgerDb.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, 1, ?, ?)")
+      .run(installedUuid, "publisher", "0".repeat(64), "2026-10-24T00:00:00.000Z");
     ledgerDb.close();
     // An installed plugin's library sits with every other plugin library, named by its UUID, so the `libraries` store takes it along.
     const installedLibrary = pluginLibraryFile(home, installedUuid);

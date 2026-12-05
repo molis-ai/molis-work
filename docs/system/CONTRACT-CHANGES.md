@@ -483,6 +483,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-04 第 113 批 C 批二：插件拒绝时能说的话收成「自己的 + 共用拒绝句」，宿主两条错误出口一个判据**（113 页「宿主两条错误出口合成一处」、#2610 增量评审两条建议）：只收窄，不新增放行。
+  - **`contracts/platform/actions`：** 新导出 `isSharedRefusalTextKey(key)`：共用拒绝句只有每类失败一句（`common.error.<kind>`，11 句，按 `ACTION_ERROR_KIND_NAMES`）与场景不匹配的话（`common.scene-mismatch.<code>`，按 `ACTION_SCENE_MISMATCHES`）。别的 `common.error.*`（账号、凭据、同步、升级、模型密钥等）只归宿主说。
+  - **`plugin-runtime`：** 插件动作与场景的门（`pluginActionProvider`、`pluginSceneHandler`）把插件抛出的失败与返回的不可用里、既不是自己前缀（`<text_prefix>.`）也不是共用拒绝句的 `text_key`/`text_args` 去掉（失败重建为同码、同类、同 details、同 message 的 `ActionError`）；新导出 `platformRefusal(error)`：宿主自己在插件调用外围报的失败（扩展进程「插件没有响应」）照原样过门。
+  - **`apps/local-host`：** 路由回答体的出口（`sharedRefusalWords`）改用 `isSharedRefusalTextKey`，删 `PLUGIN_BODY_TEXT_PREFIXES`；抛出的出口经工作台自有词包查键，插件的键已在门上滤过。
+  - **对调用方：** 插件借用宿主句子或别家键的拒绝改显示它自己的 message（按语言再兜底成按类的一句）；插件转抛宿主动作的失败时同样不再带宿主的话。仓内插件无此用法。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
+  - **`kernel` 的 `runScene`：** 已存绑定跑不了时与使用位置、`describe` 同码：规则已删是 `actions.judgment_deleted`，其余（判断停了、出处变了、不再合这个场景）是 `actions.binding_invalid`，场景不匹配码照旧放在 `text_key`；原来这里报 `actions.scene_incompatible`（#2600 评审遗留）。本机宿主的场景客户端在跑之前与消费前的自查同样这样说（判断找不到时取这条绑定在使用位置上的回答，删没删由规则主人答）。新绑定、保存与目标列表仍是 `actions.scene_incompatible`。
+- **2026-12-05 第 113 批 C 批二（#2624）**。`contracts/platform/actions` 新导出 `pluginMayNameTextKey(key: string, textPrefix?: string): boolean`。插件动作与场景传入宿主从 Manifest 取得的前缀，可用本插件的键和共用拒绝句。路由回答体的 `sharedRefusalWords` 省略前缀，只可用共用拒绝句。此函数只判断键的归属，词包仍由各出口读取。
 - **2026-12-04 第 113 批 N 线：C-06 `redirect` 组加主目录与配置目录；`hostChildEnvironment` 去掉宿主的供应商密钥**（`@molis-ai/molis-work-contracts/platform/local-process`，函数与类型不变，只改名单）
   - **由放变拒（调用方给的）：** `HOME`、`USERPROFILE`、`HOMEDRIVE`、`HOMEPATH`、`APPDATA`、`LOCALAPPDATA`、`XDG_CONFIG_HOME`、`XDG_CONFIG_DIRS`、`XDG_DATA_HOME`、`XDG_DATA_DIRS`、`XDG_STATE_HOME`、`XDG_CACHE_HOME` 归进 `redirect` 组，`isStartupCodeVariable` 对它们为真：本机 MCP 声明、官方 stdio 驱动给的 `env`、终端调用方的变量里出现就按名拒（终端照旧静默不带）；继承来的是本人设置，照传，行为不变。本机 MCP 声明的平台变量 `platformEnvironment` 只剩 `PATH`、`SHELL`，`HOME` 改由名单按名拒（原先报笼统的配置无效）。
   - **继承环境少两项：** `hostChildEnvironment`（因此 `inheritableEnvironment` 也是）不再带 `MINIMAX_API_KEY`、`TYPESAFE_API_KEY`，这是 Host 自己调模型供应商用的密钥，不是本人给子程序的设置（C-02）。要让某个本机工具用同名变量，本人在它自己的声明或配置里给。
@@ -547,6 +555,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 X-T：删除按对象开的工作终端这一层**（[决定 77](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-77)，`113-6`）
+  - **`platform/plugin`（Manifest）：** 删 `work_terminals` 字段与它的检查；残留的 `work_terminals` 按未知顶层键忽略，不多出动作、不改变检查结果。
+  - **`platform/actions`、`platform/work-terminal`：** 删 `work_terminals.open/list/close/prompt@1`（提供方 `system.work-terminal`）、`WORK_TERMINAL_PATH`、`defineWorkTerminalPromptAction`、`isWorkTerminalPromptAction` 与相关类型；`/projects/:id/api/work-terminals/…` 答 404。
+  - **`plugin-sdk`：** 删 `assembleWorkTerminalPrompt`、`workTerminalDeclarationFor`、`workTerminalDeclarationProblems`。
+  - **`platform/ui`、`platform/dom-events`：** 删 `StageTerminalPaneModel`、`StageTerminalChoice`、`StageTerminalReadOnlyGuard`、`renderTerminalPane`、`terminal_client`、`workspace_classes`，以及 `molis-work:work-terminal-subject-changed`、`molis-work:work-terminal-subject-ready`、`molis-work:record-panel-presence` 三个事件。
+  - **Goals：** 删 `goals.work_prompt` 与页面里的终端区；`goals.subject.read` 只给事实，不带推进口吻的话。
+  - **宿主焦点整条删：** 终端不再写 `MOLIS_WORK_FOCUS_ID`／`MOLIS_WORK_FOCUS_KIND`；删 `RuntimeSessionHostSignals.focus`、`MolisWorkRuntimeContextHost.focus` 与 MCP 上下文信封的 `focus`；`resume_summary` 动作输入改为空对象 `{}`（删 `focus`；收到旧的 `focus` 输入按未声明字段丢弃、不报错），输出的 `focus` 只是主人自己挑的那一项；MCP `context_resolve` 的接续项删 `source`（`host_focus`／`owner_order`）。
+  - **保留：** 插件自己开终端的 `services.terminal`（`terminal:run`，S-103）、`/pty` 只附着通道、页面终端零件与 `horizontal/runtime-host`。
+  - **对调用方：** 插件不再写 `work_terminals`；要给个人助理的工作终端（`117-10`）提供对象上下文，用 `ui.subject_context`。
+  - **快照：** `pnpm api:update` 重生成。
 - **第 113 批 W1-e：每次调用都带宿主签发的调用主体 `principal`，删掉宿主的捷径调用**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md) §4.1）：开发前阶段，原地改、不留兼容。
   - **`platform/actions`：** `ActionCallContext` 加必填 `principal: CallPrincipal`（七种：本人 `human{entry}`、`assistant`、`scheduled_task`、`workflow`、`plugin{plugin_uuid}`、`mcp_client{client_id}`、`system`）。宿主在每个构造点写明，不从输入读，也不按 `audience` 推。委托与场景里的嵌套调用原样带原调用者的主体，另由 `delegated_by` / `scene_binding` 说明；判断本人直接操作只用 `isDirectHuman`。
   - **`platform/permissions`：** `PermissionCaller` 改为 `Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">`，不再另外声明 `principal`。
@@ -698,7 +716,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 仓内消费者（内置插件声明、宿主、测试夹具与 SQL 金样）同批改完；仓外无消费者。插件作者不再给库或文件夹起名，按 `skills/molis-plugin-dev/` 写。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/*`、`plugin-sdk/index` 与 `storage`。
 - **第 113 批 S 线：同步副本按本版本读，不认识的原样保留并回传，缺的沿用本机值**（2026-12-04；[总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 105 条「照常同步」与其下「旧设备不认识新字段时不再弄丢数据」；开发前阶段原地改，零迁移）
-  - **合同：** `ProjectReplicaSection` 删 `clear`，加 `complete(rows, current?)`；`write(rows)` 改为按键原地比对（删副本里没有的行、更新变了的行、插入新行，全部表为空即删除这个 section）。`ProjectReplicaDefinition.contentRefs` 改在补齐前读收到的副本，行里可能缺列。SDK 加 `splitFields`；Storage 加 `receiveProjectReplicaRows`、`withProjectReplicaExtras`、`receiveProjectSections`、`withProjectSectionsExtras`、`emptyProjectReplicaRows`、`readReplicaExtras`/`writeReplicaExtras`，聚合副本与 section 副本不认识的字段、部分、表与列存进同步控制库的 `replica_extras`、回传时带回。`ReplicaOwner.ownedLocally?(key)` 让 owner 说「这一份只归本机」，对方改动不应用、只回传一次本机那份。
+  - **合同：** `ProjectReplicaSection` 删 `clear`，加 `fillFrom(rows, current?)`；`write(rows)` 改为按键原地比对（删副本里没有的行、更新变了的行、插入新行，全部表为空即删除这个 section）。`ProjectReplicaDefinition.contentRefs` 改在补齐前读收到的副本，行里可能缺列。SDK 加 `splitFields`；Storage 加 `receiveProjectReplicaRows`、`withProjectReplicaExtras`、`receiveProjectSections`、`withProjectSectionsExtras`、`emptyProjectReplicaRows`、`readReplicaExtras`/`writeReplicaExtras`，聚合副本与 section 副本不认识的字段、部分、表与列存进同步控制库的 `replica_extras`、回传时带回。`ReplicaOwner.ownedLocally?(key)` 让 owner 说「这一份只归本机」，对方改动不应用、只回传一次本机那份。
   - **对调用方：** 收到的副本缺已声明的列时沿用本机值，新行取列默认值，`NOT NULL` 又无默认值才成冲突；原来缺列、多列一律判无效。owner 的 `validate` 只在补齐后的行上跑，`contentRefs` 只读在场的单元格（Feed 两处同批改）。在场单元格的类型、`_json`、非空唯一键与项目归属检查不变，副本大小仍计入 100,000,000 字节上限。
   - **快照：** 公开 API 快照随批更新；同步控制库多两张表（`CREATE TABLE IF NOT EXISTS`，不升版）。
 - **2026-12-05 第 113 批 S 线：插件角色按 `{plugin_uuid, role_id}` 认，签名角色引用、Blueprint 来源版本与自动化建议的安装/版本一并删除**（决定 70「唯一 UUID 身份、去签名与发布者分级、不设插件版本号」；开发前阶段原地改，不留兼容、不迁移）：
@@ -710,3 +728,5 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **自动化建议：** `services/automation-recommender` 的 `AutomationNext` 角色是 `{ kind: "role", owner_id, role_id }`，`install_id`、`plugin_version` 删除；工作台打开角色的链接只带 `owner` 与 `role`。
   - **对调用方：** 仓内消费者（宿主、工作台、Characters 模块、测试夹具）同批改完；仓外无消费者。
   - **快照：** `pnpm api:update` 重生受影响的 contracts 快照与动作快照。
+
+- **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)

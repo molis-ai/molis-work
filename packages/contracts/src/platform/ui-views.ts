@@ -1,6 +1,7 @@
 // A plugin's placement declarations in its Manifest (`ui.views`): where each view sits and what it says about itself.
 // Rendering stays with `UiContribution.render` in `ui.ts`, which re-exports this file.
 import type { TextRef } from "./ui-text.js";
+import type { PluginRefreshPolicy } from "./refresh.js";
 import type { UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewHue, UiViewRail, UiViewSlot } from "./ui.js";
 
 /**
@@ -34,6 +35,11 @@ export interface UiViewIntakeEntries {
 /** Placement declaration. Rendering stays with `UiContribution.render`. */
 export interface UiViewDeclaration {
   readonly view_id: string;
+  readonly refresh?: PluginRefreshPolicy;
+  /** Prefer retaining this view while hidden, within the shell's frame budget. */
+  readonly keep_alive?: boolean;
+  /** Other deep-link names that open this view. */
+  readonly deep_link_aliases?: readonly string[];
   readonly slot: UiViewSlot;
   readonly title: string;
   /** The view's own title, never filled from the Manifest name. Without usable words, show `title`. */

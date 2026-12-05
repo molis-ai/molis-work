@@ -115,14 +115,14 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "reading the text records one use");
   assert.equal(definitions.uses.list(NEXT_KEY)[0]!.caller, "contextual.judgment");
 
-  definitions.save(NEXT_KEY, "只看内容。\n\n选一个。", null, "web-user");
+  definitions.save(NEXT_KEY, "只看内容。\n\n选一个。", "web-user");
   assert.equal(judgmentWordingRevision(home), "1.-");
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and still none for the revision");
   assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: DEFAULT_JUDGMENT_WORDING.surface });
   assert.equal(definitions.uses.list(NEXT_KEY).length, 2);
-  definitions.save(SURFACE_KEY, "要不要出面？", null, "web-user");
+  definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
   assert.equal(judgmentWordingRevision(home), "1.1");
-  definitions.reset(NEXT_KEY, 1, "web-user");
+  definitions.reset(NEXT_KEY, "web-user");
   assert.equal(judgmentWordingRevision(home), "-.1", "restoring the default clears the person's revision of that question only");
 });
 
@@ -180,8 +180,8 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
-  const saved = definitions.save(NEXT_KEY, "只看这段话。\n\n选一个。", null, "web-user");
-  definitions.save(SURFACE_KEY, "要不要出面？", null, "web-user");
+  const saved = definitions.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
+  definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
@@ -189,21 +189,21 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.uses.list(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 
-  definitions.reset(NEXT_KEY, saved.user!.revision, "web-user");
+  definitions.reset(NEXT_KEY, "web-user");
   await judge();
   assert.equal(instructionsOf(asked[2]!, "next"), opening + FROZEN_FIRST + FROZEN_SECOND, "restoring the default takes effect too");
 });
 
-test("the person's edit is kept apart from the default: saved, conflict-checked, restorable, and flagged when the default moves on", () => {
+test("the person's edit is kept apart from the default: saved, the last save winning, restorable, and flagged when the default moves on", () => {
   let clock = 0;
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
-  assert.throws(() => definitions.save(key, "   ", null, "web-user"), /不能为空/);
-  assert.throws(() => definitions.save(key, "x".repeat(20_001), null, "web-user"), /最长/);
-  const saved = definitions.save(key, "只用中文回答。", null, "web-user");
+  assert.throws(() => definitions.save(key, "   ", "web-user"), /不能为空/);
+  assert.throws(() => definitions.save(key, "x".repeat(20_001), "web-user"), /最长/);
+  const saved = definitions.save(key, "只用中文回答。", "web-user");
   assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_version, saved.default_updated], ["user", "只用中文回答。", 1, BASE_VERSION, false]);
-  assert.throws(() => definitions.save(key, "改第二次", null, "web-user"), /已在别处修改/, "an edit made against the default cannot overwrite one made since");
-  const second = definitions.save(key, "只用中文回答，简短。", 1, "web-user");
+  // One person, one machine: a second save needs no revision to match and simply wins (AGENTS: no single-person CAS blocks a save).
+  const second = definitions.save(key, "只用中文回答，简短。", "web-user");
   assert.equal(second.user?.revision, 2);
 
   // The run's text is the person's version, marked so its record can say so; unregistered prompts (including forged reply-language) are refused, while Host-minted replyLanguagePrompt passes through.
@@ -227,7 +227,7 @@ test("the person's edit is kept apart from the default: saved, conflict-checked,
     assistant!.prompts.map(prompt => prompt.prompt_id === "assistant-base" ? { ...prompt, version: BASE_VERSION + 1, body: "新的默认" } : prompt)));
   assert.deepEqual([definitions.prompt(key).effective, definitions.prompt(key).default_updated, definitions.prompt(key).default_body], ["user", true, "新的默认"]);
 
-  const reset = definitions.reset(key, 2, "web-user");
+  const reset = definitions.reset(key, "web-user");
   assert.deepEqual([reset.effective, reset.body, reset.user], ["default", "新的默认", undefined]);
   assert.deepEqual(definitions.history(key).map(row => [row.revision, row.action]), [[3, "reset"], [2, "save"], [1, "save"]]);
   assert.throws(() => definitions.instruction(ASSISTANT_PLUGIN_ID, "assistant-base", "test"), /不是模型调用的指令/);
@@ -253,7 +253,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
     return reply("好的。");
   });
   const definitions = registry();
-  definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", null, "web-user");
+  definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", "web-user");
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -287,7 +287,7 @@ test("the ending review runs with the person's version of its instructions, and 
   for (const name of ["next_step", "changed", "kept", "forgot", "button"]) assert.match(shipped.body, new RegExp(`- ${name}：`));
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
   assert.deepEqual([definitions.prompt(key).title, definitions.prompt(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
-  definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", null, "web-user");
+  definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", "web-user");
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -467,7 +467,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
   definitions.register(reg);
   assert.throws(
-    () => definitions.save("system:protected-agent-test/guard-role", "改写尝试", null, "web-user"),
+    () => definitions.save("system:protected-agent-test/guard-role", "改写尝试", "web-user"),
     (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "agent_definitions.prompt_override_protected",
   );
 

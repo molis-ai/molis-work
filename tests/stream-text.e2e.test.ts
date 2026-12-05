@@ -15,7 +15,7 @@ test("VUX-14/15: stream text keeps unchanged nodes, eases in only grown text by 
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("typeof window.molisStreamText === 'function'");
   await evaluate("window.box = document.body.appendChild(document.createElement('div')); window.put = (html, reveal = true) => window.molisStreamText(window.box, html, { reveal })");
   const put = (html: string, reveal = true) => evaluate<{ kept: number; replaced: number; fresh: number }>(`window.put(${JSON.stringify(html)}, ${reveal})`);
@@ -165,7 +165,7 @@ test("VUX-14/15: the Assistant's streamed reply keeps its blocks, shows only new
 test("SYS-04 streaming updates in one frame keep mixed text and stable nodes", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("typeof window.molisStreamText === 'function'");
   await evaluate("window.box = document.body.appendChild(document.createElement('div')); window.put = (html, reveal = true) => window.molisStreamText(window.box, html, { reveal })");
   // SYS-04: update before animationend, in the same frame, while a split text node precedes a growing strong.

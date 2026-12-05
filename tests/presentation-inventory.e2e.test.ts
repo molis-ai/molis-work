@@ -15,7 +15,7 @@ test("IUI-21: the presentation board separates sample data from the complete bui
   for (const width of [1440, 390]) for (const lang of ["zh", "en"] as const) {
     const label = `${width}/${lang}`;
     await setViewport(width, 900);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}&inventory-width=${width}#presentation-forms` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}&inventory-width=${width}#presentation-forms` }, sessionId));
     await waitFor('document.readyState === "complete" && !!document.querySelector("#presentation-plugin-declarations")', 15_000);
     const board = await evaluate<{
       example: string; inventory: string; separate: boolean; interactive: boolean; markupBytes: number;

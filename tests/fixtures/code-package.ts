@@ -112,6 +112,15 @@ export function signedPackage(publisher = newPublisher(), change?: (files: Packa
   return signPluginPackage({ payload: payloadOf(manifest, files), signature: null, publisher_key: null }, publisher.signer);
 }
 
+/**
+ * A `signedPackage` change that declares the plugin's own files: the installation that declares them first owns `plugin-files/<plugin_uuid>/`,
+ * so an uninstall that keeps nothing cleans that folder (S-64); a package that never declared them never touches it.
+ */
+export function withOwnerFiles(_files: PackageFiles, manifest: PluginManifest): PluginManifest {
+  return { ...manifest, permissions: [...manifest.permissions, { permission: "owner-files:read", reason: "Its own files" }, { permission: "owner-files:write", reason: "Its own files" }],
+    owner_files: { entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" } } as PluginManifest;
+}
+
 /** A packaged method (SKP-08, SKC-03): a complete Skill declaration, with `description` and `applies_to`, its body at `skills/<skill_id>/SKILL.md`. */
 export function packageMethod(skillId: string, name: string, summary: string, over: Partial<PluginMethodDeclaration> = {}): PluginMethodDeclaration {
   return { skill_id: skillId, version: 1, name, summary, tools: [], description: `用户要${name}时使用。`, applies_to: "assistant",

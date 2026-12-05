@@ -9,31 +9,6 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { GoalProjectApplication } from './fixtures/goal-application.js';
 import { pluginFrameBrowser } from './fixtures/plugin-frame-browser.js';
 
-test('Reduced motion updates Goal detail geometry together with its expanded state', async t => {
-  const b = await openGoalBrowser(t); if (!b) return;
-  const { command, sessionId, origin, navigate, click, evaluate } = b;
-  await command('Emulation.setDeviceMetricsOverride', { width: 1024, height: 400, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
-  await navigate(() => command('Page.navigate', { url: origin + '/goals/CORE' }, sessionId));
-  await click('[data-frame-goal-work]');
-  const geometry = await evaluate<{ collapsed: number; expanded: number; content: number; recollapsed: number; hidden: boolean }>(`(() => {
-    const toggle = document.querySelector('[data-goal-details-toggle]');
-    const aside = document.querySelector('[data-goal-details-aside]');
-    const pane = aside.querySelector('[data-document-pane]');
-    if (toggle.getAttribute('aria-expanded') === 'true') toggle.click();
-    const collapsed = aside.getBoundingClientRect().width;
-    toggle.click();
-    const expanded = aside.getBoundingClientRect().width;
-    const content = pane.getBoundingClientRect().width;
-    toggle.click();
-    return { collapsed, expanded, content, recollapsed: aside.getBoundingClientRect().width, hidden: pane.hidden };
-  })()`);
-  assert.equal(geometry.collapsed, 32);
-  assert.ok(geometry.expanded > 200 && geometry.content > 200, 'Expanded content is immediately usable: ' + JSON.stringify(geometry));
-  assert.equal(geometry.recollapsed, 32);
-  assert.equal(geometry.hidden, true);
-});
-
 for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
   test(`Continuous workspace and edge editors at ${width}×${height}`, {timeout:60000}, async t=>{
     const b=await openGoalBrowser(t,true); if(!b)return;
@@ -66,7 +41,7 @@ for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
       assert.notEqual(r.radius,'0px');assert.notEqual(r.shadow,'none');
     };
     await navigate(()=>command('Page.navigate',{url:prefix+'/goals/'+id},sessionId));
-    await waitFor("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width>0");
+    await waitFor(`document.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal===${JSON.stringify(id)}`);
     await capture('goal-frame');
     await click('[data-frame-empty] [data-frame-add-content]');
     await checkEditor('[data-frame-picker]');await capture('frame-picker');
@@ -92,10 +67,7 @@ for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
     await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false},sessionId);
     await click('[data-create-dialog] footer [data-close-create]');
     if(width<760&&await evaluate("document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')"))await click('[data-directory-toggle]');
-    await navigate(()=>command('Page.navigate',{url:prefix+'/goals/'+id},sessionId));
-    await waitFor("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width>0");
-    await click('[data-frame-goal-work]');
-    await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden");
+    await b.openGoalWork(id);
     const fillsPane=await evaluate<any>(`(()=>{const e=document.querySelector('[data-goal-node-workspace]'),r=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect(),s=getComputedStyle(e),list=document.querySelector('[data-goal-stage-list]'),listBox=list?.getBoundingClientRect(),listShown=${width}>=761 && getComputedStyle(list||document.body).display==='block' && listBox && listBox.width>0;return {gap:[r.top-p.top,p.bottom-r.bottom,r.left-p.left,p.right-r.right],radius:s.borderRadius,shadow:s.boxShadow,listWidth:listShown?Math.round(listBox.width):0}})()`);
     if (width >= 761) {
       assert.ok(Math.abs(fillsPane.gap[0]) < 1 && Math.abs(fillsPane.gap[1]) < 1 && Math.abs(fillsPane.gap[3]) < 1);
@@ -106,7 +78,6 @@ for (const [width,height] of [[1440,900],[1024,400],[390,640]]) {
       assert.deepEqual(fillsPane.gap,[0,0,0,0]);
     }
     assert.equal(fillsPane.radius,'0px');assert.equal(fillsPane.shadow,'none');
-    if(await evaluate("document.querySelector('[data-goal-details-toggle]').getAttribute('aria-expanded')==='false'"))await click('[data-goal-details-toggle]');
     await click('[data-record-menu] > summary');await click('[data-record-menu] [data-event-form-open=note]');
     await waitFor("document.activeElement.name==='note'");
     await command('Input.insertText',{text:'让内容接上工作区，阅读和操作留在原处。'},sessionId);

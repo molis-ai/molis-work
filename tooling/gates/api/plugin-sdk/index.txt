@@ -218,6 +218,8 @@ export type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/a
 export type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { IntakeStart } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 export type { ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ItemMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -274,6 +276,13 @@ export declare const MATERIAL_EXTENSIONS: {
 };
 
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
+
+export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly message: Extract<OwnedTextRef, {
+        key: string;
+    }>;
+}
 
 export type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export type { MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
@@ -333,6 +342,9 @@ export interface PackagedSkills {
     bodies: PackagedSkillBody[];
     problems: PluginDeclarationProblem[];
 }
+
+export type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 export interface PageRouteMatch {
     readonly route_id: string;
@@ -407,6 +419,9 @@ export type { PluginOriginalRequest } from "@molis-ai/molis-work-contracts/platf
 export type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+export type { PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PluginRefreshOutput } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 export type { PluginScheduleClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginScheduleJob } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginScheduleRegisterInput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -460,6 +475,8 @@ export declare const QUESTION_REASK: Readonly<{
 
 export { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 export { RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 export type RoleTemplateInspectionOptions = {
     readonly source: "draft";
@@ -645,8 +662,6 @@ export type { UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui
 export type { UiTerminalMountOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 export type { UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 export { WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PATH } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -663,10 +678,6 @@ export type { WorkItemNextResult } from "@molis-ai/molis-work-contracts/platform
 export type { WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalObjectDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptInput } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function actionCardRunInFlight(key: string): boolean;
 
@@ -697,17 +708,6 @@ export declare function arraySchema<const I>(items: I): {
     type: "array";
     items: I;
 };
-
-export declare function assembleWorkTerminalPrompt(input: {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-    readonly project_guidance_prefix?: string;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-    readonly source_context?: string;
-}): string;
 
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -851,7 +851,6 @@ export { defineTaskServesAction } from "@molis-ai/molis-work-contracts/platform/
 export { defineWorkEventsAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorActions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function dismissActionCard<Card extends ActionCard>(card: Card, store: CardStore<Card>): Card;
@@ -922,8 +921,6 @@ export declare function isRecord(value: unknown): value is Record<string, unknow
 
 export declare function isTimeZone(value: string): boolean;
 
-export { isWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
-
 export declare function joinLines(lines: readonly DiffLine[]): string;
 
 export { linkedArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -937,6 +934,8 @@ export declare function localizeManifestPermissions(permissions: readonly Plugin
     readonly reason: string;
     readonly key: string;
 }>>): PluginPermissionDeclaration[];
+
+export declare function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[];
 
 export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_uuid" | "ui">>, pathname: string, query: {
     get(name: string): string | null;
@@ -1175,14 +1174,6 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-export { workTerminalActions } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function workTerminalDeclarationFor(manifest: PluginManifest, kind: string): {
-    readonly declaration: WorkTerminalObjectDeclaration;
-    readonly action: ActionDefinition;
-} | undefined;
-
-export declare function workTerminalDeclarationProblems(parsed: PluginManifest): string[];
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;

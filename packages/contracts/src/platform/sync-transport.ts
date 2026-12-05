@@ -128,7 +128,7 @@ export interface ProjectReplicaSection {
    * declared table the copy lacks keeps these rows; a declared column a row lacks keeps this device's value for that key, else the
    * column's DEFAULT, else null (a NOT NULL column with no default then refuses the write and the copy is held as a conflict).
    */
-  complete(rows: ProjectReplicaRows, current?: ProjectReplicaRows): ProjectReplicaRows;
+  fillFrom(rows: ProjectReplicaRows, current?: ProjectReplicaRows): ProjectReplicaRows;
   validate(value: unknown): ProjectReplicaRows;
   /**
    * Brings this partition's rows to `rows` in place: rows it lacks are deleted, changed rows updated, new rows inserted, unchanged

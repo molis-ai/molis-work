@@ -87,54 +87,27 @@ Manifest 里有两类声明会改变插件在别处的效果，安装或启用�
 - **刷新主权归插件**：是否自动刷新、按什么策略刷新、点刷新钮只重读本地还是拉远端、哪些变更失效哪些聚合面，全部由插件在 Manifest 声明与运行期控制。
 - **业务限额主权归插件**：除 14 条真安全/物理底线（压缩炸弹比、ZIP/gunzip 膨胀防护、清单与 OAuth 正则 ReDoS 步限、JSON/令牌嵌套栈深、LCS 步数预算、POSIX 路径与文件名上限、Node 单块连续 `Buffer` 上限、JS `2^31-1` 定时器夹紧、SQLite `busy_timeout`、幂等环表与 `C-01..C-12`）外，平台不强加任意业务大小/条数/长度/速率硬顶，也不静默 `.slice()` 截断数据。
 
-### 1. 统一刷新策略、统一 `refresh` 动作与精准作用域失效协议
+### 1. Refresh and invalidation
+
+Declare `refresh` on a view, the home slice, a search source, the overview projection, the mainline slice or badges. Each policy field is optional. A surface with an `onRefresh` handler can receive its plugin’s invalidations even without a policy.
 
 ```ts
-// 1. Manifest 级刷新策略声明（可选，挂在 ui.views / home / presentation / search / overview_projection / mainline / badges）
-export interface PluginRefreshPolicy {
-  /** manual: 仅显式/手动；event: 响应自身 invalidate 或订阅主题；interval: 插件自定周期（后台自动暂停）；push: 服务端主动推送 */
-  readonly mode: "manual" | "event" | "interval" | "push";
-  readonly interval_ms?: number;
-  /** 切回可见或获得焦点时是否重读（默认 false，平台不再强制一刀切双读） */
-  readonly revalidate_on_visible?: boolean;
-  readonly revalidate_on_focus?: boolean;
-  /** 订阅标准化失效主题，如 "workspace.changed" | "connection.changed" | "plugin:<uuid>:<topic>" */
-  readonly triggers?: readonly string[];
-}
-
-// 2. 平台统一「刷新」动作角色（Opt-In：参与首页/总览/搜索/视图主动刷新的插件按需声明）
-export interface PluginRefreshInput {
-  readonly scope: "home" | "overview" | "view" | "search" | "all";
-  readonly view_id?: string;
-  readonly subjects?: readonly ActionSubject[];
-  readonly trigger: "manual" | "revalidate" | "scheduled" | "event";
-}
-export interface PluginRefreshOutput {
-  readonly changed: boolean;
-  /** 未变时平台命中按 (plugin_uuid, partition_id, revision) 的预计算切片缓存，跳过重绘/扇出 */
-  readonly revision?: string;
-  readonly refreshed_at: string;
-  readonly invalidated_topics?: readonly ("home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`)[];
-}
-
-// 3. 精准作用域失效原语（取代无参全局广播与借用 molis-work:select-item 的失效风暴）
-export interface InvalidateTarget {
-  readonly topics?: readonly ("self" | "home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`)[];
-  readonly subjects?: readonly ActionSubject[];
-  readonly revision?: string;
-  readonly reason?: string;
-}
-// 服务端：services.ui.invalidate(target?: InvalidateTarget): void
-// 前端帧（含统一声明式首页与所有懒加载 srcdoc 插件帧）：
-//   host.invalidate(target?: InvalidateTarget): void
-//   host.onRefresh(handler: (ev: {
-//     trigger: "manual" | "invalidated" | "interval" | "visible";
-//     target?: InvalidateTarget;
-//     signal: AbortSignal;
-//   }) => void | Promise<void>): () => void
+const refresh: PluginRefreshPolicy = {
+  action: "notes.refresh",
+  revalidate_on_visible: true,
+  triggers: ["host.workspace.changed"],
+};
 ```
 
-- **单条复用 SSE ＋ 专用 DOM 事件 ＋ 预计算切片缓存**：外壳仅维持 1 条 leader-elected 复用 SSE 流投递结构化失效事件；前端新增专用 `molis-work:view-refresh` 事件（解除对 `molis-work:select-item` 的劫持）；Home / Mainline / Search 按 `(plugin_uuid, partition_id, revision)` 切片缓存（取消平台猜测陈旧 TTL 与全员盲扇出）；插件严禁手写固定 `setInterval` 轮询平台接口或调用 `location.reload()`。
+- `interval_ms` runs while visible. The only ceiling is the JavaScript timer maximum of 2^31 − 1 milliseconds. Visibility and focus refreshes are independently opt-in through `revalidate_on_visible` and `revalidate_on_focus`. List event types already in `events.subscribes` or in `HOST_EVENT_TYPES`. Plugin-owned timers remain available.
+- For a manual, interval, visible, focus or event trigger, `refresh.action` names the plugin’s own capability. ActionService passes `PluginRefreshInput` with `topics`, optional `subjects` and the trigger. The plugin chooses a local read or a remote fetch. Return `changed` and the ISO timestamp `refreshed_at`. An optional opaque `revision` identifies the slice, and `invalidated_topics` defaults to the input topics. An unchanged result or a matching revision skips delivery. Without an action the surface rereads directly.
+- A successful command defaults to `invalidates: ["self"]` when the field is omitted. Set `action.invalidates` to precise topics, or use `[]` to suppress that refresh in place of `view_changed: false`. For a change known only after execution, call `services.ui.invalidate(target?)` or `host.invalidate(target?)`. The default target is the plugin’s own views. Other topics are `view:<id>`, `home`, `overview`, `search`, `mainline` and `badges`. Add `subjects` or `revision` when available. The host supplies the plugin and partition from the caller. With no receiver the call completes silently. Deactivation still revokes it (C-09).
+- Register `host.onRefresh(handler)` and keep the returned unsubscribe function. Each `RefreshEvent` includes a `trigger`, optional `target` and an `AbortSignal`. An invalidation rereads directly without calling the refresh action again. The originating page handles its own read and receives no echo. The shell delivers one handler at a time, merging later topics and subjects into one pending read. A whole-surface request wins, and a hidden surface receives its pending read once visible. Stop work on abort when the surface unmounts, its partition changes, or its authority ends.
+- The shell forwards the shared stream to matching surfaces. Non-iframe surfaces receive `molis-work:view-refresh` on their root element without bubbling. On a replay gap, only visible surfaces with an `onRefresh` handler receive an `invalidated` event without a target. Aggregates mark revisioned slices dirty for their next opening. A directory frame updates membership in place.
+
+**Build-time advisories.** Use `action.invalidates` on commands. Queries never send a refresh on success. An unrecognized topic is ignored individually. If every topic is ignored, the command has an explicit empty list and refreshes nothing. The checker points to each unrecognized entry in the authored manifest.
+
+The checker also points to an unsubscribed, non-host event in `refresh.triggers`, a `refresh.action` missing from this plugin’s `actions`, or an `interval_ms` below 1,000. One second is a suggestion. When package code is available, a direct `services.ui.invalidate()` or `host.invalidate()` call without a declared view or aggregate gets a note with the file name. All six notes are for authors. Building, trying and installing a plugin can proceed with them.
 
 ### 2. 平台 5 项去限额基础设施原语（取代业务硬顶与静默截断）
 
@@ -150,7 +123,7 @@ export interface InvalidateTarget {
 
 | 场景 | 平台聚合 / 协作场景 | Opt-In Manifest 块与核心字段（按需申报） | 标准插件接口与自控刷新 / 限额要点 |
 | :---: | --- | --- | --- |
-| **S01** | 首页聚合、卡片与统一刷新 | `home`（widgets / refresh / refresh_action）与 `presentation`（加 refresh） | 实现统一 `refresh` 动作、前端 `onRefresh` 与精准 `invalidate`（topics 含 home）；游标分页取代 5 条硬顶，零首页刷新失聪与私有随手记钩子 |
+| **S01** | Home cards and refresh | `home.refresh` | The optional `refresh.action` refreshes the plugin’s slice. Publish to the `home` topic and page its records by cursor. |
 | **S02** | 全局搜索与 `⌘K` | `search`（sources：支持索引同步 list_action 与免落库实时直查 query_action，可配 refresh） | 按块索引零 32K 截断、游标分页零 400 候选顶；变更时经 `invalidate`（topics 含 search）增量更新，经 `MessagePort` 支持跨 `srcdoc` 定位高亮 |
 | **S03** | 跨项目总览 / 个人空间汇总 | `overview_projection`（开放可扩展 kinds、refresh、rolling_action、title_text） | 全员统一独立分库单表 `molis_overview_rows`，游标分页去 500 行 / 90 天硬顶；完成经外壳单 SSE 推就绪事件，彻底消除 750ms 轮询 |
 | **S04** | 主线、事项线与后台运行状态 | `mainline`（events_action / tasks_action / item_sources / refresh）与 `background`（jobs / concurrency） | 平权开放后台作业与并发声明；按 `(plugin_uuid, revision)` 切片缓存 ＋ 渐进流式聚合，经 `invalidate`（topics 含 mainline）增量推送 |
@@ -167,7 +140,7 @@ export interface InvalidateTarget {
 | **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
 | **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
 | **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
-| **S18** | 对象工作终端 | `work_terminals`（subject_kind / prompt_action） | 对所有插件 100% 平权开放，支持项目内任意已授权只读/可读写目录，零专属插件样式或特权分支 |
+| **S18** | Terminals and object context (decision 77) | No `work_terminals`. Object context goes through `ui.subject_context` (`S06`); plugins run terminals with `services.terminal` (`terminal:run`). | The assistant can invoke a plugin's terminal-backed action; plugin and assistant terminals share one underlying host. |
 | **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
 | **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
 | **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
@@ -178,7 +151,7 @@ export interface InvalidateTarget {
 export interface UnifiedPluginManifestSkeleton {
   readonly plugin_uuid: string;
   readonly name: string;
-  readonly official?: true; // 仅展示层徽章，运行期 0 分支
+  readonly official?: true; // Display badge only.
   readonly entrypoints: readonly { readonly deployment: "local" | "server"; readonly entrypoint: string }[];
   readonly permissions?: readonly PluginPermissionDeclaration[];
   readonly databases?: { readonly partition?: PluginPartitionDatabaseDeclaration };
@@ -188,9 +161,9 @@ export interface UnifiedPluginManifestSkeleton {
   readonly background?: { readonly jobs?: readonly PluginJobDeclaration[]; readonly concurrency?: number };
   // 以下 S01..S22 均严格 Opt-In：
   readonly ui?: { readonly icon?: string | { readonly svg_path: string }; readonly views?: readonly unknown[]; readonly assets?: readonly string[]; readonly locales?: unknown; readonly help?: unknown };
-  readonly home?: { readonly widgets?: readonly unknown[]; readonly refresh?: PluginRefreshPolicy; readonly refresh_action?: string };
-  readonly presentation?: { readonly objects?: readonly unknown[]; readonly refresh?: PluginRefreshPolicy };
-  readonly search?: { readonly sources: readonly unknown[] };
+  readonly home?: { readonly refresh?: PluginRefreshPolicy };
+  readonly presentation?: { readonly objects?: readonly unknown[] };
+  readonly search?: { readonly sources: readonly SearchSourceDeclaration[] };
   readonly overview_projection?: { readonly kinds: readonly string[]; readonly refresh?: PluginRefreshPolicy };
   readonly mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
   readonly capture?: { readonly quick_entries?: readonly unknown[]; readonly drop_targets?: readonly unknown[]; readonly commands?: readonly unknown[] };
@@ -211,7 +184,6 @@ export interface UnifiedPluginManifestSkeleton {
   readonly events?: unknown;
   readonly ports?: unknown;
   readonly placement?: unknown;
-  readonly work_terminals?: readonly unknown[];
   readonly adopts?: readonly unknown[];
   readonly action_scenes?: readonly unknown[];
   readonly acceptance?: { readonly subject_kinds: readonly string[] };
@@ -224,12 +196,12 @@ export interface UnifiedPluginManifestSkeleton {
 }
 ```
 
-### 4. Plugin Studio `Advanced Settings` 中的可选 Manifest 场景适配
+### 4. Plugin Studio Advanced Settings
 
-在 **Plugin Studio（特化 Coding Agent）** 中，平台解耦与 Manifest 适配规范以结构化可配段 `platformIntegration` 暴露在 **Advanced Settings**（默认开启、允许用户逐项开关或改写、序列化注入 Builder System Prompt，纯软指引绝不阻断试装与安装）：
+The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、工作终端、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
-- **`refreshDiscipline`**：引导 Agent 明确声明插件自身的 `refresh` 策略、实现统一 `refresh` 动作与前端 `onRefresh`，并以精准作用域 `invalidate(target)` 驱动局部更新，杜绝手写固定 `setInterval` 轮询或 `location.reload()`。
+- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
+- **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
 - **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
 
 ## UI

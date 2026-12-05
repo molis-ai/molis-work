@@ -26,8 +26,10 @@ export function parsePluginPackageManifest(input: unknown): PluginManifest {
     refuseDeclarations([{ path: "adopts", reason: "插件包尚未接入内容采用处理器" }]);
   }
   const parsed = parsePluginManifest(input);
-  if (parsed.kind !== "app") return parsed;
-  const problems = packageMethodProblems(parsed);
-  if (problems.length) refuseDeclarations(problems);
+  if (parsed.kind === "app") {
+    const problems = packageMethodProblems(parsed);
+    if (problems.length) refuseDeclarations(problems);
+  }
+  // Verification uses the authored payload, including a timer value that the effective refresh policy clamps.
   return input as PluginManifest;
 }

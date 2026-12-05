@@ -7,32 +7,29 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
-const K = "workbench.catalog-board.cp.";
-type T = (key: string, values?: Record<string, string | number>) => string;
-const reader = (say: CatalogSay): T => (key, values) => say(K + key, values);
 
 /** What one screen may hold before it reads as noise (user 2026-12-04: written into the spec and shown on the board; it does not block a merge). */
 export const COMPOSITION_BUDGET = { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 } as const;
 const BUDGET_KEYS = Object.keys(COMPOSITION_BUDGET) as Array<keyof typeof COMPOSITION_BUDGET>;
 
 /** A stage the board measures, with its reading above it: the counts are filled in by the board's client. */
-function measured(t: T, body: string, className = ""): string {
-  const labels = Object.fromEntries(BUDGET_KEYS.map(key => [key, t(`b-${key}`)]));
+function measured(say: CatalogSay, body: string, className = ""): string {
+  const labels = Object.fromEntries(BUDGET_KEYS.map(key => [key, say(`workbench.catalog-board.cp.b-${key}`)]));
   return `<div class="mw-comp-measured">
-      <p class="mw-comp-reading" data-budget-readout data-budget-limits="${escapeHtml(JSON.stringify(COMPOSITION_BUDGET))}" data-budget-labels="${escapeHtml(JSON.stringify(labels))}" aria-label="${escapeHtml(t("budget-readout-label"))}"></p>
+      <p class="mw-comp-reading" data-budget-readout data-budget-limits="${escapeHtml(JSON.stringify(COMPOSITION_BUDGET))}" data-budget-labels="${escapeHtml(JSON.stringify(labels))}" aria-label="${escapeHtml(say("workbench.catalog-board.cp.budget-readout-label"))}"></p>
       <div class="mw-comp-stage ${className}" data-budget-stage>${body}</div>
     </div>`;
 }
 
-function groups(t: T): RailGroup[] {
+function groups(say: CatalogSay): RailGroup[] {
   return [
-    { label: t("g-you"), count: 1, tone: "waiting", rows: [{ state: "answer", name: t("r-confirm"), lead: { note: t("r-confirm-note"), action: renderButton({ label: t("r-confirm-go"), variant: "primary", size: "sm" }) } }] },
-    { label: t("g-doing"), count: 3, rows: [
-      { state: "running", name: t("r-notes"), agent: "working", fact: t("r-notes-fact"), progress: 0.52, end: t("d-fri") },
-      { state: "running", name: t("r-copy"), end: t("d-9") },
-      { state: "waiting", name: t("r-quote"), agent: "holding", fact: t("r-quote-fact"), end: t("d-10") },
+    { label: say("workbench.catalog-board.cp.g-you"), count: 1, tone: "waiting", rows: [{ state: "answer", name: say("workbench.catalog-board.cp.r-confirm"), lead: { note: say("workbench.catalog-board.cp.r-confirm-note"), action: renderButton({ label: say("workbench.catalog-board.cp.r-confirm-go"), variant: "primary", size: "sm" }) } }] },
+    { label: say("workbench.catalog-board.cp.g-doing"), count: 3, rows: [
+      { state: "running", name: say("workbench.catalog-board.cp.r-notes"), agent: "working", fact: say("workbench.catalog-board.cp.r-notes-fact"), progress: 0.52, end: say("workbench.catalog-board.cp.d-fri") },
+      { state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9") },
+      { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), agent: "holding", fact: say("workbench.catalog-board.cp.r-quote-fact"), end: say("workbench.catalog-board.cp.d-10") },
     ] },
-    { label: t("g-next"), count: 2, rows: [{ state: "idle", name: t("r-review"), end: t("d-11") }, { state: "idle", name: t("r-faq"), end: t("d-12") }] },
+    { label: say("workbench.catalog-board.cp.g-next"), count: 2, rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] },
   ];
 }
 
@@ -43,55 +40,51 @@ function groups(t: T): RailGroup[] {
  * sentence under the heading and a banner that repeats what the rows say.
  */
 export function compositionSection(say: CatalogSay): string {
-  const t = reader(say);
-  const tools = `${renderButton({ label: t("tool-filter"), icon: "filter", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: t("tool-view"), icon: "columns", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: t("new"), icon: "plus", variant: "secondary", size: "sm" })}`;
-  const good = measured(t, `${renderPageHead({ title: t("page-title"), count: t("page-count", { n: 6 }), actions: tools })}${renderRails({ label: t("page-title"), groups: groups(t) })}`);
+  const tools = `${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-view"), icon: "columns", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.new"), icon: "plus", variant: "secondary", size: "sm" })}`;
+  const good = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.page-title"), count: say("workbench.catalog-board.cp.page-count", { n: 6 }), actions: tools })}${renderRails({ label: say("workbench.catalog-board.cp.page-title"), groups: groups(say) })}`);
   const card = (name: string, description: string, state: [string, "warning" | "info"], owner: string, due: string) => `<article class="mw-card mw-comp-was__card"><div><strong>${escapeHtml(name)}</strong><p>${escapeHtml(description)}</p>
       <div class="mw-catalog__row">${renderBadge({ label: state[0], tone: state[1] })}${renderBadge({ label: owner, tone: "neutral" })}${renderBadge({ label: due, tone: "neutral" })}</div></div>
-      <div class="mw-catalog__row">${renderButton({ label: t("dont-open"), variant: "secondary", size: "sm" })}${renderButton({ label: t("dont-hand"), variant: "secondary", size: "sm" })}${renderButton({ label: t("dont-more"), icon: "more", variant: "ghost", size: "sm" })}</div></article>`;
-  const bad = measured(t, `<header class="mw-comp-was__head"><div><h3>${escapeHtml(t("page-title"))}</h3><p>${escapeHtml(t("dont-lede"))}</p></div>
-        <div class="mw-catalog__row">${renderButton({ label: t("dont-help"), icon: "question", variant: "ghost", size: "sm" })}${renderButton({ label: t("tool-filter"), icon: "filter", variant: "secondary", size: "sm" })}${renderButton({ label: t("dont-sort"), icon: "rows", variant: "secondary", size: "sm" })}${renderButton({ label: t("dont-new"), icon: "plus", variant: "primary", size: "sm" })}</div></header>
-      ${renderAlert({ tone: "info", title: t("dont-banner"), actions: [{ label: t("dont-open"), variant: "secondary", size: "sm" }] })}
-      ${card(t("r-confirm"), t("dont-desc-1"), [t("dont-state-wait"), "warning"], t("dont-owner-agent"), t("dont-due", { d: t("d-today") }))}
-      ${card(t("r-notes"), t("dont-desc-2"), [t("dont-state-doing"), "info"], t("dont-owner-agent"), t("dont-due", { d: t("d-fri") }))}
-      ${card(t("r-copy"), t("dont-desc-3"), [t("dont-state-doing"), "info"], t("dont-owner-me"), t("dont-due", { d: t("d-9") }))}`, "mw-comp-was");
-  const rules = `<ol class="mw-comp-rules">${["sheet", "lead", "rails", "words", "colour", "actions", "flow", "flat"].map(id => `<li><strong>${escapeHtml(t(`rule-${id}`))}</strong><span>${escapeHtml(t(`rule-${id}-body`))}</span></li>`).join("")}</ol>`;
-  return section("composition", escapeHtml(t("title")), `<div class="mw-catalog__specimens">
-      ${specimen(escapeHtml(t("do-spec")), good)}
-      ${specimen(escapeHtml(t("dont-spec")), bad)}
-      ${specimen(escapeHtml(t("rules-spec")), rules)}
+      <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-hand"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-more"), icon: "more", variant: "ghost", size: "sm" })}</div></article>`;
+  const bad = measured(say, `<header class="mw-comp-was__head"><div><h3>${escapeHtml(say("workbench.catalog-board.cp.page-title"))}</h3><p>${escapeHtml(say("workbench.catalog-board.cp.dont-lede"))}</p></div>
+        <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-help"), icon: "question", variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-sort"), icon: "rows", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-new"), icon: "plus", variant: "primary", size: "sm" })}</div></header>
+      ${renderAlert({ tone: "info", title: say("workbench.catalog-board.cp.dont-banner"), actions: [{ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" }] })}
+      ${card(say("workbench.catalog-board.cp.r-confirm"), say("workbench.catalog-board.cp.dont-desc-1"), [say("workbench.catalog-board.cp.dont-state-wait"), "warning"], say("workbench.catalog-board.cp.dont-owner-agent"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-today") }))}
+      ${card(say("workbench.catalog-board.cp.r-notes"), say("workbench.catalog-board.cp.dont-desc-2"), [say("workbench.catalog-board.cp.dont-state-doing"), "info"], say("workbench.catalog-board.cp.dont-owner-agent"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-fri") }))}
+      ${card(say("workbench.catalog-board.cp.r-copy"), say("workbench.catalog-board.cp.dont-desc-3"), [say("workbench.catalog-board.cp.dont-state-doing"), "info"], say("workbench.catalog-board.cp.dont-owner-me"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-9") }))}`, "mw-comp-was");
+  const rules = `<ol class="mw-comp-rules">${["sheet", "lead", "rails", "words", "colour", "actions", "flow", "flat"].map(id => `<li><strong>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}`))}</strong><span>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}-body`))}</span></li>`).join("")}</ol>`;
+  return section("composition", escapeHtml(say("workbench.catalog-board.cp.title")), `<div class="mw-catalog__specimens">
+      ${specimen(escapeHtml(say("workbench.catalog-board.cp.do-spec")), good)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.cp.dont-spec")), bad)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.cp.rules-spec")), rules)}
     </div>`);
 }
 
 /** Four levels, told apart by tone: a well sits below the paper, the current thing is a step of tone, and only what floats for a moment casts a shadow. */
 export function compositionLevelsSection(say: CatalogSay): string {
-  const t = reader(say);
-  const row = renderRails({ label: t("lv-paper"), groups: [{ label: t("g-next"), rows: [{ state: "idle", name: t("r-review"), end: t("d-11") }, { state: "idle", name: t("r-faq"), end: t("d-12") }] }] });
-  const current = renderRails({ label: t("lv-current"), groups: [{ label: t("g-doing"), rows: [{ state: "running", name: t("r-copy"), end: t("d-9"), current: true }, { state: "waiting", name: t("r-quote"), end: t("d-10") }] }] });
-  const level = (id: string, body: string) => `<div class="mw-comp-level"><p><strong>${escapeHtml(t(`lv-${id}`))}</strong><span>${escapeHtml(t(`lv-${id}-body`))}</span></p><div class="mw-comp-level__body">${body}</div></div>`;
-  return section("composition-levels", escapeHtml(t("levels-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(t("levels-spec")), `<div class="mw-comp-levels">
-      ${level("well", renderWell({ label: t("set-text"), rows: [{ name: t("set-font"), value: t("v-skin") }, { name: t("set-density"), value: t("v-standard") }] }))}
+  const row = renderRails({ label: say("workbench.catalog-board.cp.lv-paper"), groups: [{ label: say("workbench.catalog-board.cp.g-next"), rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] }] });
+  const current = renderRails({ label: say("workbench.catalog-board.cp.lv-current"), groups: [{ label: say("workbench.catalog-board.cp.g-doing"), rows: [{ state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9"), current: true }, { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), end: say("workbench.catalog-board.cp.d-10") }] }] });
+  const level = (id: string, body: string) => `<div class="mw-comp-level"><p><strong>${escapeHtml(say(`workbench.catalog-board.cp.lv-${id}`))}</strong><span>${escapeHtml(say(`workbench.catalog-board.cp.lv-${id}-body`))}</span></p><div class="mw-comp-level__body">${body}</div></div>`;
+  return section("composition-levels", escapeHtml(say("workbench.catalog-board.cp.levels-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.levels-spec")), `<div class="mw-comp-levels">
+      ${level("well", renderWell({ label: say("workbench.catalog-board.cp.set-text"), rows: [{ name: say("workbench.catalog-board.cp.set-font"), value: say("workbench.catalog-board.cp.v-skin") }, { name: say("workbench.catalog-board.cp.set-density"), value: say("workbench.catalog-board.cp.v-standard") }] }))}
       ${level("paper", row)}
       ${level("current", current)}
-      ${level("float", `<div class="mw-comp-float">${renderMenu({ items: renderMenuItem({ label: t("dont-open"), iconName: "arrow" }) + renderMenuItem({ label: t("dont-hand"), iconName: "sparkles" }) })}</div>`)}
+      ${level("float", `<div class="mw-comp-float">${renderMenu({ items: renderMenuItem({ label: say("workbench.catalog-board.cp.dont-open"), iconName: "arrow" }) + renderMenuItem({ label: say("workbench.catalog-board.cp.dont-hand"), iconName: "sparkles" }) })}</div>`)}
     </div>`)}</div>`);
 }
 
 /** A settings page in the language: a row a setting, its name on the left and what it is now on the right, rows of one kind in one flat well, no sentence a row. */
 export function compositionSettingsSection(say: CatalogSay): string {
-  const t = reader(say);
   const well = (label: string, rows: Array<[string, string]>) => `<p class="mw-rails__label">${escapeHtml(label)}</p>${renderWell({ label, rows: rows.map(([name, value]) => ({ name, value })) })}`;
-  const page = measured(t, `${renderPageHead({ title: t("set-title") })}<div class="mw-comp-settings">
-      ${well(t("set-text"), [[t("set-font"), t("v-skin")], [t("set-mono"), "JetBrains Mono"], [t("set-density"), t("v-standard")]])}
-      ${well(t("set-display"), [[t("set-theme"), t("v-system")], [t("set-lang"), t("v-lang")]])}</div>`, "mw-comp-stage--narrow");
-  return section("composition-settings", escapeHtml(t("wells-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(t("wells-spec")), page)}</div>`);
+  const page = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.set-title") })}<div class="mw-comp-settings">
+      ${well(say("workbench.catalog-board.cp.set-text"), [[say("workbench.catalog-board.cp.set-font"), say("workbench.catalog-board.cp.v-skin")], [say("workbench.catalog-board.cp.set-mono"), "JetBrains Mono"], [say("workbench.catalog-board.cp.set-density"), say("workbench.catalog-board.cp.v-standard")]])}
+      ${well(say("workbench.catalog-board.cp.set-display"), [[say("workbench.catalog-board.cp.set-theme"), say("workbench.catalog-board.cp.v-system")], [say("workbench.catalog-board.cp.set-lang"), say("workbench.catalog-board.cp.v-lang")]])}</div>`, "mw-comp-stage--narrow");
+  return section("composition-settings", escapeHtml(say("workbench.catalog-board.cp.wells-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.wells-spec")), page)}</div>`);
 }
 
 /** The budget of one screen: six counts the board can take of any stage, and what each stands for. */
 export function compositionBudgetSection(say: CatalogSay): string {
-  const t = reader(say);
-  const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(t(`b-${key}`))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(t(`b-${key}-why`))}</td></tr>`).join("");
-  return section("composition-budget", escapeHtml(t("budget-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(t("budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(t("budget-note"))}</p>`)}</div>`);
+  const rows = BUDGET_KEYS.map(key => `<tr><th scope="row">${escapeHtml(say(`workbench.catalog-board.cp.b-${key}`))}</th><td>≤ ${COMPOSITION_BUDGET[key]}</td><td>${escapeHtml(say(`workbench.catalog-board.cp.b-${key}-why`))}</td></tr>`).join("");
+  return section("composition-budget", escapeHtml(say("workbench.catalog-board.cp.budget-title")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.cp.budget-spec")), `<table class="mw-comp-budget"><tbody>${rows}</tbody></table><p class="mw-comp-note">${escapeHtml(say("workbench.catalog-board.cp.budget-note"))}</p>`)}</div>`);
 }
 
 export const COMPOSITION_BOARD_STYLES = `

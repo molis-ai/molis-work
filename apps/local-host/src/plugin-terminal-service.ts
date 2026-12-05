@@ -12,7 +12,7 @@ import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
-import { assertStoredServiceAllow } from "./plugin-service-allow.js";
+import { assertStoredServiceAllow, whileStoredServiceAllowed } from "./plugin-service-allow.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
@@ -49,7 +49,9 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
   const { home, manifest, context, ownerFiles, assertActive } = options;
   if (!manifest.permissions.some(item => item.permission === TERMINAL_RUN_PERMISSION)) return undefined;
   if (home === undefined) return undefined;
-  const panels = new Map<string, MolisWorkPtyHost>();
+  /** Each terminal this instance opened or attached: its host, and how to stop hearing its stored allow end. */
+  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly forget: () => void }>();
+  const forget = (panelId: string) => { panels.get(panelId)?.forget(); panels.delete(panelId); };
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */
   const invocation = (change: boolean) => {
     const scope = currentPluginInvocation();
@@ -98,7 +100,13 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env: terminalEnvironment({ home, record, webUrl: webUrl() }) });
         return true;
       }));
-      panels.set(panelId, host);
+      // Turning the stored allow off ends this terminal's program at once, not only the next open (C-09).
+      if (!panels.has(panelId)) {
+        panels.set(panelId, { host, forget: whileStoredServiceAllowed(home, manifest.plugin_uuid, owner.project_id, TERMINAL_RUN_PERMISSION, () => {
+          forget(panelId);
+          host.kill(panelId);
+        }) });
+      }
       return { panelId, started };
     },
     async list(input) {
@@ -127,10 +135,13 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         host.kill(panelId);
         projects.terminalPanels.remove(record);
       }));
-      panels.delete(panelId);
+      forget(panelId);
     },
   });
-  return { client, live: () => [...panels].some(([id, host]) => host.alive(id)), dispose() { for (const [id, host] of panels) host.kill(id); panels.clear(); } };
+  return {
+    client, live: () => [...panels].some(([id, { host }]) => host.alive(id)),
+    dispose() { for (const [id, { host }] of [...panels]) { forget(id); host.kill(id); } },
+  };
 }
 
 /** The panel id: derived from whose terminal it is and its key, so one plugin's key never names another's terminal. */

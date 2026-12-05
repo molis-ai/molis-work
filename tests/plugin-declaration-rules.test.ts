@@ -572,7 +572,8 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
   { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
-  ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all"].map(permission => (
+  // Security review 12-05 item 4: read as the platform reads it, so a space before it or another letter case is no way past.
+  ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all", " Service:terminal:run", "LOCAL:files", "\tsessions:read"].map(permission => (
     { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, message: `${permission} 由平台按本人的同意记录，插件清单不能声明` })),
   { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
   { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },

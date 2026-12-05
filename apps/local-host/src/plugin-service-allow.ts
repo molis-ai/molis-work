@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
-import { capability, permissionSubjectOf, type CallPrincipal, type EffectClass, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import {
+  capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type EffectClass, type PermissionRevokedEvent, type PermissionScope,
+  type PermissionScopeKey, type UnifiedPermissionService,
+} from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
 /** The Host's one permission service of each Home it serves (by resolved path): `createHostPermissions` binds it, its `close` unbinds it. */
 const homeServices = new Map<string, UnifiedPermissionService>();
@@ -31,4 +35,38 @@ export function assertStoredServiceAllow(home: string | undefined, pluginUuid: s
     }
   }
   if (!allowed) throw pluginErrors.grant_denied(`插件没有 ${permission} 授权`);
+}
+
+/** What keeps running on a stored service allow once a call is done (a terminal's program), by Home, space, plugin and capability. */
+const runningOnAllow = new Map<string, Set<() => void>>();
+const allowKey = (home: string, scopeKey: PermissionScopeKey, subjectKey: string, capabilityName: string) =>
+  JSON.stringify([resolve(home), scopeKey, subjectKey, capabilityName]);
+
+/**
+ * Something a call started that keeps running on the plugin's stored allow of `permission` in the call's space (C-09): `end` is called when
+ * the person turns that allow off or revokes it, so it stops then, not only at the next call. The returned function forgets it (closed,
+ * disposed); calling it more than once is harmless.
+ */
+export function whileStoredServiceAllowed(home: string, pluginUuid: string, projectId: string | null | undefined, permission: string, end: () => void): () => void {
+  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+  const key = allowKey(home, permissionScopeKey(scope), pluginSubjectKey(pluginUuid), capability.service(permission));
+  const ends = runningOnAllow.get(key) ?? new Set();
+  ends.add(end);
+  runningOnAllow.set(key, ends);
+  return () => {
+    ends.delete(end);
+    if (ends.size === 0 && runningOnAllow.get(key) === ends) runningOnAllow.delete(key);
+  };
+}
+
+/** The Home's permission service heard a revocation: everything running on that very allow ends now (`createHostPermissions` calls it). */
+export function endStoredServiceUses(home: string, event: PermissionRevokedEvent): void {
+  const key = allowKey(home, event.scopeKey, event.subjectKey, event.capability), ends = runningOnAllow.get(key);
+  if (!ends) return;
+  runningOnAllow.delete(key);
+  const failures: unknown[] = [];
+  for (const end of ends) {
+    try { end(); } catch (error) { failures.push(error); }
+  }
+  if (failures.length) throw failures[0];
 }

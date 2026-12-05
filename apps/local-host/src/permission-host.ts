@@ -10,7 +10,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import { bindHomePermissionService } from "./plugin-service-allow.js";
+import { bindHomePermissionService, endStoredServiceUses } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -119,7 +119,10 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`assertStoredServiceAllow`).
   const unbind = bindHomePermissionService(home, service);
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    if (!event.subjectKey.startsWith("plugin:")) return;
+    abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+    if (event.capability.startsWith("service:")) endStoredServiceUses(home, event);
   });
   const close = () => {
     unbind();

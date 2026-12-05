@@ -736,6 +736,20 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each signed body and compares the
   } finally { await h.close(); }
 });
 
+// X-3 (security review 12-05 item 1): an empty prompt body is the author's unfinished draft (decision 70), so it is neither refused when the
+// package is read (RAC-2636 in security-invariants-sandbox-agent-bodies) nor when the installed plugin starts and registers its roles.
+test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and starts: the role is registered with its body as written", { skip: process.platform !== "darwin", timeout: 90_000 }, async () => {
+  const h = await installedPackageHost(), publisher = newPublisher();
+  try {
+    await h.install(methodPackage(publisher, { version: "1.0.0", methods: [packageMethod("shared", "共享名称", "审阅")],
+      roles: { reviewer: { name: "审阅角色", body: "" }, checker: { name: "核对角色", body: "逐项核对。" } } }));
+    assert.deepEqual((await h.plugins()).map(row => row.state), ["running"], "it installs and runs");
+    const roles = homeAgentDefinitions(h.home).signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).signedMaterial(role.install_id, role.default_ref, undefined, "package").body]),
+      [["reviewer", ""], ["checker", "逐项核对。"]], "both roles are registered, the empty one as written");
+  } finally { await h.close(); }
+});
+
 // D0246/D0247: signed text comparison is independent of OS process isolation.
 test("D0246 D0247 S-84 complete signed bodies and changed tails are reviewed on every platform", async () => {
   const h = await harness(), publisher = newPublisher(), prefix = "😀".repeat(200);

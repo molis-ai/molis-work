@@ -317,18 +317,28 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   await ended(uninstalled.panelId, "uninstalling");
 });
 
-test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:terminal:run allow: turned off on the plugin's settings, the next open starts nothing; a plugin in the same project that never had the agreement starts nothing", { timeout: 90_000 }, async t => {
+test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:terminal:run allow: turned off on the plugin's settings, the running terminal ends at once and the next open starts nothing; a plugin in the same project that never had the agreement starts nothing", { timeout: 90_000 }, async t => {
   const agreed = launchProbe("launchagreed"), never = launchProbe("launchnever");
   const f = await open(t, [agreed, never]), project = await f.project("终端同意");
   const { workspace_id } = await linkWorkspace(t, f, project);
   const { install } = await grantInProject(f, project, agreed);
-  const first = await run(f, agreed, "project", "run", own => opened(own, launch(f, "before", f.marker(), { root: "workspace", workspace_id })), { project });
+  const running = f.marker();
+  const first = await run(f, agreed, "project", "run", own => opened(own, launch(f, "before", running, { root: "workspace", workspace_id })), { project });
   assert.equal(first.outcome, "ok", first.message);
+  const runningPanel = (first.value as { panelId: string }).panelId;
+  await ranIn(running);
+  assert.deepEqual(await panelState(f, runningPanel), { started: false, attached: true }, "the terminal runs");
+  const recordBefore = await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel));
+  assert.ok(recordBefore, "the terminal is recorded");
 
-  // C-09: the person turns it off on the plugin's settings; the runtime grant is untouched, the very next open is refused and nothing runs.
+  // C-09: the person turns it off on the plugin's settings; the runtime grant is untouched. The terminal already running ends at once (its
+  // program, and the Home's MCP it reaches as that terminal, go with it), nothing is written for it, and the very next open is refused.
   const person = await f.host.localPersonContext(project.reference);
   await f.host.permissions!.service.patchToggle(person, { scope: { kind: "partition", partitionId: project.project_id },
     subjectKey: `plugin:${agreed.id}`, capability: "service:terminal:run", enabled: false });
+  await until(async () => (await panelState(f, runningPanel)).attached === false, "the running terminal kept running after its allow was turned off");
+  assert.deepEqual(await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel)), recordBefore,
+    "ending it writes nothing: its record is as it was");
   const off = f.marker();
   await refused(f, await run(f, agreed, "project", "run", own => opened(own, launch(f, "after", off, { root: "workspace", workspace_id })), { project }),
     "plugin.grant_denied", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");

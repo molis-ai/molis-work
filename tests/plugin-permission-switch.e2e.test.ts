@@ -113,10 +113,18 @@ test("RAC-959 S-94 the 插件 page, run in a browser, lists every permission a p
   const browser = await openPluginPage(t); if (!browser) return;
   const { page, seen } = browser;
   assert.equal(await page.evaluate<number>("document.querySelectorAll('[data-plugin-trust-settings] input[role=switch]').length"), 0, "no permission has a switch");
+  // Each permission is listed by the platform's own name for it, in the page's language (zh here), with the site a network permission names;
+  // one the platform has no name for (`owner-files:write`) reads as the plugin's own, its reason as the plugin's words. The raw id is never shown.
   const project = await page.evaluate<string>("document.querySelector('[data-plugin-trust-list]').innerText");
-  for (const permission of ["storage:private", "model:read", "network:api.example.com"]) assert.ok(project.includes(permission), `the project plugin lists ${permission}`);
+  for (const [permission, shown] of [["storage:private", "保存自己的数据"], ["model:read", "查看有哪些模型可用"], ["network:api.example.com", "连外部网站"],
+    ["network:api.example.com", "连接到这个网站：api.example.com"]] as const) assert.ok(project.includes(shown), `the project plugin lists ${permission} as 「${shown}」`);
   const home = await page.evaluate<string>("document.querySelector('[data-plugin-trust-home]').innerText");
-  for (const permission of ["surface:browser", "owner-files:write"]) assert.ok(home.includes(permission), `the Home plugin lists ${permission}`);
+  for (const [permission, shown] of [["surface:browser", "在侧栏浏览器里打开网站"], ["owner-files:write", "插件自己的权限"], ["owner-files:write", "它说：个人空间的插件 要用它"]] as const) {
+    assert.ok(home.includes(shown), `the Home plugin lists ${permission} as 「${shown}」`);
+  }
+  for (const permission of ["storage:private", "model:read", "network:", "surface:browser", "owner-files:write"]) {
+    assert.ok(!project.includes(permission) && !home.includes(permission), `the raw id ${permission} is not on the page`);
+  }
   assert.deepEqual(seen, [], "showing the permissions sends nothing");
 });
 

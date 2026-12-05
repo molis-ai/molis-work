@@ -71,12 +71,12 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     model: entry("sparkles", "accent", "use-your-model"),
   },
   // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
-  // reads as the platform's, never as the plugin's. The Host's schedule service permissions are not listed: their kind is also a plugin's
-  // name, which no platform source carries (G1), so they read as the declaring plugin's own until the Host marks its rows itself.
+  // reads as the platform's, never as the plugin's. A kind with its own entry above (the scheduling service's) reads by that entry; a reserved prefix
+  // (`local:`, `sessions:`, `service:`…) is never a Manifest line (`isReservedCapability`), so it has no place here.
   platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
-    "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local", "local-tools", "mainline",
+    "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
     "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "scenes", "search",
-    "secret", "sessions", "skills", "sources", "storage", "surface", "terminal", "vcs", "workspace"],
+    "secret", "skills", "sources", "storage", "surface", "terminal", "vcs", "workspace"],
   platform: entry("shield", "plain", "platform-permission", { meaning: "meaning-platform-permission" }),
   own: entry("shield", "plain", "plugins-own-permission", { own: true }),
 };

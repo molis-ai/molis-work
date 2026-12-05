@@ -6,7 +6,7 @@ import { scriptJson } from "./plugin-directory.js";
  * the whole prompt; saving takes effect from the next turn and 恢复默认 brings the default back. The Host does not hand protected
  * prompts to this page at all. Editing changes the words a model reads; it never changes what a role may do.
  */
-export function renderPromptSettings({ displayModel }: { readText(text: string): string; displayModel?: AgentDisplayModel }): string {
+export function renderPromptSettings({ displayModel }: { displayModel?: AgentDisplayModel }): string {
   return `<section class="settings-document prompt-settings" aria-labelledby="settings-title" data-prompt-settings>
     <script type="application/json" data-agent-display-model="prompts">${scriptJson(displayModel ?? {})}</script>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-prompts.prompts")}</h1></div>

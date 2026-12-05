@@ -102,7 +102,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),
   // 角色 is drawn with the person's own roles, which the Host reads (`plugin_settings_html`).
   characters: ({ view }) => view.plugin_settings_html ?? "",
-  prompts: ({ view, primitives: { readText } }) => renderPromptSettings({ readText, displayModel: view.agent_display_model }),
+  prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
   kit: () => renderKitSettings({ projectId: null }),
   runtimes: ({ view, primitives, desktopShell }) => renderRuntimeSettings(view, primitives, desktopShell),
   library: ({ capabilities }) => capabilities?.library() ?? "",

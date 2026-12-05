@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "node:net";
 import { after, type TestContext } from "node:test";
-import { ChromeHarness, locateTestChrome, type CdpListener, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
+import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
@@ -315,10 +315,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       });
       return to ? to[1] : ${JSON.stringify(selector)}; })()`);
     // The page may still move between measuring and pressing (a line that shows and hides above the target, a row sliding in): right
-    // before pressing, the target must still be what is under the point; otherwise measure again.
-    let point: { x: number; y: number; covered: boolean };
+    // before pressing, the target must still be where it was measured and what is under the point (`armPress`); otherwise measure again.
+    let box: PressBox & { covered: boolean };
     for (let attempt = 1; ; attempt++) {
-      point = await evaluate<{ x: number; y: number; covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
+      box = await evaluate<PressBox & { covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
         if (!element) throw new Error('Missing click target: ' + ${JSON.stringify(selector)});
         // Reach an entry the way a person would: the side panel, the full plugin list, a collapsed source drawer, or the menu it sits in.
         // Each step looks at the current state, so it is safe to repeat (a list closing from the previous choice, say).
@@ -372,13 +372,14 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
             const rect = element.getBoundingClientRect();
             if (rect.width && rect.height && (${options.allowDisabled === true} || !element.matches(':disabled'))) {
               const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-              return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,covered:!element.contains(hit)};
+              return {x:rect.x,y:rect.y,width:rect.width,height:rect.height,covered:!element.contains(hit)};
             }
           }
           if (performance.now() >= deadline) throw new Error((element.matches(':disabled') ? 'Disabled' : 'Hidden') + ' click target: ' + ${JSON.stringify(selector)});
           await new Promise(resolve => setTimeout(resolve, 33));
         } })()`);
-      if (point.covered) {
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      if (box.covered) {
         // What shows only while the pointer is on its row (a row's own buttons) shows once the pointer is there, as for a person;
         // what is still covered then really is.
         await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
@@ -393,16 +394,21 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
                 const box_style = getComputedStyle(box); boxes.push(String(box.className || box.tagName).split(' ')[0] + '[overflow-y ' + box_style.overflowY + ', client ' + box.clientHeight + ', scroll ' + box.scrollHeight + ', top ' + Math.round(box.scrollTop) + ']'); }
               return boxes.join(' > '); })() + ')'; })()`);
         // Something sliding in can cover the target for a moment: measure again, and only a target still covered at the last try is.
-        if (hit !== null) { if (attempt === 5) throw new Error("Click target " + selector + " is covered by " + hit); continue; }
+        if (hit !== null) { if (attempt === PRESS_ATTEMPTS) throw new Error("Click target " + selector + " is covered by " + hit); continue; }
       }
-      // Null when the target is under the point; otherwise what is there now, so a target that keeps moving says what it was mistaken for.
-      const elsewhere = await evaluate<string | null>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}), hit = document.elementFromPoint(${point.x}, ${point.y});
-        return element?.contains(hit) ? null : (hit?.outerHTML.slice(0, 300) ?? 'nothing'); })()`);
-      if (elsewhere === null) break;
-      if (attempt === 5) throw new Error(`Click target ${selector} kept moving away from where it was measured: at (${point.x}, ${point.y}) is ${elsewhere}`);
+      // Null when the target has not moved and is under the point; otherwise what is there now, so a target that keeps moving says
+      // what it was mistaken for.
+      const elsewhere = await evaluate<string | null>(armPress(selector, box));
+      if (elsewhere === null) {
+        await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
+        await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+        // A press that reached another element has already acted on it: fail now, naming it, not at a later wait.
+        const landed = await evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
+        if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
+        return;
+      }
+      if (attempt === PRESS_ATTEMPTS) throw new Error(`Click target ${selector} kept moving away from where it was measured: ${elsewhere}`);
     }
-    await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
-    await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
   }
   async function navigate(action: () => Promise<unknown>, targetSessionId = sessionId) {
     const timeoutError = new Error("Navigation did not finish");

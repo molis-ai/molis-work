@@ -3,6 +3,7 @@ import path from "node:path";
 import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, assertNoPendingHomeRestore, readStorageSpace, storageOwnerHeldHere, upgradeInProgressRefusal, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 import { ensureHomeUpgraded, homeUpgradeLooksPending, watchHomeUpgradePending } from "./home-upgrade.js";
 import { hostErrors } from "./host-errors.js";
 import { registerHomeUpgradeDescriptors } from "./home-upgrade-stores.js";
@@ -69,7 +70,8 @@ export function assertCurrentHomeStorageOwner(host: object, directory: string): 
  * The one way to take a Home's lock in order to open its stores (upgrade-chain-design §4.1): the Home comes back already upgraded, before
  * any business store has been opened. A store that fails stays in the record and is not an error here. Only what stops the whole Home
  * throws, and then the lock is given back. `expected` is compared before anything is upgraded, so another account's directory under this
- * name is refused, not upgraded and then refused.
+ * name is refused, not upgraded and then refused. Holding the lock, it ends the local MCP programs a crashed Host of this Home left
+ * running (C-09); a Host that did not get the lock ends nothing.
  */
 export function acquireUpgradedHomeOwner(home: string, beforeAcquire?: (home: string) => void, expected?: StorageSpace): StorageOwner {
   const lockDirectory = agentRuntimeDirectory(home);
@@ -86,6 +88,7 @@ export function acquireUpgradedHomeOwner(home: string, beforeAcquire?: (home: st
     if (stored && JSON.stringify(stored) !== JSON.stringify(expected)) throw new Error("SPACE_OWNERSHIP_MISMATCH");
     watchHomeUpgradePending(home, owner);
     ensureHomeUpgraded(home, owner, { expectedSpace: expected });
+    void endLeftoverMcpProcessGroups(home);
     return owner;
   } catch (error) { owner.release(); throw error; }
 }

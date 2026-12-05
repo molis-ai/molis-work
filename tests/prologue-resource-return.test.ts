@@ -1,5 +1,5 @@
 // 资源池（第 113 批 A 线）：一轮卸出的大输出在窗口过后归还内存池；存盘内容另计、不占池（用户第 91 条）。
-// 删项目时每条对话按自己的索引交给 SDK 清除，清除决定先存进索引，半途停下的下次照同一份决定清完；按字节撤回由上游 DOP-05/06 守。
+// 删项目时全部对话一批交给 SDK 清除（没有自己索引的只读子任务随父对话一起清），清除决定先存进索引，半途停下的下次照同一份决定清完；按字节撤回由上游 DOP-05/06 守。
 // 这里的「半途停下」停在 SDK 已清完之后，测到的是交回同一份决定仍被接受；SDK 在清理中途失败、下次接着清完由上游 session-purge-recovery 恢复测试守。
 // 用真实的 Prologue 资源存储量字节；时间用 SDK 的假时钟与 node:test 的假定时器推进，不睡。
 
@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createRoundResourceExpiry, createSessionIndexStore, parentsFirst, purgeConversation, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createRoundResourceExpiry, createSessionIndexStore, parentsFirst, purgeConversations, ROUND_RESOURCE_WINDOW_MS, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -89,52 +89,87 @@ test("a collection that fails is tried once more a window later, then nothing st
   expiry.close();
 });
 
-test("deleting a project purges each conversation by its own index, parents first, keeps the purge decision so a purge cut short is finished, and leaves another project's alone", async () => {
+test("deleting a project purges its conversations in one batch, takes a read-only sub-task without its own index along with its parent, keeps every decision so a purge cut short is finished, and leaves another project's alone", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "molis-resource-return-"));
   const host = createNodeHost({ storageRoot });
   const runtime = await createRuntime({ app, host, preset: "local-agent" });
   try {
     const store = createSessionIndexStore(host, app.appId);
     const owner = (project_id: string) => ({ project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" });
-    const [parent, child, other] = [await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create()];
+    // `readOnly` is a sub-task the Host keeps no index for (read-only, main workspace): only the parent's openings name it.
+    const [parent, child, readOnly, other] = [await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create()];
     const index = (ref: { kind: "session"; id: string }, project: string, children: Array<{ kind: "session"; id: string }> = []): SessionIndex =>
       ({ schema: 1, ref, title: "t", owner: owner(project), attempts: [{ task: "t", child_openings: children.map(session => ({ session })) }] }) as never;
     // The sub-task's index is listed first: the order comes from who opened whom, not from the list.
-    for (const value of [index(child.ref, "gone"), index(parent.ref, "gone", [child.ref]), index(other.ref, "kept")]) await store.save(value);
+    for (const value of [index(child.ref, "gone"), index(parent.ref, "gone", [child.ref, readOnly.ref]), index(other.ref, "kept")]) await store.save(value);
     const owned = parentsFirst(await store.ownedBy("gone"));
     assert.deepEqual(owned.map(one => one.ref.id), [parent.ref.id, child.ref.id]);
 
-    // The SDK takes the decision and the Host stops before the purge returns: the session is purged, its index is still there
-    // with the decision it was given, and the next deletion hands the same one back.
-    const given: unknown[] = [];
+    // The SDK takes the decisions and the Host stops before the batch purge returns: the sessions are purged, the indexes are
+    // still there with the decisions they were given, and the next deletion hands the same ones back.
+    const given: unknown[][] = [];
     let stop: "before" | "after" | undefined = "after";
-    const sessions = { open: (ref: never) => runtime.sessions.open(ref), purge: async (preview: never) => {
-      given.push(preview);
-      if (stop === "before") { stop = undefined; throw new Error("the host stopped before the purge"); }
-      const receipt = await runtime.sessions.purge(preview);
-      if (stop === "after") { stop = undefined; throw new Error("the host stopped after the purge"); }
-      return receipt;
-    } };
+    const sessions = {
+      open: (ref: never) => runtime.sessions.open(ref),
+      previewPurgeMany: (refs: never) => runtime.sessions.previewPurgeMany(refs),
+      purgeMany: async (previews: never) => {
+        given.push([...previews as unknown[]]);
+        if (stop === "before") { stop = undefined; throw new Error("the host stopped before the purge"); }
+        const receipts = await runtime.sessions.purgeMany(previews);
+        if (stop === "after") { stop = undefined; throw new Error("the host stopped after the purge"); }
+        return receipts;
+      },
+    };
     const deps = { runtime: { sessions }, index: store } as never;
-    await assert.rejects(purgeConversation(deps, owned[0]!), /stopped after the purge/);
+    await assert.rejects(purgeConversations(deps, owned), /stopped after the purge/);
     const kept = await store.read(parent.ref.id);
-    assert.deepEqual(kept?.purge_preview, given[0], "the decision is in the index before the SDK has it");
-    assert.equal(await runtime.sessions.open(parent.ref), undefined, "the session itself is purged");
-    assert.ok(await runtime.sessions.open(child.ref), "a parent's purge does not take its sub-task along");
-    await purgeConversation(deps, kept!);
-    assert.deepEqual(given[1], given[0], "the purge is finished with the same decision");
-    assert.equal(await store.read(parent.ref.id), undefined, "the index goes last");
-
-    // A purge refused before the SDK took it leaves the session as it was; the next deletion asks for a fresh decision.
-    stop = "before";
-    await assert.rejects(purgeConversation(deps, owned[1]!), /stopped before the purge/);
-    assert.ok(await runtime.sessions.open(child.ref));
-    await purgeConversation(deps, (await store.read(child.ref.id))!);
-    assert.equal(await runtime.sessions.open(child.ref), undefined);
-    assert.equal(await store.read(child.ref.id), undefined);
+    assert.deepEqual([kept?.purge_preview, kept?.purge_previews?.[readOnly.ref.id], (await store.read(child.ref.id))?.purge_preview], given[0],
+      "every decision is in an index before the SDK has any; the read-only sub-task's is kept in its parent's");
+    for (const ref of [parent.ref, child.ref, readOnly.ref]) assert.equal(await runtime.sessions.open(ref), undefined, "purged");
+    assert.deepEqual((await purgeConversations(deps, parentsFirst(await store.ownedBy("gone")))).sort(), [parent.ref.id, child.ref.id, readOnly.ref.id].sort());
+    assert.deepEqual(given[1], given[0], "the purge is finished with the same decisions");
+    assert.deepEqual(await store.ownedBy("gone"), [], "the indexes go last");
 
     assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "another project's conversation is untouched");
     assert.ok(await store.read(other.ref.id));
+  } finally { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); }
+});
+
+test("a purge refused before the SDK took it leaves the sessions as they were, and a kept decision naming another session is refused before anything is handed over", async () => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "molis-resource-return-"));
+  const host = createNodeHost({ storageRoot });
+  const runtime = await createRuntime({ app, host, preset: "local-agent" });
+  try {
+    const store = createSessionIndexStore(host, app.appId);
+    const owner = { project_id: "gone", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+    const [parent, readOnly, other] = [await runtime.sessions.create(), await runtime.sessions.create(), await runtime.sessions.create()];
+    await store.save({ schema: 1, ref: parent.ref, title: "t", owner, attempts: [{ task: "t", child_openings: [{ session: readOnly.ref }] }] } as never);
+    let refuse = true;
+    const handed: unknown[] = [];
+    const sessions = {
+      open: (ref: never) => runtime.sessions.open(ref),
+      previewPurgeMany: (refs: never) => runtime.sessions.previewPurgeMany(refs),
+      purgeMany: async (previews: never) => {
+        handed.push(previews);
+        if (refuse) { refuse = false; throw new Error("the host stopped before the purge"); }
+        return runtime.sessions.purgeMany(previews);
+      },
+    };
+    const deps = { runtime: { sessions }, index: store } as never;
+    await assert.rejects(purgeConversations(deps, await store.ownedBy("gone")), /stopped before the purge/);
+    for (const ref of [parent.ref, readOnly.ref]) assert.equal((await runtime.sessions.open(ref))?.state, "active", "nothing was purged");
+
+    // The parent is purged elsewhere; the sub-task's kept decision is swapped for another session's. Nothing is handed over.
+    const [stray] = await runtime.sessions.previewPurgeMany([other.ref]);
+    await store.update(parent.ref.id, saved => { saved.purge_previews = { [readOnly.ref.id]: stray! }; });
+    await runtime.sessions.purge(await parent.previewPurge());
+    const kept = (await store.read(parent.ref.id))!;
+    const before = handed.length;
+    await assert.rejects(purgeConversations({ runtime: { sessions: { ...sessions, open: async (ref: { id: string }) => ref.id === readOnly.ref.id ? undefined : runtime.sessions.open(ref as never) } }, index: store } as never, [kept]),
+      /属于别的会话/);
+    assert.equal(handed.length, before, "the SDK was not handed anything");
+    assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "the session the stray decision names stays");
+    assert.ok(await store.read(parent.ref.id), "the index stays for the next try");
   } finally { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); }
 });
 

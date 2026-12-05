@@ -240,7 +240,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
       }
       if (mime === "text/html" || mime === "application/xhtml+xml") {
         const article = materialHTMLArticle(response.data.toString("utf8"));
-        return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text")], true) };
+        return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text")], Boolean(article.text)) };
       }
       if (["text/plain", "text/markdown"].includes(mime) || pasted && (["text/x-markdown", "application/json"].includes(mime) || mime.endsWith("+json") || /\.(?:md|markdown|json)$/u.test(file))) {
         const text = response.data.toString("utf8");

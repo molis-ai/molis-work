@@ -136,6 +136,5 @@ export function materialHTMLArticle(html: string): { text: string; title?: strin
   const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/iu)?.[1];
   const article = html.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/iu)?.[2] ?? html;
   const text = decodeMaterialHTMLEntities(article.replace(/<(script|style|nav|header|footer|noscript)\b[^>]*>[\s\S]*?<\/\1>/giu, "").replace(/<\/(?:p|div|h[1-6]|li|section)>|<br\s*\/?>/giu, "\n").replace(/<[^>]*>/gu, "")).replace(/[ \t]+/gu, " ").replace(/\n\s*\n\s*\n/gu, "\n\n").trim();
-  if (text.length < 40) throw materialSourceErrors.insufficient("来源没有足够的可读正文，可能需要登录；原链接保留，可以粘贴原文继续");
   return { text, ...(title ? { title: decodeMaterialHTMLEntities(title) } : {}) };
 }

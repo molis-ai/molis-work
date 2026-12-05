@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
@@ -228,9 +229,10 @@ export class ExtensionHost {
    */
   #notAnswering(plugin: string): Error {
     const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: about?.name ?? plugin };
-    const error = new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
+    // The Host's own words, raised around the plugin's call: they pass the plugin's door (`platformRefusal`), which drops foreign keys.
+    const error = platformRefusal(new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
       kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
-    });
+    }));
     if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);
     return error;
   }

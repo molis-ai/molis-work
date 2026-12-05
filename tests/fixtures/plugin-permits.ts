@@ -14,7 +14,7 @@ export const permitsInOneSpace = (): boolean => true;
  * and in the Home, as a supervisor would count them; `deny` records the person's refusal of one action to one plugin in one space (PW-4).
  */
 export function hostPluginPermits(...enabled: readonly string[]) {
-  const ids = new Set(enabled), running = { enabledPluginIds: () => [...ids] };
+  const ids = new Set(enabled), running = { enabledPluginIds: () => [...ids], manifest: () => undefined, grantsOf: () => undefined };
   const permissions = createHostPermissions(undefined, { partition: () => [running], home: () => running });
   return {
     pluginPermits: actionPermission(() => permissions.service),

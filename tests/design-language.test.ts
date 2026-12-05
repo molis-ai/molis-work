@@ -34,17 +34,40 @@ test("UXUP-02 an owner's identity hue is a cool one, the same for the same plugi
 });
 
 test("UXUP-05 the board opens with the design language and its index is grouped by chapter, with a find field", () => {
-  const chapters = [...index.matchAll(/data-catalog-group[^>]*>([^<]+)</gu)].map(([, name]) => name);
-  assert.deepEqual(chapters.slice(0, 6), ["设计语言", "图标与状态", "控件", "反馈与浮层", "列表与条目", "模式与场景"]);
+  const chapters = [...index.matchAll(/data-catalog-group="[^"]*"[^>]*><span>([^<]+)</gu)].map(([, name]) => name);
+  assert.deepEqual(chapters.slice(0, 8), ["设计语言", "图标与状态", "控件", "反馈与浮层", "列表与条目", "动效与机制", "展示逻辑", "模式"]);
   assert.match(index, /<input class="mw-input" type="search" data-catalog-find [^>]*aria-label="[^"]+"/u, "the index has a named find field");
   assert.match(index, /data-catalog-none hidden/u, "the line for a name nobody has starts hidden");
   const order = [...board.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/gu)].map(([, id]) => id);
   assert.equal(order[0], "language", "the first section is the design language");
-  for (const id of ["language", "palette", "pairing", "zones", "motion"]) {
+  for (const [id, chapter] of [["language", "language"], ["palette", "language"], ["pairing", "language"], ["zones", "language"], ["motion", "motion"], ["content-states", "display"]] as const) {
     assert.ok(order.includes(id), `section ${id}`);
-    const link = index.indexOf(`<a href="#${id}"`);
-    assert.ok(link > index.indexOf(">设计语言<") && link < index.indexOf(">图标与状态<"), `${id} is in the index, in the design-language chapter`);
+    assert.ok(index.includes(`<a href="#${id}" data-catalog-section="${id}" data-catalog-in="${chapter}"`), `${id} is in the index, in the ${chapter} chapter`);
   }
+});
+
+test("CBC-01 CBC-02 the board is an overview and a page a chapter: a chapter's page draws its own specimens only, and a section names its chapter's page", () => {
+  const sections = (page: string) => [...page.matchAll(/<section class="mw-catalog__section" id="([^"]+)"/gu)].map(([, id]) => id);
+  const overview = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "overview" }));
+  assert.deepEqual(sections(overview), [], "the overview draws no specimen");
+  for (const chapter of ["language", "icons", "controls", "feedback", "lists", "motion", "display", "patterns"]) {
+    assert.ok(overview.includes(`data-catalog-card="${chapter}"`), `the overview has a card for ${chapter}`);
+  }
+  const motion = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "motion" }));
+  assert.deepEqual(sections(motion), ["motion", "reflow", "field-wash"], "the motion chapter's page");
+  assert.match(motion, /data-catalog-group="motion"[^>]*aria-current="page"/u, "the index marks the chapter in view");
+  const named = withPageText("zh", [], () => renderPrimitiveCatalog({ section: "dimmed-rows" }));
+  assert.ok(sections(named).includes("dimmed-rows") && sections(named).includes("rows") && !sections(named).includes("motion"), "a section opens the page of the chapter it is in");
+  assert.deepEqual(sections(withPageText("zh", [], () => renderPrimitiveCatalog({ section: "no-such-part" }))), [], "a name nobody has opens the overview");
+});
+
+test("CBC-03 a specimen says what its parts are called and, where the rules say so, when to use it and when not to", () => {
+  const button = sectionOf("button"), stage = sectionOf("list-stage");
+  assert.match(button, /data-catalog-use/u, "the usage strip is under the heading");
+  assert.match(button, /data-catalog-name="\.mw-btn"/u, "a class the specimen writes is offered for copying");
+  for (const name of [".mw-stage-list-detail", "[data-detail-mode]"]) assert.ok(stage.includes(`data-catalog-name="${name}"`), `${name} is named on the list–detail stage`);
+  assert.ok(sectionOf("dimmed-rows").includes('data-catalog-name="[data-dimmed]"'));
+  assert.doesNotMatch(board, /<h2>[^<]* \/ [A-Z][^<]*<\/h2>/u, "a title is written once, in the page's language");
 });
 
 test("UXUP-01 the principles name the three questions; UXUP-02 each colour has one meaning and the contrast is measured on the board", () => {

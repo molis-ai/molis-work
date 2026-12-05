@@ -89,7 +89,7 @@ test("FSS-66, FSS-67: the look card and the specimen card are named, whole and d
   const open = async (lang: string, width: number, theme = "light") => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= 390 }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#look-fade')", 20_000);
     await evaluate("document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
   };
@@ -142,7 +142,7 @@ test("FSS-66: picking a card says which look the specimen shows, and the keyboar
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("document.readyState === 'complete' && !!document.querySelector('#look-card')", 20_000);
   const press = async (key: string, vk: number) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, ...(type === "keyDown" && key === "Enter" ? { text: "\r" } : {}) }, sessionId); };
   const savedPreferences = await evaluate("JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([key])=>/skin|theme|appearance/.test(key))))");
@@ -190,7 +190,7 @@ test("FSS-68: the live look changes at once, fades the old ground on the move to
   const open = async (theme = "light", reduce = false) => {
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: reduce ? "reduce" : "no-preference" }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-look-fade]')", 20_000);
     await evaluate("document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
   };
@@ -340,7 +340,7 @@ test("POLISH-35: on the component board and a project's workbench, nothing wider
   for (const touch of [false, true]) {
     await command("Emulation.setDeviceMetricsOverride", touch ? { width: 390, height: 844, deviceScaleFactor: 1, mobile: true } : { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await command("Emulation.setTouchEmulationEnabled", { enabled: touch, ...(touch ? { maxTouchPoints: 5 } : {}) }, sessionId);
-    for (const [name, path, ready] of [["the component board", "/__ui/catalog?lang=zh", "!!document.querySelector('#look-fade')"],
+    for (const [name, path, ready] of [["the component board", "/__ui/catalog?chapter=all&lang=zh", "!!document.querySelector('#look-fade')"],
       ["a project's workbench", `/projects/${projectId}/`, "!!document.querySelector('[data-work-bar]')"]] as const) {
       await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
       await waitFor(`document.readyState === 'complete' && ${ready}`, 20_000);

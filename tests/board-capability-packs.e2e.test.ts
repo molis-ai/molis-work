@@ -43,7 +43,7 @@ test("09 AI kits: the board's eight new parts, named, in both languages, inside 
   if (shots) await mkdir(shots, { recursive: true });
   const open = async (lang: string, width: number) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#sticky-detail')", 20_000);
     await evaluate("document.querySelector('.mw-catalog').style.scrollBehavior = 'auto'");
   };

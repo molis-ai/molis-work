@@ -107,7 +107,7 @@ test("VUX-16: the component board shows the field growing and at its max, as the
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.querySelectorAll('.mw-catalog-fit').length === 2", 20_000);
   const [grow, full] = ["0", "1"].map(n => `document.querySelectorAll('.mw-catalog-fit')[${n}]`);
   assert.equal(await evaluate(`${full}.getBoundingClientRect().height`), 160, "the specimen at its max is 160 px");

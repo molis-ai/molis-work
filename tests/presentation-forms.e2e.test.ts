@@ -18,7 +18,7 @@ test("IUI-21 IUI-26: the real board keeps names, state and consequences visible 
     const label = `${width}/${lang}/${theme}`;
     await setViewport(width, 900);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}&presentation-check=${width}-${theme}${selector}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}&presentation-check=${width}-${theme}${selector}` }, sessionId));
     await waitFor(`document.readyState === "complete" && !!document.querySelector("${selector}")`, 15_000);
     const result = await evaluate<{
       text: string; theme: string; status: boolean; outside: string[]; name: string; titleClipped: boolean;
@@ -117,7 +117,7 @@ test("IUI-21 IUI-26: Tab and Enter reach one peek, menu Escape restores focus, a
   let desktopPeek = "";
   for (const width of [1024, 390]) {
     await setViewport(width, 900);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=en&keyboard-width=${width}${selector}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=en&keyboard-width=${width}${selector}` }, sessionId));
     await waitFor(`document.readyState === "complete" && !!document.querySelector("${selector}")`, 15_000);
     // Establish the keyboard origin explicitly; clicking a non-focusable heading does not reliably reset it.
     await evaluate(`(() => {

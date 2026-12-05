@@ -18,7 +18,7 @@ test("VUX-28: tabs, radios, toolbars, menus and listboxes on the board, the proj
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   };
   const focus = () => evaluate<{ at: string; page: number }>(KEYBOARD_FOCUS);
-  const surfaces: [string, string][] = [["组件板", "/__ui/catalog"], ["项目页", `/projects/${projectId}/`],
+  const surfaces: [string, string][] = [["组件板", "/__ui/catalog?chapter=all"], ["项目页", `/projects/${projectId}/`],
     ...PLUGINS.map((id): [string, string] => [id, `/projects/${projectId}/?openPlugin=${id}`])];
   const found: string[] = [];
   let tested = 0;
@@ -134,7 +134,7 @@ test("VUX-28 VUX-36: ordinary content does not measure unrelated focus groups, w
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   const frames = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const stops = (ids: string[]) => evaluate<number[]>(`${JSON.stringify(ids)}.map(id => document.getElementById(id).tabIndex)`);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("document.readyState === 'complete'", 20_000);
   await evaluate(`(() => { const box = document.createElement('div'); box.id = 'mutation-groups';
     box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:white';

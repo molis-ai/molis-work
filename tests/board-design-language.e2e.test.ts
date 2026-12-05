@@ -22,16 +22,16 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog")}` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog?chapter=all")}` }, sessionId));
   await waitFor("document.querySelector('[data-lang-contrast] small')?.textContent.includes(':')");
 
   // The index: chapters, then typing narrows it and a chapter with nothing left steps aside.
   const index = () => evaluate<{ groups: string[]; links: string[]; none: boolean }>(`(() => { const nav = document.querySelector('[data-catalog-index]');
-    return { groups: [...nav.querySelectorAll('[data-catalog-group]')].filter(n => !n.hidden).map(n => n.textContent),
-      links: [...nav.querySelectorAll(':scope > a')].filter(n => !n.hidden).map(n => n.getAttribute('href')), none: !nav.querySelector('[data-catalog-none]').hidden }; })()`);
+    return { groups: [...nav.querySelectorAll('[data-catalog-group]')].filter(n => !n.hidden).map(n => n.querySelector('span').textContent),
+      links: [...nav.querySelectorAll('a[data-catalog-section]')].filter(n => !n.hidden).map(n => n.getAttribute('href')), none: !nav.querySelector('[data-catalog-none]').hidden }; })()`);
   const all = await index();
   assert.deepEqual(all.groups.slice(0, 3), ["设计语言", "图标与状态", "控件"]);
-  assert.equal(all.groups.at(-1), "平台区域", "the workbench's own sections are a chapter too");
+  assert.equal(all.groups.at(-1), "外壳", "the workbench's own sections are chapters too");
   assert.equal(all.links[0], "#language");
   const type = (value: string) => evaluate(`(() => { const field = document.querySelector('[data-catalog-find]'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await type("色彩");
@@ -71,7 +71,7 @@ test("UXUP-03 the three motion specimens change what they say: the object is the
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog#motion")}` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog?chapter=all#motion")}` }, sessionId));
   await waitFor("typeof globalThis.molisCraft?.carry === 'function' && document.querySelector('[data-lang-carry]')");
   assert.deepEqual(await evaluate("Object.keys(globalThis.molisCraft)"), ["celebrate", "land", "turn", "ask", "carry"]);
 

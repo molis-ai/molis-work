@@ -485,7 +485,7 @@
     "tests/plugin-pages-isolation.e2e.test.ts": 1,
     "tests/plugin-platform-composition.test.ts": 3,
     "tests/plugin-platform-home.test.ts": 2,
-    "tests/plugin-private-storage.test.ts": 2,
+    "tests/plugin-private-storage.test.ts": 1,
     "tests/plugin-project-database.test.ts": 1,
     "tests/plugin-query-consumers.test.ts": 15,
     "tests/plugin-registry-generation.test.ts": 17,

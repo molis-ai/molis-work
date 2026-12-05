@@ -27,9 +27,9 @@ test("PLIB-11 RAC-301 a Home library is declared only in the Manifest's database
   const libraries = BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.home ? [entry] : []);
   // Batch 109: Work Brief moved into the partitions and Feed's holds to the platform's evidence ledger, so no shipped plugin keeps a Home library.
   assert.deepEqual(libraries.map(entry => entry.project_plugin_id), []);
-  // Batches 107, 108, 109 and 113 (Risk): these keep a library in each partition (`databases.partition`, U2) and none in the Home.
+  // Batches 107, 108, 109 and 113 (Risk, then Coding in B1): these keep a library in each partition (`databases.partition`, U2) and none in the Home.
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.partition ? [entry.project_plugin_id] : []).sort(),
-    ["cognia", "dataset", "form", "images", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
+    ["coding", "cognia", "dataset", "form", "images", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
   for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("database" in (entry.runtime ?? {}), false, `${entry.project_plugin_id}: runtime.database`);
   // Every Home-level plugin library is `libraries/<plugin_uuid>.db`, one folder the Home's stores list once (no store per plugin).
   assert.equal(homeStores().get(PLUGIN_LIBRARIES_DIRECTORY)?.owner, "apps/local-host");

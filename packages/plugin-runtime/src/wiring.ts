@@ -36,6 +36,16 @@ export interface PluginArtifactReaderPort {
   library?(reference: ArtifactReference): ArtifactVersionRecord | null;
 }
 
+/**
+ * The plugins of the same partition that run in its other instances (a plugin with a library in each partition runs as its own). Their output
+ * ports are sources here as this graph's own plugins' are: the partition's one library keeps every output row and binding, so a binding reads a
+ * peer's output as it reads its own. Given by the Host when the instance joins its partition (`joinPeers`); a graph alone has none.
+ */
+export interface PluginWiringPeers {
+  manifest(pluginId: string): PluginManifest | undefined;
+  enabledPluginIds(): readonly string[];
+}
+
 export interface PluginInputFailure {
   project_id: string;
   plugin_id: string;
@@ -77,6 +87,8 @@ export class PluginInputGraph implements PluginWiringApi {
   readonly #retained = new Set<string>();
   readonly #shutdown = new AbortController();
   readonly #systemSources: readonly SystemOutputSource[];
+  #peers: PluginWiringPeers | undefined;
+  readonly #outputListeners = new Set<() => void>();
 
   constructor(input: {
     projectId: string;
@@ -95,6 +107,23 @@ export class PluginInputGraph implements PluginWiringApi {
     this.#systemSources = input.systemSources ?? [];
   }
 
+  /** The partition's other instances, whose plugins' outputs are sources here, until the returned function leaves them. */
+  joinPeers(peers: PluginWiringPeers): () => void {
+    this.#peers = peers;
+    return () => { if (this.#peers === peers) this.#peers = undefined; };
+  }
+
+  /** Told after one of this graph's plugins publishes or withdraws an output value, for the partition's other instances to read again. */
+  observeOutputs(listener: () => void): () => void {
+    this.#outputListeners.add(listener);
+    return () => { this.#outputListeners.delete(listener); };
+  }
+
+  /** A source's Manifest: one of this graph's plugins, else a plugin enabled in another instance of the same partition. */
+  sourceManifest(pluginId: string): PluginManifest | undefined {
+    return this.#lifecycle.manifest(pluginId) ?? this.#peers?.manifest(pluginId);
+  }
+
   observeFailures(listener: (failure: PluginInputFailure) => void): () => void {
     this.#failureListeners.add(listener);
     return () => {
@@ -105,7 +134,7 @@ export class PluginInputGraph implements PluginWiringApi {
   /** Validate a binding against both Manifests before it is ever persisted. */
   bind(input: PluginPortBindingInput): PluginPortBindingRecord {
     const target = this.#requireManifest(input.target_plugin_id);
-    const sourceOutputs = outputsOf(this.#systemSources, input.source_plugin_id, () => this.#requireManifest(input.source_plugin_id));
+    const sourceOutputs = outputsOf(this.#systemSources, input.source_plugin_id, () => this.#requireSource(input.source_plugin_id));
     const inputPort = (target.ports?.inputs ?? [])
       .find((port) => port.port === input.target_port);
     if (!inputPort) {
@@ -213,6 +242,7 @@ export class PluginInputGraph implements PluginWiringApi {
       scope_key: input.scope_key ?? null,
       updated_at: this.#now().toISOString(),
     });
+    this.#outputsChanged();
   }
 
   /** Withdraw an output port's current value with a user-safe reason. */
@@ -228,6 +258,7 @@ export class PluginInputGraph implements PluginWiringApi {
       scope_key: existing?.scope_key ?? null,
       updated_at: this.#now().toISOString(),
     });
+    this.#outputsChanged();
   }
 
   /** The fixed reference currently bound to one input port, or null. */
@@ -274,7 +305,7 @@ export class PluginInputGraph implements PluginWiringApi {
 
   view(): PluginWiringView {
     return buildWiringView({ projectId: this.#projectId, lifecycle: this.#lifecycle, repository: this.#repository, artifacts: this.#artifacts,
-      selectedGroup: (pluginId) => this.selectedGroup(pluginId), systemSources: this.#systemSources });
+      selectedGroup: (pluginId) => this.selectedGroup(pluginId), systemSources: this.#systemSources, ...this.#peers ? { peers: this.#peers } : {} });
   }
 
   /** Re-evaluate one consumer and deliver or revoke as the current wiring says. */
@@ -357,6 +388,18 @@ export class PluginInputGraph implements PluginWiringApi {
   async drain(): Promise<void> {
     for (let guard = 0; this.#tails.size > 0 && guard < 1000; guard += 1) {
       await Promise.all([...this.#tails.values()]);
+    }
+  }
+
+  #requireSource(pluginId: string): PluginManifest {
+    const manifest = this.sourceManifest(pluginId);
+    if (!manifest) throw new PluginWiringError("plugin.port_binding_invalid", `插件 ${pluginId} 没有登记`);
+    return manifest;
+  }
+
+  #outputsChanged(): void {
+    for (const listener of [...this.#outputListeners]) {
+      try { listener(); } catch { /* a peer that cannot read again now reads at its next evaluation */ }
     }
   }
 

@@ -23,7 +23,7 @@ test("ROLE-07 ROLE-13 Coding saves a stable role choice, blocks an unavailable o
   const ref = { kind: "project" as const, member_id: member.current.member_id };
   // A newer version of the original after the choice: the choice stays the member, never a version.
   personal.service.update(draft.character_id, { title: "原角色", instructions: "新要求", host_tools: null });
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "new", "fresh"]) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let created = 0;
   let pinned: AgentFrozenCharacter | undefined;

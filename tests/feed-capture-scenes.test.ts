@@ -7,6 +7,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedRuleActions, feedSceneBindingId, createFeedCaptureTrigger, type FeedJudgmentCatalog, type FeedOutRuleRecord, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -204,4 +205,61 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   const latest = await home.web.get<FeedJudgmentCatalog>(rules + "/judgments");
   assert.ok(latest.choices.some(row => row.reference.provider_id === "fixture.replacement" && row.available));
   assert.equal(latest.usages.find(row => row.binding_id === feedSceneBindingId(saved.rule_id))?.availability.available, false);
+});
+
+test("Feed reports a deleted judgment rule in judgments catalog and re-attaches the capture rule via update", async () => {
+  const f = await fixture();
+  try {
+    const runtime = await f.host.withProject(f.reference, runtime => runtime);
+    const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "rechoose" }).source;
+    const feed = createLocalFeedApplication(runtime.store.db);
+    const item = feed.ingestItem({ source, externalId: "rechoose-item", title: "重新挂上规则后的消息", summary: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
+    const manageCaller: ActionCallContext = { ...f.caller, permissions: [...f.caller.permissions, "functions:manage"] };
+    const actions = bindActionClient(f.host.actionClient(f.reference), () => manageCaller);
+    const scenes = f.host.sceneClient(f.reference);
+    await f.host.actionClient(f.reference).discover(manageCaller);
+    const createRule = async (function_key: string, name: string) => {
+      const created = (await actions.invoke(functionAuthoringActions.create, { primitive: "choice", function_key, name })).function;
+      return (await actions.invoke(functionAuthoringActions.update, {
+        id: created.id,
+        patch: {
+          instructions: "判断是否加入收件箱",
+          criteria: [{ key: "inbox.admit", description: "加入收件箱" }, { key: "feed.open", description: "留在 Feed" }],
+          scene_id: feedCaptureScene.scene_id,
+          subject_kinds: ["feed_item"],
+          scene_map: { "inbox.admit": "inbox.admit", "feed.open": "feed.open" },
+        },
+      })).function;
+    };
+    const original = await createRule("feed_deleted_rule", "将被删掉的规则");
+    const replacement = await createRule("feed_replacement_rule", "改用的替代规则");
+    const originalRef = { capability_id: `functions.rule.${original.function_key}`, version: 1, provider_id: "system.functions" };
+    const replacementRef = { capability_id: `functions.rule.${replacement.function_key}`, version: 1, provider_id: "system.functions" };
+    const saved = (await actions.invoke(feedRuleActions.create, {
+      name: "待重选的捕捉规则",
+      match: { source_id: source.source_id },
+      admission: "inbox",
+      judgment: originalRef,
+    })).rule;
+    await actions.invoke(functionAuthoringActions.delete, { id: original.id });
+
+    const afterDelete = await actions.invoke(feedRuleActions.judgments, {});
+    const brokenUsage = afterDelete.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id));
+    assert.ok(brokenUsage);
+    assert.equal(brokenUsage.enabled, true);
+    assert.equal(brokenUsage.availability.available, false);
+    assert.equal(brokenUsage.availability.code, "actions.judgment_deleted");
+    assert.equal(brokenUsage.availability.text_key, "common.scene-mismatch.judgment_deleted");
+    assert.equal(afterDelete.choices.some(choice => choice.reference.capability_id === originalRef.capability_id), false);
+    assert.equal(afterDelete.choices.some(choice => choice.reference.capability_id === replacementRef.capability_id && choice.available), true);
+
+    const updated = (await actions.invoke(feedRuleActions.update, { rule_id: saved.rule_id, patch: { judgment: replacementRef } })).rule;
+    assert.deepEqual(updated.judgment, replacementRef);
+    assert.equal(updated.enabled, true);
+    const afterRechoose = await actions.invoke(feedRuleActions.judgments, {});
+    const restoredUsage = afterRechoose.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id));
+    assert.equal(restoredUsage?.availability.available, true);
+    await scenes.runScene(manageCaller, feedCaptureScene, feedSceneBindingId(saved.rule_id), { rule_id: saved.rule_id, item_id: item.item_id });
+    assert.equal(f.history().some(record => record.subject.id === item.item_id && record.function_key === replacement.function_key), true);
+  } finally { await f.close(); }
 });

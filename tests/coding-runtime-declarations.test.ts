@@ -35,7 +35,7 @@ async function environment(runtimes: AgentRuntimeDescriptor[], catalog?: Charact
   await seedConfiguredModels(home); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const personal = openCharacters(home, "web-user"), draft = personal.service.create({ title: "角色", instructions: "固定要求", host_tools: null });
   const member = personal.service.roles.addMember(DEMO_PROJECT_ID, draft.character_id);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const runtime of runtimes) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: runtime.runtime_id, title: runtime.runtime_id, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let created = 0, picked: string | null = null;
   const project = pluginActions(store, DEMO_PROJECT_ID);servesRoles(project);

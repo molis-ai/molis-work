@@ -17,7 +17,7 @@ import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import type { CodingSessionRecord } from "./store.js";
+import { configurationIn, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
 import { sessionState, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
@@ -250,18 +250,18 @@ const ROUTES: RouteMaker[] = [
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
       let current = record;
       if (configuration) {
-        const storage = context.services!.storage!, key = `configuration:${record.session_id}`, previous = storage.get(key);
-        const oldIntent = typeof previous === "string" ? (JSON.parse(previous) as { intent?: string }).intent : undefined;
+        const previous = execution.sessions.configuration(record.session_id);
+        const oldIntent = previous === null ? undefined : (JSON.parse(previous) as { intent?: string }).intent;
         if (oldIntent !== configuration.intent) {
-          // Both ports use the project's single Host writer (plugin-project-library/private-storage). Defer this KV write
-          // until after beforeWrite and the original record guard, inside the same SQLite transaction as source invalidation.
-          current = await execution.sessions.setState(beforeWrite, projectId, record.session_id, record.state, new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString(), () => {
+          // The settings are a table of Coding's own library: written after beforeWrite and the original record guard, in the same
+          // transaction as the session's new timestamp that invalidates its source, so both land or neither does.
+          current = await execution.sessions.setState(beforeWrite, projectId, record.session_id, record.state, new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString(), tx => {
             const now = execution.sessions.get(projectId, record.session_id);
             if (now.archived || now.updated_at !== record.updated_at || now.runtime_id !== record.runtime_id
-              || now.runtime_session_id !== record.runtime_session_id || storage.get(key) !== previous) throw codingSessionErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
-            storage.set(key, JSON.stringify(configuration));
+              || now.runtime_session_id !== record.runtime_session_id || configurationIn(tx, record.session_id) !== previous) throw codingSessionErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
+            writeConfigurationIn(tx, record.session_id, JSON.stringify(configuration));
           });
-        } else storage.set(key, JSON.stringify(configuration));
+        } else await execution.sessions.saveConfiguration(beforeWrite, record.session_id, JSON.stringify(configuration));
       }
       return { session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()), input_revision:savedInputs?.revision??execution.sessions.inputs.read(record.session_id).revision };
     });

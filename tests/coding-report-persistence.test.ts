@@ -17,7 +17,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
   const dbPath = join(dir, "board.db"); seedDemoBoard(dbPath);
   let store = new LocalProjectDatabase(dbPath);
   let api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  let sessionStore = codingSessions(store);
+  let sessionStore = codingSessions(dir, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) {
     await sessionStore.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: '<img src=x onerror="bad()">', runtime_id: "prologue", at: "2026-09-21T00:00:00Z" });
     await sessionStore.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, id === "app" ? "sdk" : "sdk-other", "2026-09-21T00:00:00Z");
@@ -49,7 +49,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
       }
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } };
-  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: dir, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, agentHost,
   });
   const server = createServer((request, response) => {
@@ -154,10 +154,10 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
   const dbPath = join(dir, "board.db"); seedDemoBoard(dbPath);
   const store = new LocalProjectDatabase(dbPath);
   const api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "登录", runtime_id: "prologue", at: "2026-10-17T00:00:00Z" });
-  await codingSessions(store).setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-17T00:00:00Z");
+  await codingSessions(dir, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "登录", runtime_id: "prologue", at: "2026-10-17T00:00:00Z" });
+  await codingSessions(dir, DEMO_PROJECT_ID).setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-17T00:00:00Z");
   const run = steerRun();
-  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: dir, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === agent.readSession.capability_id) return { runs: [run.ref] } as Output;

@@ -3,6 +3,7 @@
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   "locale": "zh",
   "messages": {
+    "coding.project-deletion.data": "Coding 会话、计划草稿与保存的历史",
     "coding.actions.gone": "原能力、版本或授权不可用；引用保留，请明确移除或恢复来源。",
     "coding.actions.label": "选择动作能力",
     "coding.actions.manage-access": "管理内置 AI 授权",

@@ -35,7 +35,7 @@ const run = (run_id: string, role_id: string, turns: Array<{ kind: "user" | "ass
 test("PG062-05, PG062-06: Coding's routes answer its page with the model's words drawn by the SDK; a call of the action gets the words alone", async () => {
   const home = mkdtempSync(join(tmpdir(), "coding-rich-html-")), dbPath = join(home, "board.db");
   await seedConfiguredModels(home); seedDemoBoard(dbPath);
-  const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(store), actions = pluginActions(store, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(home, DEMO_PROJECT_ID), actions = pluginActions(store, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "富文本", runtime_id: "prologue", at: "2026-10-23T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
   const digest = `${HISTORY_DIGEST_MARKER}前 3 轮的 **摘要**`;

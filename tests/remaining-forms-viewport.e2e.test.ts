@@ -15,8 +15,7 @@ for (const [width,height] of [[1024,400],[390,500]]) {
     await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false},sessionId);
     await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
     await navigate(()=>command('Page.navigate',{url:origin+prefix+'/goals/CORE'},sessionId));
-    await click('[data-frame-goal-work]');
-    if(await evaluate("document.querySelector('[data-goal-details-toggle]').getAttribute('aria-expanded')==='false'"))await click('[data-goal-details-toggle]');
+    await b.openGoalWork();
     if(await evaluate("!document.querySelector('[data-goal-info]').open"))await click('[data-goal-info] > summary');
     await click('[data-event-reader=description]');
     await click('#goal-factor-tab-relations-CORE');

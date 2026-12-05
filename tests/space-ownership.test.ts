@@ -1,4 +1,4 @@
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
@@ -101,7 +101,7 @@ async function close(server:Server) {await new Promise<void>(resolve=>server.clo
 test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, rejects stale clients and restores the same account', async () => {
   const home=mkdtempSync(join(tmpdir(),'space-web-'));
   let remote='', user='alice';
-  const peer=v2AccountPeer(()=>user),upstream=peer.server;
+  const peer=accountPeer(()=>user),upstream=peer.server;
   remote=await listen(upstream);
   const names=['MOLIS_WORK_ACCOUNT_CONFIG', 'MOLIS_WORK_SECRET_BACKEND'];
   const previous=names.map(name=>process.env[name]);

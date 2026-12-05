@@ -66,7 +66,7 @@ export const ASSISTANT_TASK_TABLE_ACTION = own({ capability_id: "assistant.backg
   description: "读取这个项目里此刻正在办、或等着用户处理的后台任务：各是什么、办到哪一步、谁在办、为线上的哪个事件办、在等用户定什么。只读：不能停止任务，也不能替用户回答它问的事。用户问「现在后台有哪些在办」「那件事办得怎样了」时用。",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
-  output_schema: { type: "object", properties: { tasks: { type: "array", maxItems: 500, items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
+  output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } }, unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "unreadable"] } } } as ActionDefinition<Record<string, never>, AssistantTaskTable>);
@@ -133,9 +133,9 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */
 function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[], acceptance?: ReviewRequest): BackgroundTaskDecision[] {
   const action = { capability_id: ASSISTANT_LINE_ACTIONS.decide.capability_id, version: ASSISTANT_LINE_ACTIONS.decide.version }, name = nameOf(work);
-  const held = reviews.slice(0, 10).flatMap(review => {
+  const held = reviews.flatMap(review => {
     const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: review.review_id, version: review.version, decision });
-    const said = { name, what: cutHead(review.summary, 200) || uiText.text("workbench.assistant-line.this-step") };
+    const said = { name, what: review.summary || uiText.text("workbench.assistant-line.this-step") };
     const approve = review.decisions.approve.available, reject = review.decisions.reject.available;
     const answers = review.kind === ASSISTANT_NEXT_STEP_REVIEW
       ? [...(approve ? [{ role: "approve" as const, action, input: input("approve"), summary: uiText.text("workbench.assistant-step-gate.go-on", { name }) }] : []),
@@ -144,21 +144,21 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: cutHead(review.summary, 1000) || uiText.text("workbench.assistant-line.step-to-approve"), why: uiText.text("workbench.assistant-line.why-ask"),
-      changes: review.fields.slice(0, 20).map(field => ({ label: cutHead(field.label, 200) || uiText.text("workbench.assistant-line.content"), value: cutHead(field.value, 2000) })),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: uiText.text("workbench.assistant-line.why-ask"),
+      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value })),
       answers }];
   });
   const acceptAll = acceptance?.choices.find(choice => choice.id === "accept_all" && choice.availability.available);
-  if (!acceptance || !acceptAll || held.length >= 10) return held;
+  if (!acceptance || !acceptAll) return held;
   const openIds = new Set(acceptAll.accepts);
-  const said = { name, what: cutHead(acceptance.summary, 200) };
+  const said = { name, what: acceptance.summary };
   const input = (decision: "approve" | "reject") => ({ work_id: work.work_id, review_id: `acceptance:${work.work_id}`, version: acceptance.reference.version, decision });
   return [...held, {
     id: `acceptance:${work.work_id}:${cutHead(acceptance.reference.version, 16)}`,
     reference: acceptance.reference,
     ask: uiText.text("common.presentation.needs-acceptance"),
-    why: cutHead(acceptance.summary, 1000),
-    changes: acceptance.requirements.filter(req => openIds.has(req.id)).slice(0, 20).map(req => ({ label: cutHead(req.id, 200), value: cutHead(req.statement, 2000) })),
+    why: acceptance.summary,
+    changes: acceptance.requirements.filter(req => openIds.has(req.id)).map(req => ({ label: req.id, value: req.statement })),
     answers: [
       { role: "approve", action, input: input("approve"), summary: uiText.text("workbench.assistant-line.approve-step", said) },
       { role: "revise", action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },

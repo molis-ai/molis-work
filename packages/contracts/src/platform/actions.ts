@@ -4,6 +4,7 @@ import type { CallPrincipal } from "./permissions.js";
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
+export * from "./action-undo.js";
 export * from "./action-input.js";
 export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
 export * from "./action-execution.js";
@@ -46,7 +47,6 @@ export * from "./local-person.js";
 export * from "./placement.js";
 export * from "./work-items.js";
 export * from "./work-executors.js";
-export * from "./work-terminal.js";
 export * from "./plugin-role-protocols.js";
 
 export type { ActionSchema } from "./action-schema.js";

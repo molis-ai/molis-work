@@ -28,7 +28,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, words);
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
-  const refusals = pluginRefusalDoor(words.prefix);
+  const refusals = pluginRefusalDoor(words.prefix, instance);
   const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
     (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }

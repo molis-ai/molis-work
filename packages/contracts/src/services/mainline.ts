@@ -257,11 +257,11 @@ const heldReview = { ...BACKGROUND_TASK_DECISION_SCHEMA, properties: { ...BACKGR
   answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"] } },
 }, required: [...BACKGROUND_TASK_DECISION_SCHEMA.required, "reference", "review_html"] };
 export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, properties: { ...taskRowProperties,
-  decisions: { type: "array", maxItems: 20, items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
+  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
-const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string", maxLength: 1000 } },
+const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
   required: ["role", "action", "input", "summary"] } as const;
 
 const count = { type: "integer", minimum: 0 } as const;
@@ -321,7 +321,7 @@ export const mainlineActions = {
       to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"] }, window: WORK_EVENT_WINDOW_SCHEMA,
       item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"] } },
       required: ["task"] } as const),
-    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
+    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
   /** The task panel's read: every provider of the table in this project, asked once each in parallel through the caller's client. */
   tasks: { capability_id: "background.tasks.read", version: 1, operation: "query", action: { ...metadata,
     title: "后台任务", description: "从这个项目里已授权的提供方读取正在办、或等着你处理的后台任务，保留各自的对象与提供方身份；只读，不会执行任务上的动作。",

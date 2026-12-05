@@ -28,7 +28,7 @@ test("developer diagnostics say what each source registered and what is not in e
   try {
     const registry = homeAgentDefinitions(home);
     registry.register(registration(definitionOf(1, "A", "1.0.0"), "disabled"));
-    registry.save("b1/summary", "B", null, "person");
+    registry.save("b1/summary", "B", "person");
     registry.register(registration(definitionOf(2, "A2", "2.0.0"), "disabled"));
 
     const report = registry.diagnostics();

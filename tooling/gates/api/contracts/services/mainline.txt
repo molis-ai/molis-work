@@ -6,14 +6,13 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
     properties: {
         decisions: {
             type: string;
-            maxItems: number;
             items: {
                 anyOf: ({
                     type: string;
                     properties: {
                         id: {
-                            minLength: number;
                             maxLength: number;
+                            minLength: number;
                             type: string;
                         };
                         reference: {
@@ -122,28 +121,23 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                             readonly required: readonly ["owner", "id", "version"];
                         };
                         ask: {
-                            maxLength: number;
                             minLength: number;
                             type: string;
                         };
                         why: {
-                            maxLength: number;
                             minLength: number;
                             type: string;
                         };
                         changes: {
                             type: string;
-                            maxItems: number;
                             items: {
                                 type: string;
                                 properties: {
                                     label: {
-                                        maxLength: number;
                                         minLength: number;
                                         type: string;
                                     };
                                     value: {
-                                        maxLength: number;
                                         type: string;
                                     };
                                 };
@@ -152,7 +146,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                         };
                         answers: {
                             type: string;
-                            maxItems: number;
                             items: {
                                 type: string;
                                 properties: {
@@ -181,7 +174,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                         type: string;
                                     };
                                     summary: {
-                                        maxLength: number;
                                         type: string;
                                     };
                                 };
@@ -316,33 +308,28 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                             };
                         };
                         id: {
-                            minLength: number;
                             maxLength: number;
+                            minLength: number;
                             type: string;
                         };
                         ask: {
-                            maxLength: number;
                             minLength: number;
                             type: string;
                         };
                         why: {
-                            maxLength: number;
                             minLength: number;
                             type: string;
                         };
                         changes: {
                             type: string;
-                            maxItems: number;
                             items: {
                                 type: string;
                                 properties: {
                                     label: {
-                                        maxLength: number;
                                         minLength: number;
                                         type: string;
                                     };
                                     value: {
-                                        maxLength: number;
                                         type: string;
                                     };
                                 };
@@ -413,7 +400,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         title: {
-            maxLength: number;
             type: string;
         };
         state: {
@@ -423,7 +409,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
             type: string;
             properties: {
                 text: {
-                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -432,12 +417,10 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
         };
         details: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     text: {
-                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
@@ -450,14 +433,14 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
         };
         started_at: {
             format: string;
-            minLength: number;
             maxLength: number;
+            minLength: number;
             type: string;
         };
         updated_at: {
             format: string;
-            minLength: number;
             maxLength: number;
+            minLength: number;
             type: string;
         };
         executor: {
@@ -467,7 +450,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     enum: string[];
                 };
                 label: {
-                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -476,7 +458,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
         };
         serves: {
             type: string;
-            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -497,7 +478,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
         };
         commands: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -526,7 +506,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                         type: string;
                     };
                     summary: {
-                        maxLength: number;
                         type: string;
                     };
                 };

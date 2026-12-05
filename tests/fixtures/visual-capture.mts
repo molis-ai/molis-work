@@ -39,7 +39,11 @@ const SURFACES: Surface[] = [
   plugin("pages"),
   {
     id: "assistant",
-    open: async ({ evaluate }) => { await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))"); },
+    open: async browser => {
+      // Opening the Assistant retains the counter width from the closed work line. Let that layout settle before the action.
+      await stablePicture(browser, "workbench before opening the Assistant");
+      await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))");
+    },
     ready: visible("[data-assistant-panel]"),
   },
   {
@@ -70,17 +74,13 @@ const SURFACES: Surface[] = [
       await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'", 15_000);
       await openGoalFrame('.tree-node[data-select-goal="CORE"]');
     },
-    ready: `Boolean(document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')) && ${visible("[data-frame-goal-work]")}`,
+    ready: `Boolean(document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')) && ${visible('[data-goal-frame-surface][data-frame-goal="CORE"]')}`,
   },
   {
     id: "goal-work",
-    open: async ({ click, evaluate, openGoalFrame, openGoalWork }) => {
+    open: async ({ evaluate, openGoalWork }) => {
       if (await evaluate(coreWorkVisible)) return;
-      if (await evaluate("document.body.dataset.desktopSurface !== 'goals'")) {
-        await click('[data-plugin-strip] [data-plugin-id="goals"]');
-      }
-      await openGoalFrame('.tree-node[data-select-goal="CORE"]');
-      await openGoalWork();
+      await openGoalWork("CORE");
     },
     ready: coreWorkVisible,
   },

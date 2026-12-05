@@ -2,7 +2,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
 import { closedRecord, MCP_CONTEXT_PATH, readContextMetadata, readProtocolContext, type ContextCacheUpdate } from "./mcp-context-envelope.js";
@@ -17,6 +16,8 @@ import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-del
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
+import { gatewayActionErrorResponse } from "./ui-error-words.js";
+import { lastUsedLocale } from "./ui-locale-memory.js";
 
 interface ContextGatewayOwner {
   home: string; host: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
@@ -52,12 +53,12 @@ export async function handleMcpContextHttp(request: IncomingMessage, response: S
         check();
         sendLocalWebJson(response, 200, { instance_id: instance, result, cache });
       } catch (error) {
-        const failed = actionErrorResponse(error);
+        const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
         if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
       }
     });
   } catch (error) {
-    const failed = actionErrorResponse(error);
+    const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
     if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
   } finally { disconnected.dispose(); }
   return true;

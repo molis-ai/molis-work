@@ -22,18 +22,18 @@ export { completeItem, convertItem, createItem, editGroups, holdsBind, holdsCand
 
 const TOKEN = /^[a-zA-Z0-9_-]{1,64}$/;
 const STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
-const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+const text = (value: unknown, max = Infinity): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
 function phraseOf(value: unknown): BackgroundTaskPhrase | null {
-  return record(value) && text(value.text, 200) && Object.keys(value).length === 1 ? { text: value.text } : null;
+  return record(value) && text(value.text) && Object.keys(value).length === 1 ? { text: value.text } : null;
 }
 function subjectOf(value: unknown): ActionSubject | null {
   return record(value) && text(value.kind, 200) && text(value.id, 200) ? { kind: value.kind, id: value.id } : null;
 }
 function openOf(value: unknown): OpenTarget | null {
-  if (!record(value) || !text(value.surface, 64) || !TOKEN.test(value.surface) || !text(value.title, 1000) || !text(value.label, 200)) return null;
+  if (!record(value) || !text(value.surface, 64) || !TOKEN.test(value.surface) || !text(value.title) || !text(value.label)) return null;
   if (value.kind === "surface") return value.id === null ? { kind: "surface", surface: value.surface, id: null, title: value.title, label: value.label } : null;
   return (value.kind === "item" || value.kind === "group") && text(value.id, 400) ? { kind: value.kind, surface: value.surface, id: value.id, title: value.title, label: value.label } : null;
 }
@@ -42,7 +42,7 @@ function openOf(value: unknown): OpenTarget | null {
  * input of its choosing, behind a button the person presses. Anything else is not offered.
  */
 function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
-  if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || value.summary.length > 1000 || !record(value.input) || !record(value.action)) return null;
+  if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
   const { capability_id, version, provider_id } = value.action;
   if (!text(capability_id, 200) || !Number.isSafeInteger(version) || (version as number) < 1 || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
   return { role: value.role as Role, action: { capability_id, version: version as number, provider_id: source.provider_id }, input: value.input, summary: value.summary };
@@ -69,11 +69,11 @@ function reviewRefOf(value: unknown): ReviewReference<ReviewOwner> | null {
  * one of a role at most. A line of what would change that is not a label and a value is a row the provider got wrong.
  */
 function decisionOf(value: unknown, source: Required<ActionReference>): BackgroundTaskDecision | null {
-  if (!record(value) || !text(value.id, 200) || !text(value.ask, 1000) || (value.why !== undefined && !text(value.why, 1000)) || !Array.isArray(value.changes) || value.changes.length > 20
-    || !Array.isArray(value.answers) || value.answers.length > 3) return null;
+  if (!record(value) || !text(value.id, 200) || !text(value.ask) || (value.why !== undefined && !text(value.why))
+    || !Array.isArray(value.changes) || !Array.isArray(value.answers)) return null;
   const reference = value.reference === undefined ? undefined : reviewRefOf(value.reference);
   if (value.reference !== undefined && !reference) return null;
-  const changes = value.changes.map(line => record(line) && text(line.label, 200) && typeof line.value === "string" && line.value.length <= 2000 ? { label: line.label, value: line.value } : null);
+  const changes = value.changes.map(line => record(line) && text(line.label) && typeof line.value === "string" ? { label: line.label, value: line.value } : null);
   const answers = value.answers.map(answer => commandOf<BackgroundTaskAnswer["role"]>(answer, source, ["approve", "revise", "reject"]));
   if (changes.includes(null) || answers.includes(null) || new Set(answers.map(answer => answer!.role)).size !== answers.length) return null;
   return { id: value.id, ...(reference ? { reference } : {}), ask: value.ask, ...(value.why === undefined ? {} : { why: value.why as string }), changes: changes as BackgroundTaskDecision["changes"], answers: answers as BackgroundTaskAnswer[] };
@@ -82,7 +82,7 @@ function decisionOf(value: unknown, source: Required<ActionReference>): Backgrou
 /** Who answered, as the answer names itself, or null when it is not a plain surface, name and glyph. */
 export function backgroundTaskOrigin(output: unknown): BackgroundTaskCollection["source"] | null {
   const origin = record(output) ? output.source : null;
-  return record(origin) && text(origin.surface, 64) && TOKEN.test(origin.surface) && text(origin.title, 200) && text(origin.icon, 64) && TOKEN.test(origin.icon)
+  return record(origin) && text(origin.surface, 64) && TOKEN.test(origin.surface) && text(origin.title) && text(origin.icon, 64) && TOKEN.test(origin.icon)
     ? { surface: origin.surface, title: origin.title, icon: origin.icon } : null;
 }
 
@@ -107,9 +107,9 @@ function heldReviewsOf(task: Record<string, unknown>): BackgroundTask["held_revi
 export function backgroundTaskRow(task: unknown, source: Required<ActionReference>, origin: BackgroundTaskCollection["source"], kinds: readonly string[]): SourceTaskRow | null {
   if (!record(task)) return null;
   const subject = subjectOf(task.subject), executor = record(task.executor) ? task.executor : null;
-  if (!subject || !kinds.includes(subject.kind) || typeof task.title !== "string" || task.title.length > 500 || !STATES.has(task.state as string) || typeof task.waiting !== "boolean" || !text(task.updated_at, 64)
-    || !Array.isArray(task.details) || task.details.length > 8 || !Array.isArray(task.serves) || task.serves.length > 20 || !Array.isArray(task.commands) || !Array.isArray(task.decisions) || task.decisions.length > 10 || (task.scope !== "project" && task.scope !== "personal")
-    || !executor || !["assistant", "character", "plugin", "platform"].includes(executor.kind as string) || !text(executor.label, 120)
+  if (!subject || !kinds.includes(subject.kind) || typeof task.title !== "string" || !STATES.has(task.state as string) || typeof task.waiting !== "boolean" || !text(task.updated_at, 64)
+    || !Array.isArray(task.details) || !Array.isArray(task.serves) || !Array.isArray(task.commands) || !Array.isArray(task.decisions) || (task.scope !== "project" && task.scope !== "personal")
+    || !executor || !["assistant", "character", "plugin", "platform"].includes(executor.kind as string) || !text(executor.label)
     || (task.started_at !== undefined && !text(task.started_at, 64)) || (task.open !== null && !openOf(task.open)) || (task.reports_to !== undefined && task.reports_to !== "assistant")) return null;
   const details = task.details.map(phraseOf), serves = task.serves.map(subjectOf), step = task.step === undefined ? undefined : phraseOf(task.step);
   const decisions = task.decisions.map(decision => decisionOf(decision, source));
@@ -168,9 +168,12 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
         ? await beforeDeadline(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
         : undefined;
       caller.signal?.throwIfAborted();
-      return { tasks: rows.map(({ held_reviews, ...row }) => ({ ...row, decisions: [
-        ...row.decisions.filter(decision => !held_reviews?.ids.includes(decision.id)), ...projected?.get(row.id) ?? [],
-      ] })), issues: [] };
+      const tasks = rows.map(({ held_reviews, ...row }) => {
+        if (!held_reviews) return row;
+        const held = new Set(held_reviews.ids);
+        return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.get(row.id) ?? []] };
+      });
+      return { tasks, issues: [] };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return issue(codeOf(error));
@@ -414,7 +417,7 @@ export async function readWaiting(caller: ActionCallContext, client: ActionClien
 
 /** What a part of the `serves` relation returns: the events the task is done for now. Anything else is not the owner's answer. */
 function servesOf(output: unknown): ActionSubject[] {
-  const serves = record(output) && Array.isArray(output.serves) && output.serves.length <= 20 ? output.serves.map(subjectOf) : null;
+  const serves = record(output) && Array.isArray(output.serves) ? output.serves.map(subjectOf) : null;
   if (!serves || serves.includes(null)) throw mainlineErrors.owner_answer_invalid("任务的主人给出的回答读不了，请稍后重试");
   return serves as ActionSubject[];
 }

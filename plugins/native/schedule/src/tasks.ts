@@ -164,10 +164,10 @@ export function setScheduleConversationTaskEnabled(
   now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在");
+  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   // A one-off task whose time has passed has nothing left to run; it is given a new time instead (`tasks.update`).
   if (enabled && !task.enabled && task.repeat === "none" && Date.parse(task.run_at ?? "") <= now().getTime()) {
-    throw scheduleErrors.task_invalid("这次的时间已经过了，请改一个新的时间");
+    throw scheduleErrors.task_invalid("这次的时间已经过了，请改一个新的时间", undefined, { key: "schedule.error.reschedule-past" });
   }
   db.prepare("UPDATE schedule_conversation_tasks SET enabled = ?, updated_at = ? WHERE task_id = ?")
     .run(enabled ? 1 : 0, now().toISOString(), task.task_id);
@@ -182,7 +182,7 @@ export function updateScheduleConversationTask(
   now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在");
+  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   const title = normalizeTitle(input.title);
   const instructions = normalizeInstructions(input.instructions);
   const timing = normalizeTiming(input);
@@ -198,7 +198,7 @@ export function updateScheduleConversationTask(
 
 export function archiveScheduleConversationTask(db: ScheduleTaskDatabase, taskId: string, now = () => new Date()): void {
   const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在");
+  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0, updated_at = ? WHERE task_id = ?")
     .run(now().toISOString(), taskId);
 }
@@ -229,7 +229,7 @@ export function appendScheduleConversationTurn(
   const task = mustGet(db, input.task_id);
   const clock = now().toISOString();
   const text = input.text.trim();
-  if (!text) throw scheduleErrors.task_invalid("对话内容不能为空");
+  if (!text) throw scheduleErrors.task_invalid("对话内容不能为空", undefined, { key: "schedule.error.conversation-empty" });
   const turnId = `scturn_${randomUUID()}`;
   const important = input.important === true ? 1 : 0;
   const unread = input.mark_unread === true ? 1 : 0;
@@ -264,7 +264,7 @@ export function toScheduleConversationTaskView(
 
 function mustGet(db: ScheduleTaskDatabase, taskId: string): ScheduleConversationTaskRecord {
   const task = getScheduleConversationTask(db, taskId);
-  if (!task) throw scheduleErrors.task_not_found("定时任务不存在");
+  if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   return task;
 }
 
@@ -308,7 +308,7 @@ function toTurn(row: TurnRow): ScheduleConversationTurnRecord {
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || [...trimmed].length > 80) {
-    throw scheduleErrors.task_invalid("请填写 1 到 80 字的标题");
+    throw scheduleErrors.task_invalid("请填写 1 到 80 字的标题", undefined, { key: "schedule.error.title-length" });
   }
   return trimmed;
 }
@@ -316,7 +316,7 @@ function normalizeTitle(value: string): string {
 function normalizeInstructions(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || [...trimmed].length > 8_000) {
-    throw scheduleErrors.task_invalid("请填写 Agent 到点要做的说明");
+    throw scheduleErrors.task_invalid("请填写 Agent 到点要做的说明", undefined, { key: "schedule.error.instructions-missing" });
   }
   return trimmed;
 }
@@ -328,7 +328,7 @@ function normalizeTiming(input: Pick<ScheduleTaskFields, "hour" | "minute" | "re
     return { repeat: "daily", run_at: null, hour: input.hour, minute: input.minute };
   }
   const at = input.run_at ? new Date(input.run_at) : null;
-  if (!at || !Number.isFinite(at.getTime())) throw scheduleErrors.task_invalid("一次性任务要写运行的时间");
+  if (!at || !Number.isFinite(at.getTime())) throw scheduleErrors.task_invalid("一次性任务要写运行的时间", undefined, { key: "schedule.error.once-time-missing" });
   return { repeat: "none", run_at: at.toISOString(), hour: at.getHours(), minute: at.getMinutes() };
 }
 

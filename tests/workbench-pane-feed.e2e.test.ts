@@ -211,7 +211,7 @@ test("opening a related Goal inside a pane leaves the original Goal tab intact",
   await waitFor("document.querySelector('[data-titlebar-tabs] .tab-add-button')");
   await click('[data-plugin-id="goals"]');
   await openGoalFrame('.tree-node[data-select-goal="CORE"]');
-  await click('[data-frame-goal-work]');
+  await browser.openGoalWork();
   await waitFor("document.querySelector('[data-goal-view]')?.dataset.goalView==='CORE'");
   await click('[data-layout-open]');
   await click('[data-layout-split=right]');
@@ -221,8 +221,6 @@ test("opening a related Goal inside a pane leaves the original Goal tab intact",
     window.originalPaneId = pane.dataset.tabPane;
     window.originalShell = pane.querySelector('[data-goal-canvas-shell]:not([hidden])');
     window.originalTabId = pane.querySelector('.tab-item[aria-current]')?.dataset.tabId || '';
-    const toggle = pane.querySelector('[data-goal-details-toggle]');
-    if(toggle?.getAttribute('aria-expanded')==='false') toggle.click();
     pane.querySelector('[data-goal-info]:not([open]) > summary')?.click();
     pane.querySelector('[data-event-reader=description]')?.click();
     const link=pane.querySelector('.event-reader .relation-row[data-select-goal]') || [...pane.querySelectorAll('.relation-row[data-select-goal]')].find(x=>x.getBoundingClientRect().width);

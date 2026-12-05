@@ -1,4 +1,4 @@
-import { ActionError, isActionErrorKind, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isActionErrorKind, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Apply the contract's `pluginMayNameTextKey` rule to a plugin's failures and availability. Strip a foreign key and its arguments
@@ -11,6 +11,15 @@ export interface PluginRefusalDoor {
 }
 
 const vouched = new WeakSet<object>();
+const refusedBy = new WeakMap<object, object>();
+
+/**
+ * The activation whose action refused with words under its own prefix: recorded by the Runtime's door around that action, never read from
+ * the failure. The Host reads those words from this activation's own language files at every exit (local-host `pluginRefusalWords`).
+ */
+export function refusingActivation(failure: unknown): object | undefined {
+  return failure && typeof failure === "object" ? refusedBy.get(failure) : undefined;
+}
 
 /**
  * A failure the platform raised itself around a plugin's call — the extension host's "this plugin is not answering" — whose words are the
@@ -21,12 +30,16 @@ export function platformRefusal<E extends object>(error: E): E {
   return error;
 }
 
-export function pluginRefusalDoor(textPrefix: string): PluginRefusalDoor {
+/** `activation` is the running instance whose actions pass this door; a failure naming its own words is recorded as its (`refusingActivation`). */
+export function pluginRefusalDoor(textPrefix: string, activation: object): PluginRefusalDoor {
   const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);
   const error = (thrown: unknown): unknown => {
     if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
     const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown };
-    if (mayName(failure.text_key)) return thrown;
+    if (mayName(failure.text_key)) {
+      if (typeof failure.text_key === "string" && !isSharedRefusalTextKey(failure.text_key)) refusedBy.set(thrown, activation);
+      return thrown;
+    }
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = failure.details && typeof failure.details === "object" && !Array.isArray(failure.details) ? failure.details as Record<string, unknown> : undefined;

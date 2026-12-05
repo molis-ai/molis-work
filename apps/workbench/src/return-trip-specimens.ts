@@ -1,15 +1,15 @@
-import { t as uiText, escapeHtml, renderBadge, renderReturnBar, renderResumePrompt, type ReturnBarState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderReturnBar, renderResumePrompt, type ReturnBarState } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The component board's 回到原处 section (specs/draft-and-return/spec.md §9, U2 and U4): the settings' return bar in each of its
  * states, after the service-connections prototype's plan B top bar (docs/design/service-connections/), and the shared 接着做 prompt
  * a page shows after a reload, whose look follows the connections page's 接着改／放弃改动. Both are new parts of this batch and are
- * marked for the D track's joint review (`data-board-review="d-track"`). The places and drafts are sample data; nothing goes anywhere.
+ * marked for the D track's joint review. The places and drafts are sample data; nothing goes anywhere.
  */
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 function figure(_L: Say, caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen" data-board-review="d-track"><figcaption>${escapeHtml(caption)} ${renderBadge({ label: uiText.text("workbench.return-trip-specimens.awaiting-d-track-review"), tone: "info" })}</figcaption>${body}</figure>`;
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
 }
 
 function bar(_L: Say, name: string, state: ReturnBarState, body: string, back: string, kept = false): string {

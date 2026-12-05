@@ -97,7 +97,7 @@ export function misplacedValues(repository = root) {
   const accounts = ["dev", "test", "prod"].map(name => workEnvironment(name, repository, { publicOnly: true }));
   const values = new Set([
     ...macOS.machO,
-    ...accounts.flatMap(account => [account.authOrigin, account.applicationId, account.clientId, account.policyProfile]),
+    ...accounts.flatMap(account => [account.authOrigin, account.applicationId, account.clientId]),
     ...Object.values(connectorApplications).flatMap(table => [table.secretPrefix, table.fallbackMapRef]),
     ...Object.values(configuration.profiles).flatMap(profile => [
       profile.connectors.brokerOrigin, profile.publisherKeyRef, profile.entitlements, profile.updateChannel, profile.symbolUploadTarget,

@@ -80,8 +80,9 @@ export type FrameAnswer = { type: "response"; id: number; status: number; status
 /**
  * A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. `room`: the
  * tallest the element could be and still be scrolled wholly into view in the page (its window and every clipping box above it).
+ * A framed slot outside the viewport reports `inView: false` so it can still reserve its height.
  */
-export type FrameBox = { x: number; y: number; width: number; height: number; room?: number };
+export type FrameBox = { x: number; y: number; width: number; height: number; room?: number; inView?: boolean };
 export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: string; subjects: unknown }
   | { type: "surface-slot-layout"; id: number; box: FrameBox | null } | { type: "surface-slot-close"; id: number };
 export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }

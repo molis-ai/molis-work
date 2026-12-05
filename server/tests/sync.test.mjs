@@ -15,7 +15,7 @@ async function fixture(t, options = {}, proofService) {
   const cloud = await openWorker(async (input, init) => {
     const req = new Request(input, init);
     const user = req.headers.get('Authorization')?.slice(7);
-    if (new URL(req.url).pathname !== '/api/v2/users/me') return proofService(req, user);
+    if (new URL(req.url).pathname !== '/api/v1/users/me') return proofService(req, user);
     return Response.json({data: {user: {issuer: origin, userId: user}, session: {applicationId: 'work'}}});
   }, origin, 'work', options);
   t.after(cloud.close);
@@ -85,7 +85,7 @@ test('signed reads reuse verified identities until expiry, isolate spaces, and b
     if (op === withdrawAt) db.prepare("UPDATE sync_policy SET namespaces='[]' WHERE space=?").run(space('alice'));
   }}, (req, user) => {
     if (new URL(req.url).pathname === '/.well-known/molis-sync-jwks.json') return Response.json({keys: [jwk]});
-    assert.equal(new URL(req.url).pathname, '/api/v2/auth/sync-read-proof');
+    assert.equal(new URL(req.url).pathname, '/api/v1/auth/sync-read-proof');
     issues++;
     if (revoked) return new Response(null, {status: 401});
     const iat = Math.floor(now / 1000);

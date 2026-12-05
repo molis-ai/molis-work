@@ -1,4 +1,4 @@
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
@@ -42,7 +42,7 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
   const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
   let remote='', user='native-alice';
   let authUnavailable=false;
-  const peer=v2AccountPeer(()=>user,async()=>{if(authUnavailable)throw Error('offline');}),upstream=peer.server;
+  const peer=accountPeer(()=>user,async()=>{if(authUnavailable)throw Error('offline');}),upstream=peer.server;
   const listen=async(server:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>server.listen(port,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
   };
@@ -126,7 +126,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   t.mock.timers.enable({apis:['setInterval']});
   const home=mkdtempSync(join(tmpdir(),'sync-host-device-'));
   let remote='',syncRequests=0;
-  const peer=v2AccountPeer(()=> 'alice'),upstream=peer.server;
+  const peer=accountPeer(()=> 'alice'),upstream=peer.server;
   const listen=async(value:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>value.listen(port,'127.0.0.1',resolve));const address=value.address();assert.ok(address&&typeof address==='object');return 'http://127.0.0.1:'+address.port;
   };
@@ -324,7 +324,7 @@ test('account scripts parse and return destinations reject external and auth rou
 test('ASR-02/03 web login binds the installation account and stale browser cookies never select another account',async()=>{
   const home=mkdtempSync(join(tmpdir(),'molis-personal-flow-'));
   let user='alice';
-  const peer=v2AccountPeer(()=>user),upstream=peer.server;
+  const peer=accountPeer(()=>user),upstream=peer.server;
   await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));
   const address=upstream.address();assert.ok(address&&typeof address==='object');const remote=`http://127.0.0.1:${address.port}`;
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
@@ -505,7 +505,7 @@ for(const replacement of ['native','same-browser'] as const)test(`ASR-03 delayed
 
 test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immediately notify personal sync', async t => {
   const home = mkdtempSync(join(tmpdir(), 'sync-notify-internal-'));
-  const peer = v2AccountPeer(() => 'alice');
+  const peer = accountPeer(() => 'alice');
   const upstream = peer.server;
   const listen = async (value: ReturnType<typeof createServer>, port = 0) => {
     await new Promise<void>(resolve => value.listen(port, '127.0.0.1', resolve));
@@ -614,7 +614,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
       molisWorkSessionId: null,
       nativeRuntimeSessionId: null,
       hostWorkContextId: 'notify-session',
-      focus: null,
       panelId: null,
       projectSuggestionClues: [],
     }, undefined, origin);
@@ -651,7 +650,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
 
 test('P1-3 /api/sync/copy/* gates on account.preparing() and cold-starts surface(selected) without catalog lock conflict', async t => {
   const home = mkdtempSync(join(tmpdir(), 'sync-copy-cold-prep-'));
-  const peer = v2AccountPeer(() => 'alice');
+  const peer = accountPeer(() => 'alice');
   const upstream = peer.server;
   const listen = async (value: ReturnType<typeof createServer>, port = 0) => {
     await new Promise<void>(resolve => value.listen(port, '127.0.0.1', resolve));
@@ -791,7 +790,7 @@ test('BLIND-10 C-11 S-web-sessions a login that ran out keeps its person\'s spac
   const home=mkdtempSync(join(tmpdir(),'molis-expired-login-'));
   const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
   let who='native-alice';
-  const peer=v2AccountPeer(()=>who),upstream=peer.server;
+  const peer=accountPeer(()=>who),upstream=peer.server;
   const listen=async(server:ReturnType<typeof createServer>)=>{
     await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
   };
@@ -892,7 +891,7 @@ test('BLIND-10 C-11 S-web-sessions a login Auth ended before its time (revoked o
   const home=mkdtempSync(join(tmpdir(),'molis-revoked-login-'));
   const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
   let refused=false;
-  const peer=v2AccountPeer(()=>'native-alice',undefined,()=>refused),upstream=peer.server;
+  const peer=accountPeer(()=>'native-alice',undefined,()=>refused),upstream=peer.server;
   const listen=async(server:ReturnType<typeof createServer>)=>{
     await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
   };

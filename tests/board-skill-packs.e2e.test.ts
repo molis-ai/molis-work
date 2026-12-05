@@ -61,7 +61,7 @@ test("08 skill packs: the board's five new parts, named, in both languages, insi
   if (shots) await mkdir(shots, { recursive: true });
   const open = async (lang: string, width: number) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#status-link')", 20_000);
   };
   for (const lang of ["zh", "en"] as const) for (const width of WIDTHS) {

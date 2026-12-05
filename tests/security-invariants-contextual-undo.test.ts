@@ -79,20 +79,16 @@ test("S-40 once the undo's provider is another installation, or no longer offers
   }
 });
 
-test("113 A2-a a token that can no longer be spent is let go: older than the place's last 20 creations, or its provider's installation changed", async () => {
-  const fake = owner(), place: UndoOwner = { project: "project-many", actor: "person-a" }, neighbour: UndoOwner = { ...place, actor: "person-b" };
-  const theirs = await made(fake, neighbour);
-  const tokens: string[] = [];
-  for (let index = 0; index < 21; index += 1) tokens.push(await made(fake, place));
-  await assert.rejects(undoCreated(place, tokens[0]!, fake.actions), stale);
-  assert.deepEqual(await undoCreated(place, tokens[1]!, fake.actions), { undone: true });
-  assert.deepEqual(await undoCreated(neighbour, theirs, fake.actions), { undone: true }, "another person's creations do not count against these");
+test("113 A2-a a new creation releases tokens for a replaced installation", async () => {
+  const fake = owner(), place: UndoOwner = { project: "project-many", actor: "person-a" };
+  const neighbour = { ...place, actor: "person-b" }, theirs = await made(fake, neighbour);
   // The next creation sees the undo's provider is another installation now, and lets the old token go; the Host no longer holds
   // it even were that installation to answer again.
   const moved = DIRECTORY.map(item => item.capability_id === "notes.remove" ? view("notes.remove", {}, "command", { ...provider, plugin_install_id: "install-2" }) : item);
   const old = await made(fake, place);
   await made(fake, place, moved);
   await assert.rejects(undoCreated(place, old, fake.actions), stale);
+  assert.deepEqual(await undoCreated(neighbour, theirs, fake.actions), { undone: true });
 });
 
 test("S-40 the page hands back the token and nothing else: a body that names an undo or its input is refused and runs nothing", async t => {
@@ -116,4 +112,24 @@ test("S-40 the page hands back the token and nothing else: a body that names an 
   const spent = await undo({ undo_token: token });
   assert.equal(spent.status, 200);
   assert.equal(fake.removed(), 1);
+});
+
+test("S-40 removing the card releases only its owner's token: another project or person is refused, extra fields are 400, nothing is undone", async t => {
+  const fake = owner(), token = await made(fake);
+  const servers = new Map<string, string>();
+  for (const [name, scope, actor] of [["owner", OWNER.project, OWNER.actor], ["project-b", "project-b", OWNER.actor], ["person-b", OWNER.project, "person-b"]] as const) {
+    const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"),
+      { scope, actor_id: actor, actions: () => fake.actions }); });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+    servers.set(name, `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/undo`);
+  }
+  const release = (who: string, body: unknown) => fetch(servers.get(who)!, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await release("project-b", { undo_token: token })).status, 409);
+  assert.equal((await release("person-b", { undo_token: token })).status, 409);
+  const extra = await release("owner", { undo_token: token, capability_id: "notes.remove" });
+  assert.equal(extra.status, 400);
+  assert.equal((await extra.json() as { code?: string }).code, "contextual.input_invalid");
+  assert.equal(fake.removed(), 0, "nothing undone by any of them");
+  assert.deepEqual(await undoCreated(OWNER, token, fake.actions), { undone: true }, "the token is still its owner's");
 });

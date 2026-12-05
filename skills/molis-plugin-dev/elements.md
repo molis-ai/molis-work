@@ -105,6 +105,10 @@ const refresh: PluginRefreshPolicy = {
 - Register `host.onRefresh(handler)` and keep the returned unsubscribe function. Each `RefreshEvent` includes a `trigger`, optional `target` and an `AbortSignal`. An invalidation rereads directly without calling the refresh action again. The originating page handles its own read and receives no echo. The shell delivers one handler at a time, merging later topics and subjects into one pending read. A whole-surface request wins, and a hidden surface receives its pending read once visible. Stop work on abort when the surface unmounts, its partition changes, or its authority ends.
 - The shell forwards the shared stream to matching surfaces. Non-iframe surfaces receive `molis-work:view-refresh` on their root element without bubbling. On a replay gap, only visible surfaces with an `onRefresh` handler receive an `invalidated` event without a target. Aggregates mark revisioned slices dirty for their next opening. A directory frame updates membership in place.
 
+**Build-time advisories.** Use `action.invalidates` on commands. Queries never send a refresh on success. An unrecognized topic is ignored individually. If every topic is ignored, the command has an explicit empty list and refreshes nothing. The checker points to each unrecognized entry in the authored manifest.
+
+The checker also points to an unsubscribed, non-host event in `refresh.triggers`, a `refresh.action` missing from this plugin’s `actions`, or an `interval_ms` below 1,000. One second is a suggestion. When package code is available, a direct `services.ui.invalidate()` or `host.invalidate()` call without a declared view or aggregate gets a note with the file name. All six notes are for authors. Building, trying and installing a plugin can proceed with them.
+
 ### 2. 平台 5 项去限额基础设施原语（取代业务硬顶与静默截断）
 
 1. **统一游标分页原语**：列表、总览、搜索、到期项、文件列表、SQLite 读取、主线与数据导出统一采用 `{ cursor: string | null, page_size?: number } -> { items, next_cursor, total? }`，无平台业务总数硬顶，页大小由插件或调用方自定。
@@ -192,12 +196,12 @@ export interface UnifiedPluginManifestSkeleton {
 }
 ```
 
-### 4. Plugin Studio `Advanced Settings` 中的可选 Manifest 场景适配
+### 4. Plugin Studio Advanced Settings
 
-在 **Plugin Studio（特化 Coding Agent）** 中，平台解耦与 Manifest 适配规范以结构化可配段 `platformIntegration` 暴露在 **Advanced Settings**（默认开启、允许用户逐项开关或改写、序列化注入 Builder System Prompt，纯软指引绝不阻断试装与安装）：
+The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
 
 - **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
-- **`refreshDiscipline`** guides authors to declare command `invalidates` topics and use the shared refresh handler. Check that `refresh.triggers` refers to subscribed events or host event types. Timing, action references and invalidations with no receiving surface are authoring hints.
+- **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
 - **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
 
 ## UI

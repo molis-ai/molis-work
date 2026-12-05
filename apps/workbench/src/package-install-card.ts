@@ -105,6 +105,19 @@ const LISTED = { wide: 56, narrow: 52 }, ADDRESS = 16;
 export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 640 } } as const;
 
 /**
+ * Lines the head's chips take on a narrow sheet: the chips, a second for the upgrade's third chip, and the author the package names on a
+ * line of its own (it never shares the chips' line there, so it is never squeezed out).
+ */
+function headRows(sheet: PackageInstallSheet): number {
+  return 1 + (sheet.from_version ? 1 : 0) + (packageAuthor(sheet) ? 1 : 0);
+}
+
+/** The author the package names, for a package not made on this computer; empty when it names none. */
+function packageAuthor(sheet: PackageInstallSheet): string {
+  return sheet.publisher.local ? "" : sheet.publisher.label;
+}
+
+/**
  * The sheet's height at a width: fixed for a result, and for the sheet itself what its rows add up to (styles/package-install-area.ts
  * holds every part at the height counted here), so nothing scrolls until a package asks for more than the cap holds.
  */
@@ -115,7 +128,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
-  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
+  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const tiles = packageInstallTiles(sheet), strips = sheet.jobs.length ? 1 : 0;
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
   const body = tiles.length ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + (tiles.length - 1) * gap + strips * (gap + STRIP[size]) : 0;
@@ -174,15 +187,15 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
   // Where it came from is the platform's word (made here, or from a package; a page never hands over what ships with Molis Work). The author
-  // the package names is only what the package says: plain text after the chips, never a badge, whatever the name.
-  const author = sheet.publisher.local || !sheet.publisher.label ? ""
-    : `<span class="${PART}author" title="${escape(t("workbench.package-install-card.package-author", { author: sheet.publisher.label }))}">${escape(t("workbench.package-install-card.package-author", { author: sheet.publisher.label }))}</span>`;
+  // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.
+  const named = packageAuthor(sheet), authorText = named ? escape(t("workbench.package-install-card.package-author", { author: named })) : "";
+  const author = named ? `<span class="${PART}author" title="${authorText}">${authorText}</span>` : "";
   const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
-  const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
-    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.installed-from-package"))}`
+  const head = `<div class="${PART}head" data-rows="${headRows(sheet)}"${upgrade ? " data-upgrade" : ""}><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
+    + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}${author}</div></div></div>`;
+    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div>${author}</div></div></div>`;
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;

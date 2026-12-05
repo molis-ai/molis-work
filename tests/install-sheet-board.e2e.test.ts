@@ -36,6 +36,11 @@ const MEASURE = `(() => {
         problems.push(name.textContent + ' wraps: ' + JSON.stringify(rects.map(rect => [rect.x, rect.y, rect.width, rect.height])));
       if (name.scrollWidth > name.clientWidth + 0.5) problems.push(name.textContent + ' is cut');
     }
+    // The author the package names is never squeezed out or cut: the chips give way first, and at the narrow step it has a line of its own (review 12-05).
+    for (const author of card.querySelectorAll('.install-sheet__author')) {
+      const b = box(author), row = box(author.parentElement);
+      if (b.width < 40 || b.bottom > row.bottom + 0.5 || author.scrollWidth > author.clientWidth + 0.5) problems.push('the author is squeezed out: ' + Math.round(b.width));
+    }
     const tiles = [...card.querySelectorAll('.install-tile:not([data-addresses])')].map(tile => Math.round(box(tile).height));
     if (new Set(tiles).size > 1) problems.push('tiles differ in height: ' + tiles.join());
     // A tile listing exact addresses is its name and note and one line per address, at the height the shell counts for it.

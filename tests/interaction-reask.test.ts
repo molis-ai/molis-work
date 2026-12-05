@@ -20,14 +20,13 @@ import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
-// specs/ai-interaction-experience D5: a question that closed before it was answered (it expired, or it was closed with the
-// round a restart cut off) is asked again by a new round of the person's, carrying the question and their draft as one
+// specs/ai-interaction-experience D5: a question that closed before it was answered (it was closed with the round a restart
+// cut off; questions no longer expire, batch 113 P1) is asked again by a new round of the person's, carrying the question and their draft as one
 // marked material.
 // The page names only which question; the Host reads the question from the run and the draft from where the surface kept it.
 
 const ASKED = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
 const project = { project_id: "board", storage_key: "memory:project" };
-const DAY = 24 * 60 * 60 * 1000;
 
 function reply(tool?: { name: string; input: unknown }, text = "好的。"): Response {
   const events: string[] = [];
@@ -95,19 +94,6 @@ async function reasked(fixture: Awaited<ReturnType<typeof assistant>>, workId: s
   await assert.rejects(fixture.service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, ...(old.pending_revision !== undefined ? { pending_revision: old.pending_revision } : {}), answers: [{ question: 0, value: 45 }] }),
     (error: unknown) => error instanceof ActionError && error.code === "assistant.stale", "and an answer to it is still refused");
 }
-
-test("D5: an expired question is asked again by a new round that carries the person's draft", { timeout: 60_000 }, async t => {
-  // The question's 24-hour wait is the only timer of that length here: it runs out at once, and the Runtime expires the question itself.
-  const real = globalThis.setTimeout;
-  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number, ...rest: unknown[]) => real(fn, ms !== undefined && ms > DAY - 60_000 && ms <= DAY ? 30 : ms, ...rest)) as typeof setTimeout);
-  const fixture = await assistant(t, "expiry");
-  const { workId, runId, pending } = await fixture.asked();
-  await fixture.closed(workId, pending.pending_id);
-  // The expired ask-user goes back to the model as a failed call: the closed round answers once more and has its ending
-  // reviewed after its card closed. Its requests are not the new round's, so the count starts once it has ended.
-  await until(async () => (await fixture.service.read(workId)).rounds.find(round => round.run_id === runId)?.phase === "completed", "the closed round's end");
-  await reasked(fixture, workId, runId, pending.pending_id);
-});
 
 // A restart parks a round that waits for the person's answer (BL-156): its card takes the answer (AC-07,
 // interaction-parked-answer). The person may close the round instead; then its question is closed and asked again like any other.

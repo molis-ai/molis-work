@@ -5,6 +5,7 @@ import { installLanguageText } from "./language-text.js";
 import { surfaceTextState } from "./surface-text.js";
 import { installLanguageAssets } from "./language-asset.js";
 import { nativeLanguagePublisher } from "./native-language.js";
+import { pageConfirm } from "./page-dialog.js";
 import { declaredUnsaved, editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
 import type {} from "./plugin-frame/types.js";
@@ -16,6 +17,7 @@ type LanguageAsset = { readonly catalog: UiLanguageCatalog; readonly pack: UiLoc
 
 declare global {
   var molisWorkRequest: UiRequest;
+  var molisWorkPageConfirm: typeof pageConfirm;
   var molisWorkInstallSettingsText: ((root: HTMLElement, page: Document) => void) | undefined;
 }
 
@@ -96,6 +98,7 @@ function documentLanguage(initial: LanguageAsset) {
   const tag = initial.pack.locale, inline = viewPacks(document);
   const settingsText = new Map<HTMLElement, readonly InlinePageText[]>();
   const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog));
+  globalThis.molisWorkPageConfirm = pageConfirm;
   const reselect = () => text.select(packsFor(initial.pack, [...inline, ...[...settingsText.values()].flat()], surface.packs()));
   const surface = surfaceTextState(() => molisWorkRequest, () => tag, reselect);
   globalThis.molisWorkInstallSettingsText = (root, page) => { settingsText.set(root, viewPacks(page)); reselect(); };
@@ -133,10 +136,14 @@ function documentLanguage(initial: LanguageAsset) {
   async function leave(ask: boolean): Promise<boolean> {
     const transition = globalThis.molisWorkAccountTransition;
     if (transition?.preparing) return false;
+    const focus = document.activeElement;
     // Panes and plugin frames save their drafts and report what they would lose; none of them is asked about an account.
     const edited = transition ? await transition.prepare("reload") : false;
-    const go = !(edited || editedInputs(document) || declaredUnsaved(document)) || (ask && confirm(t.text("workbench.language.reload-unsaved")));
+    const go = !(edited || editedInputs(document) || declaredUnsaved(document))
+      || (ask && await pageConfirm({ title: t.text("workbench.language.reload-unsaved") }));
     transition?.resume();
+    // Draft preparation made the original control inert while the dialog was open.
+    if (!go && ask && transition && focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true });
     return go;
   }
 

@@ -274,7 +274,7 @@ for (const name of ["git", "diff"]) {
 test("BL-360: the Host review surface keeps drafts, details and focus when current choices disappear", { timeout: 30_000 }, async t => {
   let available = true;
   const row: AgentReviewRow = { request: { reference: { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "install" }, id: "current", version: "proposal-1" }, review_id: "current", project_id: "p", plugin_id: "plugin", run: { session_id: "s", run_id: "r" }, kind: "text-edit",
-    document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" }, requested_at: new Date().toISOString(), expires_at: null },
+    document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" }, requested_at: new Date().toISOString() },
     decisions: { approve: { available: true }, reject: { available: true } } };
   const f = await fixture(t, '<section id="owner"><section id="reviews"></section></section>', `
     window.owner=document.querySelector('#owner');window.container=document.querySelector('#reviews');

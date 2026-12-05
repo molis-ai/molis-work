@@ -34,10 +34,13 @@ adapter 不自己解析角色，也不发明 Prompt。
 ## Review 队列：批准是一次性的
 
 - `request` 只是把待审操作摆出来，本身不授权任何事。
-- `decide` 记录用户的决定；**拒绝、过期、已被执行主人关闭**的待审都不能换个入口变成许可。
+- 审批请求以 `requested_at` 记录发起时间，回执状态为 `pending`、`approved`、`rejected` 或 `cancelled`。审批和 `ask-user` 问题持续等待用户处理。取消或执行方停用会关闭原等待，撤权后执行方拒绝写入。
+- `decide` 记录用户对原提案的决定。执行方复核待批仍然开放、原授权仍然有效，然后才交付决定。
 - `consumeApproval` 是一次性授权，消费过就不能再用；重放的决定授权不了第二次写入。
 - `settle` 记录真实回执。**批准不等于已经发生**：`effect_settled` 只有拿到真实结果才为真。
 - 停止一个 Run 会撤回它名下仍在等待的条目。
+
+动作查找在每次翻页时重读当前可见目录。用同一查询和返回的 `next_cursor` 继续，末页返回 `null`。同名能力各自保留 `provider_id`。执行工具使用运行时和动作声明的时限。Prologue 按运行时的 `resource.intake.maxItemsPerBatch` 检查挂载的文本材料。
 
 ## 当前 adapter 与它们的诚实边界
 

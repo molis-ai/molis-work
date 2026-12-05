@@ -22,5 +22,4 @@ export interface AssistantPendingReview {
   summary: string;
   fields: Array<{ label: string; value: string }>;
   requested_at: string;
-  expires_at: string | null;
 }

@@ -105,6 +105,12 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       await host.actionClient(reference).invoke(manager, functionContextActions.configure, configure(record.id, manageable, false));
       assert.equal((await readTarget()).binding?.enabled, false, "configuration rights alone can pause the original rule without model or execution rights");
       await assert.rejects(host.actionClient(reference).invoke(manager, functionContextActions.configure, configure(record.id, await readTarget(), true)), { code: "actions.forbidden" });
+      // D-16: both writes use the same target without a revision, including after another write changed it.
+      const { expected_revision: _revision, ...unconditional } = configure(record.id, await readTarget(), true);
+      await actions.invoke(functionContextActions.configure, unconditional);
+      assert.equal((await readTarget()).binding?.enabled, true);
+      await actions.invoke(functionContextActions.configure, { ...unconditional, enabled: false });
+      assert.equal((await readTarget()).binding?.enabled, false);
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

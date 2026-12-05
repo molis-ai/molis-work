@@ -67,7 +67,7 @@ function decision(value: unknown): value is ReviewDecisionRecord {
 function presentation(value: unknown, record: ReviewDecisionRecord): value is AgentReviewRequest {
   return object(value) && value.review_id === record.reference.id && isDeepStrictEqual(value.reference, record.reference)
     && value.project_id === record.reference.owner.project_id && value.plugin_id === record.reference.owner.plugin_id
-    && date(value.requested_at) && (value.expires_at === null || date(value.expires_at))
+    && date(value.requested_at)
     && object(value.document) && value.document.kind === value.kind
     // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
     && ["text-edit", "command", "tool-operation", "mcp", "rewind", "file-changes", "operation"].includes(String(value.kind))

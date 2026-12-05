@@ -146,7 +146,7 @@ Coding 的可选“AI 低风险自动审批”只覆盖用户明确启用范围�
 
 ### 7.1 使用场景、范围与顺序
 
-用户在助理或任务中明确允许一项工作后，可以跨轮次、等待和重启继续；在「授权与审批」查看谁可做什么、何时结束，并收窄或撤销。明确需要人工批准的操作仍先得到当前对象与版本的有效批准；已过期、被撤权或失去原执行方的请求不再提供无效的批准按钮。可选 AI 代批、沿用用户授权与人本人批准分别显示。
+用户在助理或任务中明确允许一项工作后，可以跨轮次、等待和重启继续；在「授权与审批」查看谁可做什么、何时结束，并收窄或撤销。明确需要人工批准的操作仍先得到当前对象与版本的有效批准；被撤权或失去原执行方的请求撤下批准按钮。原激活结束（含停用、卸载）时，全部待审操作立即撤回并释放目录。撤销某个分区的 `review:<kind>` 时，只撤回该插件在该分区对应种类的待审操作。已派出的写入只核对原执行回执。可选 AI 代批、沿用用户授权与人本人批准分别显示。
 
 范围含 APR-01～13、服务接入 ASC-51/52 的授权共用部分、H1 统一管理、AUT-01～08 只读建议闭环，以及智能呈现的审查引用与 BL-359/360。Coding CEX-08～10 的低风险评估器、联网与命令执行本身归 [65-2](../post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-2)，本批提供它要消费的来源与约束合同，不能声称已完成该评估器。决定请求／验收卡的通用视觉标本按决定 38 归第 32 批，本批不复制其事实和组件。
 
@@ -160,7 +160,7 @@ Coding 的可选“AI 低风险自动审批”只覆盖用户明确启用范围�
 | --- | --- |
 | 审查事实 | `horizontal/agent-host/src/reviews.ts` 已持有请求、决定、一次消费及执行回执；适配器的 session index 持久保存决定。沿原 owner 扩展，不创建不存在的 `modules/governance` |
 | 命令复用 | `#standing` 仅在进程内；相同 session/plugin/argv/cwd/env 与边界才命中，越界命令不会生成规则。持久复用不能放松这个精确匹配 |
-| BL-359 | `#authorities` 只增不删；当前 `observeReviewSettlements` 还读取 origin 来通知原安装及工作区变更。旧待办建议在 `decide` 立即删除会丢结算通知，必须按拒绝／取消／到期与执行结算分别释放 |
+| BL-359 | `#authorities` 只增不删；当前 `observeReviewSettlements` 还读取 origin 来通知原安装及工作区变更。旧待办建议在 `decide` 立即删除会丢结算通知，必须按拒绝／取消与执行结算分别释放 |
 | BL-360 | 队列恢复的插件请求没有 authority，批准被拒；真实 Git 适配器还会取消未派发的旧等待，Agent 历史未决定项也恢复为 cancelled。无 handler 时 respond 连拒绝也不能执行。可决定性须同时读状态、handler 与 authority，不能只用「恢复＝只能拒绝」；已结束项不提供决定 |
 | 后台任务只读授权 | `agent.task_grants.*` 已绑定项目、安装、任务 key、动作版本及提供方，保存在 Host 的 MCP 授权文件。统一页读取原记录并调用原修改动作，不复制、不变成可写任务权限 |
 | 助理执行 | `assistant-authority.ts` 按当前目录和提供方检查，连接授权另核账户／工作 revision。它们是要复用的边界，不等于已存在一个跨重启的通用工作委托 |
@@ -205,9 +205,9 @@ Coding 的可选“AI 低风险自动审批”只覆盖用户明确启用范围�
 
 浏览器／电脑驱动局部工程证据：本片四份新增测试文件共 43 个用例通过，含实际隔离 Chrome 焦点读取与捕获事件的原生 Swift 路径；定向 Host 构建及新用例类型检查通过。覆盖同连接监视失效后重新确认、原输入清理、同网址文档变化、失去权限与文件写前撤销；原设备输入及完整产品体验未验。同一代理仅通过 driver 内部边界复核，SDK 到驱动的原目标接缝按已批准 §2.6 继续实现，不将局部证据当作全链路通过。
 
-BL-359 实施检查（2026-11-13）：同一只读评审代理已通过[生命周期状态表](review-contract-design.md#41-bl-359-生命周期)，范围限现行队列与 caller 释放，不改合同、动作或持久格式。原 owner 决定执行事实，批准仍允许一次消费，deliveryFailed 不等同未执行；新增拒绝／取消／无人点击过期、成功/失败结算、unknown 后核对及真实 Host caller 生命周期证据。认领 `reviews.ts`、`plugin-callers.ts` 与新增生命周期用例；最终 Host dispose 接线原待 #2009/#2020 交接；用户后续允许在隔离分支实施，整批收尾处理冲突。其他 15 项沿 §7.3，完整合同未通过部分继续修订，不能以此窄片通过替代。
+BL-359 实施检查（2026-11-13）：同一只读评审代理已通过[生命周期状态表](review-contract-design.md#41-bl-359-生命周期)，范围限现行队列与 caller 释放，不改合同、动作或持久格式。原 owner 决定执行事实，批准仍允许一次消费，deliveryFailed 不等同未执行；当时覆盖拒绝、取消、成功/失败结算、unknown 后核对及真实 Host caller 生命周期。第 113 批起，原执行方等候时，请求持续待审。认领 `reviews.ts`、`plugin-callers.ts` 与新增生命周期用例；最终 Host dispose 接线原待 #2009/#2020 交接；用户后续允许在隔离分支实施，整批收尾处理冲突。其他 15 项沿 §7.3，完整合同未通过部分继续修订，不能以此窄片通过替代。
 
-BL-360 工程证据：`agent-review-decisions.test.ts` 验证逐决定可用性、原 owner 存活、批量等待后的当前授权与 SDK 等待、迟到失效请求不写决定；`agent-review-http.test.ts` 覆盖通用及 Assistant 真实 HTTP 的撤权、过期、归档、电脑注入和跨项目读取拒绝；`prologue-git.test.ts` 与 `prologue-checkpoints.test.ts` 覆盖真实 SDK 重启不重派及关闭交错。`agent-review-presenters.e2e.test.ts`、`workbench-browser-targets.e2e.test.ts` 和 `companion-client-lifecycle.e2e.test.ts` 验证同 ID 撤下按钮时保留正文、展开、草稿与焦点；电脑原生画面/控制源及通用页响应为夹具，不作为真实桌面产品验收。合同新增 `AgentReviewDecisions`、`AgentReviewRow`、队列 `decisions/readMany`，Assistant 待审投影必带 `decisions`；调用方读取当前投影，不用 pending 字样自行推断按钮。无新插件动作、无读取兼容。原站点设置仍先保存，再提交固定原审批 ID。局部源码及两份合同快照由同一评审代理合审通过，最终 PR 头仍须合审。到当前实现的本批新增用例和 `health --base origin/main` 通过；整批构建、回归、实操和本人验收留在最终合批阶段。
+BL-360 工程证据：`agent-review-decisions.test.ts` 验证逐决定可用性、原 owner 存活、批量等待后的当前授权与 SDK 等待、迟到失效请求不写决定；`agent-review-http.test.ts` 覆盖通用及 Assistant 真实 HTTP 的撤权、Web 会话到期、归档、电脑注入和跨项目读取拒绝；`prologue-git.test.ts` 与 `prologue-checkpoints.test.ts` 覆盖真实 SDK 重启不重派及关闭交错。`agent-review-presenters.e2e.test.ts`、`workbench-browser-targets.e2e.test.ts` 和 `companion-client-lifecycle.e2e.test.ts` 验证同 ID 撤下按钮时保留正文、展开、草稿与焦点；电脑原生画面/控制源及通用页响应为夹具，不作为真实桌面产品验收。合同新增 `AgentReviewDecisions`、`AgentReviewRow`、队列 `decisions/readMany`，Assistant 待审投影必带 `decisions`；调用方读取当前投影，不用 pending 字样自行推断按钮。无新插件动作、无读取兼容。原站点设置仍先保存，再提交固定原审批 ID。局部源码及两份合同快照由同一评审代理合审通过，最终 PR 头仍须合审。到当前实现的本批新增用例和 `health --base origin/main` 通过；整批构建、回归、实操和本人验收留在最终合批阶段。
 
 - 2026-11-13 用户同意：主会话用当前 Codex，评审用 GPT-6.1 high，替代环境中不存在的指定 Claude 模型；按最新决定 34 主会话独立实现，只保留一个只读评审子代理。
 - 2026-11-13 用户允许：在本批隔离分支修改与 #2009/#2020 重叠的 agent-host 公共合同及快照、存储恢复接线和最终关闭入口，整批收尾统一处理冲突；不改其他分支。该许可不含 vendor、CI/门禁与其他轨道独占文件。

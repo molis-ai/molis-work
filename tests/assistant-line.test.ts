@@ -28,8 +28,8 @@ function harness() {
     { work: base("plan", "发布计划", 45), state: "waiting-input" },
     { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { artifact_id: "character:project:editor", version: 2, title: "严格的编辑" } }), state: "running" },
     { work: base("tracked", "整理访谈", 47, { ...delegated("p-2"), line_event: true }), state: "waiting-review",
-      reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47), expires_at: null },
-        { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "file", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47), expires_at: null }] },
+      reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47) },
+        { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "file", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47) }] },
     { work: base("for-plan", "补发布说明", 48, { ...delegated("p-3"), serves: [{ kind: ASSISTANT_WORK_KIND, id: "plan" }] }), state: "running" },
     { work: base("done-errand", "查了天气", 30, delegated("p-4")), state: "completed" },
     // Said by the person in a plugin event's tab (specs/work-line §4.4): a work done for that event, not an event of its own.

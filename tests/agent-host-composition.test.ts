@@ -345,7 +345,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
     const project_id = id === 'other-project' ? 'project-b' : f.projectId;
     queue.request({ ...structuredClone(real), reference: { ...real.reference, owner: { ...real.reference.owner, project_id }, id, version: 'proposal-1' }, review_id: id, project_id,
       operation: { ...real.operation!, operation_id: id, workspace_id: id === 'other-workspace' ? 'other' : f.workspaceId } as typeof real.operation,
-      requested_at: '2026-09-22T00:00:00Z', expires_at: null }, { plugin_id: '920e5488-c8d1-41dc-a336-5bcfd3581a69', install_id, kind: 'git-index', holds: () => true });
+      requested_at: '2026-09-22T00:00:00Z' }, { plugin_id: '920e5488-c8d1-41dc-a336-5bcfd3581a69', install_id, kind: 'git-index', holds: () => true });
     queue.registerDecisionHandler(id, async (_input, commit) => commit());
     await queue.respond({ review_id: id, version: 'proposal-1', decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
     if (id === 'denied') continue;

@@ -83,7 +83,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   const delivered: string[] = [];
   for (const [id, reviewOwner, session_id] of cases) {
     queue.request({ review_id: id, reference: { owner: reviewOwner, id, version: "proposal-1" }, project_id: reviewOwner.project_id, plugin_id: reviewOwner.plugin_id,
-      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(), expires_at: null,
+      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(),
       document: { kind: "text-edit", target_path: `${id}.md`, exists: true, before_text: "old", after_text: "review content from the queue" } });
     queue.registerDecisionHandler(id, async (_input, commit) => {
       if (id === "owned" && beforeCommit) { beforeCommit.entered.resolve(); await beforeCommit.release.promise; }

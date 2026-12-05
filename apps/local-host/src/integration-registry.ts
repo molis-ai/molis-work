@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IntegrationDriverDefinition } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationBinding, IntegrationKind, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, IntegrationKind, IntegrationSourceBinding, OAuthGrant, PluginAuthMethodDeclaration, PluginConnectionServiceDeclaration, PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -36,10 +36,45 @@ interface BuiltinDriver {
   readonly installation_generation: string;
   readonly publisher: PluginManifest["publisher"];
   readonly contribution: PluginIntegrationContribution;
+  /** Whether the driver holds `permission` while it is enabled: the permissions its Manifest declares (install means grant). */
+  granted(permission: string): boolean;
   end(): Promise<void>;
 }
 
-/** What answers for an integration now: the same contribution, whether the Host's build or a signed package in the sandbox handed it over. */
+/** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
+interface PackageInstance {
+  contribution: () => PluginContribution | null;
+  live: () => boolean;
+  granted: (permission: string) => boolean;
+}
+
+/**
+ * What one source call's account may reach (S-95, C7), read from the Home's registry and never from anything the integration says: the
+ * service it pulls, the origins its package declared for it (used only when the platform's request table has no such service), the
+ * installation the call runs as (a connection pinned to another one is refused for it, T-134), and whether that installation holds a
+ * permission now.
+ */
+export interface SourceAccountScope {
+  readonly service_id: string;
+  readonly origins?: readonly string[];
+  readonly install_id: string | undefined;
+  granted(permission: string): boolean;
+}
+
+/**
+ * What a driver is handed of a source's binding (S-95, C7): an installed package gets whether the source has an account and never its
+ * connection id or credential reference; its pulls reach the account only through `ConnectorCallControl.account`. A driver of the Host's
+ * build still gets both until its `ConnectorSourceAccount.credential()` goes (transitional, removed with N9; then every driver gets the
+ * package's shape).
+ */
+function handedBinding(driver: IntegrationDriver, binding: IntegrationSourceBinding): IntegrationBinding {
+  const has_account = binding.connection_id !== null;
+  return driver.declarer
+    ? { source_id: binding.source_id, connection_id: null, credential_ref: null, has_account, config: binding.config }
+    : { ...binding, has_account };
+}
+
+/** What answers for an integration now: the same contribution, whether the Host's build or an installed code package handed it over. */
 interface IntegrationDriver {
   /** Set for a package: the installation its connections are pinned to. */
   readonly declarer?: ConnectorConnectionDeclarer;
@@ -48,7 +83,7 @@ interface IntegrationDriver {
    * Set for a package: the instance of the installation in each partition where it runs (user decision 2026-11-28, batch 109-3). Its sources
    * are the installation's, declared once; each partition's pulls go through that partition's own instance.
    */
-  readonly instances?: Map<string, { contribution: () => PluginContribution | null; live: () => boolean }>;
+  readonly instances?: Map<string, PackageInstance>;
   /** The declarations the package's instances were attached with: a release that declares otherwise replaces them. */
   readonly declared?: string;
   contribution(partitionId?: string): PluginContribution | null;
@@ -57,8 +92,8 @@ interface IntegrationDriver {
 /**
  * The Home's integration registry (PG-046): built only from the declarations of the integrations enabled in it, plus the platform's own
  * list of services. It names no service and no integration, and runs no plugin: a built-in integration is a connector driver of the
- * platform (D3 A), handed over once in this process, and a signed sandbox integration package (BL-530) runs in the Home's one plugin
- * runtime, which hands the registry its declarations and the Host's proxy (`attach`) while that instance is enabled and takes them back
+ * platform (D3 A), handed over once in this process, and an installed integration code package (BL-530) runs in the ExtensionHost under
+ * each partition's plugin runtime, which hands the registry its declarations and the Host's proxy (`attach`) while that instance is enabled and takes them back
  * (`detach`) when it is switched off or removed. Both hand over the same contribution, held and bound the same way; what differs between
  * the sources of an integration arrives as a binding when one is asked for.
  *
@@ -103,18 +138,18 @@ export class IntegrationRegistry {
   }
 
   /**
-   * Holds the ids of a package running in the Home's sandbox instance and binds its sources to what that instance contributes. Goes in
+   * Holds the ids of an installed code package and binds its sources to what that instance contributes. Goes in
    * turn with enabling, so a package and a plugin cannot both pass the check for the same id; `live` is asked in that turn, and a package
    * switched off meanwhile is not attached. A crash does not let its ids go: its sources are unavailable until it runs again.
    * `installId` is the Home's install record for it, never anything the package says.
    *
-   * A signed integration package is installed into partitions (batch 109-3) and runs as one instance in each. Its sources belong to the
+   * An installed integration package is installed into partitions (batch 109-3) and runs as one instance in each. Its sources belong to the
    * installation, at the Home level like its secrets (user decision 2026-11-28): the first partition's instance declares them, another
    * partition's instance of the same installation joins without declaring again, and a pull from a partition goes through that partition's
    * instance (`bind`). `partitionId` names the partition the instance runs in.
    */
   attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
-    partitionId = ""): Promise<boolean> {
+    partitionId = "", granted: (permission: string) => boolean = () => false): Promise<boolean> {
     const run = this.tail.then(() => {
       const parsed = parsePluginManifest(manifest);
       this.assertFree(parsed);
@@ -124,11 +159,11 @@ export class IntegrationRegistry {
       const held = this.drivers.get(parsed.plugin_uuid);
       const declared = JSON.stringify(parsed);
       if (held?.instances && held.declarer?.install_id === installId && held.declared === declared) {
-        held.instances.set(partitionId, { contribution, live });
+        held.instances.set(partitionId, { contribution, live, granted });
         return true;
       }
       // Validate the replacement before releasing anything the current installation holds. The queue keeps this change atomic.
-      const instances = new Map([[partitionId, { contribution, live }]]);
+      const instances = new Map<string, PackageInstance>([[partitionId, { contribution, live, granted }]]);
       const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_uuid, install_id: installId, plugin_title: parsed.name }, instances, declared,
         contribution: (partition?: string) => {
           const chosen = partition === undefined ? [...instances.values()].find(item => item.live()) : instances.get(partition);
@@ -205,6 +240,23 @@ export class IntegrationRegistry {
     return service && this.drivers.get(service.owner)?.declarer;
   }
 
+  /**
+   * The account scope of one source call of `integrationId`, pulled through the partition `partitionId` names (as `bind` picks the
+   * instance), or nothing when no enabled integration answers for it. A package's grants are its instance's in that partition, asked on
+   * every use; a built-in driver's are its Manifest's while it is enabled.
+   */
+  sourceAccount(integrationId: string, partitionId?: string): SourceAccountScope | undefined {
+    const entry = this.declarations.integration(integrationId);
+    if (!entry) return undefined;
+    const service_id = entry.declaration.service_id, service = this.declaredService(service_id), driver = this.drivers.get(entry.plugin_id);
+    if (!driver) return undefined;
+    const instance = driver.instances && (partitionId !== undefined ? driver.instances.get(partitionId) : [...driver.instances.values()].find(item => item.live()));
+    const granted = (permission: string) => driver.builtin ? driver.builtin.granted(permission)
+      : instance !== undefined && this.drivers.get(entry.plugin_id) === driver && instance.live() && instance.granted(permission);
+    const origins = service?.owner === entry.plugin_id ? service.declaration.origins : undefined;
+    return { service_id, ...(origins ? { origins: [...origins] } : {}), install_id: driver.declarer?.install_id ?? driver.builtin?.install_id, granted };
+  }
+
   private declaredService(serviceId: string): RegisteredConnectionService | undefined {
     return this.declarations.connectionServices().find(entry => entry.declaration.service_id === serviceId);
   }
@@ -248,7 +300,7 @@ export class IntegrationRegistry {
   }
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
-  async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationBinding,
+  async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
     retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
@@ -270,7 +322,7 @@ export class IntegrationRegistry {
     retain?.(current);
     current();
     if (contribution?.kind !== "integration") throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的插件没有在运行`);
-    const bound = contribution.bind(binding);
+    const bound = contribution.bind(handedBinding(driver!, binding));
     // Handed over a turn later and checked again (RAC-2615): a producer stopped before the caller holds the binding wins.
     await Promise.resolve();
     current();
@@ -283,7 +335,7 @@ export class IntegrationRegistry {
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
-    // A service the Host builds reaches only the platform's table (S-69): origins are a signed sandbox package's own (S-95).
+    // A service the Host builds reaches only the platform's table (S-69): origins are an installed package's own (S-95).
     const declared = manifest.connection_services?.find(service => service.origins !== undefined);
     if (declared) throw pluginErrors.declaration_invalid(`宿主构建的插件不写服务的来源：${declared.service_id} 的地址只在平台的请求表里`);
     const builtin = await startBuiltinDriver(definition, manifest);
@@ -305,8 +357,8 @@ export class IntegrationRegistry {
  * permissions its Manifest declares (install means grant), and they end with it.
  */
 async function startBuiltinDriver(definition: PluginDefinition, manifest: PluginManifest): Promise<BuiltinDriver> {
-  // A driver the build ships runs in the Host's process; a sandbox definition is never one (as `assertInstallIdentity` refuses for owned code).
-  if (definition.execution === "sandbox") throw pluginErrors.grant_denied("宿主自带的集成在宿主进程里运行：沙箱定义不能作为它启动");
+  // A driver the build ships runs in the Host's process; an installed code package (`execution: "sandbox"`) is never one (as `assertInstallIdentity` refuses for owned code).
+  if (definition.execution === "sandbox") throw pluginErrors.grant_denied("宿主自带的集成在宿主进程里运行：装好的代码包不能作为它启动");
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   let live = true;
@@ -325,7 +377,7 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
     const contribution = await definition.start(context);
     assertContributionMatchesManifest(manifest, contribution);
     if (contribution.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
-    return { install_id, installation_generation, publisher: manifest.publisher, contribution, end };
+    return { install_id, installation_generation, publisher: manifest.publisher, contribution, end, granted: permission => live && grants.includes(permission) };
   } catch (error) {
     await end().catch(cleanup => hostLog.warn("connections", "builtin_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
     throw error;

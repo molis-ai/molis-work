@@ -62,6 +62,14 @@
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"
     },
+    "./merge": {
+      "types": "./dist/merge.d.ts",
+      "import": "./dist/merge.js"
+    },
+    "./page-drafts": {
+      "types": "./dist/page-drafts.d.ts",
+      "import": "./dist/page-drafts.js"
+    },
     "./skill-ref": {
       "types": "./dist/skill-ref.d.ts",
       "import": "./dist/skill-ref.js"

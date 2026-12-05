@@ -6,13 +6,13 @@ import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.
 import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { judgmentRecommendationKeys, subjectOfferCompatibilityReason } from "@molis-ai/molis-work-kernel";
-import { ActionError, exactActionView, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
+import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
+import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, resolveActionSubject, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
   type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefaultRule, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
 import { homePageActionHandlers, type HomePagesPorts } from "@molis-ai/molis-work-service-home";
-import { publishedFunctionAction, publishedFunctionKey, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { publishedFunctionAction, publishedFunctionKey, publishedFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 
@@ -35,7 +35,7 @@ interface HomeRecommendations { judgments: JudgmentRecord[] }
 const empty = { type: "object", properties: {} };
 const text = { type: "string" };
 const subjectSchema = ACTION_SUBJECT_SCHEMA;
-const judgmentProperties = { judgment_id: text, function_key: text, function_version: { type: "integer" },
+const judgmentProperties = { judgment_id: text, function_key: text, function_config_hash: { type: ["string", "null"] },
   subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: text, project_id: text }, required: ["kind", "id", "project_id"] },
   scene_id: { const: HOME_DOCK_SCENE_ID }, outcome: { enum: ["ok", "needs_review"] },
   suggested_behavior_ids: { type: "array", items: text }, error_code: { type: ["string", "null"] }, created_at: text };
@@ -95,11 +95,11 @@ const define = <I, O>(id: string, version: number, title: string, description: s
 export const homeActions = {
   ...homeEventActions,
   ...homeOfferActions,
-  readJudgment: define<Record<string, never>, HomeJudgmentState>("home.judgment.read", 1, "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的已发布规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
+  readJudgment: define<Record<string, never>, HomeJudgmentState>("home.judgment.read", 1, "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的判断规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
     type: "object", properties: { function_key: { type: ["string", "null"] }, functions: { type: "array", items: { type: "object", properties: { function_key: text, name: text }, required: ["function_key", "name"] } },
       capabilities: { type: "array", items: { type: "object" } }, binding: { type: ["object", "null"] } }, required: ["function_key", "functions", "capabilities", "binding"],
   }, ["home:read"]),
-  writeJudgment: define<{ function_key: string | null }, { function_key: string | null }>("home.judgment.write", 1, "设置首页判断", "为这个项目的首页选定一条已发布的判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
+  writeJudgment: define<{ function_key: string | null }, { function_key: string | null }>("home.judgment.write", 1, "设置首页判断", "为这个项目的首页选定一条判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
     type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"],
   }, { type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"] }, ["home:write"]),
   evaluate: define<{ subjects: HomeSubject[] }, HomeRecommendations>("home.judgment.evaluate", 1, "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "local_write", {
@@ -126,11 +126,22 @@ export interface HomeSceneServices {
   projectPlugins?: (projectId: string) => Promise<(pluginId: string) => boolean | undefined>;
 }
 
+/** The home provider's scenes, and every action it may register (with the Home's pages and drafts, and its scenes' configuration): reserved from the Host's start (`platformActions()`). */
+export const HOME_SCENES: readonly ActionSceneDefinition[] = [homeDockScene];
+// The platform always names itself when it reaches its own scene (user decision 94 lets plugins offer same-named scenes).
+const homeDockRef = { scene_id: HOME_DOCK_SCENE_ID, version: homeDockScene.version, provider_id: HOME_PROVIDER_ID } as const;
+const isHomeDock = (value: { scene_id: string; scene_provider_id?: string }) => value.scene_id === HOME_DOCK_SCENE_ID && value.scene_provider_id === HOME_PROVIDER_ID;
+/** The Home Dock's usage row of one binding, the one way every Home Dock path reads it. */
+const homeDockUsage = async (scenes: ActionSceneClient, caller: ActionCallContext, bindingId: string) =>
+  (await scenes.usages(caller)).find(value => isHomeDock(value) && value.binding_id === bindingId);
+export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(homePageActions), ...Object.values(draftReferenceActions),
+  ...HOME_SCENES.flatMap(scene => Object.values(sceneConfigurationActions(scene)))];
+
 export function homeActionProvider(home: string, projectId: string, services: HomeSceneServices, onRecorded: (judgment: JudgmentRecord, caller: ActionCallContext) => void): ActionProviderRegistration {
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
-  const published = () => read(service => service.list().filter(rule => rule.status === "published" && rule.version));
-  const bindingFor = (key: string, version: number): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
-    scene_version: 1, project_id: projectId, function: { capability_id: `functions.published.${key}`, version, provider_id: "system.functions" }, enabled: true,
+  const rules = () => read(service => service.list());
+  const bindingFor = (rule: JudgmentRuleRecord): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
+    scene_version: 1, project_id: projectId, function: publishedFunctionReference(rule), enabled: true,
     title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
   const binding = (): ActionSceneBinding | null => read(service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, projectId));
   const resolve = async (subject: HomeSubject, caller: ActionCallContext): Promise<HomeSubjectContext> => {
@@ -169,7 +180,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       result = { status: "needs_review", suggested_behavior_ids: [], error_code: "actions.recommendation_unavailable" };
     }
     const chosen = state.offers.filter(offer => result.status === "ok" && selected.includes(offer.recommendation_key!));
-    const usage = (await services.scenes.usages(caller)).find(current => current.binding_id === value.binding_id && current.scene_id === HOME_DOCK_SCENE_ID);
+    const usage = await homeDockUsage(services.scenes, caller, value.binding_id);
     if (!usage?.availability.available) throw new ActionError("actions.binding_changed", "首页判断能力或绑定已不可用，请重新判断");
     const current = await resolve(state, caller).catch(error => {
       if (error instanceof ActionError && error.code === "actions.subject_unavailable") throw new ActionError("actions.subject_changed", "首页事项或原始内容已不可用，请重新载入");
@@ -186,10 +197,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     if (!referenceAvailable(directory, state.reader) || !referenceAvailable(directory, value.function)) throw new ActionError("actions.provider_changed", "判断或原事项的提供方已不可用");
     if (!sameBinding(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断绑定已变化，请重新判断");
     const fn = directory.find(action => action.capability_id === value.function.capability_id && action.version === value.function.version)!;
-    if (subjectOfferCompatibilityReason(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
+    if (subjectOfferMismatch(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
     for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
     const judgment = read(service => service.recordSceneJudgment({ function_key: publishedFunctionKey(value.function) ?? value.function.capability_id,
-      function_version: value.function.version, subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,
+      subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,
       outcome: result.status, suggested_behavior_ids: result.status === "ok" ? selected : [], error_code: result.error_code ?? null,
       scene_provenance: { binding_id: value.binding_id, binding_revision: value.revision!, function: value.function, subject_revision: state.revision,
         offer_request_id: state.request_id, offer_revision: offerRevision(chosen) },
@@ -229,7 +240,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   });
   return { provider: { provider_id: homePageOwner.provider_id, title: "首页", kind: "system", project_id: projectId,
       ...(services.homePages && { adopts: [homePageOwner.adopts] }) },
-    definitions: [...Object.values(homeActions), ...(services.homePages ? Object.values(homePageActions) : []), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: [homeDockScene], scene_handlers: [handler], handlers: [
+    definitions: [...Object.values(homeActions), ...(services.homePages ? Object.values(homePageActions) : []), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: HOME_SCENES, scene_handlers: [handler], handlers: [
       ...(services.homePages ? homePageActionHandlers(services.homePages) : []),
       ...(services.pageDrafts?.handlers() ?? []),
       ...createHomeOfferHandlers(services.actions),
@@ -237,20 +248,20 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       bind(homeActions.readJudgment, async (_input, caller) => {
         const capabilities: ActionView[] = [];
         for (const action of (await services.actions.discover(caller)).filter(action => action.action.kind === "judgment")) {
-          if ((await services.scenes.discoverScenes(caller, action)).some(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID && scene.compatible)) capabilities.push(action);
+          if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
         }
         const current = binding();
         return { function_key: current?.enabled ? publishedFunctionKey(current.function) : null, binding: current, capabilities,
-          functions: published().filter(rule => capabilities.some(action => action.capability_id === publishedFunctionAction(rule).capability_id && action.version === rule.version))
+          functions: rules().filter(rule => capabilities.some(action => action.capability_id === publishedFunctionAction(rule).capability_id && action.version === publishedFunctionAction(rule).version))
             .map(rule => ({ function_key: rule.function_key, name: rule.name })) };
       }),
       bind(homeActions.writeJudgment, async (input, caller) => {
         const key = input.function_key?.trim() || null;
-        if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, enabled: false }); }
+        if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, scene_provider_id: HOME_PROVIDER_ID, enabled: false }); }
         else {
-          const rule = published().find(rule => rule.function_key === key);
-          if (!rule) throw new ActionError("actions.binding_invalid", "请选择已发布的判断规则");
-          await services.scenes.bind(caller, bindingFor(key, rule.version!));
+          const rule = rules().find(rule => rule.function_key === key);
+          if (!rule) throw new ActionError("actions.binding_invalid", "请选择一条判断规则");
+          await services.scenes.bind(caller, { ...bindingFor(rule), scene_provider_id: HOME_PROVIDER_ID });
         }
         return { function_key: key };
       }),
@@ -259,11 +270,11 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, caller); }
         const judgments: JudgmentRecord[] = [];
         const authority = retainActionAuthority(caller, { ...homeActions.evaluate, provider_id: HOME_PROVIDER_ID }, caller.beforeEffect);
-        for (const subject of subjects) judgments.push(await services.scenes.runScene(authority, homeDockScene, homeDockBindingId(projectId), subject) as JudgmentRecord);
+        for (const subject of subjects) judgments.push(await services.scenes.runScene(authority, homeDockRef, homeDockBindingId(projectId), subject) as JudgmentRecord);
         return { judgments };
       }),
       bind(homeActions.recommendations, async (_input, caller) => {
-        const usage = (await services.scenes.usages(caller)).find(value => value.scene_id === HOME_DOCK_SCENE_ID && value.binding_id === homeDockBindingId(projectId));
+        const usage = await homeDockUsage(services.scenes, caller, homeDockBindingId(projectId));
         if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
         if (!sameBinding(binding(), usage)) return { judgments: [] };
         const candidates = read(service => service.latestSceneJudgments(projectId, HOME_DOCK_SCENE_ID, null));
@@ -302,7 +313,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         }
         const directory = await services.actions.discover(caller);
         if (!referenceAvailable(directory, usage.function)) return { judgments: [] };
-        if (subjectOfferCompatibilityReason(directory.find(action => action.capability_id === usage.function.capability_id && action.version === usage.function.version)!, directory)) return { judgments: [] };
+        if (subjectOfferMismatch(directory.find(action => action.capability_id === usage.function.capability_id && action.version === usage.function.version)!, directory)) return { judgments: [] };
         if (!sameBinding(binding(), usage)) return { judgments: [] };
         return { judgments: authorized.filter(judgment => referenceAvailable(directory, readers.get(judgment.judgment_id)!)) };
       }),
@@ -313,12 +324,12 @@ export function createHomeJudgmentTrigger(options: { scenes: ActionSceneClient; 
   return async (event: HomeSubject & { project_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
     if (event.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "首页事件不属于当前项目");
     const caller = explicitCaller ?? options.context();
-    const usage = (await options.scenes.usages(caller)).find(value => value.scene_id === HOME_DOCK_SCENE_ID && value.binding_id === homeDockBindingId(caller.project_id!));
+    const usage = await homeDockUsage(options.scenes, caller, homeDockBindingId(caller.project_id!));
     if (!usage?.enabled || !usage.availability.available) return;
-    try { await options.scenes.runScene(caller, homeDockScene, usage.binding_id, { kind: event.kind, id: event.id }); }
+    try { await options.scenes.runScene(caller, homeDockRef, usage.binding_id, { kind: event.kind, id: event.id }); }
     catch (error) {
       if (error instanceof ActionError && ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"].includes(error.code)) return;
-      const current = (await options.scenes.usages(caller)).find(value => value.binding_id === usage.binding_id);
+      const current = await homeDockUsage(options.scenes, caller, usage.binding_id);
       if (!current?.enabled || !current.availability.available) return;
       throw error;
     }

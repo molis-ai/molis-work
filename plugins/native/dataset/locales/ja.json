@@ -161,7 +161,7 @@
     "dataset.cap.snapshot.title": "履歴バージョンを保存",
     "dataset.cap.subject-read.description": "データテーブルの現在の内容・バージョン番号・関連項目を読み取り、参照時の確認に使います。データは変更しません。",
     "dataset.cap.subject-read.title": "データテーブルの内容と関連を読み取る",
-    "dataset.cap.update.description": "データテーブルのタイトル・列・行を更新します。他の編集を上書きしないよう、読み取り時のバージョン番号を確認します。",
+    "dataset.cap.update.description": "データテーブルのタイトル・列・行を更新します。読み取り時のバージョンを付けると、その後ほかで追加・変更された列・行・セルは残り、両方で変更されたセルは今回の内容になります。バージョンだけで変更の一覧がないときは、違いはすべて今回の変更として扱います。",
     "dataset.cap.update.title": "データテーブルを更新",
     "dataset.cap.versions.description": "現在のデータテーブルについてこのパソコンに保存された履歴バージョンと固有のバージョン番号を一覧表示します。データは変更しません。",
     "dataset.cap.versions.title": "履歴バージョン一覧",

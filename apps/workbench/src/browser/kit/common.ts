@@ -51,32 +51,6 @@ export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams): KitE
       || entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner")
       && entry.ref.role_id === link.get("role") && entry.source.version === link.get("version")));
 }
-/** Apply only current display fields for the records this view already holds. */
-export function updateKitWords(kit: Kit, catalog: KitCatalog): void {
-  const latest = kitOf(catalog);
-  if (catalog.scenes !== undefined) kit.catalog.scenes = catalog.scenes;
-  for (const entry of kit.catalog.entries) {
-    const words = latest.byKey.get(entry.key);
-    if (!words || words.kind !== entry.kind || words.pack !== entry.pack) continue;
-    if (entry.kind === "skill" && words.kind === "skill") {
-      if (entry.skill.ref.installation_generation !== words.skill.ref.installation_generation || entry.skill.ref.version !== words.skill.ref.version) continue;
-      const { name, description, when_to_use, when_not_to_use } = words.skill;
-      Object.assign(entry.skill, { name, description, when_to_use, when_not_to_use });
-      Object.assign(entry.skill.pack, { title: words.skill.pack.title });
-    }
-    Object.assign(entry, { name: words.name, description: words.description });
-    Object.assign(entry.version, { label: words.version.label });
-    if (entry.source.kind === words.source.kind && "title" in entry.source && "title" in words.source) Object.assign(entry.source, { title: words.source.title });
-    if (entry.manage?.href === words.manage?.href && entry.manage) Object.assign(entry.manage, { label: words.manage!.label });
-  }
-  for (const pack of kit.catalog.packs) {
-    const words = catalog.packs.find(current => current.pack_id === pack.pack_id);
-    if (!words || words.kind !== pack.kind) continue;
-    Object.assign(pack, { name: words.name, description: words.description });
-    if (pack.source && words.source) Object.assign(pack.source, { title: words.source.title });
-    if (pack.manage?.href === words.manage?.href && pack.manage) Object.assign(pack.manage, { label: words.manage!.label });
-  }
-}
 
 export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => kit.byKey.get(key)).filter((entry): entry is KitEntry => Boolean(entry));
 

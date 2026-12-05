@@ -75,7 +75,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
     "index.mjs": samplePluginSource.replaceAll('t("notes.', `t("${owner}.`),
     ...localeFiles,
     "package.json": JSON.stringify({ name: input.plugin_id.replaceAll(".", "-"), version: "2.0.0", private: true,
-      type: "module", files: ["index.mjs", "manifest.json", ...Object.keys(localeFiles), "README.md"],
+      type: "module",
       dependencies: { "@molis-ai/molis-work-plugin-sdk": "0.0.0" } }, null, 2) + "\n",
     "README.md": "# Local Plugin Sample\n\nThis is a local development sample, not a reviewed marketplace release.\n"
       + "The supplied publisher signature is a binding identity, not proof of cryptographic signing.\n\n"

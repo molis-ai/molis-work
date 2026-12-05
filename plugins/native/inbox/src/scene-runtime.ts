@@ -135,9 +135,9 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         capabilities, binding: current,
         summary: { name: usage?.function_title ?? selected?.action.title ?? (current ? uiText.text("inbox.judgment.capability-bound") : null), enabled: Boolean(current?.enabled),
           available: Boolean(usage?.enabled && usage.availability.available),
-          // This plugin's own fixed sentences come from its own words in the language of the read; another owner's reason is its
-          // original text and is shown as written. Nothing here is a translation key for the page to look up.
-          reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
+          // Words come in the language of the read: this plugin's own, or the shared words another owner's refusal names by key; a
+          // refusal without a key is shown as written. Nothing here is a translation key for the page to look up.
+          reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
       };
     },
     recommendations: async (_caller, entryIds) => {
@@ -168,7 +168,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         if (current) await scenes.bind({ ...current, enabled: false });
       } else {
         const rule = publishedRules(await options.judgmentActions()).find(rule => rule.function_key === key);
-        if (!rule) throw new ActionError("actions.binding_invalid", "请选择已发布的判断规则");
+        if (!rule) throw new ActionError("actions.binding_invalid", "请选择判断规则");
         await scenes.bind(bindingFor(rule));
       }
       return { function_key: key };

@@ -8,11 +8,10 @@ import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryRe
 /**
  * Connector drivers (D3 A, M11, specs/plugin-specials-demotion): what an integration package declares the Host does for it. Each
  * built-in integration exports `drivers` from its `./drivers` entry; the generated registry (`apps/local-host/src/plugin-registry.generated.ts`)
- * lists them, and the Host reads only these declarations, never a service's name.
+ * lists them, and the Host reads only these declarations, never a service's name. Their order is the order they are listed in: the
+ * registry's (the generator lists packages by name), then each package's own (there is no order field).
  */
 export interface IntegrationDrivers {
-  /** Where its integrations stand among the others' (the order services are listed in), smallest first. */
-  readonly order: number;
   /** The integrations themselves, built over the Host's ports: what a signed sandbox package hands over from its own instance. */
   readonly integrations?: (ports: IntegrationHostPorts) => readonly IntegrationDriverDefinition[];
   /** Reading a service's account with its connection's credential, by service. */
@@ -25,10 +24,6 @@ export interface IntegrationDrivers {
   readonly web_search?: Readonly<Record<string, WebSearchDriver>>;
   /** Official command-line clients, by service: the Host runs only their fixed commands. */
   readonly cli?: Readonly<Record<string, CliDriver>>;
-  /** Where those clients' official releases and what describes them (a release list, a formula, a checksum) may be downloaded from. */
-  readonly cli_release_hosts?: readonly string[];
-  /** The hosts a release file itself is kept on: the only ones a client may be installed from. */
-  readonly cli_release_file_hosts?: readonly string[];
   /** The OAuth return addresses the services were registered under in their providers' consoles, kept byte for byte. */
   readonly oauth_callback_aliases?: readonly OAuthCallbackAlias[];
   /** MCP servers that run on this machine, by service. */
@@ -114,20 +109,6 @@ export interface WebSearchDriver {
   failure(error: unknown): { readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string } | null;
 }
 
-/** What a release resolver may use: the Host's download (limited to the declared release hosts), this machine, and the refusal it raises. */
-export interface CliReleasePort {
-  bytes(url: string, limit: number, signal?: AbortSignal): Promise<Uint8Array>;
-  target(): { readonly platform: string; readonly arch: string };
-  failed(message: string): Error;
-}
-/** One file of an official release, checked by its published digest. */
-export interface CliNativeSource { kind: "native"; package: string; version: string; bin: string; url: string; sha256: string; entry?: string }
-export interface CliNativeDistribution { kind: "native"; resolve(version: string, port: CliReleasePort, signal?: AbortSignal): Promise<CliNativeSource> }
-export type CliDistribution =
-  | { kind: "npm" | "python"; package: string; entrypoint?: string }
-  | CliNativeDistribution
-  /** A PowerShell module, run by an official PowerShell release. */
-  | { kind: "powershell"; module: string; runtime: CliNativeDistribution };
 export interface CliEnvironmentField { name: string; label: string; secret: boolean }
 export interface CliDriver {
   binary: string;
@@ -136,15 +117,20 @@ export interface CliDriver {
   login_environment?: readonly CliEnvironmentField[];
   identity: readonly string[];
   read?: readonly string[];
+  /** The official page that tells a person how to install the client: the Host never installs it. */
   install: string;
+  /** Prints the client's version (default `--version`). Not used with `powershell_module`: the platform checks the module itself. */
   version?: readonly string[];
-  distribution?: CliDistribution;
+  /**
+   * The PowerShell module the client needs; `binary` is then `pwsh`, which pages call PowerShell. A plain module name
+   * (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`), or the driver is refused at registration. The platform's check looks the module up, loads it
+   * and reads its version; a person installs it with `Install-Module <module> -Scope CurrentUser`.
+   */
+  powershell_module?: string;
   /** A workbench text key shown beside the client. */
   note?: string;
   /** Fixed variables the client is run with. */
   environment?: Readonly<Record<string, string>>;
-  /** Fixed variables every client the Host installed itself is run with (switching off a client's own updating). */
-  managed_environment?: Readonly<Record<string, string>>;
   /** The identity command only reports status: one real read must also succeed before a connection is registered. */
   verify_read?: true;
   /** The account in what the identity command printed: its label and the stable parts it is known by. Absent: read the common shapes. */

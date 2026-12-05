@@ -87,7 +87,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
       throw new Error("本开发入口只运行 Integration Plugin，app Plugin 请用项目 Host 装配");
     }
     // One source with no account: the run shows what the plugin does with nothing bound to it.
-    const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, config: {} });
+    const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
     const health = await connector_driver.health(control);
     const poll = await connector_driver.poll({ cursor: null }, control);
     const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)

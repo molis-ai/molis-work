@@ -8,8 +8,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isText } from "./action-declarations.js";
 import { canonicalJsonText } from "./json-value.js";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { assertJson, assertMatches, isJsonObject, type SandboxSchemaFailure } from "./sandbox-schema.js";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import { assertJson, assertJsonMatches, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
 import { settingsActionProblems, type SettingsActions } from "./settings-declaration.js";
 
 export interface SettingsOwnerScope {
@@ -21,7 +21,7 @@ export interface SettingsOwnerScope {
 export type SettingSnapshot = { readonly key: string; readonly revision: string } & (
   | { readonly state: "ok"; readonly value_unavailable?: string; readonly layers: SettingLayers; readonly layer_revisions?: SettingLayerRevisions;
       /** The owner's effective value when it merges individual fields across layers. The original layers remain available for undo. */
-      readonly effective_value?: SandboxJson }
+      readonly effective_value?: JsonValue }
   | { readonly state: "unavailable"; readonly reason: string }
 );
 
@@ -56,7 +56,7 @@ export interface SettingsFileOwner extends Omit<SettingsOwner, "transaction"> {
 }
 
 const invalidOutput = (reason: string) => new ActionError("actions.output_invalid", reason);
-const invalidJsonOutput: SandboxSchemaFailure = (_kind, reason) => { throw invalidOutput(reason); };
+const invalidJsonOutput: JsonSchemaFailure = (_kind, reason) => { throw invalidOutput(reason); };
 const synchronous = "设置事务必须同步完成";
 
 /** Preserve false, zero and null, and keep an unavailable snapshot separate from a provider default. */
@@ -165,7 +165,7 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
   if (caller.audience !== "user") throw new ActionError("actions.forbidden", "只有本人能写入设置");
   if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("写入项目设置需要可信项目上下文");
   const { key, layer, expected_revision, request_id } = input;
-  const invalidJson: SandboxSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };
+  const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };
   if ("set" in input.change) assertJson(input.change.set, invalidJson);
   const change = structuredClone(input.change);
   const request: SettingsWriteInput = { key, layer, expected_revision, request_id, change, ...(input.recovery && { recovery: structuredClone(input.recovery) }) };
@@ -182,7 +182,7 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
     if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("设置没有声明此写入层");
     const current = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);
     if (current.revision !== expected_revision) throw owner.errors.setting_conflict("设置读取后已变化，请刷新再提交", { revision: current.revision });
-    if ("set" in change) assertMatches(entry.schema, change.set, invalidJson);
+    if ("set" in change) assertJsonMatches(entry.schema, change.set, invalidJson);
     const restoringOriginal = verifyRecovery(owner, transaction, request, current);
     requireSynchronous(transaction.writeChange({ key, layer, change: structuredClone(change) }, restoringOriginal), synchronous);
     const readback = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);

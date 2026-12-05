@@ -38,7 +38,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): DatasetState => ({
-  records: [], selected: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
+  records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
   aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, renderedRowIds: new Set(), rowWindow: 0, windowFor: "",
 });
 

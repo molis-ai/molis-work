@@ -1,5 +1,5 @@
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActionAvailability, pluginReadOnlyCallback } from "./action-availability.js";
 import { currentPluginInvocation, pluginActionBeforeEffect, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
@@ -10,7 +10,6 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 export interface PluginRuntimeActions {
   registry: ActionRegistryPort;
   project_id?: string;
-  register?(definition: PluginDefinition, contribution: PluginContribution, record: PluginInstanceRecord, registration: ActionProviderRegistration): (() => void) | undefined;
 }
 
 /**

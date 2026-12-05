@@ -1,3 +1,4 @@
+import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankDraft, changes, currentDraft, draftOf, readDraft, renderDraftForm, setDraft } from "./form.js";
 import { loadOverview, renderOverview } from "./overview.js";
@@ -23,13 +24,6 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchSeq = 0;
 let linkedTimer: ReturnType<typeof setTimeout> | undefined;
 let linkedSeq = 0;
-
-function syncLiveDrafts(page: RiskPage): void {
-  const draftForm = page.body.querySelector<HTMLFormElement>('form[data-rk-form="new"], form[data-rk-form="edit"]');
-  if (draftForm) readDraft(draftForm);
-  const noteInput = page.body.querySelector<HTMLInputElement>('form[data-rk-form="note"] input[name="note"]');
-  if (noteInput) page.state.noteDraft = noteInput.value;
-}
 
 function draw(page: RiskPage): void {
   if (!page.scope.alive) return;
@@ -99,6 +93,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     return;
   }
   page.render();
+  keepNote(page, riskId, current);
   await loadReview(page, "review", epoch);
 }
 
@@ -276,6 +271,18 @@ function searchLinked(page: RiskPage, query: string): void {
   }), 200);
 }
 
+/**
+ * The note being written on this risk is kept until it is added; leaving the risk keeps it for next time. Putting it back runs beside
+ * the rest of the record: a draft that cannot be read shows in the page's draft state and never holds up the review.
+ */
+function keepNote(page: RiskPage, riskId: string, current: () => boolean): void {
+  leaveNote(page);
+  if (page.state.record?.risk.status === "closed") return;
+  const note = page.note = formDraft(page.drafts, `note:${riskId}`, page.body, { form: 'form[data-rk-form="note"]' });
+  void note.restore().then(back => { if (back && current() && page.note === note) page.render(); });
+}
+function leaveNote(page: RiskPage): void { page.note?.stop(); page.note = null; }
+
 const subjectOf = (value: string) => { const [kind = "", id = ""] = value.split("\n"); return { kind, id }; };
 
 async function onAct(page: RiskPage, action: string, value: string, element: HTMLElement): Promise<void> {
@@ -285,6 +292,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "back":
       state.recordEpoch += 1;
       state.noteDraft = "";
+      leaveNote(page);
       state.view = "overview";
       state.pop = "";
       await loadOverview(page);
@@ -293,6 +301,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       state.overviewEpoch += 1;
       state.recordEpoch += 1;
       state.noteDraft = "";
+      leaveNote(page);
       setDraft(blankDraft());
       state.view = "new";
       page.render();
@@ -347,9 +356,11 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
     const input = form.elements.namedItem("note") as HTMLInputElement;
     const note = input.value.trim();
     if (!note) return;
-    const epoch = page.state.recordEpoch;
+    const epoch = page.state.recordEpoch, draft = page.note;
     page.run(async () => {
       const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
+      // The note was added to this risk: its draft goes even if the page has moved on, or it would come back as unwritten.
+      if (answer) void draft?.clear();
       if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
       if (answer) {
         page.state.noteDraft = "";
@@ -419,11 +430,7 @@ export function mountRisk(host: RiskHost): void {
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => onSelectItem(page, event));
-  scope.listen(document, "molis-work:language-changed", () => {
-    syncLiveDrafts(page);
-    page.render();
-  });
-  scope.own(() => { linkSlots?.dispose(); clearTimeout(searchTimer); clearTimeout(linkedTimer); });
+  scope.own(() => { linkSlots?.dispose(); leaveNote(page); clearTimeout(searchTimer); clearTimeout(linkedTimer); });
   if (page.side) { page.state.view = "idle"; page.render(); }
   scope.whenVisible(() => {
     if (page.state.view === "overview") page.run(() => loadOverview(page));

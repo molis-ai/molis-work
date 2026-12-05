@@ -6,7 +6,7 @@ import { safePagesLanguage } from "./code-language.js";
 import { parsePagesBody } from "./document.js";
 import { pagesErrors } from "./error.js";
 import { safePagesHref } from "./link.js";
-import { pagesSchema } from "./schema.js";
+import { pagesNodeJSON, pagesSchema } from "./schema.js";
 
 type PagesImportFormat = "markdown" | "html" | "text" | "csv";
 interface ConvertedPagesImport {
@@ -62,7 +62,7 @@ export function convertImportContent(input: { name: string; format: PagesImportF
   try {
     const document = pagesSchema.nodeFromJSON(body);
     document.check();
-    return { title: characters.slice(0, 80).join("") || "导入的文档", body: parsePagesBody(document.toJSON()), warnings: [...warnings] };
+    return { title: characters.slice(0, 80).join("") || "导入的文档", body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
     if (error instanceof ActionError) throw error;
     throw invalid("文档结构无法转换为可编辑的 Pages 正文");

@@ -1,14 +1,16 @@
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  FormOption,
-  FormQuestion,
-  FormQuestionInput,
-  FormQuestionType,
-  FormRecord,
-  FormStatus,
-  FormSubmissionRecord,
-  FormSubmissionSource,
+import {
+  questionContent,
+  type FormOption,
+  type FormQuestion,
+  type FormQuestionInput,
+  type FormQuestionType,
+  type FormRecord,
+  type FormStatus,
+  type FormSubmissionRecord,
+  type FormSubmissionSource,
 } from "./contract.js";
+import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { formErrors } from "./error.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
@@ -114,17 +116,20 @@ export class FormStore {
     title?: string;
     description?: string;
     questions?: readonly FormQuestionInput[];
-    expected_version?: number;
+    /** The form version the page or tool read; a question list saved with it keeps what was added or changed after it. */
+    read_version?: number;
+    /** The questions the person added or changed since that read; without it, every sent question that differs counts. */
+    edited?: readonly string[];
   }): FormRecord {
     const current = this.get(id);
-    assertFormVersion(current, patch.expected_version);
+    const version = current.version + 1;
     const next: FormRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
       description: patch.description ?? current.description,
-      questions: patch.questions !== undefined ? normalizeQuestions(patch.questions) : current.questions,
+      questions: patch.questions !== undefined ? mergeQuestions(current.questions, patch.questions, patch.read_version, patch.edited, version) : current.questions,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后保存");
@@ -197,7 +202,7 @@ export class FormStore {
           const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
           if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("答卷缺少问卷版本");
           const version = Number(parsed.form_version);
-          this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions), requestId]);
+          this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions.map(questionContent)), requestId]);
           imported += 1;
         } catch (error) {
           rejected.push({ name, reason: error instanceof ActionError ? error.message : "文件内容无法读取" });
@@ -233,7 +238,7 @@ export class FormStore {
         if (prior) return this.get(prior.target_id);
         const now = new Date().toISOString(), copyId = crypto.randomUUID();
         this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
-          [copyId, carried.title, carried.description, JSON.stringify(carried.questions), now, now]);
+          [copyId, carried.title, carried.description, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
         this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copyId, now]);
         return this.get(copyId);
       }
@@ -306,8 +311,8 @@ export class FormStore {
       }
       const normalized = normalizeAnswers(form.questions, answers);
       const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
-        submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions, request_id: options.requestId ?? null, source };
-      this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(form.questions), options.requestId ?? null, source]);
+        submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions.map(questionContent), request_id: options.requestId ?? null, source };
+      this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), options.requestId ?? null, source]);
       return submission;
     });
   }
@@ -326,8 +331,22 @@ export class FormStore {
 }
 
 
-export function assertFormVersion(current: FormRecord, expectedVersion?: number): void {
-  if (expectedVersion !== undefined && expectedVersion !== current.version) throw formErrors.conflict("问卷已被其他窗口修改，请重新读取；当前草稿未覆盖服务器内容");
+/** Whether two questions ask the same thing: position, stamps and the copy marker are not content. */
+function sameQuestion(a: FormQuestion, b: FormQuestion): boolean {
+  return a.type === b.type && a.title === b.title && a.required === b.required
+    && JSON.stringify((a.options ?? []).map(option => [option.id, option.label])) === JSON.stringify((b.options ?? []).map(option => [option.id, option.label]));
+}
+
+/**
+ * A saved question list on the latest record (decision 70): what another writer added or changed after the read stays, a
+ * question both changed is kept twice (the person's, then the other as a marked copy), and every question is stamped.
+ */
+function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQuestionInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): FormQuestion[] {
+  const body = normalizeQuestions(input);
+  // A question sent without an id is new: the id the store gives it counts as edited.
+  const fresh = body.filter((_, index) => !input[index]?.id).map(question => question.id);
+  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameQuestion, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;
+  return stampItems(current, merged.map((question, index) => ({ ...question, order: index + 1 })), version, sameQuestion);
 }
 
 export function fromRow(row: FormRow, partition: string): FormRecord {
@@ -379,6 +398,8 @@ function usesOptions(type: FormQuestionType): boolean {
   return type === "singleChoice" || type === "multiChoice" || type === "dropdown";
 }
 
+const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
+
 function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[] {
   if (!Array.isArray(value)) throw formErrors.invalid("题目须是列表");
   const normalized = value.map((question: FormQuestionInput, index) => {
@@ -401,6 +422,9 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       required: Boolean(question.required),
       order: index + 1,
       options,
+      // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
+      ...stamp("added_at_version", question.added_at_version), ...stamp("changed_at_version", question.changed_at_version),
+      ...(typeof question.copy_of === "string" && question.copy_of ? { copy_of: question.copy_of } : {}),
     };
   });
   if (new Set(normalized.map(question => question.id)).size !== normalized.length) throw formErrors.invalid("题目标识不能重复");

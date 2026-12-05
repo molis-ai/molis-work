@@ -2,7 +2,7 @@ import { Fragment, Slice, type Node } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { pagesErrors } from "./error.js";
 import { safePagesHref } from "./link.js";
-import { pagesSchema } from "./schema.js";
+import { pagesNodeJSON, pagesSchema } from "./schema.js";
 
 /**
  * Putting what the person has in hand into a document at the place they left in it (specs/context-program §21.8 step 4):
@@ -54,5 +54,5 @@ export function landPagesText(body: unknown, write: PagesLandingWrite): unknown 
   } catch {
     throw pagesErrors.invalid("这个位置放不进文字，请换一个位置");
   }
-  return tr.doc.toJSON();
+  return pagesNodeJSON(tr.doc);
 }

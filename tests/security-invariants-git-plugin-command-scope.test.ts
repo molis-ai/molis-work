@@ -18,7 +18,6 @@ import {
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { assertSandboxDeclarations } from "@molis-ai/molis-work-plugin-sandbox";
 
 const exec = promisify(execFile);
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -126,25 +125,19 @@ async function refused(f: Fixture, run: () => Promise<unknown>, code: string | R
 
 const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], directory: { workspace_id: "out" } } as const;
 
-test("S-git-plugin-command-scope ① a sandboxed package, code the Host's build does not own and a call without vcs:run are refused, and nothing starts", async () => {
+test("S-git-plugin-command-scope ① an installed package declaring vcs and a call without vcs:run are refused, and nothing starts", async () => {
   const f = await fixture();
   const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
-  // A sandboxed package: the broker refuses the service when the installation starts.
-  assert.throws(() => assertSandboxDeclarations({ manifest }), (error: unknown) => (error as { code?: string }).code === "sandbox.service_not_given" && /asks for vcs:/u.test((error as Error).message));
   // A package, whoever made it: refused at the install preview, before anything of the install is written.
   assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
-  // Code the Host runs in process that its build does not own (with or without sandboxing), or a sandboxed one it does own, is refused to start.
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
-  assert.throws(() => pluginVcsFor({ ...host, owned: false, sandboxed: false }), /declaration_invalid|版本控制/u);
-  assert.throws(() => pluginVcsFor({ ...host, owned: false, sandboxed: true }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
-  assert.throws(() => pluginVcsFor({ ...host, owned: true, sandboxed: true }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
-  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest, owned: true, sandboxed: false }), undefined);
-  assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest, owned: true, sandboxed: false }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
+  assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
   // An owned installation whose grant was withdrawn: every call is refused before any process.
   f.state.granted = false;
   try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }

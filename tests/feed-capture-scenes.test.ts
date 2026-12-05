@@ -43,7 +43,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const source = createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" }).source;
     const judgment = { capability_id: "functions.published.system_admit_inbox", version: 1, provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
-    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox", function_version: 1,
+    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
       subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, scene_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
     store.close();
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
@@ -191,13 +191,13 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
 
   remove();
   t.after(register("fixture.replacement"));
-  const invalid = { code: "actions.binding_invalid", message: /原引用不能自动替换/ };
+  const invalid = { code: "actions.binding_invalid", message: "这个判断规则的出处变了，请重新选择" };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   await assert.rejects(host.sceneClient(project.reference).runScene(caller, feedCaptureScene, feedSceneBindingId(saved.rule_id), {
     rule_id: saved.rule_id, item_id: item.item_id,
-  }), { code: "actions.scene_incompatible", message: /原引用不能自动替换/ });
+  }), { code: "actions.scene_incompatible", text_key: "common.scene-mismatch.judgment_provider_changed" });
   assert.deepEqual(await home.web.get(rules), { rules: [saved] }, "no new rule and the existing binding revision is unchanged");
   assert.deepEqual(history(), before, "no judgment record was written");
   assert.equal(invoked, 1, "neither the removed judgment nor its replacement ran");

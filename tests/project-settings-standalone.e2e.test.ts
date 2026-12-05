@@ -14,7 +14,7 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./fixtures/isolated-host.js";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
+import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
 const PROJECT_SETTINGS = "[data-top-corner-list] [data-directory-open=project-settings]";
@@ -438,14 +438,16 @@ for (const mode of ["A", "B"] as const) test(`RAC-2848 RAC-2849 FSS-35 ${mode}: 
   await fillSettings(surface, "[data-mcp-config] [name=executable]", "/bin/cat"); await fillSettings(surface, "[data-mcp-config] [name=argv]", "[]");
   await surface.evaluate("document.querySelector('[data-mcp-config] [name=enabled]').checked=false");
   if (mode === "B") {
+    // FSS-35: choosing a language reloads the page, so with a typed draft it asks first; declining keeps the page, the draft and its focus.
     await b.evaluate(`(() => { window.mcpDraftInput = document.querySelector('[data-mcp-config] [name=label]'); mcpDraftInput.focus();
+      window.asked = []; window.confirm = message => { asked.push(message); return false; };
       const link = document.createElement('a'); link.dataset.uiLanguage = 'en'; link.href = '/locale?lang=en'; document.body.append(link); link.click(); link.remove(); })()`);
-    await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
-    assert.deepEqual(await b.evaluate("[document.activeElement === mcpDraftInput, mcpDraftInput.value]"), [true, "PG070 saved server B"]);
-    assert.equal(traffic.posts(api + "/mcp", surface.frameId).length, 0, "changing the interface language does not submit the draft");
+    await b.waitFor("window.asked.length === 1 && !globalThis.molisWorkAccountTransition?.preparing");
+    assert.deepEqual(await b.evaluate("[document.documentElement.dataset.uiLanguageTag, document.activeElement === mcpDraftInput, mcpDraftInput.value]"), ["zh", true, "PG070 saved server B"]);
+    assert.equal(traffic.posts(api + "/mcp", surface.frameId).length, 0, "choosing a language does not submit the draft");
   }
   await surface.click("[data-mcp-config] [type=submit]");
-  const saved = mode === "A" ? "MCP 配置已保存，还没有连接；展开服务即可连接。" : "MCP configuration saved but not connected; open the service to connect.";
+  const saved = "MCP 配置已保存，还没有连接；展开服务即可连接。";
   await surface.waitFor(`document.querySelector('[data-mcp-status]')?.textContent === ${JSON.stringify(saved)}`);
   assert.equal(traffic.posts(api + "/mcp", surface.frameId).length, 1);
   const state = await b.web.get<{ mcp: { label: string; enabled: boolean }[] }>(api + "/state");

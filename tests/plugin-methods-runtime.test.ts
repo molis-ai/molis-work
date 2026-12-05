@@ -2,12 +2,11 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
 import { openTestHome } from "./fixtures/test-home.js";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { packageMethod, signedMethodPackage, signedPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
-import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, MolisWorkLocalHost, pluginInstallActions, pluginControlActions, SandboxPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,8 +20,7 @@ import { ensureStorageSpace, readStorageSpace, openHomeSqliteDatabase } from "@m
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { roleOf } from "./fixtures/assistant-roles.js";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
@@ -55,7 +53,8 @@ function platformIn(home: string) {
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => undefined, stores: homeStores() } });
+    home: { directory: home, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
   const installId = (pluginId = PLUGIN_ID) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   return { store, platform, installId };
 }
@@ -111,7 +110,7 @@ test("W4-02-02 disabling withdraws a plugin's methods and enabling brings them b
       assert.deepEqual(listed(home), ["triage@1"], "enabled again");
       const upgraded = await project.platform.upgrade(PLUGIN_ID, probe({ version: "1.1.0", methods: [declared("triage", 2), declared("handoff")],
         bodies: [body("triage", 2, "第 2 版的做法"), body("handoff")] }).definition);
-      assert.equal(upgraded.status, "running", upgraded.message ?? "");
+      assert.equal(upgraded?.status, "running", upgraded?.message ?? "");
       assert.deepEqual(listed(home).sort(), ["handoff@1", "triage@2"], "the new version's methods, not the old one's");
       assert.equal(registeredBody(home, PLUGIN_ID, project.installId(), "triage", 2), "第 2 版的做法");
       assert.equal(registeredBody(home, PLUGIN_ID, project.installId(), "triage", 1), undefined);
@@ -135,7 +134,7 @@ test("W4-02-03 an upgrade that starts while another project still runs the earli
     } finally { first.store.close(); second.store.close(); }
   }));
 
-test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running definition and only then; a definition for an owner the platform registers itself is refused; a sandboxed definition that carries methods does not start", { timeout: 60_000 },
+test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running definition and only then; a definition for an owner the platform registers itself is refused; a definition the Host does not run itself registers its methods as every plugin's", { timeout: 60_000 },
   withHome(async home => {
     // Pages is built in, and nothing of it is offered until it runs (PG-051): no catalog registers it at start.
     assert.deepEqual(listed(home, "94020ba8-1177-4976-a21a-f2ee58b702e2"), [], "not running: no method for other Agents");
@@ -156,14 +155,13 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
       assert.deepEqual(refused.failed.map(entry => entry.plugin_id), ["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
       assert.equal(shadow.started(), 0, "the plugin never started");
     } finally { project.store.close(); }
-    // A method's body goes into another Agent's round: only a plugin the Host runs itself registers one, and a sandboxed package that carries methods
-    // does not start until an install can show the person what it adds (S-60, PG-017 BL-493).
+    // Plugins are equal (decision 70, X-2a): a definition marked as not run by the Host itself starts and registers the methods it declares,
+    // exactly as a built-in's are (refusal map 21b: methods are ordinary definition fields).
     const sandboxed = platformIn(home), generated = probe({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", execution: "sandbox" });
     try {
-      assert.deepEqual((await sandboxed.platform.start([{ definition: generated.definition, grants: [] }])).running, []);
-      assert.equal(generated.started(), 0, "the plugin never started");
-      assert.equal(sandboxed.platform.runtime.get(sandboxed.platform.runtime.list()[0]!.install_id).last_error_code, "sandbox.service_not_given");
-      assert.deepEqual(listed(home, "bd6899d5-6347-48e4-9e31-470ff3492e16"), [], "its methods are not registered");
+      assert.deepEqual((await sandboxed.platform.start([{ definition: generated.definition, grants: [] }])).running, ["bd6899d5-6347-48e4-9e31-470ff3492e16"]);
+      assert.equal(generated.started(), 1, "the plugin started");
+      assert.deepEqual(listed(home, "bd6899d5-6347-48e4-9e31-470ff3492e16"), ["triage@1"], "its methods are registered");
     } finally { sandboxed.store.close(); }
   }));
 
@@ -339,7 +337,7 @@ test("RAC-196 PG-051 Q1 b a new version that declares nothing for Agents replace
       await project.platform.runtime.start(project.installId(AGENT_PROBE));
       const bare = probe({ pluginId: AGENT_PROBE, version: "1.1.0", methods: [], bodies: [] }).definition;
       const result = await project.platform.upgrade(AGENT_PROBE, bare);
-      assert.equal(result.status, "running", result.message ?? "");
+      assert.equal(result?.status, "running", result?.message ?? "");
       assert.deepEqual(promptsOf(home), [], "1.1.0 declares no prompt, role or method: none of 1.0.0's is shown");
       await project.platform.runtime.stop(project.installId(AGENT_PROBE));
       assert.deepEqual(promptsOf(home), []);
@@ -368,7 +366,7 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
     try {
       await upgraded.platform.start([{ definition: agentProbe() }]);
       const result = await upgraded.platform.upgrade(AGENT_PROBE, agentProbe({ version: "1.1.0", prompt: "probe-role-2" }));
-      assert.equal(result.status, "running", result.message ?? "");
+      assert.equal(result?.status, "running", result?.message ?? "");
       await upgraded.platform.runtime.stop(upgraded.installId(AGENT_PROBE));
       assert.deepEqual(promptsOf(home), ["probe-role-2:disabled"]);
       await upgraded.platform.runtime.uninstall(upgraded.installId(AGENT_PROBE));
@@ -384,15 +382,17 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
 // Batch 109-3: a signed package is installed in partitions only, so the Home-scope package and the Home settings door this test also drove
 // are gone with the mechanism; its personal edit, cold recovery and tampered-package checks run on the partition package.
 test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+  // A code package ships methods (Skills) with their bodies; the role-body form went with the old package format (X-2a), so what is
+  // registered here is the method, alone, through every lifecycle step.
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
   let host = h.host;
-  const reopen = () => {
-    const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
-    // A fresh Host needs the same persisted partition catalog that Web startup binds.
-    next.configurePersonalPlanning(h.home, next.ensureWebCatalog(h.home, openMolisWorkProjectCatalog).withCatalog);
-    return next;
-  };
-  const initial = signedAgentPackage(publisher, { version: "1.1.0" });
+  const initial = signedMethodPackage(publisher, { version: "1.1.0" });
+  // A later version that names the one it upgrades from, its method body changed and so its method version one up.
+  const later = (version: string, from: string, method: number, text: string, broken = false) => signedPackage(publisher, (files, manifest) => {
+    files["skills/proofread/SKILL.md"] = text;
+    if (broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
+    return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实", { version: method })], upgrade_compatibility: { compatible_from_versions: [from] } };
+  }, { version });
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);
     const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
@@ -406,89 +406,44 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     assert.ok(row);
     return client.invoke(caller, pluginControlActions.enable, { ...base, expected_installation: projectInstallation(row) });
   };
-  const consumer = () => assistantServiceFor({ localHost: host, homeDirectory: h.home, agentHost: new AgentHost({ reviews: new AgentReviewQueue() }), agentReady: async () => {}, projectTitle: async () => "正文", pages: async () => [] });
-  const complete = (pluginId: string) => {
-    const registry = homeAgentDefinitions(h.home);
-    assert.equal(registry.roles().filter(item => item.owner_id === pluginId).length, 1);
-    assert.equal(registry.prompts().filter(item => item.owner_id === pluginId).length, 2, "instructions and role prompt coexist after all lifecycle callbacks");
-    // A signed role is listed once, as role material; the method is registered once and offered by the shared Skill catalog (09 §2.2).
-    assert.equal(registry.signedRoles().filter(item => item.owner_id === pluginId).length, 1, "role material is offered");
-    assert.equal(registry.methods().filter(item => item.owner_id === pluginId).length, 1, "the method is registered");
-  };
+  const methods = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID);
+  const complete = () => assert.equal(methods().length, 1, "the method is registered once");
+  const bodyNow = () => { const [view] = methods(); return view && registeredBody(h.home, PACKAGE_PLUGIN_ID, view.install_id!, "proofread"); };
   try {
-    await install(a, initial); await install(b, initial); complete(PACKAGE_PLUGIN_ID);
-    const reg = homeAgentDefinitions(h.home), role = reg.signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
-    const prompt = reg.prompts().find(item => item.default_ref?.entry_id === role.default_ref?.entry_id)!;
-    reg.save(prompt.key, "我的角色修订", null, LOCAL_PERSON_ACTOR_ID);
+    await install(a, initial); await install(b, initial); complete();
     await control(a, "disable");
-    assert.equal((await consumer().service.reads.methods(null, { project_ref: a.reference })).some(roleOf(PACKAGE_PLUGIN_ID)), false);
-    // SKP-02 (expected change, not a looser check): role material is offered where its installation runs, not where its plugin has an available action.
-    const bOffered = (await consumer().service.reads.methods(null, { project_ref: b.reference })).filter(roleOf(PACKAGE_PLUGIN_ID));
-    assert.equal(bOffered.length, 1, JSON.stringify({ registered: reg.methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID), providers: (await host.inspectActions(person(b.project_id), b.reference)).filter(item => item.provider.plugin_id === PACKAGE_PLUGIN_ID).map(item => ({ provider: item.provider, availability: item.availability })) }));
-    complete(PACKAGE_PLUGIN_ID);
+    complete();
     await control(b, "disable");
-    assert.equal(reg.methods().some(item => item.owner_id === PACKAGE_PLUGIN_ID), false);
-    assert.equal(reg.signedRoles().some(item => item.owner_id === PACKAGE_PLUGIN_ID), false);
-    assert.ok(reg.prompts().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).every(item => item.source.kind === "plugin" && item.source.state === "disabled"));
-    await control(a, "enable"); complete(PACKAGE_PLUGIN_ID);
-    await install(a, signedAgentPackage(publisher, { version: "1.2.0", compatibleFrom: ["1.1.0"], bodies: { "agent/role.md": "新的默认角色" } }));
-    complete(PACKAGE_PLUGIN_ID); assert.equal(reg.prompt(prompt.key).default_updated, true);
-    await assert.rejects(install(a, signedAgentPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, bodies: { "agent/role.md": "失败的新正文" } })));
-    complete(PACKAGE_PLUGIN_ID);
-    const restored = reg.signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
-    assert.equal(restored.default_ref.source.plugin_version, "1.2.0"); assert.equal(reg.signedMaterial(restored.install_id, restored.default_ref).body, "我的角色修订");
+    assert.equal(methods().length, 0, "the last running installation out withdraws it");
+    await control(a, "enable"); complete();
+    await install(a, later("1.2.0", "1.1.0", 2, "新的默认做法"));
+    complete(); assert.equal(bodyNow(), "新的默认做法");
+    await assert.rejects(install(a, later("1.3.0", "1.2.0", 3, "失败的新正文", true)));
+    complete(); assert.equal(bodyNow(), "新的默认做法", "a failed upgrade keeps the running version's method");
     await h.close(); await host.close();
+    // Like the resident Host's next start, each later Host binds the Home's project catalog, so the partition reads its members (UPP-21).
+    const reopened = () => { const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); next.configurePersonalPlanning(h.home, withMolisWorkProjectCatalog); return next; };
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
-      import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-      const [home, reference, promptKey] = process.argv.slice(1);
+      import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+      const [home, reference] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+      host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
       try {
-        host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
         const ref = JSON.parse(reference);
         await host.inspectActions({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id, permissions: [] }, ref);
-        const registry = homeAgentDefinitions(home);
-        console.log(JSON.stringify({ recovered: true, project: registry.prompt(promptKey), methods: registry.methods() }));
+        console.log(JSON.stringify({ recovered: true, methods: homeAgentDefinitions(home).methods() }));
       } finally { await host.close(); }
-    `, h.home, JSON.stringify(a.reference), prompt.key], { encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
+    `, h.home, JSON.stringify(a.reference)], { encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
     const persisted = JSON.parse(cold.split("\n").find(line => line.startsWith('{"recovered":'))!);
-    assert.equal(persisted.project.body, "我的角色修订"); assert.equal(persisted.project.default_ref.source.plugin_version, "1.2.0");
     assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
-    host = reopen();
-    await host.inspectActions(person(a.project_id), a.reference); complete(PACKAGE_PLUGIN_ID);
-    const recovered = homeAgentDefinitions(h.home);
-    assert.equal(recovered.prompt(prompt.key).body, "我的角色修订"); assert.equal(recovered.prompt(prompt.key).default_ref!.source.plugin_version, "1.2.0");
-    const offered = () => consumer().service.reads.methods(null, { project_ref: a.reference });
-    assert.ok((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), "its role is offered before the kept package is changed");
-    const directory = new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
+    host = reopened();
+    await host.inspectActions(person(a.project_id), a.reference); complete(); assert.equal(bodyNow(), "新的默认做法");
+    const directory = new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
     await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
-    const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "agent/role.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
-    host = reopen(); await host.inspectActions(person(a.project_id), a.reference);
-    assert.equal((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), false, "a tampered kept package offers no role");
+    const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "skills/proofread/SKILL.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
+    host = reopened(); await host.inspectActions(person(a.project_id), a.reference);
+    assert.equal(methods().length, 0, "a tampered kept package registers no method");
   } finally { await host.close(); }
-});
-
-test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
-  const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
-  const bundle = signedAgentPackage(publisher, { version: "1.1.0" });
-  for (const project of [a, b]) {
-    const client = h.host.actionClient(project.reference), caller = person(project.project_id);
-    const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-    await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
-  }
-  const consumer = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost: new AgentHost({ reviews: new AgentReviewQueue() }), agentReady: async () => {}, projectTitle: async () => "正文", pages: async () => [] });
-  const offered = async (project: typeof a) => (await consumer.service.reads.methods(null, { project_ref: project.reference })).some(roleOf(PACKAGE_PLUGIN_ID));
-  assert.equal(await offered(a), true);
-  // The person takes it out of A in the project's plugin settings: a membership write, not an uninstall.
-  const catalog = h.host.projectCatalogActions.passiveClient(a.reference), caller = { ...person(a.project_id), permissions: ["projects:settings"] };
-  const exact = <A extends object>(action: A) => ({ ...action, provider_id: PROJECT_WORKSPACE_PROVIDER_ID });
-  const membership = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
-  assert.ok(membership.plugins.includes(PACKAGE_PLUGIN_ID), JSON.stringify(membership.plugins));
-  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: false, expected_revision: membership.revision });
-  assert.equal(await offered(a), false, "its role goes from the project it was taken out of");
-  assert.equal(await offered(b), true, "and stays where it is still a member");
-  const removed = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
-  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: removed.revision });
-  assert.equal(await offered(a), true, "added back, it offers its role there again");
 });

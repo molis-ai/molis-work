@@ -133,3 +133,28 @@ test("RAC-176 an offer id that two declarations answer to is left unmapped, not 
   }
   assert.equal(declarations.includes(second), false, "the added declaration is removed again");
 });
+
+/**
+ * A rule a plugin declared for its scene is kept as declared, as on the merge-base: no caller changes or deletes it
+ * (`functions.declared_fixed`), so it is never deleted and written back by the next seeding, and a person who wants it different saves a
+ * rule of their own. A trial and samples stay open on it. `declared_by` names the declarer; a rule someone wrote has none.
+ */
+test("a declared rule names its declarer and is neither changed nor deleted; a person's own rule is", async () => {
+  await withHome(home => {
+    const service = createFunctionsService({ home, credential: () => null });
+    try {
+      service.seedDeclaredRules(declaredRules(), () => ({}));
+      const declared = service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!;
+      assert.equal(declared.declared_by, DECLARING_PROVIDER.provider_id);
+      assert.throws(() => service.update(declared.id, { name: "Mine" }), { code: "functions.declared_fixed" });
+      assert.throws(() => service.delete(declared.id), { code: "functions.declared_fixed" });
+      assert.deepEqual(service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY), declared, "the refused save and delete left the rule as declared");
+      assert.equal(service.addSample(declared.id, { input: "A sample" }).samples.length, 1);
+
+      const own = service.createChoice({ name: "Mine" });
+      assert.equal(own.declared_by, null);
+      assert.equal(service.update(own.id, { name: "Mine, renamed" }).name, "Mine, renamed");
+      assert.equal(service.delete(own.id).id, own.id);
+    } finally { service.close(); }
+  });
+});

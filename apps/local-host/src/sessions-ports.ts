@@ -38,7 +38,6 @@ import {
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { managedCliLaunch } from "./connector-cli-launch.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { refreshRefused } from "./connector-refresh-refusals.js";
@@ -83,7 +82,6 @@ interface CliProtocolRecord extends ConnectorProtocolConfiguration {
   protocol: "cli";
   fingerprint: string;
   binary: string;
-  installation_id?: string;
 }
 
 export interface HostSessionsOptions {
@@ -319,12 +317,8 @@ function createHostConnectionsPort(
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
 
-      const launch = config.installation_id ? managedCliLaunch(homeDirectory, config.installation_id) : undefined;
-      const hostSearchPath = await searchPath();
-      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${hostSearchPath}` : hostSearchPath;
-      const effectiveEnv = launch?.environment ? { ...sourceEnv, ...launch.environment } : sourceEnv;
-      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, effectiveSearchPath, effectiveEnv, signal);
-      const cwd = launch?.cwd ?? homeRoot;
+      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, await searchPath(), sourceEnv, signal);
+      const cwd = homeRoot;
 
       const verifyIdentityFingerprint = async (): Promise<void> => {
         const currentConn = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);

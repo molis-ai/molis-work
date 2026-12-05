@@ -11,7 +11,6 @@ export const NAVIGATION_PRESENTATION_SCRIPT = `(readText) => {
     if (shell.style.getPropertyValue('--stage-desc') !== desc) shell.style.setProperty('--stage-desc', desc);
   });
   titleStages();
-  document.addEventListener("molis-work:language-changed", titleStages);
   const stageHost = document.querySelector('.immersive-plugin-stage');
   if (stageHost) new MutationObserver(titleStages).observe(stageHost, { childList: true });
   const dismiss = (event) => {

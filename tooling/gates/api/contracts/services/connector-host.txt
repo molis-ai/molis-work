@@ -216,6 +216,7 @@ export interface ConnectorCallControl {
     readonly signal: AbortSignal;
     beforeEffect(): Promise<void>;
     current(): void;
+    readonly account?: SourceAccountClient;
 }
 
 export interface ConnectorCallObservation {
@@ -444,8 +445,11 @@ export interface ConnectorMethodOption {
     };
     readonly cli?: {
         readonly binary: string;
-        readonly installed: boolean;
+        readonly state: "ready" | "missing_program" | "missing_module" | "unchecked" | "check_failed";
         readonly install_url: string;
+        readonly powershell_module?: string;
+        readonly module_command?: string;
+        readonly version?: string;
         readonly setup_available?: boolean;
         readonly environment_fields?: readonly {
             readonly name: string;
@@ -554,6 +558,11 @@ export interface ConnectorUsagesSwitchResult {
 }
 
 export type ConnectorUse = (typeof CONNECTOR_USES)[number];
+
+export interface SourceAccountClient {
+    request(request: Omit<PluginConnectionRequest, "record_key" | "signal">): Promise<PluginConnectionResponse>;
+    describe(): Promise<PluginConnectionDescription>;
+}
 
 export declare const connectorErrors: {
     "connector.connection.disconnected": (message: string, details?: Readonly<Record<string, unknown>>, text?: import("platform/action-errors").ActionErrorText) => import("platform/action-errors").ActionError;

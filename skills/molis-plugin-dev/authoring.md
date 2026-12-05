@@ -93,7 +93,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 <a id="打包与签名"></a>
 ## 打包与分发（运行期零签名）
 
-`molis-work plugin pack <源目录> <bundle.json>` 打包 `package.json` 的 `files`、`package.json`、`manifest.json` 及 Manifest 声明的语言文件。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+`molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
 
 **彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
 
@@ -102,7 +102,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
 ```
 
-应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)
+应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## 生命周期、长期授权与无版本升级
 
@@ -152,9 +152,9 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 在插件包的声明合同中直接声明以下能力，所有插件（内置、创作台与外部安装）沿用完全相同的唯一 UUID 身份、单扩展进程与 `UnifiedPermissionService` 长期权限规则（零签名、零官方特殊分支）：
 
 - **来源与分区实例。** 插件装进分区，每个启用它的项目（个人空间是 `personal` 分区）各运行一个实例，可按需声明独立分区库 `databases.partition`。来源由集成包（`kind: "integration"`）声明 `integrations`、`connection_services` 与来源呈现，应用包不另带来源。停用某个项目会撤下该项目的页面和动作，卸载整份安装会撤下所有项目里的实例；卸载与重装不清理已授予的长期权限。[分区应用实测](../../tests/plugin-sample-equal-standing.test.ts)
-- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接按声明调用 `sdk.scenes.run(id, { content })`（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
+- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接经 `context.services.scenes` 按声明运行（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
 - **助理审查卡。** `agent_scenario` 提供场景名、使用指引和工具列表。每个工具的 `operation` 指向本包操作。命令可加 `review`，给出审查种类、标题及需要逐项展示的字符串输入字段。助理按统一能力目录发现工具（同名插件或能力一并返回全部候选由 AI 判断），用户批准默认长期有效（除非显式选「仅允许本次」或手动撤销 `C-09`）。
-- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后调用 `sdk.artifacts.put` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
+- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后经 `context.services.artifacts.publish` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
 - **为创作台配图。** 同一插件的四个操作分别声明 `action_protocol: { kind: "image_generation", role }`。角色依次是 `services.list`、`generate`、`generations.get` 和 `image.read`，输入输出遵循公开的 `IMAGE_GENERATION_SCHEMAS`。连接、任务和图片归该插件 UUID。[四角色样例](../../tests/fixtures/signed-image-service.ts)
 
 ### 日评 A-1 公开复用入口

@@ -11,7 +11,7 @@ import { captureHostLog, PluginHostExecutor, type HostLogEntry } from "@molis-ai
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-github";
+import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";

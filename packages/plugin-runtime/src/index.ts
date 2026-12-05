@@ -37,11 +37,9 @@ import type {
   PluginInstanceRecord,
   PluginLifecycleReceipt,
   PluginManifest,
-  PluginPermissionDeclaration,
   PluginRuntimeApi,
   PluginRuntimeRepository,
   PluginStartContext,
-  PluginDatabaseApproval,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** What an install is called with. */
@@ -75,8 +73,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; 
       /** Where consents are recorded (the Home's ledger). Without one a Runtime records none, so nothing it installs has any consent in effect. */
       consents?: PluginConsentLedger;
-      /** Rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
-      permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
       /** What the Host's build owns (`PluginOwners`); required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without owning a shipped id, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       owners: PluginOwners; scope?: "home" | "project"; inProcess?: InProcessAdmission;
       /** The packages the release carries in its bundled folder: their UUIDs install only as that folder's package (P-13). None given, none. */
@@ -149,7 +145,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         && (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version);
       if (compatibleSameVersion) {
         if (current.deployment !== input.deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-        const ceiling = grantCeiling(this.options, input.definition), grants = normalizeGrants(ceiling, input.grants ?? current.grants);
+        const ceiling = input.definition.manifest, grants = normalizeGrants(ceiling, input.grants ?? current.grants);
         if (!sameStrings(current.grants, grants)) {
           throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
         }
@@ -168,7 +164,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.save(moved);
       return this.receipt("install", moved, false);
     }
-    const grants = installationGrants(current, owner ? manifest : grantCeiling(this.options, input.definition), owner, input.grants);
+    const grants = installationGrants(current, owner ? manifest : input.definition.manifest, owner, input.grants);
     prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true);
     this.register(input.definition);
     if (current && current.version !== manifest.version && current.state !== "uninstalled") {
@@ -178,7 +174,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (!sameStrings(current.grants, grants)) {
         throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
       }
-      assertConsentCovers(grantCeiling(this.options, input.definition), current.grants);
+      assertConsentCovers(input.definition.manifest, current.grants);
       // A process that still has the exact old definition can keep using it. A
       // fresh process can bind the newer implementation only because the target
       // Manifest explicitly promises compatibility with this installed version.
@@ -234,7 +230,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertCurrent?: () => void;
     assertCommitted?: () => void;
     previousManifest?: PluginManifest;
-    persistApproval?: PluginDatabaseApproval;
   }): Promise<PluginLifecycleReceipt> {
     return this.changeVersion(input, false);
   }
@@ -272,11 +267,10 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (!rollbackCode && !compatible && !migratable) {
         throw pluginErrors.upgrade_required("目标 Manifest 未声明支持从当前安装版本升级");
       }
-      const ceiling = grantCeiling(this.options, input.definition), declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      // A projected row (BL-701) the target no longer asks for goes with the upgrade; a Manifest row still has to be kept.
-      const before = this.definitions.get(definitionKey(current)), projected = new Set(before ? grantCeiling(this.options, before).permissions.slice(before.manifest.permissions.length).map(row => row.permission) : []);
-      const held = current.grants.filter(permission => declaredPermissions.has(permission) || !projected.has(permission));
-      if (input.grants === undefined && !rollbackCode && held.some(permission => !declaredPermissions.has(permission))) {
+      const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
+      // Every grant the installation holds has to be kept by the target's Manifest.
+      const before = this.definitions.get(definitionKey(current));
+      if (input.grants === undefined && !rollbackCode && current.grants.some(permission => !declaredPermissions.has(permission))) {
         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
       }
       // Install means grant: the version the person confirmed holds every permission it declares.
@@ -313,7 +307,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, approval: input.persistApproval, assertCurrent: input.assertCurrent,
+            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: input.assertCurrent,
           }, stored => { committedDatabase = stored; });
         } else this.repository.save(upgraded);
         recoverable = upgraded;
@@ -372,7 +366,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = requireInstall(this.repository, installId);
     assertMutable(current);
     const definition = requireDefinition(this.definitions, current);
-    const grants = normalizeGrants(grantCeiling(this.options, definition), permissions);
+    const grants = normalizeGrants(definition.manifest, permissions);
     if (sameStrings(current.grants, grants)) return this.receipt("grant", current, true);
     if (current.state === "running") {
       throw pluginErrors.state_invalid("运行中的 Plugin 必须先停止，不能静默改变 grant");
@@ -696,7 +690,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
             checkGrant: permission => { this.capturePermission(record.install_id, permission); } });
-        this.actionDisposers.set(record.install_id, actions.register?.(definition, contribution, record, registration) ?? actions.registry.registerProvider(registration));
+        this.actionDisposers.set(record.install_id, actions.registry.registerProvider(registration));
       }
       const machines = undeliveredStateMachines(definition.manifest, contribution);
       if (machines > 0) this.options.notice?.({ code: "plugin.state_machines_undelivered", plugin_id: record.plugin_id, install_id: record.install_id, machines });
@@ -764,15 +758,9 @@ function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>
 }
 
 export { createPluginMaterialsClient, type PluginMaterialsPort, type PluginMaterialsDispatch, type PluginMaterialsGate, type PluginOriginalFileKey, type PluginAttachmentOwner } from "./materials-service.js";
-export { createPluginConnectionsClient, createCallConnectionsClient, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate,
-  type CallConnection, type CallConnectionsPort } from "./connections-service.js";
+export { assertSourceAccountMethod, createPluginConnectionsClient, createSourceAccountClient, type SourceAccountPort, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate } from "./connections-service.js";
 export { createPluginSourcePullClient, createPluginConnectorSourceClient, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-service.js";
 export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
 export { validateSyncSections } from "./sync-sections-validation.js";
 export { inspectPluginProjectDatabaseSet } from "./project-snapshot.js";
-/** The Manifest as far as grants go: its own rows, then those the Host projected onto this definition (BL-701). */
-function grantCeiling(options: { permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined }, definition: PluginDefinition): PluginManifest {
-  const projected = options.permissionDeclarations?.(definitionOrigin(definition));
-  return projected?.length ? { ...definition.manifest, permissions: [...definition.manifest.permissions, ...projected] } : definition.manifest;
-}
 

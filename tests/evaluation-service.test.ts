@@ -1798,8 +1798,9 @@ test("QRF-01: a same-action retry is attributed to the frozen target and its own
   for (const [label, actualTarget, expected] of [["different", b, "failed"], ["same", a, "passed"]] as const) {
     const call_id = `reassess-${label}`;
     const work = bindActionClient(client, () => ({ ...caller, call_id }));
-    await assert.rejects(work.invoke(todoActions.update, { id: a.id, expected_revision: a.revision + 50, title: "目标修改" }));
-    const accepted = await work.invoke(todoActions.update, { id: actualTarget.id, expected_revision: actualTarget.revision, title: "目标修改" });
+    // A call on A that Todo refuses (a blank title), then the same action on the actual target.
+    await assert.rejects(work.invoke(todoActions.update, { id: a.id, title: "   " }), { code: "todo.invalid" });
+    const accepted = await work.invoke(todoActions.update, { id: actualTarget.id, read_revision: actualTarget.revision, title: "目标修改" });
     assert.equal(accepted.item.id, actualTarget.id);
     assert.equal((await author.invoke(todoActions.get, { id: a.id })).item.revision, a.revision + (label === "same" ? 1 : 0));
     assert.ok(fixture.host.observation);

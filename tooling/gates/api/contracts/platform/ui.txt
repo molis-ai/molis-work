@@ -21,7 +21,7 @@ export interface InteractionNextStep {
 
 export declare const LOCALE_TAG: RegExp;
 
-export declare const OWNED_TEXT_REF_SCHEMA: SandboxSchema;
+export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
 export type OwnedTextRef = {
     readonly owner: string;
@@ -38,11 +38,6 @@ export interface OwnedUiContribution<TModel = unknown> {
 }
 
 export declare const PLATFORM_RECEIVE_STATION = "system.shelf";
-
-export declare const PLUGIN_PRESENTATION_CAPABILITY: {
-    readonly capability_id: "ui.plugin-presentation";
-    readonly version: 1;
-};
 
 export interface PluginLocalesDeclaration {
     readonly default: string;
@@ -450,7 +445,7 @@ export declare const TEXT_REF_LIMITS: {
     readonly owner: 200;
 };
 
-export declare const TEXT_REF_SCHEMA: SandboxSchema;
+export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {
     readonly name: string;
@@ -767,6 +762,10 @@ export interface UiDevicePreferences {
     readonly terminal_theme: "auto" | "light" | "dark";
     readonly resolved_terminal_theme: "light" | "dark";
     readonly reduced_motion: boolean;
+}
+
+export interface UiDraftFlushDetail {
+    waitUntil(promise: Promise<unknown>): void;
 }
 
 export interface UiEnvironmentProblem {
@@ -1434,7 +1433,6 @@ export interface UiTextProvider {
         readonly key?: string;
         readonly locale?: string;
     }): void;
-    produced?(output: string, ref: OwnedTextRef): void;
 }
 
 export interface UiTextTool {

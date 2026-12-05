@@ -62,7 +62,7 @@ export async function taskGrantDeclarations(
       projectReaders.set(
         record.install_id,
         record.execution === "sandbox"
-          ? installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null
+          ? installedHost?.releaseFor(record.plugin_id)?.packaged.localePacks ?? null
           : registeredInstallationText(record),
       );
     }

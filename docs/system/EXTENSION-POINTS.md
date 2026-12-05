@@ -105,7 +105,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 形状 | 例子 | 现在 | 文件 |
 | --- | --- | --- | --- |
 | token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connector-directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
-| 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 `plugins/official-integrations/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
+| 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 RSS；D5-07 起 RSS 在 `plugins/official-integrations/catalog/src/services/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
 | 自带 OAuth 或专属协议型 | GitHub、Gmail | 11（历史基线；第 44C 批后宿主没有按服务的文件与分支） | 包登记 3（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`）；鉴权方法、账号读取、研究库与邮箱读取、卡片用途与图标都写在集成包自己的 Manifest 与 `./drivers` 里，宿主经生成的驱动清单（`apps/local-host/src/plugin-registry.generated.ts` → `builtin-drivers.ts`）取；除生成的清单外，宿主与工作台不导入集成包（`scripts/check-package-boundaries.mjs` 的集成节核对）。新增 service_id 时 `packages/contracts/src/services/connector-host.ts` 的 S-69 两表仍按一处计 |
 
 **目标：1。** 集成包声明鉴权方法，平台通用流程执行；回调与连接库仍归平台，不要求每个 provider 新写授权执行代码。按两类样本结算：
@@ -241,7 +241,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 能力 | 文件 | 平台情况 |
 | --- | --- | --- |
 | 常驻服务 | `apps/local-host/src/installer/web-service-platform.ts`、`web-service-detection.ts`、`web-service-process.ts`、`scripts/start.mjs`（4） | 全靠 `launchctl`；非 darwin 时 `detectWebService` 返回 `unsupported`（「当前系统尚未提供 Molis Work 常驻服务集成」） |
-| 生成插件的沙箱 | `packages/plugin-sandbox/src/runner.ts`、`seatbelt.ts`（2） | `runner.ts` 非 darwin 直接抛 `sandbox.unsupported_platform`（失败即关闭） |
+| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | `extensionHostLaunch` 非 darwin 直接抛 `extension_host.unsupported_platform`（失败即关闭） |
 | 素材原生组件 | `apps/local-host/src/material-native.ts`、`apps/local-host/native/materials/build.mjs`（2；Swift 源码 `MolisMaterial.swift` 另算） | 非 darwin 报 `native_unavailable` |
 | 桌面外壳 | `apps/desktop/adapters/tauri/src/` 的 5 个 `*_macos.rs`；`apps/desktop/tooling/` 的 4 个 `*-macos-*.sh`；`apps/desktop/src-tauri/Cargo.toml`、`tauri.conf.json`（11） | 只有 macOS |
 
@@ -268,7 +268,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **F1 风险记录插件**（`specs/risk-plugin/spec.md`：记风险、关联 Goal 与会话、动作进共同目录、只走 Plugin Runtime、插件只提供内容）。
 
-- 现行（已于第 17 批落地，`plugins/native/risk`）：完全经 Plugin Runtime 装配（`databases.project` 声明项目表、`src/registration.ts` 声明登记与生成脚本接管包依赖），包外源码手改 **0 处**（`pluginOutsideMentions = 0`，另需 SSOT 文档一行）。关联 Goal、会话、消息、成果走公开对象引用，不 import 其他插件；到期复查提醒用 Schedule 任务，搜索用 `defineSearchEntriesAction`，均在包内完成。Goals 亦已随第 44B 批迁入 Plugin Runtime（不再是构建期例外），在 Goal 事件里以「顾虑」引用风险属产品集成而非平台扩展点成本。`services.model` 已作为 Runtime 插件服务就位，不再需要额外宿主端口文件。
+- 现行（已于第 17 批落地，`plugins/native/risk`）：完全经 Plugin Runtime 装配（`databases.partition` 声明分区库 `risk.db`、`src/registration.ts` 声明登记与生成脚本接管包依赖），包外源码手改 **0 处**（`pluginOutsideMentions = 0`，另需 SSOT 文档一行）。关联 Goal、会话、消息、成果走公开对象引用，不 import 其他插件；到期复查提醒用 Schedule 任务，搜索用 `defineSearchEntriesAction`，均在包内完成。Goals 亦已随第 44B 批迁入 Plugin Runtime（不再是构建期例外），在 Goal 事件里以「顾虑」引用风险属产品集成而非平台扩展点成本。`services.model` 已作为 Runtime 插件服务就位，不再需要额外宿主端口文件。
 - 历史推演记录（2026-10-08 基线）：当时需改包外 12 处（带 AI 建议为 13 处，登记 8 + 名单 4），经 W3-06、W4-03、W5-02、W5-06 加 X-1 后降为现行 0 处包外源码手改（原推演目标 1 处 + SSOT 文档一行）。
 
 **F2 Coding 质量保证**（`specs/coding-quality-assurance/spec.md`：自检、交叉评审、对抗评审，设置放在 Coding，结论写回关联 Goal 的事件）。

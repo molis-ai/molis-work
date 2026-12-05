@@ -516,3 +516,54 @@ test("S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every catego
   assert.equal(await p.line(), "没能保存，原来的授权没变");
   assert.equal(await p.records(), both, "TGA-17 a press after the page closed wrote nothing");
 });
+
+test("S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the reads area is no taller than the frame shows and a row's switch works; a page reporting less room only lowers it, and under the floor nothing acts", { timeout: 150_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  // apps/desktop/src-tauri/tauri.conf.json: minWidth 460, minHeight 560. The frame under the shell's bars is lower than the narrow step.
+  await browser.setViewport(460, 560);
+  // A hostile page rewrites the room it reports and reports again (`tgaForge(room)`; `undefined` stops).
+  await child.evaluate(`(() => {
+    const send = MessagePort.prototype.postMessage;
+    window.tgaRoom = undefined;
+    MessagePort.prototype.postMessage = function (message, ...rest) {
+      if (message?.type === "task-grants-layout") { window.tgaLayout = [this, message]; if (window.tgaRoom !== undefined && message.box) message = { ...message, box: { ...message.box, room: window.tgaRoom } }; }
+      return send.call(this, message, ...rest);
+    };
+    window.tgaForge = room => { window.tgaRoom = room; const [port, message] = window.tgaLayout; port.postMessage(message); };
+  })()`);
+  await p.place("tga", "daily", "left:0;top:0;width:100%");
+  assert.equal(await p.placed("tga"), "shown");
+  const frame = await browser.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="schedule"]').getBoundingClientRect().height`);
+  assert.ok(frame < NARROW, `the window is low enough that the narrow step would not fit (frame ${frame})`);
+  const height = () => browser.evaluate<number>(`document.querySelector(${JSON.stringify(AREA)}).getBoundingClientRect().height`);
+  await browser.waitFor(`(document.querySelector(${JSON.stringify(AREA)})?.getBoundingClientRect().height ?? 0) > 0`);
+  const honest = await height();
+  assert.ok(honest <= frame, `the area fits in the frame (area ${honest}, frame ${frame})`);
+  const none = await p.records();
+
+  // More room than there is: ignored, the area stays at the platform's own measure.
+  await child.evaluate("tgaForge(1e9)");
+  await p.settle(250);
+  assert.equal(await height(), honest, "a larger room is not taken");
+  // Under the floor: the controls are not drawn and take no press; one line says the window is too small.
+  await child.evaluate("tgaForge(120)");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.closest("[data-framed-area]")?.querySelector("[data-framed-area-cramped]")?.hidden === false`);
+  assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(AREA)}).inert`), true);
+  await p.settle();
+  await p.press(p.control("switch", 0));
+  await p.settle(250);
+  assert.equal((await p.sets()).length, 0, "a press on an area under its floor does not write");
+  assert.equal(await p.records(), none);
+
+  // Back to the page's own room: a row's switch works at the smallest window.
+  await child.evaluate("tgaForge(undefined)");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(AREA)})?.closest("[data-framed-area]")?.querySelector("[data-framed-area-cramped]")?.hidden === true`);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(p.control("switch", 0))}).scrollIntoView({ block: "nearest" })`);
+  await p.ready();
+  await p.press(p.control("switch", 0));
+  await browser.waitFor(`window.tgaSent.filter(item => item.body && item.body.mode === "set").length === 1`);
+  // Sent is not yet written: the area's line says so once the write has answered.
+  await browser.waitFor(`/下一次运行起能读到/.test(document.querySelector(${JSON.stringify(AREA)})?.querySelector(".mw-platform-area__foot .mw-alert > span")?.textContent ?? "")`);
+  assert.notEqual(await p.records(), none, "the person's own press at the smallest window writes once");
+});

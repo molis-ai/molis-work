@@ -16,7 +16,7 @@ function parse(key: string): { kind: JellyRowKind; id: string } {
 }
 function invalid(message = "Jelly 同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never { throw syncError(code, message); }
 
-/** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one is refused (`jelly.conflict`), other edits land field by field. */
+/** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one merges by line (roadmap item 75), other edits land field by field. */
 export const jellyCollection: PluginSyncCollectionDefinition = {
   statusScope: "library",
   tracking: jellyTracking,

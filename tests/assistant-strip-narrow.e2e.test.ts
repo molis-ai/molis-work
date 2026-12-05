@@ -121,7 +121,6 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
   const worksPath = `/projects/${projectId}/api/assistant/works/`;
   const surfaceRequests = new Map<unknown, { url: string; method: string; body?: string; at: number; status?: number; mimeType?: string }>();
-  const languageTimes: { step: string; at: number }[] = [];
   t.after(on("Network.requestWillBeSent", ({ request, requestId, wallTime }, session) => {
     if (session !== sessionId) return;
     const { url, method, postData: body } = request as { url: string; method: string; postData?: string };
@@ -135,7 +134,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
     request.status = status;
     request.mimeType = mimeType;
   }));
-  t.after(() => t.diagnostic(`conversation surfaces and language timing (epoch ms): ${JSON.stringify({ requests: [...surfaceRequests.values()], language: languageTimes })}`));
+  t.after(() => t.diagnostic(`conversation surfaces (epoch ms): ${JSON.stringify({ requests: [...surfaceRequests.values()] })}`));
   await command("Network.enable", {}, sessionId);
   const say = async (text: string) => {
     await click("[data-assistant-composer] .mw-composer__input");
@@ -203,99 +202,75 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
   assert.ok(workId);
   const displayUrl = new URL(`${worksPath}${encodeURIComponent(workId)}/surfaces`, origin).href;
   const displayReads = () => [...surfaceRequests.values()].filter(request => isConversationDisplayRead(displayUrl, new URL(request.url), request.method, request.body));
-  // Finish the conversation's initial object read in Chinese before checking that relabeling sends no writes.
+  // Finish the conversation's initial object read in Chinese; each page loaded again below reads the same JSON object surface.
   await waitFor(`performance.getEntriesByType('resource').some(entry => entry.name === ${JSON.stringify(displayUrl)} && entry.responseStatus === 200)`);
   assert.ok(displayReads().some(read => read.status === 200 && read.mimeType === "application/json"), "opening the active conversation reads its JSON object surface in the original language");
+  const originalReview = await evaluate<{ summary: string; arguments: string[] }>(`(() => { const card = document.querySelector('[data-review]'); card.querySelector('.assistant-exact').open = true;
+    return { summary: card.querySelector('.assistant-card-title').textContent, arguments: [...card.querySelectorAll('.assistant-exact pre')].map(node => node.textContent) }; })()`);
+  assert.equal(JSON.parse(originalReview.arguments[0]!).title, "整理周报");
+  const words = { en: ["Review it", "Waiting on you:", "Effect", "Run a command in the background", "Edit a file", "@@ Starting at line 2", "Read and write", "Requires elevated permissions"],
+    zh: ["去确认", "等你：", "效果", "在后台运行命令", "修改文件", "@@ 第 2 行起", "读写", "需要更高权限"] };
+  // An unsent draft in the Assistant's box, saved as the person pauses: the page loaded again reads it back.
+  const draftBox = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+  await evaluate(`(() => { window.draftSaved = false; const original = window.fetch;
+    window.fetch = (input, init) => {
+      const response = original(input, init);
+      if (init?.method === 'POST' && new URL(String(input?.url || input), location.href).pathname.endsWith('/draft')) response.then(() => { draftSaved = true; });
+      return response;
+    };
+    const box = ${draftBox}; box.focus(); box.value = 'Unsent 审查草稿'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await waitFor("draftSaved", 15_000);
+  // Rule 93: a language change loads the page again. What stays is the work, its pending reviews and the unsent draft; the page loaded
+  // again shows them in the chosen language, and the frozen arguments, paths and code exactly as they were.
+  for (const tag of ["en", "zh"] as const) {
+    const [label, waiting, effect, commandTitle, fileTitle, diffHeading, access, elevation] = words[tag];
+    const source = tag === "en" ? "From an action card" : "来自操作卡";
+    await navigate(() => evaluate(`setTimeout(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
+      link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); })`));
+    await waitFor(`document.readyState === 'complete' && document.documentElement.dataset.uiLanguageTag === '${tag}' && Boolean(document.querySelector('[data-assistant-panel]'))`, 30_000);
+    // The page loaded again keeps the open work (its own record) and starts with the panel put away; the person opens it again.
+    await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))");
+    await waitFor(`${shown(review)} && Boolean(document.querySelector('[data-review=language-command] code')) && Boolean(document.querySelector('[data-review=language-diff] code'))`, 30_000);
+    await waitFor(`${draftBox}?.value === 'Unsent 审查草稿'`, 15_000);
+    if (!await evaluate(`Boolean(document.querySelector(${JSON.stringify(neighbor)}))`)) await click('[data-assistant-next-row] [data-ix-steps-more]');
+    await waitFor(`document.querySelector(${JSON.stringify(neighbor)})?.querySelector('[data-ix-step-label]')?.textContent === ${JSON.stringify(neighborTitle)}`);
+    assert.deepEqual(await evaluate(`(() => { const step = document.querySelector(${JSON.stringify(neighbor)});
+      return [step.title, step.querySelector('[data-ix-step-label]').textContent, step.querySelector('.mw-sr-only').textContent]; })()`), [source, neighborTitle, waiting]);
+    assert.deepEqual(await evaluate(`(() => { const card = document.querySelector('[data-review]'), exact = card.querySelector('.assistant-exact'), step = document.querySelector(${JSON.stringify(review)});
+      exact.open = true;
+      return [step.title, step.querySelector('[data-ix-step-label]').textContent, step.querySelector('.mw-sr-only').textContent, card.querySelector('dt').textContent,
+        [...card.querySelectorAll('dt')].some(node => node.textContent === '要做什么'), [...card.querySelectorAll('dd')].some(node => node.textContent === '整理周报'),
+        [...exact.querySelectorAll('pre')].map(node => node.textContent)]; })()`),
+      [originalReview.summary, label, waiting, effect, true, true, originalReview.arguments]);
+    assert.deepEqual(await evaluate(`(() => { const command = document.querySelector('[data-review=language-command]'), diff = document.querySelector('[data-review=language-diff]');
+      const commandCode = command.querySelector('code'), diffCode = diff.querySelector('code');
+      return [command.querySelector('.assistant-card-title').textContent, document.querySelector('[data-ix-step-id="review:language-command"]').title,
+        diff.querySelector('.assistant-card-title').textContent, document.querySelector('[data-ix-step-id="review:language-diff"]').title,
+        diff.querySelector('.assistant-field-code .assistant-muted').textContent, commandCode.closest('figure').dataset.code, diffCode.closest('figure').dataset.code,
+        [...command.querySelectorAll('dd')].map(node => node.textContent), commandCode.textContent, diffCode.textContent]; })()`),
+    [commandTitle, commandTitle, `${fileTitle} ${rawPath}`, `${fileTitle} ${rawPath}`, diffHeading,
+      `printf ${rawCommandArg}`, "- 旧行 <raw>\r\n+ new 行 &\r", ["./当前目录", elevation, `${access} ${rawGrant}${tag === "en" ? ", Network access" : "、联网"}`],
+      `printf ${rawCommandArg}`, "- 旧行 <raw>\r\n+ new 行 &\r"]);
+    if (tag === "en") assert.equal(await evaluate("document.querySelector('[data-review] [data-assistant-decision=approve]').textContent"), "Allow once");
+    assert.equal(await buttonAxName(browser, '[data-ix-step-id="review:language-command"]'), `${waiting} ${label} · ${commandTitle}`);
+    assert.equal(await buttonAxName(browser, '[data-ix-step-id="review:language-diff"]'), `${waiting} ${label} · ${fileTitle} ${rawPath}`);
+  }
+  // Writes from here on are the dismissal's alone; the page loaded last carries this record.
   await evaluate(`(() => {
-    window.reviewCard = document.querySelector('[data-review]'); window.reviewExact = reviewCard.querySelector('.assistant-exact'); reviewExact.open = true;
-    window.reviewStep = document.querySelector(${JSON.stringify(review)}); window.reviewApprove = reviewCard.querySelector('[data-assistant-decision=approve]');
-    window.reviewCommand = document.querySelector('[data-review=language-command]'); window.reviewDiff = document.querySelector('[data-review=language-diff]');
-    window.commandCode = reviewCommand.querySelector('code'); window.diffCode = reviewDiff.querySelector('code');
-    window.commandStep = document.querySelector('[data-ix-step-id="review:language-command"]'); window.diffStep = document.querySelector('[data-ix-step-id="review:language-diff"]');
-    window.neighborStep = document.querySelector(${JSON.stringify(neighbor)});
-    window.reviewDraft = document.querySelector('[data-assistant-composer] .mw-composer__input'); reviewDraft.value = 'Unsent 审查草稿'; reviewDraft.focus(); reviewDraft.setSelectionRange(2, 7, 'backward');
-    window.reviewWrites = []; window.reviewReads = []; const fetchOriginal = window.fetch;
+    window.reviewStep = document.querySelector(${JSON.stringify(review)}); window.neighborStep = document.querySelector(${JSON.stringify(neighbor)});
+    window.reviewWrites = []; const fetchOriginal = window.fetch;
     const isDisplayRead = ${isConversationDisplayRead.toString()};
     window.fetch = (input, init) => {
       const url = new URL(String(input?.url || input), location.href), path = url.pathname;
       const method = String(init?.method ?? input?.method ?? 'GET').toUpperCase();
-      // Marking the open work's notice seen is the page noting what the person has in front of them (assistant-notices.ts), sent when
-      // an attention read arrives, which on a slower machine falls inside the language switches below: it is not a write of the review.
+      // Marking the open work's notice seen is the page noting what the person has in front of them (assistant-notices.ts): not a write of the review.
       const seen = path.endsWith('/api/assistant/notices') && (() => { try { return JSON.parse(String(init?.body)).state === 'seen'; } catch { return false; } })();
+      // Each conversation mounted again reads its objects by an empty POST (\`positionRead\`); that read writes nothing, a POST with content does.
       const displayRead = isDisplayRead(${JSON.stringify(displayUrl)}, url, method, init?.body);
       if (path.includes('/api/assistant/') && method !== 'GET' && !seen && !displayRead) reviewWrites.push(path);
-      const response = fetchOriginal(input, init), work = path.split('/api/assistant/works/')[1];
-      if (method !== 'GET' || !work || work.includes('/')) return response;
-      return response.then(async value => {
-        const view = await value.clone().json(), card = view.cards?.find(card => card.title === ${JSON.stringify(neighborTitle)});
-        if (!card) return value;
-        reviewReads.push({ html: view.next_all_html, title: card.title, status: card.status });
-        if (window.holdOldReview) {
-          window.holdOldReview = false;
-          const readBody = value.text.bind(value);
-          value.text = async () => { const body = await readBody(); window.oldReviewDelivered = true; return body; };
-          return new Promise(resolve => { window.releaseOldReview = () => resolve(value); });
-        }
-        return value;
-      });
+      return fetchOriginal(input, init);
     };
   })()`);
-  const originalReview = await evaluate<{ summary: string; arguments: string[] }>(`({ summary: reviewCard.querySelector('.assistant-card-title').textContent,
-    arguments: [...reviewExact.querySelectorAll('pre')].map(node => node.textContent) })`);
-  assert.equal(JSON.parse(originalReview.arguments[0]!).title, "整理周报");
-  const words = { en: ["Review it", "Waiting on you:", "Effect", "Run a command in the background", "Edit a file", "@@ Starting at line 2", "Read and write", "Requires elevated permissions"],
-    zh: ["去确认", "等你：", "效果", "在后台运行命令", "修改文件", "@@ 第 2 行起", "读写", "需要更高权限"] };
-  const neighborWords = `[document.querySelector(${JSON.stringify(neighbor)})===neighborStep, neighborStep.title,
-    neighborStep.querySelector('[data-ix-step-label]').textContent, neighborStep.querySelector('.mw-sr-only').textContent]`;
-  await evaluate("window.holdOldReview = true; window.dispatchEvent(new Event('focus'));");
-  await waitFor("typeof releaseOldReview === 'function'");
-  assert.match(await evaluate<string>("reviewReads.at(-1).html"), /title="来自操作卡"/, "the held response actually carries the earlier language");
-  let releasedOldReview = false;
-  for (const tag of ["en", "zh", "en", "zh"] as const) {
-    const [label, waiting, effect, commandTitle, fileTitle, diffHeading, access, elevation] = words[tag];
-    const source = tag === "en" ? "From an action card" : "来自操作卡";
-    const at = await evaluate<number>(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
-      link.href = '/locale?lang=${tag}'; document.body.append(link);
-      const at = performance.timeOrigin + performance.now(); link.click(); link.remove(); return at; })()`);
-    languageTimes.push({ step: `select ${tag}`, at });
-    await waitFor(`document.documentElement.dataset.uiLanguageTag === '${tag}'`);
-    languageTimes.push({ step: `committed ${tag}`, at: await evaluate<number>("performance.timeOrigin + performance.now()") });
-    assert.deepEqual(await evaluate(neighborWords), [true, source, neighborTitle, waiting], "the fixed words change at commit before any new work read");
-    assert.deepEqual(await evaluate(`[document.querySelector('[data-review]')===reviewCard, reviewExact===reviewCard.querySelector('.assistant-exact'), reviewExact.open,
-      document.querySelector(${JSON.stringify(review)})===reviewStep, reviewStep.title, reviewStep.querySelector('[data-ix-step-label]').textContent,
-      reviewStep.querySelector('.mw-sr-only').textContent, reviewCard.querySelector('dt').textContent,
-      [...reviewCard.querySelectorAll('dt')].some(node=>node.textContent==='要做什么'), [...reviewCard.querySelectorAll('dd')].some(node=>node.textContent==='整理周报'),
-      [...reviewExact.querySelectorAll('pre')].map(node=>node.textContent), reviewCard.querySelector('[data-assistant-decision=approve]')===reviewApprove,
-      document.activeElement===reviewDraft, reviewDraft.value, reviewDraft.selectionStart, reviewDraft.selectionEnd, reviewDraft.selectionDirection, reviewWrites]`),
-      [true, true, true, true, originalReview.summary, label, waiting, effect, true, true, originalReview.arguments, true, true, "Unsent 审查草稿", 2, 7, "backward", []]);
-    assert.deepEqual(await evaluate(`[commandCode === reviewCommand.querySelector('code'), diffCode === reviewDiff.querySelector('code'),
-      document.querySelector('[data-ix-step-id="review:language-command"]') === commandStep, document.querySelector('[data-ix-step-id="review:language-diff"]') === diffStep,
-      reviewCommand.querySelector('.assistant-card-title').textContent, commandStep.title, reviewDiff.querySelector('.assistant-card-title').textContent, diffStep.title,
-      reviewDiff.querySelector('.assistant-field-code .assistant-muted').textContent, commandCode.closest('figure').dataset.code, diffCode.closest('figure').dataset.code,
-      [...reviewCommand.querySelectorAll('dd')].map(node=>node.textContent), commandCode.textContent, diffCode.textContent]`),
-    [true, true, true, true, commandTitle, commandTitle, `${fileTitle} ${rawPath}`, `${fileTitle} ${rawPath}`, diffHeading,
-      `printf ${rawCommandArg}`, "- 旧行 <raw>\r\n+ new 行 &\r", ["./当前目录", elevation, `${access} ${rawGrant}${tag === "en" ? ", Network access" : "、联网"}`],
-      `printf ${rawCommandArg}`, "- 旧行 <raw>\r\n+ new 行 &\r"]);
-    if (tag === "en") assert.equal(await evaluate("reviewApprove.textContent"), "Allow once");
-    if (!releasedOldReview) {
-      await evaluate("reviewStep.focus(); releaseOldReview();");
-      await waitFor("window.oldReviewDelivered === true");
-      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-      assert.deepEqual(await evaluate(neighborWords), [true, source, neighborTitle, waiting], "consuming the old HTML keeps the currently selected language");
-      assert.deepEqual(await evaluate(`[document.activeElement===reviewStep, document.querySelector(${JSON.stringify(review)})===reviewStep, reviewWrites]`), [true, true, []]);
-      releasedOldReview = true;
-    }
-    const reads = await evaluate<number>("reviewReads.length");
-    await evaluate("reviewStep.focus(); window.dispatchEvent(new Event('focus'));");
-    await waitFor(`reviewReads.length > ${reads} && reviewReads.at(-1).html.includes(${JSON.stringify(source)}) && document.querySelector(${JSON.stringify(neighbor)})?.title === ${JSON.stringify(source)}`);
-    assert.deepEqual(await evaluate(`[document.activeElement === reviewStep, document.querySelector(${JSON.stringify(review)}) === reviewStep,
-      document.querySelector(${JSON.stringify(neighbor)}) === neighborStep, neighborStep.querySelector('[data-ix-step-label]').textContent,
-      neighborStep.querySelector('.mw-sr-only').textContent, reviewReads.at(-1).title, reviewReads.at(-1).status, reviewWrites]`),
-    [true, true, true, neighborTitle, waiting, neighborTitle, "ready", []]);
-    assert.equal(await buttonAxName(browser, '[data-ix-step-id="review:language-command"]'), `${waiting} ${label} · ${commandTitle}`);
-    assert.equal(await buttonAxName(browser, '[data-ix-step-id="review:language-diff"]'), `${waiting} ${label} · ${fileTitle} ${rawPath}`);
-    await evaluate("reviewDraft.focus()");
-  }
   for (const id of ["language-command", "language-diff"]) assert.equal(queue.receipt(id)?.status, "pending");
   assert.equal(turns, 2, "switching while the effect is pending does not ask the model again");
   const cardId = await evaluate<string>("neighborStep.dataset.ixStepId.slice('card:'.length, -':run'.length)");
@@ -309,7 +284,7 @@ test("with the side pane out of sight, the top line offers 去确认, then 继�
     assert.equal(read.status, 200, read.url);
     assert.equal(read.mimeType, "application/json", read.url);
   }
-  await evaluate("reviewDraft.value = ''");
+  await evaluate(`${draftBox}.value = ''`);
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   await say("写一份周报草稿");
   await waitFor(`${shown(`${strip} [data-assistant-control=pause]`)}`, 30_000);

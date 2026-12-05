@@ -54,6 +54,7 @@
     "im-ui.invitation.replacement-unconfirmed": "リンク更新の結果をまだ確認できていません。元の操作を再試行してください。",
     "im-ui.invitation.retry-original": "元の操作を再試行",
     "im-ui.invitation.shared-link-retained": "共有済みのリンクは現在も有効です。セキュリティ上、元のリンクは発行時に一度だけ表示されます。新しいリンクに切り替えると古いリンクは無効になります。",
+    "im-ui.language.reload-unsaved": "別のウィンドウで言語が切り替わりました。ここに保存していない入力があり、ページを再読み込みすると失われる可能性があります。今すぐ再読み込みしますか？",
     "im-ui.member.creator": "作成者",
     "im-ui.member.dialog-title": "グループメンバー · {count}",
     "im-ui.member.insert-name": "メンバー名を挿入",

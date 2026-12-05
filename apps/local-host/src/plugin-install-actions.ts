@@ -23,7 +23,6 @@ export const PLUGIN_INSTALL_PERMISSIONS = [PLUGIN_INSTALL_READ, PLUGIN_INSTALL_W
 
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" };
-const effects = { type: "object", additionalProperties: { type: "array", items: text } };
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
 const permissionView = { type: "object", required: ["permission", "reason", "meaning"],
   properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
@@ -49,24 +48,22 @@ const installedView = {
 
 export const pluginInstallActions = {
   preview: { capability_id: "plugins.install.preview", version: 1, operation: "command", action: { ...metadata, scope: "project",
-    title: "预览插件包的安装", description: "检查一个插件包（沙箱包，或只有声明的插件的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和版本），后者照样验签、照样预览。包不合格在这里就被拒，什么也不写。",
+    title: "预览插件包的安装", description: "检查一个插件包（带代码的代码包，或只有声明的内容包）：包的完整性、ID 有没有被占用、包的格式，并说明装上它意味着什么（它要的权限、它带的技能与依赖、升级时每个技能变了什么）；不安装。包可以整个交进来（`bundle`），也可以是这个安装包随带的一个（`bundled`：plugins.bundled.list 列出的 ID 和版本），后者照样验签、照样预览。包不合格在这里就被拒，什么也不写。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { bundle: { type: "object" },
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 64 } }, required: ["plugin_id", "version"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
-    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "effects", "publisher", "kept_data_incompatible"], properties: {
-      preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] }, effects,
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible"], properties: {
+      preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id", "key_id"], properties: { publisher_id: text, key_id: text, local: { const: true } } },
-      secrets: { type: "array", maxItems: 64, items: { type: "object", required: ["name", "saved"], properties: { name: text, saved: { type: "boolean" } } } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
       memory_scene_after_restart: { const: true },
-      agent_bodies: { type: "array", maxItems: 128, items: { type: "object", required: ["kind", "name", "excerpt", "body", "total_chars", "truncated"], properties: {
-        kind: { type: "string", enum: ["role"] }, name: { type: "string", maxLength: 80 }, excerpt: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 8000 }, total_chars: { type: "integer", minimum: 0, maximum: 8000 }, truncated: { type: "boolean" }, change: { type: "string", enum: ["added", "changed", "removed"] } } } },
       // An upgrade lists the Skills it removes besides the package's own, so twice the most one package declares.
       skills: { type: "array", maxItems: 2 * SKILL_LIMITS.skillsPerPackage, items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
       requires: { type: "array", items: { type: "object", required: ["capability_id", "version", "optional", "reason", "satisfied"], properties: {
         capability_id: text, version: { type: "integer", minimum: 1 }, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
+      // An integration package's own services: where its requests with the person's account may go (S-95, C7).
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       preview: { type: "object", required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text, version: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text, publisher_pinned: { type: "boolean" },
@@ -127,7 +124,7 @@ const repairContract = {
 } as const;
 type RepairAction = ActionDefinition<InferActionInput<typeof repairContract.input_schema>, { plugin_id: string; version: string }>;
 const repairTitle = "装回插件的已安装版本";
-const repairDescription = "本人在宿主设置入口装回损坏的插件包。重新验签并核对原安装，沿用已批准的权限和现有数据。";
+const repairDescription = "本人在宿主设置入口装回损坏的插件包。重新验签并核对原安装，沿用已授予的权限和现有数据。";
 
 export const pluginControlActions = {
   repair: { capability_id: "plugins.installed.repair", version: 1, operation: "command",
@@ -141,7 +138,7 @@ export const pluginControlActions = {
       ...controlInput, expected_installation: PROJECT_INSTALLATION,
     } }), output_schema: controlOutput } } as ActionDefinition<EnableInput, { plugin_id: string; state: string }>,
   uninstall: { capability_id: "plugins.installed.uninstall", version: 1, operation: "command", action: { ...controlled("卸载签名包装的插件",
-    "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除，也删除它存的密钥。有常开同意的插件不能卸载。"),
+    "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除。有常开同意的插件不能卸载。"),
     effect: "destructive", input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"] }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
 };
 

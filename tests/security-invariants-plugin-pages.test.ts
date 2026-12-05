@@ -6,6 +6,8 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -859,4 +861,29 @@ test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and ne
     disconnect();
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+// S-extension-host-isolation, C-10: a plugin frame's policy lets in its own page code at its exact path and nothing of another plugin's; it has
+// no network of its own, and the one nested frame it may hold is a `blob:` document it made itself, which keeps the frame's sandbox and policy.
+test("SEC: C-10 a plugin frame loads only its own page code: another plugin's client.mjs, an inline script and the network are refused by its policy", () => {
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))], bundle: true, write: false,
+    format: "iife", globalName: "FrameDocument", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
+  const context = vm.createContext({ URL, encodeURIComponent });
+  vm.runInContext(source, context);
+  const framePolicy = (context as { FrameDocument: { framePolicy(origin: string, pack: { bundle: string; assets: string[] }, module?: string): string } }).FrameDocument.framePolicy;
+  const origin = "http://127.0.0.1:4207", A = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", B = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b";
+  const directives = (policy: string) => new Map(policy.split(";").map(part => part.trim().split(/\s+/u)).map(([name, ...values]) => [name!, values]));
+  const page = directives(framePolicy(origin, { bundle: "installed-plugin", assets: [] }, `${origin}/projects/p1/plugins/${A}/client.mjs?v=abc&k=def`));
+  const scripts = page.get("script-src")!;
+  assert.ok(scripts.includes(`${origin}/projects/p1/plugins/${A}/client.mjs`), "its own page code, at its exact path");
+  assert.equal(scripts.some(value => value.includes(B)), false, "not another plugin's");
+  assert.equal(scripts.some(value => value.endsWith("/") || value.includes("*") || value.startsWith("'") || value === origin || value === "blob:" || value === "data:"), false,
+    "no folder, wildcard, keyword, whole origin, blob: or data: source: an inline script, a script the page made itself or another plugin's file is refused");
+  assert.deepEqual(page.get("default-src"), ["'none'"]);
+  assert.deepEqual(page.get("connect-src"), ["'none'"], "no network of its own");
+  assert.deepEqual(page.get("frame-src"), ["blob:"], "a nested frame only of a document the page made itself");
+  assert.deepEqual(page.get("object-src"), ["'none'"]);
+  assert.deepEqual(page.get("form-action"), ["'none'"]);
+  const bundle = directives(framePolicy(origin, { bundle: "cognia", assets: [] }));
+  assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/cognia.js`], "a registered bundle names only its own file");
 });

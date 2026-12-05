@@ -228,13 +228,14 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       const declared = existingPartitionPluginHost(home)!.plugins();
       assert.ok(declared.includes("e09bb1cc-e709-492a-a1f8-b27ed89514c8"));
       assert.ok(!declared.includes(SECOND));
-      // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
-      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);
+      // A definition marked `execution: "sandbox"` is an installed code package, not a plugin the Host runs itself: assembling the
+      // project's plugins refuses it with its reason (W3-06-F-01).
+      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
     } finally {
       // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
       await assert.rejects(sandbox.close(), (error: unknown) => {
         const said = [error, ...(error instanceof AggregateError ? error.errors : [])].map(item => item instanceof Error ? item.message : String(item)).join(" ");
-        assert.match(said, /沙箱执行/u);
+        assert.match(said, /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
         return true;
       });
     }

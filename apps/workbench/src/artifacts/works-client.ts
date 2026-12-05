@@ -17,13 +17,6 @@ export const ARTIFACT_WORKS_CLIENT_SCRIPT = String.raw`
     node.dataset.artifactWorkWord = word;
     node.textContent = workLabels[word]();
   };
-  document.addEventListener("molis-work:language-changed", () => {
-    document.querySelectorAll("[data-artifact-source-error]").forEach(node => {
-      const source = node.dataset.artifactSourceError;
-      node.textContent = source ? globalThis.t.text("workbench.browser-ui.reference-source-failed", { source }) : globalThis.t.text("workbench.browser-ui.reference-links-failed");
-    });
-    document.querySelectorAll("[data-artifact-work-word]").forEach(node => labelWork(node, node.dataset.artifactWorkWord));
-  });
   // A server source leaves a row or a retry while it matters. The Assistant arrives separately.
   const updateReferenceEmpty = section => {
     const works = section.querySelector("[data-artifact-works]");

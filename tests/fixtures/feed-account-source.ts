@@ -1,5 +1,5 @@
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { GMAIL_DEFAULT_SCOPE } from "@molis-ai/molis-work-integration-gmail/scope";
+import { GMAIL_DEFAULT_SCOPE } from "@molis-ai/molis-work-integration-catalog";
 import type { FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 
 /** An account Source as Feed keeps one; tests choose its connection and status. */

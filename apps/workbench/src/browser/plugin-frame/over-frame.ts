@@ -22,13 +22,22 @@ export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTM
 export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBox | null) => void, gone: (id: number) => void) {
   const places = new Map<number, { element: HTMLElement; last: string }>();
   let scheduled = 0;
+  // Only the page can see its own scrolling boxes: a platform area no taller than this can always be scrolled wholly into view.
+  const room = (element: HTMLElement) => {
+    let tallest = innerHeight;
+    for (let node = element.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.overflowX !== "visible" || style.overflowY !== "visible") tallest = Math.min(tallest, node.clientHeight);
+    }
+    return Math.max(0, Math.floor(tallest));
+  };
   const frame = () => {
     scheduled = 0;
     for (const [id, place] of places) {
       if (!place.element.isConnected) { places.delete(id); gone(id); continue; }
       const box = place.element.getBoundingClientRect();
       const value = document.body.hidden || document.querySelector("dialog[open]") || !place.element.checkVisibility() || !box.width ? null
-        : { x: box.x, y: box.y, width: box.width, height: box.height };
+        : { x: box.x, y: box.y, width: box.width, height: box.height, room: room(place.element) };
       const text = JSON.stringify(value);
       if (text !== place.last) { place.last = text; report(id, value); }
     }

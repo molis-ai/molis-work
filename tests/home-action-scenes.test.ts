@@ -170,13 +170,13 @@ test("judgment history keeps insertion order when multiple results share a times
   try {
     withFunctionsService(home, service => {
       const records: JudgmentRecord[] = [];
-      for (let index = 0; index < 30; index++) records.push(service.recordSceneJudgment({ function_key: "fixture", function_version: 1,
+      for (let index = 0; index < 30; index++) records.push(service.recordSceneJudgment({ function_key: "fixture",
         subject: { kind: "feed_item", id: "same", project_id: "board" }, scene_id: HOME_DOCK_SCENE_ID,
         outcome: "ok", suggested_behavior_ids: [String(index)], error_code: null }));
       assert.equal(service.latestJudgment("feed_item", "same", "board", HOME_DOCK_SCENE_ID)!.judgment_id, records.at(-1)!.judgment_id);
       assert.deepEqual(service.listJudgments().map(record => record.judgment_id), records.reverse().map(record => record.judgment_id));
       assert.deepEqual(service.latestSceneJudgments("board", HOME_DOCK_SCENE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
-      service.recordSceneJudgment({ function_key: "other", function_version: 1, subject: { kind: "feed_item", id: "same", project_id: "foreign" },
+      service.recordSceneJudgment({ function_key: "other", subject: { kind: "feed_item", id: "same", project_id: "foreign" },
         scene_id: HOME_DOCK_SCENE_ID, outcome: "ok", suggested_behavior_ids: [], error_code: null });
       assert.deepEqual(service.latestSceneJudgments("board", HOME_DOCK_SCENE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
       assert.deepEqual(service.latestSceneJudgments("board", "different-scene", null), []);
@@ -247,10 +247,10 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     assert.equal(authoring.options.find(option => option.option_id === selectedKey)!.title, "完成笔记");
     const authored = await withFunctionsServiceAsync(home, async service => {
       const draft = service.create({ primitive: "noul", function_key: "unknown_note_decision", name: "笔记完成判断" });
-      service.updateDraft(draft.id, { instructions: "依据原文判断是否完成", criteria: { true_description: "已完成", false_description: "待确认完成" },
-        scene_id: HOME_DOCK_SCENE_ID, subject_kinds: [subject.kind], scene_map: { true: selectedKey, false: selectedKey } }, service.get(draft.id).updated_at);
-      await service.preview(draft.id, "插件原始正文", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at);
+      service.update(draft.id, { instructions: "依据原文判断是否完成", criteria: { true_description: "已完成", false_description: "待确认完成" },
+        scene_id: HOME_DOCK_SCENE_ID, subject_kinds: [subject.kind], scene_map: { true: selectedKey, false: selectedKey } });
+      await service.preview(draft.id, "插件原始正文");
+      return service.get(draft.id);
     }, options);
     assert.equal((await host.sceneClient(reference).discoverScenes(caller, publishedFunctionAction(authored))).find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, true);
     await host.actionClient(reference).invoke(caller, homeActions.writeJudgment, { function_key: authored.function_key });

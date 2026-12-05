@@ -5,7 +5,7 @@ import { isId, isText } from "./action-declarations.js";
 import { quoted, validToken, validVersion } from "./declaration-problems.js";
 import { inspectRoleTemplate, inspectText as textProblems, type RoleTemplateInspectionOptions } from "./role-template.js";
 import { isPluginUuid } from "./plugin-uuid.js";
-import { assertJson, isJsonObject } from "./sandbox-schema.js";
+import { assertJson, isJsonObject } from "./json-schema.js";
 import { childPath } from "./ui/file-reader.js";
 import type { TextOwner } from "./ui/text-owner.js";
 

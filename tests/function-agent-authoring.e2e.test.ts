@@ -103,9 +103,10 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     const narrow = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(new URL("recommendations-narrow.png", captures), Buffer.from(narrow.data, "base64"));
     await click('[data-functions-step="use"]'); await fill('[data-functions-preview-input]', note().content); await click('[data-functions-preview]');
-    await waitFor("document.querySelector('[data-functions-publish]')?.disabled === false"); await click('[data-functions-publish]');
-    await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
+    // D-16: the saved rule is already in effect; the trial is optional and only shows what the rule would answer.
+    await waitFor("document.querySelector('[data-functions-last-preview]')?.hidden === false");
     const published = record(), judgment = publishedFunctionAction(published);
+    assert.ok(published.last_preview);
     assert.deepEqual(judgment.action.required_actions, [ref(write)]);
     const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:agent-notes" }, permissions: [] };
     const views = await localHost.inspectActions(caller, reference);
@@ -164,21 +165,22 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await restore();
     assert.deepEqual(record().action_map, { true: ref(write) });
     assert.deepEqual((await result(judgment, { content: "Restarted source" })).recommended_actions, [ref(write)]);
-    const version = async (id: string) => (await actions.invoke(functionAuthoringActions.get, { id })).function.updated_at;
     const other = (await actions.invoke(functionAuthoringActions.create, { primitive: "noul" })).function;
     const patch = { scene_id: "agent.mcp", instructions: "Choose", criteria: { true_description: "Yes", false_description: "No" }, action_map: { true: { ...ref(write), version: 1 } } };
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch });
-    await actions.invoke(functionAuthoringActions.preview, { id: other.id, expected_updated_at: await version(other.id), input: "Example" });
+    // D-16: saving never asks whether the recommendation is reachable; where the rule is used, one it cannot offer is refused before the
+    // model is asked, and the rule keeps what it was saved with.
+    await actions.invoke(functionAuthoringActions.update, { id: other.id, patch });
+    const use = () => actions.invoke(functionsActions.invoke, { function_key: other.function_key, input: "Example" });
     const evaluatedBefore = evaluated;
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_missing" });
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch: { action_map: { true: { ...ref(write), provider_id: "replacement" } } } });
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_missing" });
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch: { subject_kinds: ["different-object"], action_map: { true: ref(write) } } });
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_incompatible" });
+    await assert.rejects(use(), { code: "actions.recommendation_missing" });
+    await actions.invoke(functionAuthoringActions.update, { id: other.id, patch: { action_map: { true: { ...ref(write), provider_id: "replacement" } } } });
+    await assert.rejects(use(), { code: "actions.recommendation_missing" });
+    const incompatible = (await actions.invoke(functionAuthoringActions.update, { id: other.id, patch: { subject_kinds: ["different-object"], action_map: { true: ref(write) } } })).function;
+    await assert.rejects(use(), { code: "actions.recommendation_incompatible" });
     assert.equal(evaluated, evaluatedBefore);
-    assert.equal((await actions.invoke(functionAuthoringActions.get, { id: other.id })).function.status, "draft");
+    assert.deepEqual((await actions.invoke(functionAuthoringActions.get, { id: other.id })).function, incompatible);
     const choice = (await actions.invoke(functionAuthoringActions.create, { primitive: "choice", name: "Agent 选项" })).function;
-    await actions.invoke(functionAuthoringActions.update, { id: choice.id, expected_updated_at: await version(choice.id), patch: { scene_id: "agent.mcp", criteria: [
+    await actions.invoke(functionAuthoringActions.update, { id: choice.id, patch: { scene_id: "agent.mcp", criteria: [
       { key: "molis_work_v1_legacy_tool", description: "原结果保留" }, { key: "skip", description: "无需动作" },
     ] } });
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + choice.id }, sessionId));

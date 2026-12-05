@@ -7,8 +7,8 @@ import test from "node:test";
 
 
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { createGithubProvider } from "@molis-ai/molis-work-integration-github";
-import { createGmailProvider } from "@molis-ai/molis-work-integration-gmail";
+import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
+import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import type { IntegrationProviderItem as ConnectorIngestItem, IntegrationProviderPort as ConnectorPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;

@@ -161,30 +161,21 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   const { evaluate, waitFor, click } = page;
   const set = (selector: string, value: string) => evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.focus(); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 
-  // F-plugins-rest-w2-15: new-risk form keeps unsaved input across language-changed.
+  // New-risk form.
   await waitFor("document.querySelector('[data-risk-body] .mw-empty')");
   await click('[data-rk-act="new"]');
   await waitFor("document.querySelector('form[data-rk-form=new]')");
   await set("form[data-rk-form=new] input[name=title]", "高影响风险");
   await set("form[data-rk-form=new] textarea[name=statement]", "切换语言时不应清空未保存正文");
   await click('[data-rk-act="draft-impact"][data-rk-value="high"]');
-  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:language-changed", { detail: { locale: "en" } }))`);
-  assert.equal(await evaluate("document.querySelector('form[data-rk-form=new] input[name=title]').value"), "高影响风险");
-  assert.equal(await evaluate("document.querySelector('form[data-rk-form=new] textarea[name=statement]').value"), "切换语言时不应清空未保存正文");
   await click("form[data-rk-form=new] button[type=submit]");
   await waitFor("document.querySelector('.mw-frame__heading h2')?.textContent?.includes('高影响风险')");
 
-  // F-plugins-rest-w2-15: edit form and note input also keep unsaved text across language-changed.
+  // The edit form opens and cancels back to the record.
   await click('[data-rk-act="edit"]');
   await waitFor("document.querySelector('form[data-rk-form=edit]')");
-  await set("form[data-rk-form=edit] textarea[name=treatment]", "保留未保存处置方案");
-  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:language-changed", { detail: { locale: "zh" } }))`);
-  assert.equal(await evaluate("document.querySelector('form[data-rk-form=edit] textarea[name=treatment]').value"), "保留未保存处置方案");
   await click('[data-rk-act="cancel-edit"]');
   await waitFor("document.querySelector('form[data-rk-form=note] input[name=note]')");
-  await set("form[data-rk-form=note] input[name=note]", "保留未提交备注");
-  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:language-changed", { detail: { locale: "en" } }))`);
-  assert.equal(await evaluate("document.querySelector('form[data-rk-form=note] input[name=note]').value"), "保留未提交备注");
 
   // Create a second (low-impact) risk so filter and record races are observable.
   await click('[data-rk-act="back"]');
@@ -254,4 +245,38 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   await browser.evaluate("window.riskRace.getFirst.release()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.match(await evaluate<string>("document.querySelector('.mw-frame__heading h2').textContent"), /低影响风险/, "late risk.get response must not overwrite the newer open record");
+
+  // A note being written is kept at the platform (the SDK's formDraft) and comes back after a reload, with one line saying so.
+  const noteInput = "form[data-rk-form=note] input[name=note]";
+  await waitFor(`document.querySelector(${JSON.stringify(noteInput)})`);
+  await set(noteInput, "等供应商回复");
+  const keptAt = `new URL("/.molis-draft/" + ${JSON.stringify(encodeURIComponent(`form-draft:note:${ids["低影响风险"]}`))}, location.origin).href`;
+  await browser.evaluate(`(async () => {
+    for (let tries = 0; tries < 600; tries++) {
+      for (const name of await caches.keys()) if ((await (await (await caches.open(name)).match(${keptAt}))?.text())?.includes("等供应商回复")) return;
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    throw new Error("the note was never kept");
+  })()`);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=risk` }, sessionId));
+  await browser.surfaceReady("risk");
+  // The same frame helper follows the reloaded frame: its listeners see the new frame attach and its context start. A second helper
+  // made now would miss them, because this one already turned on reporting for that frame before the second was listening.
+  await waitFor("document.querySelector('[data-risk-row]')");
+  await evaluate(`document.querySelector('[data-risk="workbench"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(ids["低影响风险"])} } }))`);
+  await waitFor(`document.querySelector(${JSON.stringify(noteInput)})?.value === "等供应商回复"`);
+  assert.match(await evaluate<string>("document.querySelector('form[data-rk-form=note] + [role=status]')?.textContent ?? ''"), / · /,
+    "one line says the note came back and when it was written");
+
+  // Adding the note takes its draft away: the words are not kept to come back as unwritten.
+  await evaluate("document.querySelector('form[data-rk-form=note] button[type=submit]').click()");
+  await browser.evaluate(`(async () => {
+    for (let tries = 0; tries < 600; tries++) {
+      let kept = false;
+      for (const name of await caches.keys()) if ((await (await (await caches.open(name)).match(${keptAt}))?.text())?.includes("等供应商回复")) kept = true;
+      if (!kept) return;
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    throw new Error("the added note is still kept as a draft");
+  })()`);
 });

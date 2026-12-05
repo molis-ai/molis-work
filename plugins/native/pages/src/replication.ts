@@ -1,6 +1,8 @@
 import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { parsePayload } from './sync.js';
+import { parseBlockStamps, stampBody } from './block-merge.js';
+import { parsePagesBody } from './document.js';
 
 /** A document or folder is keyed by the partition its library belongs to (bound by the Host, never a column), its kind and its id. */
 export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
@@ -62,9 +64,13 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         if(row.goal_id&&!caller.hasReference?.(projectId,{owner:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',collectionId:'project_goals',assetId:row.goal_id}))throw syncError('dependencies','关联目标尚未到达');
         if(row.artifact_id&&!caller.hasReference?.(projectId,{owner:'artifacts',assetId:row.artifact_id,version:row.artifact_version}))throw syncError('dependencies','关联成果版本尚未到达');
         const high=Number(db.prepare('SELECT version FROM pages_editor_versions WHERE id=?').get(id)?.version??0);
-        db.prepare(`INSERT INTO pages(id,title,body_json,folder_id,starred,goal_id,artifact_id,artifact_version,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,artifact_id=excluded.artifact_id,artifact_version=excluded.artifact_version,created_at=excluded.created_at,updated_at=excluded.updated_at,version=MAX(pages.version+1,excluded.version)`)
-          .run(id,row.title,JSON.stringify(row.body),row.folder_id,row.starred?1:0,row.goal_id,row.artifact_id,row.artifact_version,row.created_at,row.updated_at,high+1);
+        // The version is worked out here, not in the upsert, so the blocks that arrived are stamped with it (roadmap item 75).
+        const here=db.prepare('SELECT version,body_json,block_stamps_json FROM pages WHERE id=?').get(id);
+        const version=here?Math.max(Number(here.version)+1,high+1):high+1;
+        const written=stampBody(here?{body:parsePagesBody(JSON.parse(String(here.body_json))),stamps:parseBlockStamps(here.block_stamps_json)}:null,row.body,version);
+        db.prepare(`INSERT INTO pages(id,title,body_json,block_stamps_json,folder_id,starred,goal_id,artifact_id,artifact_version,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,block_stamps_json=excluded.block_stamps_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,artifact_id=excluded.artifact_id,artifact_version=excluded.artifact_version,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version`)
+          .run(id,row.title,JSON.stringify(written.body),JSON.stringify(written.stamps),row.folder_id,row.starred?1:0,row.goal_id,row.artifact_id,row.artifact_version,row.created_at,row.updated_at,version);
       }
       caller.authorize();
     },

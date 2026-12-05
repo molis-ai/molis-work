@@ -28,7 +28,9 @@ export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     revision INTEGER NOT NULL,
-    reminder_acknowledged_at TEXT
+    reminder_acknowledged_at TEXT,
+    other_title TEXT,
+    notes_marks_json TEXT NOT NULL DEFAULT '[]'
   );
   CREATE TABLE todo_editor_versions(id TEXT PRIMARY KEY,revision INTEGER NOT NULL);
   CREATE TABLE todo_changes (

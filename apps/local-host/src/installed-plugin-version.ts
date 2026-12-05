@@ -1,27 +1,25 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
-import { HOME_INSTALL_SCOPE, sameInstalledRelease, type InstalledPackageControl } from './installed-release.js';
+import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import { studioStorageInstallation, type AgentRelease } from './installed-release-shape.js';
-import { APPROVED_KEY, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
+import { finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
+import { hostLog } from './host-log.js';
+import { installationChanged } from './partition-plugin-host.js';
 
-/** Runtime owns the version switch; this Host operation owns consent values and its exposure of the new release. */
-export async function changeInstalledVersion(c: InstalledLifecycleContext, release: AgentRelease,
-  record: PluginInstanceRecord, nextApproval: SandboxEffects, inputs: Array<{ name: string; header: string; value: string }>, control?: InstalledPackageControl): Promise<void> {
+/** Runtime owns the version switch, and the confirmed permissions with it; this Host operation owns its exposure of the new release. */
+export async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
+  record: PluginInstanceRecord, control?: InstalledPackageControl): Promise<void> {
   const assertStanding = () => {
     if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
   };
   const assertAuthority = () => { control?.assertCurrent?.(); assertStanding(); };
   assertAuthority();
   const pluginId = release.pluginId, verb = '升级', off = record.state === 'disabled';
-  const earlier = c.releaseFor(pluginId), earlierApproval = c.approvedFor(pluginId), approval = c.storage.get(APPROVED_KEY + pluginId), next = c.definition(release, nextApproval);
+  const earlier = c.releaseFor(pluginId), next = c.definition(release);
   const epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
-  const changes = inputs.length ? c.secrets.stage?.(record.install_id, inputs) : undefined;
-  if (inputs.length && !changes) throw new Error('密钥存储尚未接通版本切换');
   const same = (expected: PluginInstanceRecord, requireState = true) => {
     const current = c.recordFor(pluginId);
     return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state)
@@ -29,8 +27,6 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   };
   if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
   const previousManifest = earlier?.packaged?.manifest;
-  const key = APPROVED_KEY + pluginId;
-  const persistApproval = { installId: studioStorageInstallation(c.project_id ?? HOME_INSTALL_SCOPE), key, value: JSON.stringify(nextApproval) };
   const libraryVersionChanged = (scope: 'project' | 'home' | 'partition') => {
     const previous = previousManifest?.databases?.[scope], nextDatabase = next.manifest.databases?.[scope];
     return !!previous && !!nextDatabase && previous.version !== nextDatabase.version;
@@ -51,12 +47,16 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);
   try { await switchVersion(); }
-  finally { await c.afterInstallationChange?.(pluginId); }
+  finally {
+    // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2).
+    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+    await c.afterInstallationChange?.(pluginId);
+  }
 
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;
   try {
-    const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest, persistApproval,
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest,
       assertCommitted: databaseVersionChanged ? assertScope : undefined });
     const current = c.recordFor(pluginId);
     if (ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
@@ -67,8 +67,6 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
     }
     if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
     if (databaseVersionChanged) assertScope(); else assertCurrent();
-    changes?.apply();
-    if (!databaseVersionChanged) c.storage.set(key, persistApproval.value);
     if (!off) await c.expose(release, 'caller');
     const candidate = moved;
     await finishInstalledPackage(control, () => {
@@ -94,7 +92,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
       }
       throw error;
     }
-    // SQL, the edition and approval already share a commit. Do not return older code to this owner's new schema.
+    // SQL and the edition already share a commit. Do not return older code to this owner's new schema.
     if (databaseVersionChanged) {
       assertScope();
       c.withdraw(pluginId);
@@ -107,10 +105,9 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
     }
     const adopted = moved;
     const failures: unknown[] = [];
-    try { changes?.restore(); } catch (failure) { failures.push(failure); }
     if (earlier) {
       try {
-        const original = c.definition(earlier, earlierApproval ?? earlier.permissions);
+        const original = c.definition(earlier);
         const state = await withSurfaceRestoration(original.manifest, record, c.project_id, c.platform.runtime, {
           ownsMoved: () => same(adopted, false),
           ownsRestored: () => same(record, false),
@@ -119,14 +116,13 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
         if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
           || restored.version !== record.version || restored.manifest_digest !== record.manifest_digest || restored.state !== (off ? 'disabled' : 'running')
           || (!off && state?.status !== 'running')) throw new Error('原插件版本尚未恢复，请核对当前安装');
-        if (approval === null) c.storage.delete(APPROVED_KEY + pluginId); else c.storage.set(APPROVED_KEY + pluginId, approval);
         if (!off) await c.expose(earlier, 'caller');
         if (!same(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');
         c.registerPrompts(earlier, off ? 'disabled' : 'enabled');
       } catch (failure) { failures.push(failure); }
     } else failures.push(new Error('原发行物当前不可读，不能自动恢复原版本'));
     if (!failures.length) throw error;
-    throw new AggregateError([error, ...failures], '版本切换没有完成；原版本或密钥恢复仍需核对', { cause: error });
+    throw new AggregateError([error, ...failures], '版本切换没有完成；原版本恢复仍需核对', { cause: error });
   }
   // A committed database upgrade is already active. Check who can receive its result outside activation recovery.
   if (databaseVersionChanged) control?.assertCurrent?.();

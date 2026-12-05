@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -13,6 +12,8 @@ import { acquireStorageOwner, createFileSecretStore, peekSealedEntry, runWithMol
 import { readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 const PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function fixture(t:test.TestContext,directory?:string) {
   const home=directory??await mkdtemp(join(tmpdir(),'images-actions-'));
@@ -32,7 +33,7 @@ async function terminal(client:BoundActionClient,id:string):Promise<ImageJob>{
 
 test('Images actions use real provider bytes, original jobs, retry identity and shared Host lifetime',async t=>{
   const f=await fixture(t);let calls=0;const observed:unknown[]=[];
-  const server = createServer(async (req, res) => {
+  const {origin} = await httpsImageProvider(t, async (req, res) => {
     let raw = "";
     for await (const chunk of req.setEncoding("utf8")) raw += chunk;
     calls++;
@@ -40,11 +41,13 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
   });
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
-  const address=server.address();assert.ok(address&&typeof address==='object');
   const catalog=await f.client.discover();for(const action of Object.values(actions))assert.ok(catalog.some(item=>item.capability_id===action.capability_id));assert.equal(calls,0);
-  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Local images',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture-images'});
-  assert.equal(connection.available,true);assert.equal(connection.has_key,false);
+  const {connection:saved}=await f.global.invoke(actions.saveConnection,{name:'Keyed images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
+  assert.equal(saved.available,false,'a service with nothing bound is never usable (decision 98)');
+  const account=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'}));
+  pinImageAccountByCard(f.home,saved,account.connection_id);
+  const connection=(await f.global.invoke(actions.connections,{})).connections.find(row=>row.id===saved.id)!;
+  assert.equal(connection.available,true);assert.equal(connection.has_key,true);
   await assert.rejects(f.bind(f.host,'a',['images:read']).invoke(actions.start,{request_id:'denied',connection_id:connection.id,prompt:'denied'}),{code:'actions.forbidden'});
   // A key is never an action input: one written there is dropped (W1-b), the connection is saved without it, and it is kept nowhere.
   const keyless=(await f.global.invoke(actions.saveConnection,{name:'bad',api_format:'openai-images',base_url:'https://example.com',model:'test',api_key:'not-accepted'} as never)).connection;
@@ -78,11 +81,10 @@ test('Images connection revocation rejects late results and cannot fall back to 
   const priorBackend=process.env.MOLIS_WORK_SECRET_BACKEND;process.env.MOLIS_WORK_SECRET_BACKEND='file';resetSecretStoreCache();
   t.after(()=>{if(priorBackend===undefined)delete process.env.MOLIS_WORK_SECRET_BACKEND;else process.env.MOLIS_WORK_SECRET_BACKEND=priorBackend;resetSecretStoreCache();});
   const f=await fixture(t),entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();let calls=0;
-  const server=createServer(async(req,res)=>{for await(const _ of req){};calls++;assert.equal(req.headers.authorization,'Bearer fixture-image-token');entered.resolve();await release.promise;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{release.resolve();return new Promise<void>(resolve=>server.close(()=>resolve()));});
-  const address=server.address();assert.ok(address&&typeof address==='object');
+  t.after(()=>release.resolve());
+  const {origin}=await httpsImageProvider(t,async(req,res)=>{for await(const _ of req){};calls++;assert.equal(req.headers.authorization,'Bearer fixture-image-token');entered.resolve();await release.promise;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
   const auth=withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'fixture',token:'fixture-image-token'}));
-  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Bound local',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture',auth_connection_id:auth.connection_id});
+  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Bound keyed',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});pinImageAccountByCard(f.home,connection,auth.connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'revoke',connection_id:connection.id,prompt:'first'});await entered.promise;
   withConnectorConnections(f.home,store=>store.disconnect(auth.connection_id));release.resolve();
   // W5-01-IMGPORT-02: connection revocation cannot append even a failure business record.
@@ -94,16 +96,15 @@ test('Images connection revocation rejects late results and cannot fall back to 
     assert.deepEqual({ ...db.prepare("SELECT status, images_json, error, finished_at FROM jobs WHERE id=?").get(job.id) },
       { status: "running", images_json: "[]", error: "", finished_at: null }, "the interrupted view performs no business write for the revoked caller");
   } finally { db.close(); }
-  const listed=await f.global.invoke(actions.connections,{});assert.equal(listed.connections[0]!.available,false);assert.equal(listed.auth_connections[0]!.state,'disconnected');
+  const listed=await f.global.invoke(actions.connections,{});assert.equal(listed.connections[0]!.available,false);assert.equal(listed.connections[0]!.auth_connection_id,auth.connection_id);
   await assert.rejects(f.client.invoke(actions.start,{request_id:'new',connection_id:connection.id,prompt:'second'}),{code:'images.key_required'});assert.equal(calls,1);
 });
 
 test('Images action cancellation and Host shutdown preserve terminal jobs without regenerating',async t=>{
   const f=await fixture(t);let calls=0;
-  const server=createServer(async(req,_res)=>{for await(const _ of req){};calls++;});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();return new Promise<void>(resolve=>server.close(()=>resolve()));});
-  const address=server.address();assert.ok(address&&typeof address==='object');
-  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Waiting',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture'});
+  const {origin}=await httpsImageProvider(t,async(req,_res)=>{for await(const _ of req){};calls++;});
+  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Waiting',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture'});
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const first={request_id:'cancel',connection_id:connection.id,prompt:'first'},second={...first,request_id:'close'};
   const a=(await f.client.invoke(actions.start,first)).job,b=(await f.client.invoke(actions.start,second)).job;
   await assert.rejects(f.client.invoke(actions.delete,{id:a.id}),{code:'images.running'});
@@ -119,15 +120,14 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await fixture(t);
   const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
-  // The provider is a real local server: image requests go through the runtime's own network path (including its DNS checks), not a fetch stub.
+  // The provider is a real HTTPS server: image requests go through the runtime's own network path (including its DNS checks), not a fetch stub.
   const authorizations: string[] = [];
-  const server = createServer(async (req, res) => { for await (const _ of req) { /* drain */ } authorizations.push(String(req.headers.authorization ?? ''));
+  const { origin } = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) { /* drain */ } authorizations.push(String(req.headers.authorization ?? ''));
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
-  const address = server.address(); assert.ok(address && typeof address === 'object');
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: 'image-api', displayName: '图片账号', token: 'existing-fixture-image-key' }));
   const { connection } = await f.global.invoke(actions.saveConnection, { name: '已有服务', api_format: 'openai-images',
-    base_url: `http://127.0.0.1:${address.port}/v1`, model: 'existing-model', auth_connection_id: account.connection_id });
+    base_url: `${origin}/v1`, model: 'existing-model' });
+  pinImageAccountByCard(f.home, connection, account.connection_id);
   const sealed = () => runWithMolisWorkHome(f.home, () => peekSealedEntry(account.credential_ref!));
   const original = sealed(); assert.ok(original);
   let decryptStack = '';
@@ -135,7 +135,6 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   const list = await f.global.invoke(actions.connections, {});
   assert.equal(get.mock.callCount(), 0, decryptStack);
   assert.equal(list.connections[0]!.id, connection.id); assert.equal(list.connections[0]!.available, true);
-  assert.equal(list.auth_connections.length, 1);
   assert.equal(list.connections[0]!.auth_connection_id, account.connection_id);
   assert.equal(sealed(), original);
   assert.doesNotMatch(JSON.stringify(list), /existing-fixture-image-key|credential_ref|api_key/);
@@ -143,7 +142,6 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   // ASC-16 ASC-20: disabling preserves the selected account and key, but refuses dispatch.
   withConnectorConnections(f.home, store => store.setEnabled(account.connection_id, false));
   const disabled = await f.global.invoke(actions.connections, {});
-  assert.equal(disabled.auth_connections[0]!.enabled, false);
   assert.equal(disabled.connections[0]!.auth_connection_id, account.connection_id);
   assert.equal(disabled.connections[0]!.available, false);
   await assert.rejects(f.client.invoke(actions.start, { connection_id: connection.id, request_id: 'disabled-key', prompt: 'must not send' }), { code: 'images.key_required' });
@@ -159,14 +157,12 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   const revoked = await f.global.invoke(actions.connections, {});
   assert.equal(revoked.connections[0]!.available, false);
   assert.equal(revoked.connections[0]!.auth_connection_id, account.connection_id);
-  assert.equal(revoked.auth_connections.length, 1, 'a disconnected account stays listed as disconnected, not recreated');
   withConnectorConnections(f.home, store => store.remove(account.connection_id));
   const removed = await f.global.invoke(actions.connections, {});
-  assert.equal(removed.auth_connections.length, 0);
   assert.equal(removed.connections[0]!.auth_connection_id, account.connection_id, 'a removed account does not erase the consumer selection');
   assert.equal(removed.connections[0]!.available, false);
   await assert.rejects(f.client.invoke(actions.start, { connection_id: connection.id, request_id: 'removed-key', prompt: 'must not become anonymous' }), { code: 'images.key_required' });
-  assert.equal(authorizations.length, 1, 'remove cannot turn a bound local provider into an anonymous request');
+  assert.equal(authorizations.length, 1, 'removing the account cannot turn the service into an unkeyed request');
 
 });
 
@@ -175,16 +171,15 @@ test('RAC-105-A-18 Images refuses an occupied Home before business initializatio
   let opened=false;
   t.after(async()=>{owner.release();if(!opened)await rm(home,{recursive:true,force:true});});
   let calls=0;
-  const server=createServer(async(req,res)=>{for await(const _ of req);calls++;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
-  const address=server.address();assert.ok(address&&typeof address==='object');
+  const {origin}=await httpsImageProvider(t,async(req,res)=>{for await(const _ of req);calls++;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({data:[{b64_json:PNG}]}));});
   // This is the same genuine owner an offline operation or another Host holds, before the Images Host can start.
   const before=readdirSync(home).sort();
   assert.throws(()=>new MolisWorkLocalHost({homeDirectory:home}),{code:'storage.owner.busy'});
   assert.deepEqual(readdirSync(home).sort(),before,'the refused Host creates no business store');assert.equal(calls,0);
   owner.release();
   const f=await fixture(t,home);opened=true;
-  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Busy images',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture-images'});
+  const {connection}=await f.global.invoke(actions.saveConnection,{name:'Busy images',api_format:'openai-images',base_url:`${origin}/v1`,model:'fixture-images'});
+  pinImageAccountByCard(f.home,connection,withConnectorConnections(f.home,store=>store.createToken({serviceId:'image-api',displayName:'图片账号',token:'fixture-image-key'})).connection_id);
   const {job}=await f.client.invoke(actions.start,{request_id:'busy',connection_id:connection.id,prompt:'被占用时'});
   const finished=await terminal(f.client,job.id);
   assert.equal(finished.status,'succeeded');assert.equal(calls,1);

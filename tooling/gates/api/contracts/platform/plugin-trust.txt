@@ -13,7 +13,7 @@ export interface LocalPackageSignResult {
 
 export declare const PLUGIN_INSTALL_WRITE = "plugin-install:write";
 
-export declare const PLUGIN_RETAINED_KINDS: readonly ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "model_choice"];
+export declare const PLUGIN_RETAINED_KINDS: readonly ["home_library", "owner_files", "network_credential", "installation_binding", "task_grant", "declared_rule", "image_slot"];
 
 export declare const PLUGIN_RETAINED_REASONS: readonly ["ownership_unverified", "other_holder", "inventory_unavailable"];
 

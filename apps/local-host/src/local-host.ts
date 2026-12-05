@@ -4,6 +4,7 @@ import { HomeLine } from "./home-line.js";
 import { randomUUID } from "node:crypto";
 import type {
   HostCapabilityDescriptor,
+  HostSceneDescriptor,
   LocalHostProjectClient,
   LocalHostProjectReference,
   LocalHostStatus,
@@ -57,6 +58,8 @@ export class LocalHost<Runtime> {
 
   constructor(private readonly options: LocalHostOptions<Runtime>) {
     this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
+    this.capabilities.reserve(options.reservedSystemActions ?? []);
+    this.actionService.reserveScenes(options.reservedSystemScenes ?? []);
     this.line = new ProjectLine(options.runtimeFactory, {
       assertRunning: () => this.assertRunning(),
       assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),
@@ -207,8 +210,10 @@ export class LocalHost<Runtime> {
     return this.actionService.inspectSceneMetadata(this.metadataCaller(caller, reference));
   }
 
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, reference?: LocalHostProjectReference) {
-    return this.actionService.holdRequiredScene(this.metadataCaller(caller, reference), scene);
+  /** Pin the scene an action of `providerId` requires: that provider's own scene when it registers one of this identity, else the only one in scope. */
+  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
+    const metadata = this.metadataCaller(caller, reference);
+    return this.actionService.holdRequiredScene(metadata, this.actionService.requiredScene(metadata, providerId, scene));
   }
 
   async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference, prepareRuntime = true): Promise<ActionView[]> {
@@ -354,7 +359,7 @@ export class LocalHost<Runtime> {
   }
 
   status(): LocalHostStatus {
-    return snapshotStatus(this);
+    return snapshotStatus(this, this.actionService.sceneDescriptors());
   }
 
   closeProject(referenceOrStorageKey: LocalHostProjectReference | string): Promise<boolean> {
@@ -403,11 +408,12 @@ export class LocalHost<Runtime> {
 }
 
 /** Full diagnostic snapshot; project-only readers use projects() so they do not pay for this copy. */
-function snapshotStatus<Runtime>(host: LocalHost<Runtime>): LocalHostStatus {
+function snapshotStatus<Runtime>(host: LocalHost<Runtime>, scenes: HostSceneDescriptor[]): LocalHostStatus {
   return {
     instance_id: host.instanceId,
     state: host.lifecycle(),
     projects: host.projects(),
     capabilities: structuredClone(host.capabilities.descriptors()), // the registry's are frozen and shared; a status is the caller's own
+    scenes: structuredClone(scenes),
   };
 }

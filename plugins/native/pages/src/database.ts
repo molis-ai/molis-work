@@ -7,6 +7,8 @@ const PAGES_SCHEMA = `
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     body_json TEXT NOT NULL,
+    -- When each top-level block was added and last changed ({[block id]: {added_at_version, changed_at_version}}): what a save made on an older read merges by.
+    block_stamps_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     version INTEGER NOT NULL,

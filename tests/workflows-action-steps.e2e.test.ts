@@ -13,6 +13,7 @@ import { grantPartitionFixture } from './fixtures/partition-plugin-fixture-b.js'
 import { openTestShelfStore } from './shelf-direct-actions.js';
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 test('real browser creates a Feed → Shelf action workflow, maps fields, and writes the original material', { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, 'seeded', undefined, null);
@@ -282,4 +283,103 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   assert.match(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
   const long = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
   await writeFile('/tmp/action-workflow-result-review/long-narrow.png', Buffer.from(long.data, 'base64'));
+});
+
+test('the run page undoes one action step with its owner\'s own undo and leaves the later step as it is', { timeout: 90_000 }, async t => {
+  // A provider the Host knows nothing about declares its undo; the run page offers it from that declaration alone.
+  const discarded: number[] = [];
+  const create = defineAction({ capability_id: 'fixture.undo-tickets.create', version: 1, operation: 'command', action: {
+    title: '新建工单', description: '浏览器验证用的工单', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
+    input_schema: { type: 'object', properties: {} },
+    output_schema: { type: 'object', properties: { ticket_id: { type: 'integer' } }, required: ['ticket_id'] },
+    result_view: { summary: '工单已创建' },
+    undo: { capability_id: 'fixture.undo-tickets.discard', version: 1, input: { ticket_id: 'ticket_id' } },
+  } }, () => ({ ticket_id: 7 }));
+  const discard = defineAction({ capability_id: 'fixture.undo-tickets.discard', version: 1, operation: 'command', action: {
+    title: '撤回工单', description: '撤回刚建的工单', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
+    input_schema: { type: 'object', properties: { ticket_id: { type: 'integer' } }, required: ['ticket_id'] },
+    output_schema: { type: 'object', properties: { ok: { const: true } }, required: ['ok'] },
+  } }, (_context, input: { ticket_id: number }) => { discarded.push(input.ticket_id); return { ok: true as const }; });
+  const note = defineAction({ capability_id: 'fixture.undo-tickets.note', version: 1, operation: 'command', action: {
+    title: '记一笔', description: '浏览器验证用的记录', kind: 'operation', effect: 'local_write', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
+    input_schema: { type: 'object', properties: {} },
+    output_schema: { type: 'object', properties: { note_id: { type: 'integer' } }, required: ['note_id'] },
+    result_view: { summary: '已记一笔' },
+  } }, () => ({ note_id: 3 }));
+  const plugin = definePlugin({ manifest: { plugin_uuid: '5b0d6f1e-8a43-4c1f-9a5e-2f7c3e8d41a6', version: '1.0.0', name: '工单', kind: 'app',
+    publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    actions: [create.definition, discard.definition, note.definition] },
+    async start() { return { kind: 'app', actions: [create.handler, discard.handler, note.handler] }; } });
+  const b = await openGoalBrowser(t, 'seeded', undefined, null, undefined, undefined, {}, { project: [plugin] });
+  if (!b) return;
+  const child = await pluginFrameBrowser(t, b, "workflows");
+  const { command, sessionId } = b;
+  const { click, waitFor, evaluate } = child;
+  const source = createLocalFeedSourceService(b.store.db, b.projectId!).register({
+    kind: 'research_library', repository: 'molis-ai/research-library', research_source: 'undo-step',
+  }).source;
+  const item = createLocalFeedApplication(b.store.db).ingestItem({ source, externalId: 'undo-step', title: '撤销验证材料', summary: '真实工作流输入',
+    body: '真实工作流正文', occurredAt: new Date().toISOString(), attention: false }).item;
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! });
+  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_uuid);
+  const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user', principal: { kind: "human", entry: "workbench" },
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
+  const pass = { kind: 'function', title_template: '', body_template: '{正文}', instructions: '' };
+  const offered = (await actions.invoke(w.actionSteps, {})).actions;
+  const station = (capability: string) => {
+    const choice = offered.find(row => row.ref.capability_id === capability)!;
+    return { plugin: 'action', action: { ref: choice.ref, title: choice.title, group: choice.group, mapping: {} } };
+  };
+  const { workflow } = await actions.invoke(w.create, { title: '建单后记一笔',
+    chain: { stations: [{ plugin: 'feed' }, station(create.definition.capability_id), station(note.definition.capability_id)], links: [pass, pass] } });
+  // One run per language and theme, each walked to its end, so every screenshot shows a fresh step to undo.
+  const runs: WorkflowInstance[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const { instance } = await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id });
+    await actions.invoke(w.continue, { id: instance.instance_id });
+    runs.push((await actions.invoke(w.continue, { id: instance.instance_id })).instance);
+  }
+  assert.ok(runs.every(run => run.status === 'done' && run.steps[1]!.undo && !run.steps[2]!.undo));
+  await command('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  const saveShots = shouldSaveReviewScreenshots();
+  if (saveShots) await mkdir(reviewEvidenceUrl('workflows-run-undo/'), { recursive: true });
+  const projectPath = `/projects/${b.projectId}/`;
+  let at = 0;
+  for (const tag of ['zh', 'en'] as const) {
+    await b.navigate(() => command('Page.navigate', { url: `${b.origin}/locale?lang=${tag}&next=${encodeURIComponent(projectPath)}` }, sessionId));
+    await b.click('[data-plugin-strip] [data-plugin-id=workflows]');
+    for (const theme of ['light', 'dark'] as const) {
+      const run = runs[at++]!;
+      await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: theme }] }, sessionId);
+      if (theme === 'dark') await click('[data-wf-action=back-to-flow]');
+      else {
+        await waitFor(`document.querySelector('[data-wf-open="${workflow.workflow_id}"]')`);
+        await click(`[data-wf-open="${workflow.workflow_id}"]`);
+      }
+      await waitFor(`document.querySelector('[data-wf-open-instance="${run.instance_id}"]')`);
+      await click(`[data-wf-open-instance="${run.instance_id}"]`);
+      // The run opens on its last step, which declares no undo; the step before it offers one.
+      await waitFor(`document.querySelector('.wf-run')?.dataset.id === ${JSON.stringify(run.instance_id)} && !!document.querySelector('[data-wf-result-summary]')`);
+      assert.equal(await evaluate("document.querySelector('[data-wf-action=undo-step]') === null"), true, 'a step without a declared undo offers none');
+      await click('[data-wf-step="1"]');
+      await waitFor("!!document.querySelector('[data-wf-action=undo-step]')");
+      assert.equal(await evaluate("document.querySelector('[data-wf-action=undo-step]').textContent.trim()"), tag === 'zh' ? '撤销' : 'Undo');
+      await click('[data-wf-action=undo-step]');
+      await waitFor("!!document.querySelector('[data-wf-undone]')");
+      assert.equal(await evaluate("document.querySelector('[data-wf-undone]').textContent.trim()"), tag === 'zh' ? '已撤销' : 'Undone');
+      assert.equal(await evaluate("document.querySelector('[data-wf-undone-later]').textContent.trim()"), tag === 'zh' ? '后面的步骤不受影响' : 'Later steps aren’t affected');
+      assert.equal(await evaluate("document.querySelector('[data-wf-action=undo-step]') === null"), true);
+      if (saveShots) {
+        const shot = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
+        await writeFile(reviewEvidenceUrl(`workflows-run-undo/${tag}-${theme}.png`), Buffer.from(shot.data, 'base64'));
+      }
+    }
+  }
+  assert.deepEqual(discarded, [7, 7, 7, 7], 'each click reaches the owner once');
+  for (const run of runs) {
+    const stored = (await actions.invoke(w.instance, { id: run.instance_id })).instance;
+    assert.ok(stored.steps[1]!.undone_at);
+    assert.deepEqual(stored.steps[2]!.result, run.steps[2]!.result, 'the later step keeps what it did');
+  }
 });

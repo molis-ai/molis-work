@@ -10,7 +10,7 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The conversation task's title, instructions or time cannot be used, or the request does not suit the task. */
   task_invalid: "invalid",
   task_not_found: "not_found",
-  /** The request about an alarm, reminder or timed operation cannot be done as asked (a time that passed, a stale confirmation, a plugin not installed). */
+  /** The request about an alarm, reminder or timed operation cannot be done as asked (a time that passed or an unavailable plugin). */
   job_invalid: "invalid",
   job_not_found: "not_found",
 });

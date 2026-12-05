@@ -31,69 +31,60 @@ function measureContrast(): void {
   }
 }
 
-/** The find field and chapter chips narrow the index; a chapter with nothing left steps aside. */
+/**
+ * The find field looks through every chapter's sections; with nothing typed, the directory lists the sections of the chapter
+ * on this page under its name and only the names of the others. A chapter with nothing left steps aside.
+ */
 function wireFind(): void {
   const field = document.querySelector<HTMLInputElement>("[data-catalog-find]");
-  const index = field?.closest("[data-catalog-index]");
+  const index = field?.closest<HTMLElement>("[data-catalog-index]");
   if (!field || !index) {
     return;
   }
-  const chips = all<HTMLButtonElement>("[data-catalog-chapter]", index);
-  let activeChapter = "";
+  const page = index.dataset.catalogPage ?? "all";
+  const groups = all<HTMLAnchorElement>("[data-catalog-group]", index);
+  const links = all<HTMLAnchorElement>("[data-catalog-section]", index);
   const apply = () => {
     const wanted = field.value.trim().toLowerCase();
-    let shown = 0;
-    let heading: HTMLElement | undefined;
-    let currentChapter = "";
-    let inGroup = 0;
-    const close = () => {
-      if (heading) {
-        heading.hidden = inGroup === 0;
-      }
-    };
-    for (const node of all(":scope > a, :scope > [data-catalog-group]", index)) {
-      if (node.hasAttribute("data-catalog-group")) {
-        close();
-        heading = node;
-        currentChapter = node.textContent?.trim() ?? "";
-        inGroup = 0;
-        continue;
-      }
-      const inChapter = !activeChapter || currentChapter === activeChapter;
-      const matchesText = !wanted || [node.textContent, node.getAttribute("title"), node.getAttribute("href")].some(text => text?.toLowerCase().includes(wanted));
-      const hit = inChapter && matchesText;
-      node.hidden = !hit;
+    const counts = new Map<string, number>();
+    for (const link of links) {
+      const chapter = link.dataset.catalogIn ?? "";
+      const here = page === "all" || page === chapter;
+      const hit = wanted
+        ? [link.textContent, link.getAttribute("title"), link.dataset.catalogSection].some(text => text?.toLowerCase().includes(wanted))
+        : here;
+      link.hidden = !hit;
       if (hit) {
-        shown += 1;
-        inGroup += 1;
+        counts.set(chapter, (counts.get(chapter) ?? 0) + 1);
       }
     }
-    close();
+    for (const group of groups) {
+      group.hidden = wanted !== "" && !counts.get(group.dataset.catalogGroup ?? "");
+    }
     const none = index.querySelector<HTMLElement>("[data-catalog-none]");
     if (none) {
-      none.hidden = shown > 0;
+      none.hidden = wanted === "" || counts.size > 0;
     }
   };
-  for (const chip of chips) {
-    chip.addEventListener("click", () => {
-      activeChapter = chip.dataset.catalogChapter ?? "";
-      for (const item of chips) {
-        const on = item === chip;
-        item.classList.toggle("is-active", on);
-        item.setAttribute("aria-pressed", String(on));
-      }
-      apply();
-    });
-  }
   field.addEventListener("input", apply);
   field.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      index.querySelector<HTMLElement>(":scope > a:not([hidden])")?.click();
+    if (event.key === "Enter" && field.value.trim()) {
+      index.querySelector<HTMLElement>("a[data-catalog-section]:not([hidden])")?.click();
     }
     if (event.key === "Escape" && field.value) {
       field.value = "";
       apply();
     }
+  });
+  // "/" goes to the find field from anywhere on the board that is not being typed in.
+  document.addEventListener("keydown", event => {
+    const target = event.target as HTMLElement | null;
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable]")) {
+      return;
+    }
+    event.preventDefault();
+    field.focus();
+    field.select();
   });
 }
 

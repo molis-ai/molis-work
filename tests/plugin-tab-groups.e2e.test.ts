@@ -125,11 +125,9 @@ test("RAC2804 RAC2805 RAC2806: the right Goals page stays readable beside CORE",
   assert.equal(await evaluate(`document.querySelector('[data-tab-pane]')?.dataset.tabPane`), leftId);
   await waitFor(`document.querySelector('[data-titlebar-tabs][data-chrome-pane=${JSON.stringify(leftId)}] .tab-item[aria-current][data-item-id=CORE]')`);
   assert.equal(await evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]')?.dataset.tabId`), leftCoreTabId);
-  await waitFor(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE' && ${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-work]')?.getClientRects().length > 0`, 15_000);
+  await waitFor(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal === 'CORE'`, 15_000);
   assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-title]')?.textContent`), coreTitle);
   assert.equal(await evaluate(`${paneNode(leftId)}.querySelector('[data-goal-frame-surface]:not([hidden]) [data-frame-goal-outcome]')?.textContent`), coreOutcome);
-  await gesture(await panePoint(leftId, '[data-goal-frame-surface]:not([hidden]) [data-frame-goal-work]'), 1);
-  await waitFor(`${paneNode(leftId)}.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === 'CORE' && ${paneNode(leftId)}.querySelector('[data-goal-node-workspace]')?.getClientRects().length > 0`, 15_000);
   } catch (error) {
     const state = await command('Runtime.evaluate', { expression: "(()=>({url:location.href,ready:document.readyState,visibility:document.visibilityState,focus:document.hasFocus(),active:document.activeElement?.outerHTML.slice(0,180),surface:document.body?.dataset.desktopSurface,viewport:[innerWidth,innerHeight],panes:[...document.querySelectorAll('[data-tab-pane]')].map(p=>({id:p.dataset.tabPane,focused:p.classList.contains('is-focused'),tabs:[...p.querySelectorAll('.tab-item')].map(t=>({id:t.dataset.tabId,plugin:t.dataset.plugin,kind:t.dataset.tabKind,item:t.dataset.itemId,current:t.hasAttribute('aria-current')})),frameGoal:p.querySelector('[data-goal-frame-surface]:not([hidden])')?.dataset.frameGoal,shellHidden:p.querySelector('[data-goal-canvas-shell]')?.hidden}))}))()", returnByValue: true }, sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic('T405 Goals beside CORE failed ' + JSON.stringify({ phases, frameEvents, paneReads, state }));

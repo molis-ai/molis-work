@@ -1,6 +1,6 @@
 # 目标用例与原生界面
 
-Goals 是普通的内置项目插件（新项目不默认安装、可按需添加与移除，移除后数据保留、重新添加恢复），是 Goal 的产品 owner；Goal 事实本身由本包的 `src/module/` 保存（见 [SSOT-MATRIX](../../../docs/SSOT-MATRIX.md)），本插件在它之上组合。它把 Goal 的当前约定、工作事件历史、关系图与结构提案组合成可操作的工作流，提供目标目录、时间线、树结构和历史正文界面；项目指导、可信决定、要求与认可、对象工作终端均已归平台能力，Goals 仅作消费方；其他插件经它公开的动作读取，不碰它的存储。
+Goals 是普通的内置项目插件（新项目不默认安装、可按需添加与移除，移除后数据保留、重新添加恢复），是 Goal 的产品 owner；Goal 事实本身由本包的 `src/module/` 保存（见 [SSOT-MATRIX](../../../docs/SSOT-MATRIX.md)），本插件在它之上组合。它把 Goal 的当前约定、工作事件历史、关系图与结构提案组合成可操作的工作流，提供目标目录、时间线、树结构和历史正文界面；项目指导、可信决定、要求与认可均已归平台能力，Goals 仅作消费方；其他插件经它公开的动作读取，不碰它的存储。
 
 包名：`@molis-ai/molis-work-plugin-goals`。工作区内部包，通过仓库构建和 Host 装配使用。
 
@@ -24,7 +24,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 | [src/goal-query-application.ts](src/goal-query-application.ts) | 目标读取 |
 | [src/goal-tree-decision.ts](src/goal-tree-decision.ts) | 目标树确认 |
 | [src/document-collection.ts](src/document-collection.ts) | 文档列表投影 |
-| [src/page/index.ts](src/page/index.ts) | Goals 页面的绘制（子路径 `./page`，T-116）：Goal 文档、三种片段、设置页、终端面板、舞台与外壳页眉；工作台只经 `createGoalsPage(ports)` 交出 Goals 不拥有的部分（挂载、翻译、日期、成果引用、终端面板），不再持有 Goals 的渲染器 |
+| [src/page/index.ts](src/page/index.ts) | Goals 页面的绘制（子路径 `./page`，T-116）：Goal 文档、三种片段、设置页、舞台与外壳页眉；工作台只经 `createGoalsPage(ports)` 交出 Goals 不拥有的部分（挂载、翻译、日期、成果引用），不再持有 Goals 的渲染器 |
 | [src/http/index.ts](src/http/index.ts) | 页面操作的路由处理 `goalsRoutes`：[src/manifest.ts](src/manifest.ts) 的 `routes` 每声明一条，这里一个处理（PG094-09）；页面经插件前缀 `/api/plugins/<plugin_uuid>/<路径>` 调它们，Runtime 分发核对安装授权（S-15），宿主不再有旧地址 `/api/<路径>` 的改写 |
 
 可对照现有调用方 [src/plugin.ts](src/plugin.ts) 阅读装配方式。
@@ -42,7 +42,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 - 结构提案使用 `goals.tree.submit`、`goals.tree.read`、`goals.tree.check`、`goals.tree.review` 和 `goals.tree.decide`。提交只保存提案，检查保存检查结果并回滚预检变更。平台先读取提案当前是否可审批，再将本人确认的选择交给 Goals 执行。已决定的提案保持可读。
 - 目标生命周期：`goals.active.set`、`goals.archive.set`、`goals.trash.set`、`goals.trash.list`。当前目标不启动工作；归档须已完成；回收站操作须明确确认，保留阻塞、完整历史及关系恢复结果。
 - MCP 可按授权调用 `goals.relations.list` 和 `goals.policy.resolve` 查询关系列表和生效规则。本人可用 `goals.relations.add` 和 `goals.relations.deactivate` 建立或解除关系，模型走结构提案。
-- 项目长期说明不归 Goals：第 44 批移到平台（`projects.guidance.*`，`modules/projects`），没装 Goals 的项目照常有。Goals 的终端动作以调用者身份读 `projects.guidance.read` 拿提示词前缀。
+- 项目长期说明不归 Goals：第 44 批移到平台（`projects.guidance.*`，`modules/projects`），没装 Goals 的项目照常有。
 - 工作记录与状态写入：`goals.events.configure`、`goals.events.report`、`goals.progress.record`、`goals.concerns.apply`、`goals.decisions.request`、`goals.decisions.cite`、`goals.agreement.set`、`goals.closure.submit`、`goals.work.resume`。
 - 项目规划：`goals.planning.impact`、`goals.planning.graph.check`。只剩关系图检查与影响分析；规划方法是技能目录里的技能，不归 Goals（第 41 批）。
 - 完整资料（`goals.snapshot.read`、`goals.contract.read` 与下面的 `goals.collection.read` 的看板不带 `title`，S8）：`goals.snapshot.read` 返回项目快照（目标、关系与目标树提案），`goals.contract.read` 返回单个目标的约定、上级约定覆盖、关系、生效规则与目标树提案。CLI/typed 快照均调用共同动作；网页 Session 交接同时读取授权约定与当前状态，失败不创建交接包。
@@ -101,7 +101,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
 页面客户端（[页面客户端生命周期](../../../specs/page-client-lifecycle/spec.md)）写在 `src/browser/`：带类型的 TypeScript，`tsconfig.browser.json` 检查类型，构建用 esbuild 把 `src/browser/page.ts` 打成 `dist/goals-page-client.js`，`src/page-client.ts` 读它交给登记的 `workbench.pageClient`。只有单元测试单独挂载的部分由 `scripts/build-test-pieces.mjs` 另打成 `dist/*-bundle.js`。请求只经页面的 `molisWorkRequest`，界面文字只用稳定键，不写成模板字符串里的页面脚本（`tests/goals-client-bundle.test.ts`）。
 
 - 负责：Goals 的导航、界面、按需样式（`goals.css`）、命令与组合，以及 Goals 与 Governance 的项目私有表声明（Manifest 的 `databases.project`、`src/project-database.ts`，S8、PG-020）。`src/module/` 拥有 Goal 约定、工作事件历史、关注项、关系图、规则生效计算、生命周期、关系图检查与影响分析。`src/governance/` 拥有 Goal Tree 结构提案和物化结果。
-- 不负责：平台拥有项目指导（`modules/projects`）、审批规则与可信决定记录（`horizontal/permissions`）、要求与认可（`modules/acceptance`）以及对象工作终端（平台 `work_terminals` 声明与 `/api/work-terminals/:pluginId/:kind/:id`，原 `src/terminal-actions.ts` 与 Goals 终端路由已于第 44 批删除）。拆解与规划方法归自带技能包（`packages/system-skills/planning-methods`），由助理选用。Goals 支持跨模块来源引用。Artifact、Project 与 Session 的事实归各自主人。Goals 的项目表读写登记见 `tooling/gates/table-owners.json`。
+- 不负责：平台拥有项目指导（`modules/projects`）、审批规则与可信决定记录（`horizontal/permissions`）、要求与认可（`modules/acceptance`）。Goals 不带终端：推进一个 Goal 的说明在 `goals.subject.read` 的正文里（决定 77）。拆解与规划方法归自带技能包（`packages/system-skills/planning-methods`），由助理选用。Goals 支持跨模块来源引用。Artifact、Project 与 Session 的事实归各自主人。Goals 的项目表读写登记见 `tooling/gates/table-owners.json`。
 - 公开入口：`@molis-ai/molis-work-plugin-goals`。Goal、事件、状态、动作和治理协作的类型与 schema 在 `@molis-ai/molis-work-plugin-goals/contract`，平台合同在 `@molis-ai/molis-work-contracts/platform/plugin`。CLI、MCP、Coding、Feed 按动作 id 与版本调用，按需就地声明字段。宿主与工作台沿现有依赖边界取类型。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖合同、SDK 与声明过的 Service/UI 包；不导入 Module 实现包，也不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1、2 节）。
 - 不变量：
@@ -128,7 +128,7 @@ Goals 的原动作处理目标树的提交、查询、检查和决定，保留�
     - Runtime 不能用自填的 `actor_kind=user`、`user_confirmed` 或对话摘要作为授权；不同范围的授权不能互相复用。
     - 跨 owner 写入走实际的决定事务，UI 与 MCP 不另写批准或完成规则。
     - 历史 self-verifier 不能展示为用户验收，旧决定不能变成当前任意变更的授权。
-- 改动后必跑：`node scripts/run-tests.mjs tests/goals-actions.test.ts tests/goals-workbench-registration.test.ts tests/goals-command-actions.test.ts tests/goals-library-actions.test.ts tests/goal-event-create-flow.test.ts tests/goals-tree-actions.test.ts tests/goal-progress-plugin-identity.test.ts tests/goal-management-identity.test.ts tests/proposal-entry-chain.test.ts tests/management-door-identity.test.ts tests/goals-input-confirm.test.ts tests/goal-artifact-inputs.test.ts tests/feed-goal-promotion.test.ts tests/goals-command-module.test.ts tests/goal-events.test.ts tests/goal-events-state.test.ts tests/goals-query-facts.test.ts tests/goals-stored-json.test.ts tests/governance-collaboration-module.test.ts tests/governance-provenance.test.ts tests/goals-terminal.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/goals-actions.test.ts tests/goals-workbench-registration.test.ts tests/goals-command-actions.test.ts tests/goals-library-actions.test.ts tests/goal-event-create-flow.test.ts tests/goals-tree-actions.test.ts tests/goal-progress-plugin-identity.test.ts tests/goal-management-identity.test.ts tests/proposal-entry-chain.test.ts tests/management-door-identity.test.ts tests/goals-input-confirm.test.ts tests/goal-artifact-inputs.test.ts tests/feed-goal-promotion.test.ts tests/goals-command-module.test.ts tests/goal-events.test.ts tests/goal-events-state.test.ts tests/goals-query-facts.test.ts tests/goals-stored-json.test.ts tests/governance-collaboration-module.test.ts tests/governance-provenance.test.ts`
 
 - 改页面绘制（`src/page/`，T-116）必跑：`node scripts/run-tests.mjs tests/goals-page-golden.test.ts tests/goals-document-routes.test.ts tests/goals-context-ui.test.ts tests/goals-dialogs-ui.test.ts tests/goals-document-ui.test.ts tests/goals-kanban-ui.test.ts tests/goals-momentum-ui.test.ts tests/goals-policy-ui.test.ts tests/goals-relation-ui.test.ts tests/goals-status-ui.test.ts tests/goals-tree-ui.test.ts tests/status-ring.test.ts tests/workbench-ui-platform.test.ts tests/package-boundary-must-contain.test.mjs tests/workbench-registration-boundaries.test.mjs`。`goals-page-golden` 先全量 `pnpm build`（旧的 dist 画出来的页面没人用）；整页是否一个字节没变，用 `MOLIS_WORK_GOLDEN_DUMP=1` 写出整页，与改动之前干净检出上录的目录 `diff -rq`。
 - 相关手册：[docs/modules/goals.md](../../../docs/modules/goals.md)、[docs/modules/governance-collaboration.md](../../../docs/modules/governance-collaboration.md)、[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)、[PRODUCT.md](../../../PRODUCT.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

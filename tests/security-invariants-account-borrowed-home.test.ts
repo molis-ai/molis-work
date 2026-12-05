@@ -41,7 +41,7 @@ async function freePort(): Promise<number> {
 
 /**
  * The installation session this Home borrows. It is created through the real installation owner (`PersonalAuth`
- * over the disposable V2 peer), so the borrowed manager is the same kind of object the installation hands to a
+ * over the disposable Auth v1 peer), so the borrowed manager is the same kind of object the installation hands to a
  * selected Home: the Proxy in front of the active `AccountSessionManager`.
  */
 async function startBorrowingHome(t: TestContext) {
@@ -62,7 +62,7 @@ async function startBorrowingHome(t: TestContext) {
   await auth.authentication.submit(transaction.handle, { step: "COMPLETE" }, control);
   await auth.adoptLogin(false);
   auth.finishLogin();
-  assert.equal(auth.identity()?.userId, "borrowed-person", "the installation owns an authenticated V2 session");
+  assert.equal(auth.identity()?.userId, "borrowed-person", "the installation owns an authenticated Auth v1 session");
   assert.equal(auth.identity()?.email, null);
 
   const home = await mkdtemp(join(tmpdir(), "borrowed-account-home-")), hostControl = randomBytes(32).toString("hex");

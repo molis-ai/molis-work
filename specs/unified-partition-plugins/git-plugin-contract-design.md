@@ -243,7 +243,7 @@
 **「正在这个文件夹改动」（B4）**
 
 - 来源：执行中、`writes_workspace` 的插件审查，加上 `quiet_directories`。
-- 提示位置：工作终端（`work-terminal-service.ts`）、助理操作电脑（`apps/local-host/src/computer/`）、Characters（`character-native-execution.ts`）开始写入时。
+- 提示位置（原有的对象工作终端一处已按决定 77 随终端删除）：助理操作电脑（`apps/local-host/src/computer/`）、Characters（`character-native-execution.ts`）开始写入时。
 - 文案是平台句子，`{plugin}` 用主人插件的 `name_text`，存成 `TextRef`。
 
 ### (c) 动作去向

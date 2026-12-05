@@ -47,7 +47,7 @@ test("VUX-36: putting a large coloured block into a product page costs in step w
 test("SYS-49/VUX-33: a large block reads at once and is coloured a slice a frame, to exactly the whole colouring", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   const frameBudget = FRAME_MS * await pageSlowdown(evaluate, (message) => t.diagnostic(message));
   // SYS-49: scope the timer to the painter's callbacks; catalog animations keep the native scheduler.
@@ -122,7 +122,7 @@ test("SYS-49/VUX-33: a large block reads at once and is coloured a slice a frame
 test("B27SRC-05: CR, CRLF and LF code read, show and colour alike: as rendered rich text and as Coding paints it, also grown from a lone CR", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   await evaluate(`window.__name = (fn) => fn; window.tokensOf = ${codeTokens.toString()}; window.colourParts = ${codeColouringProjection};
     window.paint = (${createCodingCodePaint.toString()})(tokensOf, ${growCodeTokens.toString()}, (hint) => hint);
@@ -308,7 +308,7 @@ const OBSERVER_SETUP = `window.__name = (fn) => fn; window.tokensOf = ${codeToke
 test("SYS-49 RAC-2422: a large block attached while display:none is coloured only after it is shown, a slice a frame", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   const frameBudget = FRAME_MS * await pageSlowdown(evaluate, (message) => t.diagnostic(message));
   await evaluate(OBSERVER_SETUP);
@@ -335,7 +335,7 @@ test("SYS-49 RAC-2422: a large block attached while display:none is coloured onl
 test("SYS-49 RAC-2423: a large block in a content-visibility:auto subtree is coloured only once scrolled near, a slice a frame", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   const frameBudget = FRAME_MS * await pageSlowdown(evaluate, (message) => t.diagnostic(message));
   await evaluate(OBSERVER_SETUP);
@@ -369,7 +369,7 @@ test("SYS-49 RAC-2423: a large block in a content-visibility:auto subtree is col
 test("SYS-49 RAC-2729: a laid-out block grown past the slice colours the next frame without a layout observer", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   const frameBudget = FRAME_MS * await pageSlowdown(evaluate, (message) => t.diagnostic(message));
   await evaluate(`window.__name = (fn) => fn; window.tokensOf = ${codeTokens.toString()}; window.colourParts = ${codeColouringProjection};
@@ -417,7 +417,7 @@ test("SYS-49 RAC-2729: a laid-out block grown past the slice colours the next fr
 test("SYS-49 RAC-2729: a hidden or render-skipped block grown past the slice waits for its layout, then colours in slices", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   const frameBudget = FRAME_MS * await pageSlowdown(evaluate, (message) => t.diagnostic(message));
   await evaluate(OBSERVER_SETUP);

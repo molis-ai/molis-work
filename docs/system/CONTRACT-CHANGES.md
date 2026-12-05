@@ -1,5 +1,7 @@
 # 合同变更流程
 
+2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。
+
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
 > 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
@@ -555,6 +557,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 X-T：删除按对象开的工作终端这一层**（[决定 77](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-77)，`113-6`）
+  - **`platform/plugin`（Manifest）：** 删 `work_terminals` 字段与它的检查；残留的 `work_terminals` 按未知顶层键忽略，不多出动作、不改变检查结果。
+  - **`platform/actions`、`platform/work-terminal`：** 删 `work_terminals.open/list/close/prompt@1`（提供方 `system.work-terminal`）、`WORK_TERMINAL_PATH`、`defineWorkTerminalPromptAction`、`isWorkTerminalPromptAction` 与相关类型；`/projects/:id/api/work-terminals/…` 答 404。
+  - **`plugin-sdk`：** 删 `assembleWorkTerminalPrompt`、`workTerminalDeclarationFor`、`workTerminalDeclarationProblems`。
+  - **`platform/ui`、`platform/dom-events`：** 删 `StageTerminalPaneModel`、`StageTerminalChoice`、`StageTerminalReadOnlyGuard`、`renderTerminalPane`、`terminal_client`、`workspace_classes`，以及 `molis-work:work-terminal-subject-changed`、`molis-work:work-terminal-subject-ready`、`molis-work:record-panel-presence` 三个事件。
+  - **Goals：** 删 `goals.work_prompt` 与页面里的终端区；`goals.subject.read` 只给事实，不带推进口吻的话。
+  - **宿主焦点整条删：** 终端不再写 `MOLIS_WORK_FOCUS_ID`／`MOLIS_WORK_FOCUS_KIND`；删 `RuntimeSessionHostSignals.focus`、`MolisWorkRuntimeContextHost.focus` 与 MCP 上下文信封的 `focus`；`resume_summary` 动作输入改为空对象 `{}`（删 `focus`；收到旧的 `focus` 输入按未声明字段丢弃、不报错），输出的 `focus` 只是主人自己挑的那一项；MCP `context_resolve` 的接续项删 `source`（`host_focus`／`owner_order`）。
+  - **保留：** 插件自己开终端的 `services.terminal`（`terminal:run`，S-103）、`/pty` 只附着通道、页面终端零件与 `horizontal/runtime-host`。
+  - **对调用方：** 插件不再写 `work_terminals`；要给个人助理的工作终端（`117-10`）提供对象上下文，用 `ui.subject_context`。
+  - **快照：** `pnpm api:update` 重生成。
 - **第 113 批 W1-e：每次调用都带宿主签发的调用主体 `principal`，删掉宿主的捷径调用**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md) §4.1）：开发前阶段，原地改、不留兼容。
   - **`platform/actions`：** `ActionCallContext` 加必填 `principal: CallPrincipal`（七种：本人 `human{entry}`、`assistant`、`scheduled_task`、`workflow`、`plugin{plugin_uuid}`、`mcp_client{client_id}`、`system`）。宿主在每个构造点写明，不从输入读，也不按 `audience` 推。委托与场景里的嵌套调用原样带原调用者的主体，另由 `delegated_by` / `scene_binding` 说明；判断本人直接操作只用 `isDirectHuman`。
   - **`platform/permissions`：** `PermissionCaller` 改为 `Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">`，不再另外声明 `principal`。
@@ -682,6 +694,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **不变的：** `remove(session)`（`agent.conversation.remove@1`）仍只结束对话、删它的任务板和项目板上那一格，不删对话本身与它存下的内容；动作目录、动作 id 与 schema 不变，插件与页面不经它，`removeProject` 不进动作目录。
   - **对调用方：** 唯一调用方是 Host 的项目删除步骤 `agent-sessions`（`apps/local-host/src/agent-sessions-project-deletion.ts`），项目 id 由 Host 删除服务给；宿主执行运行时却拿不到删除入口时这一步报错留着，不再算已清。自己实现这个接口的测试替身要补这个方法。
   - **快照：** `tooling/gates/api/contracts/services/agent-host.txt` 重生成。
+- **第 113 批 A 线（SUP-09、BLIND-28）**　后台任务带回提供方交来的全部待审 ID、关联、明细、变化和决策。移除导出常量 `BACKGROUND_TASK_MAX_HELD_REVIEWS` 及后台任务、主线投影合同中的业务条数和展示文案长度上限。提供方仍须给出有效的身份、动作和决定引用。
+  - `agent.reviews.pending-ids@1` 的单次会话批量由 `services/agent-host` 导出的 `PENDING_REVIEW_SESSIONS_PER_QUERY` 给出。Coding 按已有的 500 个会话一批连续读取，每个会话均返回本项目、本安装的全部待审 ID。
+  - `automation.recommendations.report.save@1` 接受可选 `plugin_uuid`。未指定且有多个可用的文档插件时，返回 `{ status: "selection_required", candidates: [{ plugin_uuid, name }] }`。调用方让本人选择后用原 `save_token` 和选中的 UUID 再次调用。只有一个可用插件时直接保存，成功返回 `{ document_id, open }`。选项以本项目保存时的启用状态为准。
 - **第 113 批 B2 D5-07：官方集成四包合一，`IntegrationDrivers.order` 删掉**（2026-12-04；决定 70「零特例」、用户第 100 条「Manifest 只留代码里那份」；开发前阶段原地改，无兼容）。
   - **删掉的包：** `@molis-ai/molis-work-integration-github`、`-gmail`、`-rss` 并进 `@molis-ai/molis-work-integration-catalog`（`plugins/official-integrations/catalog/src/services/<id>/`，文案在 `providers/<id>/locales/`）。三个集成的 `plugin_uuid` 不变，Manifest 只在代码里，不再有 `manifest.json`。原来的子路径改为：github、gmail、rss 的主入口与 gmail `/scope` → catalog 主入口；gmail `/history-cursor` 只在包内用、不再导出；rss `/host` → `catalog/rss-transport`；三包各自的 `/drivers` → `catalog/drivers`（一份 `IntegrationDrivers` 带全部集成）。
   - **删掉的合同字段：** `IntegrationDrivers.order`（`packages/contracts/src/platform/integration-drivers.ts`）。Host 按登记顺序、再按每个包自己列出的顺序启动集成，不再排序；catalog 列的顺序是 RSS、GitHub、Gmail，然后是目录里的连接器。

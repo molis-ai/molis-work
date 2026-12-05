@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
+import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
@@ -18,11 +19,12 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pack.source?.plugin_id === pluginId)!;
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
-const entriesOf = (kit: KitCatalog, pack: KitPack, keys: readonly string[]) => keys.map(key => entry(kit, key));
+const entriesOf = (kit: KitCatalog, keys: readonly string[]) => keys.map(key => entry(kit, key));
 
 test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; each with roles and their prompts, Skills and tools, stamped by owner", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   await h.install();
+  const { character } = await h.invoke<{ character: { character_id: string } }>(charactersActions.create, { title: "核对者", instructions: "核对事实", host_tools: null });
   const kit = await h.kit();
   assert.deepEqual(kit.issues, []);
   assert.ok(kit.packs.some(pack => pack.pack_id === "system:builtin") && kit.packs.some(pack => pack.pack_id === "system:characters"));
@@ -32,8 +34,8 @@ test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; 
   assert.equal(assistant.pack, "system:builtin");
   const assistantRow = builtin.roles.find(row => row.role === assistant.key)!;
   assert.ok(assistantRow.prompts.length > 0, "the assistant's own prompts hang under it");
-  assert.deepEqual(entriesOf(kit, builtin, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), AGENT_TOOLS.map(tool => tool.name).sort());
-  assert.ok(entriesOf(kit, builtin, builtin.tools).every(tool => tool.pack === "system:builtin" && tool.usage.kind === "not_counted"));
+  assert.deepEqual(entriesOf(kit, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), AGENT_TOOLS.map(tool => tool.name).sort());
+  assert.ok(entriesOf(kit, builtin.tools).every(tool => tool.pack === "system:builtin" && tool.usage.kind === "not_counted"));
   // Coding's pack: its roles, each with the prompts it names, and the tools its roles name; stamped from its install record.
   const coding = packOf(kit, CODING);
   assert.equal(coding.kind, "plugin");
@@ -41,24 +43,27 @@ test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; 
   for (const row of coding.roles) {
     const role = entry(kit, row.role);
     if (role.kind !== "role" || role.ref.kind !== "plugin") continue;
+    const roleId = role.ref.role_id;
     assert.equal(role.source.kind === "plugin" && role.source.install_id, coding.source!.install_id);
     for (const key of row.prompts) {
       const prompt = entry(kit, key);
-      assert.ok(prompt.kind === "prompt" && (prompt.prompt.roles.length === 0 || prompt.prompt.roles.some(ref => ref.kind === "plugin" && ref.role_id === role.ref.role_id)));
+      assert.ok(prompt.kind === "prompt" && (prompt.prompt.roles.length === 0 || prompt.prompt.roles.some(ref => ref.kind === "plugin" && ref.role_id === roleId)));
     }
   }
   // The personal assistant's row refers to Molis Work's own pack: its tools are not Coding's.
   const named = new Set(coding.roles.flatMap(row => { const role = entry(kit, row.role); return role.kind === "role" && role.pack === coding.pack_id ? role.role.host_tools : []; }));
-  assert.deepEqual(entriesOf(kit, coding, coding.tools).map(tool => tool.kind === "tool" ? tool.ref.tool : "").sort(), [...named].filter(name => AGENT_TOOLS.some(tool => tool.name === name)).sort());
+  assert.deepEqual(entriesOf(kit, coding.tools).map(tool => tool.kind === "tool" ? tool.ref.tool : "").sort(), [...named].filter(name => AGENT_TOOLS.some(tool => tool.name === name)).sort());
   // The content package's pack: its Skill entries are the catalog's own, field by field (CPK-01), with the same ref and pack version (CPK-02).
   const content = packOf(kit, CONTENT_PLUGIN_ID);
   const { skills } = await h.invoke<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {});
   const fromCatalog = skills.filter(skill => skill.pack.plugin_id === CONTENT_PLUGIN_ID);
-  assert.deepEqual(entriesOf(kit, content, content.skills).map(row => row.kind === "skill" && row.skill), fromCatalog);
-  assert.ok(entriesOf(kit, content, content.skills).every(row => row.source.kind === "plugin" && row.source.install_id === fromCatalog[0]!.ref.install_id && row.reporter.provider_id === "system.skills"));
-  // CPK-02: every entry says which version it is; the two kinds of difference are covered by the tests below and in the connector MCP
-  // test (an upgraded sandbox pack, and a connection's last discovery).
-  assert.ok(kit.entries.every(row => row.version.label.length > 0), "every entry names its version");
+  assert.deepEqual(entriesOf(kit, content.skills).map(row => row.kind === "skill" && row.skill), fromCatalog);
+  assert.ok(entriesOf(kit, content.skills).every(row => row.source.kind === "plugin" && row.source.install_id === fromCatalog[0]!.ref.install_id && row.reporter.provider_id === "system.skills"));
+  assert.ok(kit.entries.some(row => row.kind === "role" && row.ref.kind === "personal" && row.ref.character_id === character.character_id));
+  for (const row of kit.entries) {
+    if (row.source.kind === "character") assert.equal(row.version, undefined, "a Character always refers to its current content");
+    else assert.ok(row.version?.label, "each versioned entry names its version");
+  }
 });
 
 test("CPK-02: the store reports each kept release of this publisher's plugin and when it was kept, and nothing else", { timeout: 120_000 }, async t => {

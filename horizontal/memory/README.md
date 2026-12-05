@@ -1,5 +1,8 @@
 # 平台记忆
 
+An edit takes effect in one call. Batch changes, scope clears and session clears retain the first selection under the caller's operation ID for recovery. Reversible edits return a change ID for the platform undo toast. The workbench asks the person once before permanently forgetting selected memories, clearing a scope or clearing a session. A retry uses the same operation ID and original selection. Classification Undo restores the previous fields and session binding through the canonical memory history.
+
+
 个人与项目记忆的平台服务：开关与策略、确定性写入门、召回编排、待认可的建议、最近变动与撤销、界面信号计数。记忆正文、版本、删除与作用域隔离都在 Prologue Memory（经 Agent Host），本服务不保存第二份正文，也不调用模型。
 
 包名：`@molis-ai/molis-work-service-memory`。工作区内部包，通过仓库构建和 Host 装配使用。
@@ -10,7 +13,7 @@
 
 本人管理经 `memory.page` 读取当前授权范围内的一页，支持场景、六种正式类别、保留类型、状态、来源、到期与文本筛选。`managementPages` 只配置页大小与整次扫描限额；不承诺底层目录枚举有界。项目设置按既有 owner 关系逐页包含角色记忆。游标绑定本人、项目、使用方、当前 owner 集合及查询；异步返回前重新检查取消与 owner 集合。不能证明精确总数时明确返回 unknown，读取不补分类或改写原件。总开关关闭不阻挡本人管理读取。
 
-`memory.change` 的 `reclassify` 只处理未到期、非 Session 正式条目，以页面所见版本提交一次 `setMeta/update`；不改变 owner、namespace、扩展分类、原状态或未明确改变的期限。扩大适用场景或保留期限由现页面展示原值与新值后确认。`habit/project-decision` 属于可管理正式类别，自动形成仍是原四类，自动批准仍受原低风险门表约束。导出与现 v2 导入保留六种正式类别，不恢复旧库采用。
+`memory.change` 的 `reclassify` 按页面读取的版本更新正式记忆。本人在原会话入口可调整该会话记忆的分类和期限。保存一次即生效，撤销按该次写入前的历史恢复原分类、正文、适用条件、期限与会话绑定。后续写入会使旧撤销失效。原有 owner、namespace、扩展分类和停用状态均保留。`habit/project-decision` 是可管理的正式类别。自动形成继续遵守原四类和低风险规则，导出和 v2 导入支持六种正式类别。
 
 原操作先固定目标、动作与确认版本，完整正文/元数据仍由 SDK 核验原请求。SDK 已提交但 ledger 未记时，原请求可经 SDK 原操作核对后补唯一历史和变更；当前版本加一自身不是成功证明。原确认后尚未提交的到期条目仍拒绝。SDK107 曾在跨到期的已提交改类重试中先拒绝读取；本地采用的 SDK86ad 修正了原提交确认顺序，当前 SDK493 保留该修复，根整合的原失败用例已通过。后来编辑、删除、取消或撤权不能借补账覆盖。这里说明分类编辑的恢复，不代表 Session 管理、续期、分类读/形成限制或固定批量的整体验收；续期对所选新期限的限制见后文。
 
@@ -18,7 +21,7 @@
 
 ## 历史恢复与原编辑决定
 
-`memory.history@1`只公开历史正文、分类、绝对期限与快照完整性，不返回canonical快照。完整历史恢复仍采用所选快照的正文、元数据及来源；SDK的停用状态与原因不变，可信Session沿原规则保留当前分类、绑定和期限。页面展示这些事实，恢复前明确确认；缺快照或非法旧分类不能拼出一次“完整恢复”。本人仅采用旧文字时沿现update，只改正文，不加载旧库或推测旧分类。
+`memory.history@1`只公开历史正文、分类、绝对期限与快照完整性，不返回canonical快照。完整历史恢复仍采用所选快照的正文、元数据及来源；SDK的停用状态与原因不变，可信Session沿原规则保留当前分类、绑定和期限。页面展示这些事实，点选历史版本立即恢复并提供撤销；缺快照或非法旧分类不能拼出一次“完整恢复”。本人仅采用旧文字时沿现update，只改正文，不加载旧库或推测旧分类。
 
 update和restore的SDK子操作使用原`change:<id>`保存的确认版本；父操作保存后、子操作保存前失败，也不能在重试时改用后来版本。restore另在现无正文父marker固定所选历史版号，同操作不得换版；缺少这份原决定时拒绝猜测。已提交SDK原命令仍可核对并补唯一历史/变动，合法完整恢复与合并撤销沿用原主人。Backend/ledger可替换，原版本、权限、Session、到期及遗忘边界不能配置关闭；用户选择由App取得，不增加SDK状态、数据库或正文副本。对应故障及页面验证结果记录在原Memory spec，测试绿色不代替真人验收。
 
@@ -93,7 +96,7 @@ Molis 在配置中声明分类、读写矩阵、保留策略、候选限额、�
 
 沿 [spec §9.4](../../specs/prologue-memory-strategy/spec.md#94-c0-首期产品配置与采用决定)，Host 每次以可信 caller 绑定 Backend；模型参数不能取得管理或本人批准。追加以稳定 `operation_id` 对接 SDK 幂等键；已有条目与候选分别带自己的原版本。正文与元数据编辑走一次 CAS；接受纠正走 SDK `settleInto`，不先更新正式条目。
 
-SDK 已提交而 ledger 失败时不做删除补偿。现有 marker 只留动作、目标、原版本、时刻和无正文回执；重试必须带原完整请求，不从 marker 恢复正文，也不把后来版本改成原期望。历史、最近变动与完成回执在同一 ledger 事务落盘；后继修改使原提交不可证明时明确冲突，不能猜成功。清空预览将固定 refs、versions 和 SDK purge decision 存在同一 marker 中；部分失败保留逐项结果，重试不重新列出新目标。离线采用与真实 Host 授权由各自主人接线，本模块局部验证不代表 M2 或 P0 已完成。
+SDK 已提交而 ledger 失败时不做删除补偿。现有 marker 只留动作、目标、原版本、时刻和无正文回执；重试必须带原完整请求，不从 marker 恢复正文，也不把后来版本改成原期望。历史、最近变动与完成回执在同一 ledger 事务落盘；后继修改使原提交不可证明时明确冲突，不能猜成功。首次确认清空时将固定 refs、versions 和 SDK purge decision 存在同一 marker 中；部分失败保留逐项结果，重试不重新列出新目标。离线采用与真实 Host 授权由各自主人接线，本模块局部验证不代表 M2 或 P0 已完成。
 
 正式删除在任何异步来源或候选清理之前固定原确认版本，清理前后及原操作重试始终使用同一 purge 条件，不能改用后继版本。若旧版已留下与原确认版本不一致的 purge marker，升级后必须拒绝消费，保留原 marker 和待核对条目，不静默改写条件。来源抑制和关联候选可能已经清理，未知结果或中途失败不代表零副作用；候选 SDK 删除已提交但回应或 ledger 投影失败时，按现有候选删除 marker 重放并补齐投影，不能把当前列表中缺失当作清理已全部完成。未发生外部修改时原操作可继续完成；原确认之后有人编辑则拒绝删除其新版本，保留新正文、版本和历史。
 
@@ -127,7 +130,7 @@ recreate 撤销按原 changeId 在现 operation marker 中保留短创建号；�
 
 历史快照与合并撤销重建保留原分类、Session、命名空间和期限；到期后撤销明确拒绝，等待本人决定续期，不清空期限或转成长效。移动仍沿原合同创建新 scope/ref 并清理旧历史，不承诺历史跨 ref 跟随。旧格式采用、缺分类选择、状态完整往返和续期 UI 仍需后续 P0 切片；本片不补自动晋升或来源批准能力。
 
-范围读取和视图投影、固定清空预览/重试、导出与导入由 `MemoryScopeCommands` 持有，使用同一 Backend/ledger；导入与撤销重建回到 Service 的同一个写入门，不另建正文真值。`tests/memory-retention-roundtrip.test.ts` 使用生产权限策略、Backend、Node 磁盘和 SQLite，覆盖实际保存、候选接受、原操作补账、重启与往返；不调用模型，也不将这些工程证据当作旧 Home 采用或整体 P0 完成。
+范围读取和视图投影、清空命令的固定选择与重试、导出与导入由 `MemoryScopeCommands` 持有，使用同一 Backend/ledger；导入与撤销重建回到 Service 的同一个写入门，不另建正文真值。`tests/memory-retention-roundtrip.test.ts` 使用生产权限策略、Backend、Node 磁盘和 SQLite，覆盖实际保存、候选接受、原操作补账、重启与往返；不调用模型，也不将这些工程证据当作旧 Home 采用或整体 P0 完成。
 
 ### 本人明确续期
 
@@ -154,6 +157,8 @@ SDK 已提交而历史事务失败时，保留原操作，重试或重开后由 
 | [src/spoken.ts](src/spoken.ts) | `theirWords`：记作“用户亲口说的”（来源 `said`）的核对，内容是不是本人写过的某一整条消息（只容许 `fold` 的差别：大小写、全角半角、引号样式、空白和最后一个句号），记下来的是那条消息本身；`quotedFrom`：引文是不是本人说过的一段话（工作结束时提炼出的建议用它区分“明说”和“推断”，不决定“亲口说的”） |
 
 合同在 `@molis-ai/molis-work-contracts/services/memory`（`memory.*` 动作、旁表端口）。旁表由 `@molis-ai/molis-work-storage` 的 `openMemoryLedger` 实现；Host 装配（Prologue 后端、动作注册、`/api/memory/*`）在 [apps/local-host/src/memory/memory-host.ts](../../apps/local-host/src/memory/memory-host.ts)。
+
+The public edit, undo and batch actions are for the person. The Host checks each target with `asset:edit:memory:<id>`, including the original targets of an undo. A verified request to remember something can create an entry directly. If the Assistant names an existing entry to replace, its words become a proposal for the person to accept. Targeted corrections compare the exact words on the same entry, including comparison signs. Plugin saves may replace entries only in their own namespace. Revisions retain their executor, including a plugin UUID when applicable. Undo records its own executor alongside the original one.
 
 `MemoryServicePorts.bindChangeTarget` 将 `change` 已授权定位的 scope、owner、project 同步交给当前 Host 控制，发生在变更记账和正式提交前；不返回正文，也不另查目标。助理受控工厂必传此口，用同一调用的最终检查覆盖实际目标撤权后的 SDK 提交与 ledger 写入；普通管理装配继续使用其现有 Action 控制。
 
@@ -207,7 +212,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 - 负责：开关与使用方权限、写入门（开关、秘密、像指令的文字、范围、重复与冲突、记作“亲口说的”的核对、自动写入的决定表）、召回的过滤与排序与预算、使用回执、候选的规则（同文只提一次、每项工作最多 3 条、14 天过期）、最近变动与撤销、版本历史、界面信号计数与门槛。候选读取只认当前 owner 的记录，缺失明确拒绝，不迁入或改写账本。
 - 不负责：记忆正文的存储、版本号、墓碑与作用域隔离（Prologue Memory）；模型调用与提炼（Agent Host）；交互规则（助理规则引擎）；项目说明（Goals）；设置页面（Workbench）。
 - 公开入口：`@molis-ai/molis-work-service-memory`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/memory`。
-- 拒绝由公开 `memoryErrors` 声明并返回共同 `ActionError`：权限与范围是 `forbidden`，不存在是 `not_found`，待处理建议上限与预览后变动是 `conflict`，输入与开关是 `invalid`。Host 和助理保留 `memory.*` 码、消息、kind 与 details；HTTP 经 SDK 分别回答 403、404、409、400，不另把它改成助理码。
+- 拒绝由公开 `memoryErrors` 声明并返回共同 `ActionError`：权限与范围是 `forbidden`，不存在是 `not_found`，待处理建议上限与所选记忆已变化是 `conflict`，输入与开关是 `invalid`。Host 和助理保留 `memory.*` 码、消息、kind 与 details；HTTP 经 SDK 分别回答 403、404、409、400，不另把它改成助理码。
 - 依赖：`@molis-ai/molis-work-contracts` 和 `@molis-ai/molis-work-plugin-sdk`。SDK 提供与其他设置主人相同的修订核对和回执写入，记忆后端仍经本包适配端口访问；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 正式记忆缺少依据、批准者或原时间时投影为 `null`；未知证据类别和原引用保持原值，状态编辑和恢复不补造事实。新写与候选的依据、证据输入保持严格。导出不含证据正文；未知依据往返，导入缺少原批准事实仍未知。缺时间不获新近权重、不能据此执行 90 天自动停用。见当前 Memory 策略 spec §9.4。
@@ -232,7 +237,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
   - 本人明说、经助理记下的（来源 `said`）也能从工作里撤销：只撤这一次写入（新建的删掉，替换的恢复原来那条）；之后本人又改过就拒绝，不覆盖后来的版本。
   - 本人认可建议时，先固定同一范围、owner、种类、命名空间、分类、适用条件、正式期限、替换目标和会话绑定的精确同文候选及所见版本，再按原操作作废。候选决定与认可回执同事务登记，原请求重试可续做候选作废。后续版本变化须重新确认。提炼时同文建议已在等认可的，已经形成而尚未登记的 SDK 候选按 14 天期限到期。重复证据的自动晋升仍沿既有规则。从本人话里摘出、仍是推断的建议，原因写“摘自你说的话，需要你认可才会生效”。
   - 跨范围移动后，源那边已清空正文的变动记 `moved_to`（`personal` / `project`），页面据此说它去了哪里，不留正文。
-  - 业务会话的视图和清除也包括从本会话学到的长期记忆和待认可建议。宿主经 `MemoryServicePorts.sourceSession` 核对是否指向本会话的本人输入。实现见 [src/session-links.ts](src/session-links.ts)。会话页的长期条目只读展示，并提供其归属的设置入口。单一范围在首次读取就已扫完时给出确切总数。一份带版本的精确预览记录 actor、可信会话绑定、scope、owner、ID、所见版本和各原操作号，分别报正式与建议条数。全部固定范围接受遗忘后才开始物理清理。会话绑定条目沿 Session 入口清理，来源指向本会话的长期条目和建议沿普通删除和候选清除入口清理。重开页面可发现并继续同一预览，已接受的遗忘先行阻止读取，清除只处理预览固定的身份。
+  - 业务会话的视图和清除也包括从本会话学到的长期记忆和待认可建议。宿主经 `MemoryServicePorts.sourceSession` 核对是否指向本会话的本人输入。实现见 [src/session-links.ts](src/session-links.ts)。会话页的长期条目只读展示，并提供其归属的设置入口。单一范围在首次读取就已扫完时给出确切总数。本人确认后，首次清理命令固定 actor、可信会话绑定、scope、owner、正式记忆与候选的 ID、所见版本和各原操作号。全部固定范围接受遗忘后才开始物理清理。会话绑定条目沿 Session 入口清理，来源指向本会话的长期条目和建议沿普通删除和候选清除入口清理。重开页面可发现并继续同一操作，已接受的遗忘先行阻止读取，清除只处理首次命令固定的身份。
   - 显式召回只记录返回，不更新最近参考；最近参考由真实 Run 的 `response-observed` Context 回执投影。派发未知和记录失败单独显示，不重发模型；迟到回执不能恢复已遗忘身份。
   - 项目被删除时 `purgeProjectMemories` 清掉该项目及其角色的记忆（存储里的条目与候选）和账本里与之相关的一切（修订、使用、变动、候选记录、成对提示、开关、界面计数）；角色的范围从账本记下的所有者和候选记录上的项目找到。原删除回执固定 scope 集合、SDK 预览、候选版本和子操作；复用 `MemoryForgetting` 的最终写观察与独立事实接受；先完成全部固定 scope 的接受，再开始任何范围的原 SDK 物理清理，避免首范围清理失败使后继角色缺少恢复屏障。各 scope 的 Storage 接受分别持久化，不承诺跨 scope 或文件与 SDK 原子事务；后继接受失败时，已有决定保留、尚未接受范围不称已遗忘，原回执 pending 且本次尚未执行 SDK 清理。候选独存及 SDK 已清但 ledger 残留的身份、来源也被保留，不能因当前列表为空漏掉旧副本；恢复旧 Home 不恢复这些身份。清理失败或接受后取消仍拒读，原回执 pending 并按原选择重试；最终账本清理和原操作完成标记同事务，完成后的旧操作不会清掉后来新身份。演示重置保留项目，若清理期间出现未选中的新身份，最终只读复查和同 Runtime 写观察会在 ledger 清空前拒绝，不能把新身份加进旧计划。Home 没有 SDK 业务文件时仍不启动 Runtime，只清原 ledger；无原存储 owner 不能接受非空身份，无法核验版本不能猜测。删除项目就是本人的确认，不另加确认。直接回归：`tests/project-memory-forgetting-concurrency.test.ts`、`tests/project-deletion-memory.test.ts`。
   - 个人记忆的出处不写项目里的工作名；个人记忆只归本人。
@@ -284,7 +289,7 @@ SDK `get` 本身不核来源。形成登记在精确 get 后复用原 `beforeEff
 
 ### 本人 Session 管理后端实施合同
 
-沿根 Memory V0 已冻结的 A4-M 合同，业务 Coding/Assistant 身份只读映射到原执行 Session；单次绑定、Host 当前身份/控制、canonical 分类 CAS 和固定清理是同一条链。本轮接通受保护 HTTP、write@1/change@1、clear preview/apply、operations@1；分类与候选/history/page只消费已核同Session身份。清除用现SDK session selection完整扫描，原无正文计划在本次写观察下冻结，先接受所有 exact 组再清理，取消/未知/缺计划分别保留可重试或需对账状态，不改选、不补建Session。原related、C→M后仅M改Session的候选保留及Home恢复语义不变。
+沿根 Memory V0 已冻结的 A4-M 合同，业务 Coding/Assistant 身份只读映射到原执行 Session；单次绑定、Host 当前身份/控制、canonical 分类 CAS 和固定清理是同一条链。本轮接通受保护 HTTP、write@1/change@1、memory.session.clear@1、operations@1；分类与候选/history/page只消费已核同Session身份。清除用现SDK session selection完整扫描，原无正文计划在本次写观察下冻结，先接受所有 exact 组再清理，取消/未知/缺计划分别保留可重试或需对账状态，不改选、不补建Session。原related、C→M后仅M改Session的候选保留及Home恢复语义不变。
 
 写主人和精确路径清单在本次仓外交接；新合同文件承载完整Session DTO与strict clear动作，不新增package或公开subpath。活控制仅留Host，MemoryCaller只带已核可序列化身份；授权、CAS、固定tuple和来源/遗忘屏障不可配置，Backend仍走现可装配Port，用户入口交另一个UI写手。此轮不改UI、Storage协议/表、SDK/vendor/lock、HomeRestore生产或门禁。先公开Port/真实临时Home红例，再验证两真实业务Session、绑定交错、越权、分页/历史、同canonical分类、归档写拒绝、候选-only/多scope、部分接受零清理、未知回执/重启/缺计划及原related控制。工程证据不替代页面旅程或用户验收。
 

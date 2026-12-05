@@ -121,7 +121,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Action tools" });
     // A member of this project as the Host pins it (role-service-design §5); the round names the member, never a version.
-    const character: AgentFrozenCharacter = { version: { kind: "project", member_id: "c", member_version: 1, original: { kind: "personal", character_id: "c", version: 1 } },
+    const character: AgentFrozenCharacter = { ref: { kind: "project", member_id: "c", original: { kind: "personal", character_id: "c" } },
       character_id: "c", title: "Scoped writer", instructions: "Use the chosen tools.", host_tools: null, action_tools: [...selected, queryRef],
       project_id: "project", owner_actor_id: "user", saved_at: "2026-09-26T00:00:00Z" };
     let removeOnInvoke = false;
@@ -131,7 +131,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }, { prompt_id: "writer", version: 1, layer: "role", body: "Write a note." }],
       resolveCharacter: () => { if (!characterActive) throw new Error("Character disabled"); return structuredClone(character); },
       // Removing the member takes its fixed versions away: a round that runs with one stops at its next dispatch.
-      characterVersion: () => { if (!characterActive) throw new Error("Character version removed"); return structuredClone(character); },
+      readCharacter: () => { if (!characterActive) throw new Error("Character removed"); return structuredClone(character); },
       actions: async (_runtime, validate) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(local, { ...caller, signal }, home, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },

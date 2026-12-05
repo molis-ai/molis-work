@@ -18,7 +18,7 @@ export function entryRow(entry: KitEntry, sub: string, current: boolean): string
 
 export function entryHeader(entry: KitEntry): string {
   const code = entry.kind === "tool" && entry.ref.tool !== entry.name ? ` <code class="kit-code">${esc(entry.ref.tool)}</code>` : "";
-  const version = entry.kind === "tool" ? "" : `<span class="kit-dot">·</span><span>${esc(entry.version.label)}</span>`;
+  const version = !entry.version || entry.kind === "tool" ? "" : `<span class="kit-dot">·</span><span>${esc(entry.version.label)}</span>`;
   return `<header><span class="kit-kind">${icon(KIND_GLYPH[entry.kind])}${esc(readText(KIND_WORD[entry.kind]))}</span><h3 tabindex="-1">${esc(entry.name)}${code}</h3>${entry.description ? `<p>${esc(entry.description)}</p>` : ""}
     <p class="kit-source">${icon("package")}<span>${esc(sourceTitle(entry))}</span>${version}<span class="kit-dot">·</span>${badge(readText(entry.scope === "home" ? "workbench.account-entitlements.personal-space" : "workbench.kit.project"), entry.scope === "home" ? "info" : "neutral")}</p></header>`;
 }
@@ -39,7 +39,8 @@ export function whereBlock(entry: KitEntry, empty = "workbench.kit.unused"): str
 }
 
 function versionBlock(entry: KitEntry): string {
-  const change = entry.version.change;
+  if (!entry.version) return "";
+  const change = entry.version?.change;
   const line = !change ? "" : change.kind === "default_updated"
     ? readText("workbench.kit.default-updated-detail", { base: change.base_version, latest: change.default_version })
     : readText("workbench.kit.inventory-changes", { added: change.added, removed: change.removed, changed: change.changed });
@@ -53,7 +54,7 @@ const unavailable = (entry: KitEntry) => entry.availability.available ? "" : sta
 function promptDetail(kit: Kit, entry: Of<"prompt">, pack: KitPack): string {
   const row = pack.roles.find(candidate => candidate.prompts.includes(entry.key)), role = row && kit.byKey.get(row.role);
   const owner = role ? `<p class="kit-line">${icon("user")}<span>${esc(isReference(pack, role) ? readText("workbench.kit.assigned-to-assistant", { r: role.name }) : readText("workbench.kit.belongs-to-role", { r: role.name }))}</span></p>` : "";
-  const change = entry.version.change;
+  const change = entry.version?.change;
   const words = change?.kind === "default_updated" ? readText("workbench.kit.edited-with-new-default", { base: change.base_version, latest: change.default_version })
     : readText(entry.prompt.edited ? "workbench.kit.uses-edit" : "workbench.kit.uses-default");
   const promptKey = `${entry.ref.owner_id}/${entry.ref.prompt_id}`;
@@ -113,8 +114,8 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
 /** The line under a prompt's name in a list: its owner, or that it has no role of its own. */
 export function promptSub(entry: KitEntry, reference = false): string {
   if (reference) return `${sourceTitle(entry)} · ${readText("workbench.kit.unassigned")}`;
-  const change = entry.version.change;
-  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row", { base: change.base_version, latest: change.default_version }) : `${entry.version.label} · ${sourceTitle(entry)}`;
+  const change = entry.version?.change;
+  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row", { base: change.base_version, latest: change.default_version }) : entry.version ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
 }
 
 /** The line under an MCP row's name: whose it is and how many of its tools can be called. */

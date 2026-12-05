@@ -4,24 +4,24 @@ import type { MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
-import { completeRevisionSnapshot, correctedMemoryMeta } from "./classification.js";
-import { MAX_TEXT, changeView } from "./shapes.js";
+import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./classification.js";
+import { MAX_TEXT, changeView, memoryActor } from "./shapes.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
-import { disownAutomatic } from "./places.js";
+import { disableEarlierContentUndo } from "./places.js";
 import { looksLikeSecret } from "./text.js";
 import { memoryErrors } from "./errors.js";
 
 interface EditPorts {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: MemoryScopeCommands;
-  now(): Date; beforeEffect?(): void | Promise<void>;
+  now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "project_id" | "work" | "at" | "state" | "undoable"> & { project_id?: string | null }): MemoryChangeRecord;
 }
 
 /** Explicit formal classification correction uses one canonical CAS and the existing history owner. */
 export class MemoryEdits {
   constructor(private readonly ports: EditPorts) {}
-  async apply(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string, undoing: boolean): Promise<MemoryChangeResult> {
-    const { scope, owner, project } = located, by = "person" as const;
+  async apply(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string, undoing: boolean | "classification"): Promise<MemoryChangeResult> {
+    const { scope, owner, project } = located, by = memoryActor(caller);
     const editing = request.action === "update" || request.action === "restore";
     const original = editing ? this.ports.operations.find(caller, `change:${located.entry.memory_id}`) : undefined;
     if (editing && (!original || !Number.isSafeInteger(original.expected_version) || original.expected_version! < 1))
@@ -40,11 +40,13 @@ export class MemoryEdits {
         entry = await this.ports.backend.withCaller(caller).update({ scope, owner, memory_id: entry.memory_id,
           ...this.ports.operations.formal(caller, located, "update", original!.expected_version!), change: { text: text ?? entry.text, meta: toEntryMeta(meta, entry.meta) } });
         const mark = this.ports.operations.find(caller, `update:${entry.memory_id}`)!;
+        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         const change = this.ports.ledger.transaction(() => {
           this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
           this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
-          if (!undoing) disownAutomatic(this.ports.ledger, entry.memory_id);
-          return this.ports.record(caller, { kind: "edited", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, undo: null });
+          if (!undoing) disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
+          return this.ports.record(caller, { kind: "edited", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
+            undo: undoing ? null : { action: "restore", version: original!.expected_version! } });
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
       }
@@ -62,7 +64,8 @@ export class MemoryEdits {
         if (!revision) throw memoryErrors.not_found("没有这个历史版本");
         if (!completeRevisionSnapshot(revision)) throw memoryErrors.invalid("这版没有完整的可恢复快照；如需采用旧正文，请明确使用这段旧文字");
         const retained = revision.meta;
-        const restored = caller.memory_session ? { ...retained, classification: located.entry.meta.classification,
+        if (undoing === "classification") assertManagedMemorySession(caller, retained);
+        const restored = caller.memory_session && undoing !== "classification" ? { ...retained, classification: located.entry.meta.classification,
           session_ref: located.entry.meta.session_ref, expires_at_ms: located.entry.meta.expires_at_ms } : retained;
         const condition = this.ports.operations.formal(caller, located, "restore", original!.expected_version!);
         const entry = isDeepStrictEqual(restored, retained)
@@ -71,11 +74,13 @@ export class MemoryEdits {
           : await this.ports.backend.withCaller(caller).update({ scope, owner, memory_id: located.entry.memory_id,
             ...condition, change: { text: revision.text, origin: revision.origin, meta: restored } });
         const mark = this.ports.operations.find(caller, `restore:${entry.memory_id}`)!;
+        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         const change = this.ports.ledger.transaction(() => {
           this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
           this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
-          if (!undoing) disownAutomatic(this.ports.ledger, entry.memory_id);
-          return this.ports.record(caller, { kind: "restored", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: `回到第 ${revision.version} 版`, undo: null });
+          if (!undoing) disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
+          return this.ports.record(caller, { kind: "restored", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: `回到第 ${revision.version} 版`, applied_version: entry.version,
+            undo: undoing ? null : { action: "restore", version: original!.expected_version! } });
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
       }
@@ -96,13 +101,13 @@ export class MemoryEdits {
       throw memoryErrors.conflict("原续期结果不可确认，不能用后来版本补历史");
     const facts = fromEntryMeta({ ...entry, scope: located.scope, owner: located.owner })!;
     const mark = this.ports.operations.find(caller, `renew:${entry.memory_id}`)!;
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     const change = this.ports.ledger.transaction(() => {
       this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: "person", at });
-      disownAutomatic(this.ports.ledger, entry.memory_id);
+      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
+      disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: "person", rule: null, reason: `续期至 ${expiry}`, undo: null });
+        text: entry.text, by: memoryActor(caller), rule: null, reason: `续期至 ${expiry}`, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }
@@ -164,13 +169,13 @@ export class MemoryEdits {
       throw memoryErrors.conflict("原分类纠正结果不可确认，不能用后来版本补历史");
     const facts = fromEntryMeta({ ...entry, scope: located.scope, owner: located.owner })!;
     const mark = this.ports.operations.find(caller, `reclassify:${entry.memory_id}`)!;
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     const change = this.ports.ledger.transaction(() => {
       this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: "person", at });
-      disownAutomatic(this.ports.ledger, entry.memory_id);
+      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
+      disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: "person", rule: null, reason: null, undo: null });
+        text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }

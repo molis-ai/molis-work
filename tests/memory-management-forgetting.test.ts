@@ -81,7 +81,7 @@ test("B4: discovery after reopen supplies the exact bodyless original accepted d
   await f.close(); service = await f.open();
   const pending = await service.listOperations(caller("read"), { scope: "personal" });
   const original = pending.items.find(item => item.operation_id === "forget-original")!;
-  assert.ok(original); assert.equal(original.forgetting, "accepted");
+  assert.ok(original?.kind === "remove"); assert.equal(original.forgetting, "accepted");
   assert.deepEqual(original.request, { action: "remove", memory_id: saved.memory_id, expected_version: saved.version });
   assert.equal(JSON.stringify(pending).includes(saved.text), false);
   await service.change(caller(original.operation_id), original.request!);
@@ -89,20 +89,24 @@ test("B4: discovery after reopen supplies the exact bodyless original accepted d
   assert.deepEqual(await f.raw().list(where.scope, where.owner), []);
 });
 
-test("B4 batch: an unconfirmed selection is not cleanup, and SDK fixed disable excludes later additions", async t => {
+test("SLIM-08 B4: one batch disables exactly the selected memories and undo restores them", async t => {
   const f = await memoryServiceHome(t, { projects: [] }), service = await f.open();
   const a = (await service.write(caller("a"), { scope: "personal", text: "批量甲正文", kind: "preference" })).memory!;
   const b = (await service.write(caller("b"), { scope: "personal", text: "批量乙正文", kind: "preference" })).memory!;
-  const preview = await service.previewBatch(caller("preview"), { scope: "personal", action: "disable", items: [a, b].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) });
-  assert.equal(JSON.stringify(f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-batch:${preview.preview_id}`)).includes(a.text), false);
+  const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "personal", action: "disable", items: [a, b].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
   assert.equal((await service.listOperations(caller("before-confirm"), { scope: "personal" })).items.some(item => item.kind === "batch"), false);
   const c = (await service.write(caller("c"), { scope: "personal", text: "预览之后新增丙", kind: "preference" })).memory!;
-  const done = await service.applyBatch(caller("confirm"), preview.preview_id);
+  const done = await service.changeBatch(caller("confirm"), selection);
   assert.equal(done.complete, true); assert.equal(done.items.length, 2);
   assert.deepEqual(done.items.map(item => item.outcome), ["completed", "completed"]);
   const raw = await f.raw().list(where.scope, where.owner);
   assert.ok(raw.filter(item => [a.memory_id, b.memory_id].includes(item.memory_id)).every(item => item.disabled));
   assert.equal(raw.find(item => item.memory_id === c.memory_id)!.disabled, undefined);
+  for (const item of done.items) {
+    assert.ok(item.change_id);
+    await service.undo(caller("undo-" + item.memory_id), item.change_id);
+  }
+  assert.ok((await f.raw().list(where.scope, where.owner)).every(item => !item.disabled));
   assert.deepEqual(f.ledger().forgetting.read().decisions, []);
 });
 
@@ -116,8 +120,8 @@ test("B4 batch: two owner groups are accepted before first physical failure and 
   const failing = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(person), bound => ({ ...bound,
     applyBatch: async () => { throw new Error("first physical batch failed"); },
   })) });
-  const preview = await failing.previewBatch(person, { scope: "project", action: "remove", items: [a, b, a2].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) });
-  await assert.rejects(failing.applyBatch({ ...person, operation_id: "confirm" }, preview.preview_id), error => { t.diagnostic(JSON.stringify({ error: String(error), ...(error as object) })); return true; });
+  const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "project", action: "remove", items: [a, b, a2].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
+  await assert.rejects(failing.changeBatch({ ...person, operation_id: "confirm" }, selection), error => { t.diagnostic(JSON.stringify({ error: String(error), ...(error as object) })); return true; });
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
   assert.deepEqual((await service.page(person, { scope: "project" })).items, []);
   await f.close(); service = await f.open();
@@ -126,8 +130,9 @@ test("B4 batch: two owner groups are accepted before first physical failure and 
     const page = await service.listOperations(person, { scope: "project", ...(cursor ? { cursor } : {}) });
     original = page.items.find(item => item.kind === "batch") ?? original; cursor = page.cursor;
   } while (cursor);
-  assert.equal(original?.preview_id, preview.preview_id);
-  const done = await service.applyBatch(person, original!.preview_id!);
+  assert.ok(original?.kind === "batch");
+  assert.equal(original.operation_id, "confirm");
+  const done = await service.changeBatch({ ...person, operation_id: original!.operation_id }, original!.batch!);
   assert.equal(done.complete, true);
   assert.deepEqual(done.items.map(item => item.memory_id), [a.memory_id, b.memory_id, a2.memory_id], "results retain the visible selection order across owner grouping and restart");
   assert.equal((await f.raw(person).list("project", "b4-project")).length, 0);
@@ -142,31 +147,32 @@ test("B4 scope clear accepts every fixed owner before the first physical cleanup
   const failing = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(person), bound => ({ ...bound,
     clearScope: async () => { throw new Error("first physical scope failed"); },
   })) });
-  const preview = await failing.previewScope(person, "project");
-  await assert.rejects(failing.clearScope(person, "project", preview.fingerprint));
+
+  await assert.rejects(failing.clearScope(person, "project"));
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
   assert.deepEqual((await service.page(person, { scope: "project" })).items, []);
   await f.close(); service = await f.open();
   const pending = await service.listOperations(person, { scope: "project" });
   const original = pending.items.find(item => item.kind === "scope-clear")!;
-  assert.equal(original.fingerprint, preview.fingerprint);
+  assert.equal(original.operation_id, person.operation_id);
   assert.equal(original.cleanup, "pending", "a complete fixed clear plan remains resumable without a completion marker");
-  assert.equal((await service.clearScope(person, "project", original.fingerprint!)).complete, true);
+  assert.equal((await service.clearScope(person, "project")).complete, true);
 });
 
 test("B4 batch retains SDK success across ledger failure, confirms its original receipt after restart, and leaves no bodyful plan", async t => {
   const f = await memoryServiceHome(t, { projects: [] }); let service = await f.open();
   const a = (await service.write(caller("a"), { scope: "personal", text: "SDK已清但账本尚待清理甲", kind: "preference" })).memory!;
-  const preview = await service.previewBatch(caller("preview"), { scope: "personal", action: "remove", items: [{ memory_id: a.memory_id, expected_version: a.version }] });
+  const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "personal", action: "remove", items: [{ memory_id: a.memory_id, expected_version: a.version }] };
   const fail = t.mock.method(f.ledger(), "forget", () => { throw new Error("ledger unavailable after SDK success"); });
-  await assert.rejects(service.applyBatch(caller("confirm"), preview.preview_id));
+  await assert.rejects(service.changeBatch(caller("confirm"), selection));
   assert.deepEqual(await f.raw().list(where.scope, where.owner), []);
-  const plan = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-batch:${preview.preview_id}`)!;
+  const plan = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-batch:confirm")!;
   assert.equal(JSON.stringify(plan).includes(a.text), false);
   fail.mock.restore(); await f.close(); service = await f.open();
   const pending = await service.listOperations(caller("read"), { scope: "personal" });
   const original = pending.items.find(item => item.kind === "batch")!;
-  const done = await service.applyBatch(caller("resume"), original.preview_id!);
+  assert.ok(original?.kind === "batch");
+  const done = await service.changeBatch(caller(original.operation_id), original.batch!);
   assert.equal(done.complete, true);
   assert.deepEqual(f.ledger().revisions(a.memory_id), []);
   assert.equal((await service.listOperations(caller("read"), { scope: "personal" })).items.some(item => item.kind === "batch"), false);
@@ -175,12 +181,20 @@ test("B4 batch retains SDK success across ledger failure, confirms its original 
 test("B4 batch conflicts never rebase onto later versions, and missing original operation evidence is needs-reconcile", async t => {
   const f = await memoryServiceHome(t, { projects: [] }); let service = await f.open();
   const a = (await service.write(caller("a"), { scope: "personal", text: "批量原所见版本甲", kind: "preference" })).memory!;
-  const preview = await service.previewBatch(caller("preview"), { scope: "personal", action: "disable", items: [{ memory_id: a.memory_id, expected_version: a.version }] });
-  const edited = (await service.change(caller("edit"), { action: "update", memory_id: a.memory_id, expected_version: a.version, text: "另一合法决定的后来版本" })).memory!;
-  const done = await service.applyBatch(caller("confirm"), preview.preview_id);
+  const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "personal", action: "disable", items: [{ memory_id: a.memory_id, expected_version: a.version }] };
+  // Interleave a real edit after the SDK has fixed the selection and before it mutates any target.
+  const editedCaller = caller("edit"), beforeApply = observeMemoryBackend(f.raw(), bound => ({ ...bound,
+    applyBatch: async input => {
+      await service.change(editedCaller, { action: "update", memory_id: a.memory_id, expected_version: a.version, text: "另一合法决定的后来版本" });
+      return bound.applyBatch(input);
+    },
+  }));
+  const known = new MemoryService({ ledger: f.ledger(), backend: beforeApply });
+  const done = await known.changeBatch(caller("confirm"), selection);
+  const edited = (await f.raw().list(where.scope, where.owner))[0]!;
   assert.equal(done.complete, false); assert.deepEqual(done.items.map(item => item.outcome), ["conflict"]);
   await f.close(); service = await f.open();
-  const retried = await service.applyBatch(caller("retry"), preview.preview_id);
+  const retried = await service.changeBatch(caller("confirm"), selection);
   assert.deepEqual(retried.items.map(item => item.outcome), ["conflict"]);
   assert.equal((await f.raw().list(where.scope, where.owner))[0]!.version, edited.version);
   assert.equal((await f.raw().list(where.scope, where.owner))[0]!.disabled, undefined);
@@ -192,7 +206,8 @@ test("B4 batch conflicts never rebase onto later versions, and missing original 
     const page = await service.listOperations(caller("read"), { scope: "personal", ...(cursor ? { cursor } : {}) });
     orphan = page.items.find(item => item.operation_id === "orphan-decision") ?? orphan; cursor = page.cursor;
   } while (cursor);
-  assert.equal(orphan?.cleanup, "needs-reconcile"); assert.equal(orphan?.request, undefined);
+  assert.ok(orphan && orphan.kind !== "session-clear");
+  assert.equal(orphan.cleanup, "needs-reconcile"); assert.equal(orphan.request, undefined);
 });
 
 test("B4 second acceptance failure and cancellation preserve unaccepted groups and execute zero physical batch effects", async t => {
@@ -204,10 +219,10 @@ test("B4 second acceptance failure and cancellation preserve unaccepted groups a
   const measured = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(person), bound => ({ ...bound,
     applyBatch: async input => { physical++; return bound.applyBatch(input); },
   })) });
-  const preview = await measured.previewBatch(person, { scope: "project", action: "remove", items: [a, b].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) });
+  const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "project", action: "remove", items: [a, b].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
   const accept = f.ledger().forgetting.accept.bind(f.ledger().forgetting); let decisions = 0;
-  const failure = t.mock.method(f.ledger().forgetting, "accept", input => { if (++decisions === 2) throw new Error("second acceptance failed"); return accept(input); });
-  await assert.rejects(measured.applyBatch(person, preview.preview_id));
+  const failure = t.mock.method(f.ledger().forgetting, "accept", (input: Parameters<typeof accept>[0]) => { if (++decisions === 2) throw new Error("second acceptance failed"); return accept(input); });
+  await assert.rejects(measured.changeBatch(person, selection));
   assert.equal(physical, 0); assert.equal(f.ledger().forgetting.read().decisions.length, 1);
   const first = await service.page(person, { scope: "project" });
   assert.deepEqual(first.items, [], "accepted project item stays hidden");
@@ -217,9 +232,9 @@ test("B4 second acceptance failure and cancellation preserve unaccepted groups a
   assert.equal(pending.items.find(item => item.kind === "batch")!.forgetting, "unknown", "the unaccepted group is not reported as forgotten");
   failure.mock.restore();
   const cancelled = new AbortController(); cancelled.abort();
-  await assert.rejects(measured.applyBatch({ ...person, signal: cancelled.signal }, preview.preview_id));
+  await assert.rejects(measured.changeBatch({ ...person, signal: cancelled.signal }, selection));
   assert.equal(physical, 0); assert.equal(f.ledger().forgetting.read().decisions.length, 1);
-  assert.equal((await measured.applyBatch(person, preview.preview_id)).complete, true);
+  assert.equal((await measured.changeBatch(person, selection)).complete, true);
 });
 
 test("B4: bounded discovery never skips accepted originals created in reverse operation order", async t => {
@@ -246,17 +261,29 @@ test("B4 v2 missing original clear SDK decision stays needs-reconcile and cannot
   const failing = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
     clearScope: async () => { throw new Error("physical clear interrupted"); },
   })) });
-  const preview = await failing.previewScope(caller("preview"), "personal");
-  await assert.rejects(failing.clearScope(caller("clear"), "personal", preview.fingerprint));
+  await assert.rejects(failing.clearScope(caller("clear"), "personal"));
   assert.equal(f.ledger().forgetting.read().decisions.length, 1, "the original real clear was accepted before its physical failure");
-  const key = `memory-clear:${preview.fingerprint}`, marker = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, key)!;
+  const key = "memory-clear:clear", marker = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, key)!;
   const broken = structuredClone(marker.body) as { parts: Array<{ decision?: unknown }> };
   delete broken.parts[0]!.decision;
   f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, key, broken, marker.at);
   const found = await service.listOperations(caller("read"), { scope: "personal" });
-  const original = found.items.find(item => item.fingerprint === preview.fingerprint)!;
+  const original = found.items.find(item => item.operation_id === "clear")!;
   assert.equal(original.cleanup, "needs-reconcile");
   assert.equal(original.forgetting, "unknown", "missing plan evidence cannot claim that no acceptance happened");
-  await assert.rejects(service.clearScope(caller("clear"), "personal", preview.fingerprint), error => (error as { code?: string }).code === "memory.conflict");
+  await assert.rejects(service.clearScope(caller("clear"), "personal"), error => (error as { code?: string }).code === "memory.conflict");
   assert.equal((await f.raw().list(where.scope, where.owner)).length, 1);
+});
+
+
+test("SLIM-08: a single edit changes the stored memory and its undo restores the original text and classification", async t => {
+  const f = await memoryServiceHome(t, { projects: [] }), service = await f.open();
+  const original = (await service.write(caller("write-original"), { scope: "personal", text: "先列事实", kind: "preference" })).memory!;
+  const changed = await service.change(caller("edit-original"), { memory_id: original.memory_id, action: "update", expected_version: original.version, text: "先说明时间", kind: "convention" });
+  assert.equal((await f.raw().list(where.scope, where.owner))[0]?.text, "先说明时间");
+  assert.equal(changed.change.undoable, true);
+  await service.undo(caller("undo-edit"), changed.change.change_id);
+  const restored = (await service.page(caller("read-edit"), { scope: "personal" })).items.find(item => item.memory_id === original.memory_id);
+  assert.equal(restored?.text, original.text);
+  assert.equal(restored?.kind, original.kind);
 });

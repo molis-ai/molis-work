@@ -11,6 +11,7 @@ import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 
 test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard input and reattachment without relaunch", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
+  assert.ok(browser.projectId);
   const child = browser; // CHR-1 moved Characters into the trusted Host; only actual plugins are isolated.
   const bin = join(browser.homeDirectory, "test-bin"), config = join(browser.homeDirectory, "test-config");
   await mkdir(bin); await mkdir(config);
@@ -20,17 +21,16 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   // A Character runs only in the project's output, set in its settings as the person does (SSC-15).
   const workspace = await setProjectOutputFolder(browser.web, browser.projectId, config);
   const characters = openCharacters(browser.homeDirectory, "web-user");
-  const { draft } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
+  const { character } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
     rules: [{ path: join(config, "AGENTS.md"), scope: "global", content: "Use only this isolated fixture." }], skills: [] },
     { rule_paths: [join(config, "AGENTS.md")], skill_ids: [] });
   // Plan C: the imported role is a member of this project; its native runs show in the member's drawer under 项目设置 › 角色.
-  const member = characters.service.roles.addMember(browser.projectId, draft.character_id).current.member_id;
+  const member = characters.service.roles.addMember(browser.projectId, character.character_id).current.member_id;
   characters.close();
   const api = `/projects/${browser.projectId}/api/platform/characters`;
-  const published = await browser.web.post<{ reference: { artifact_id: string; version: number } }>(api + `/drafts/${draft.character_id}/publish`, { expected_revision: draft.revision });
-  const prepared = await browser.web.post<{ executable: string }>(api + "/execution", { reference: published.reference });
+  const prepared = await browser.web.post<{ executable: string }>(api + "/execution", { character_id: character.character_id });
   assert.equal(prepared.executable, await realpath(join(bin, "codex")), "the native process must use this test fixture");
-  const input = { reference: published.reference, workspace_id: workspace.workspace_id, task: "Verify the isolated terminal", request_id: randomUUID() };
+  const input = { character_id: character.character_id, workspace_id: workspace.workspace_id, task: "Verify the isolated terminal", request_id: randomUUID() };
   const launched = await browser.web.post<{ run: { run_id: string; panel_id: string; status: string }; spawn: Record<string, unknown> }>(api + "/execution/native", input);
   // SC-2: the page gets the panel to attach to and nothing it could start a process with.
   assert.deepEqual(launched.spawn, { panelId: launched.run.panel_id, attachOnly: true }); assert.equal(launched.run.status, "dispatched");

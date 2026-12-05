@@ -1,4 +1,4 @@
-import type { CharacterRoleCatalog, CharacterRoleVersionEntry, SignedCharacterTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterRoleCatalog, CharacterRoleContent, SignedCharacterTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterActionClient, type ActionClient } from "./action-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
 import { messageOf, pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
@@ -193,7 +193,7 @@ class RolesPage {
   private async memberState(id: string, state: "active" | "disabled" | "removed"): Promise<void> {
     const member = this.member(id);
     if (!member) return;
-    await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { expected_revision: member.role.revision, state });
+    await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
     this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }));
   }
@@ -201,7 +201,7 @@ class RolesPage {
   private async originalState(id: string, state: "active" | "disabled"): Promise<void> {
     const original = this.original(id);
     if (!original) return;
-    await this.request("POST", "/drafts/" + encodeURIComponent(id) + "/state", { expected_revision: original.draft_revision, state });
+    await this.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
     this.note(say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: original.title }));
   }
@@ -213,7 +213,7 @@ class RolesPage {
     this.note(say("workbench.roles.joined", { name: this.original(characterId)?.title ?? "" }));
   }
 
-  /** Every section this project changed follows the original again; its own versions stay, to restore. */
+  /** Return the selected project sections to the current original. */
   private async refollow(id: string, changedOnly = false): Promise<void> {
     const member = this.member(id);
     if (!member) return;
@@ -222,7 +222,7 @@ class RolesPage {
     for (const section of sections) {
       if (role.sections[section].mode !== "override") continue;
       role = (await this.request<{ role: typeof role }>("POST", "/members/" + encodeURIComponent(id) + "/section",
-        { section, to: "follow", expected_revision: role.revision, expected_original_version: role.current.original.version })).role;
+        { section, to: "follow" })).role;
     }
     this.ui.diff = null; this.flash("member:" + id);
     await this.load();
@@ -237,15 +237,15 @@ class RolesPage {
       const status = role.sections[section];
       if (status.mode !== "override" || !status.original_changed) continue;
       role = (await this.request<{ role: typeof role }>("POST", "/members/" + encodeURIComponent(id) + "/section",
-        { section, to: "keep", expected_revision: role.revision, expected_original_version: role.current.original.version })).role;
+        { section, to: "keep" })).role;
     }
     this.ui.diff = null;
     await this.load();
     this.note(say("workbench.roles.kept-own"));
   }
 
-  private async current(role: { kind: "personal"; character_id: string } | { kind: "project"; member_id: string }): Promise<CharacterRoleVersionEntry | undefined> {
-    return (await this.request<{ versions: CharacterRoleVersionEntry[] }>("POST", "/roles/versions", { role })).versions.find(entry => entry.current);
+  private async current(role: { kind: "personal"; character_id: string } | { kind: "project"; member_id: string }): Promise<CharacterRoleContent> {
+    return this.request<CharacterRoleContent>("POST", "/roles/content", { role });
   }
 
   private async toggleDiff(id: string): Promise<void> {
@@ -253,13 +253,12 @@ class RolesPage {
     const member = this.member(id);
     if (!member) return;
     const [ours, theirs] = await Promise.all([this.current({ kind: "project", member_id: id }), this.current({ kind: "personal", character_id: member.role.current.original.character_id })]);
-    if (!ours || theirs?.ref.kind !== "personal") return;
-    this.ui.diff = id; this.ui.diffText = { ours: ours.content, theirs: theirs.content, version: theirs.ref.version };
+    this.ui.diff = id; this.ui.diffText = { ours, theirs };
   }
 
   private async copy(id: string, control: HTMLElement): Promise<void> {
     const entry = await this.current({ kind: "personal", character_id: id });
-    if (entry) await this.drawer.open({ kind: "new", from: entry.content }, control.closest(".roles-row")?.querySelector<HTMLElement>("[data-roles-act=more]") ?? null);
+    if (entry) await this.drawer.open({ kind: "new", from: entry }, control.closest(".roles-row")?.querySelector<HTMLElement>("[data-roles-act=more]") ?? null);
   }
 }
 

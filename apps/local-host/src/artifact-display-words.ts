@@ -1,6 +1,5 @@
 import { isImportedDocumentVersion, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CHARACTER_ARTIFACT_PRODUCER } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
@@ -35,12 +34,7 @@ export function importedDocumentWarnings(version: ArtifactVersionRecord): OwnedT
 
 function hostWords(version: Identity): Words | undefined {
   if (hostImportedVersion(version)) return { title: t.text("workbench.browser-ui.imported-file-type"), pluginTitle: ARTIFACTS_HOST_PRODUCER.name };
-  const host = [ARTIFACTS_HOST_PRODUCER, CHARACTER_ARTIFACT_PRODUCER].find(entry => entry.plugin_id === version.producer_plugin_id);
-  const binding = host?.plugin_id === ARTIFACT_PRODUCER.plugin_id ? ARTIFACT_PRODUCER.binding_signature : CHARACTER_ARTIFACT_PRODUCER.binding_signature;
-  if (!host || version.producer_binding_signature !== binding || !host.produces.some(type =>
-    type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version)) return undefined;
-  return { title: host.plugin_id === ARTIFACT_PRODUCER.plugin_id ? t.text("workbench.browser-ui.imported-file-type") : t.text("workbench.browser-ui.character-type"),
-    pluginTitle: host.name };
+  return undefined;
 }
 
 function pluginWords(source: Source | null, version: Identity): Words | undefined {

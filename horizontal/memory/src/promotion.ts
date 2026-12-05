@@ -111,8 +111,6 @@ export class MemoryPromotion {
     if (!facts) throw memoryErrors.conflict("自动提交缺少可核验的记忆事实");
     this.link(caller.actor_id, entry.memory_id, sources);
     const before = input.before_version;
-    if (before !== undefined && !this.ports.ledger.revisions(entry.memory_id).some(item => item.version === before))
-      this.ports.ledger.addRevision(entry.memory_id, { version: before, change: "replaced", by: "policy", at: input.at });
     this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: before !== undefined ? "replaced" : "created", by: "policy", at: input.at });
     const trigger_evidence = facts.evidence.length ? facts.evidence
       : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));

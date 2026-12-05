@@ -181,8 +181,8 @@ test("character preset resolves the existing project profile and survives restar
   assert.equal(service.prefs(character, "character").prefs.task_recall, false);
   assert.equal((await service.forRun({ ...character, person: false }, { scopes: ["character"], query: "周报" }))?.skip, true);
   service.savePrefs(character, "character", "off");
-  const preview = await service.previewScope(person, "project"); assert.equal(preview.count, 1);
-  assert.deepEqual(await service.clearScope(person, "project", preview.fingerprint), {
+  assert.equal((await service.list(person, { scope: "project" })).items.length, 1);
+  assert.deepEqual(await service.clearScope(person, "project"), {
     removed: 1, complete: true, items: [{ memory_id: held.memory!.memory_id, outcome: "completed" }],
   });
 });

@@ -83,7 +83,8 @@ import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connector-lifecycle.js";
 import { randomUUID } from "node:crypto";
-import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { assertStorageOwner, LocalSqliteJournal, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { LocalHost, type HostCapabilityHandler, type LocalHostOptions } from "./local-host.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
@@ -234,8 +235,9 @@ export class MolisWorkLocalHost {
   readonly search?: SearchHost;
   readonly placement?: PlacementHost;
   readonly homePlugins?: HomePluginHost;
-  /** The Home's one permission service (113-3); Host-internal, never handed to plugins. Absent without a Home directory. */
-  readonly permissions?: HostPermissions;
+  private permissionHome?: { home: string; permissions: HostPermissions };
+  /** The Home's one permission service, available once a Home is bound to the Host. */
+  get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions; }
   private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
@@ -289,7 +291,7 @@ export class MolisWorkLocalHost {
             add(openProjectWorkspaceProvider(runtime, catalogOwner, this.actionClient(reference), clock, options.directoriesFor));
             add(artifactActionProvider(runtime, options, this.actionClient(reference))); add(projectMaterialsProvider(runtime, this.actionClient(reference), options));
             add(projectGuidanceActionProvider(reference.project_id, store.db, clock));
-            if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => this.agents?.service.charactersCatalog(runtime), () => this.homePlugins?.installations() ?? []));
+            if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => this.agents?.service.charactersCatalog(runtime), () => this.homePlugins?.installations() ?? [], this.permissions?.service));
             if (options.homeDirectory) add(homeActionProvider(options.homeDirectory, reference.project_id,
               { actions: this.actionClient(reference), scenes: this.sceneClient(reference), functions: options.functions, readFunctions: this.systemFunctions?.read, pageDrafts: this.draftReferences,
                 homePages: homePagesPorts(options.homeDirectory, caller => this.inspectActions(caller, reference), clock),
@@ -323,7 +325,7 @@ export class MolisWorkLocalHost {
       registry: this.host.actionRegistry(), client: homePluginActions(this.host), entries: homePluginEntries(),
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
-    if (home) this.permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins }));
+    if (homeStorage) this.ensureHomePermissions(homeStorage.home, homeStorage.owner);
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
@@ -410,6 +412,20 @@ export class MolisWorkLocalHost {
       // The failed object is never published. Close everything already constructed before relinquishing its lock.
       throw retainInitializationCleanup(error, () => this.close(), "initialization_cleanup_failed");
     }
+  }
+
+  /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
+  ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    const home = resolveConfiguredHome(homeDirectory);
+    if (this.permissionHome) {
+      if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "权限服务与 Host 必须属于同一个 Home");
+      return this.permissionHome.permissions;
+    }
+    assertStorageOwner(agentRuntimeDirectory(home), owner);
+    const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins }));
+    this.permissionHome = { home, permissions };
+    return permissions;
   }
 
   /** A borrowed Web transport keeps the shared connection alive until its external Host closes. */

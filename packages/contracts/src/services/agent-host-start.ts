@@ -242,8 +242,8 @@ export interface AgentExecutionPlan {
 }
 
 /**
- * Exactly what the Host froze for one Run: the role's fixed version and what it said. Later settings changes never alter a started
- * Run; the product shows this, not the next-run selection. `project_id` is the member's project, null for a personal original.
+ * The role reference, instructions and tools admitted for this Run. Each later Run reads the current role when it starts.
+ * `project_id` identifies the member's project and is null for a personal original.
  */
 export type AgentFrozenCharacter = CharacterRoleSnapshot;
 
@@ -536,6 +536,8 @@ export interface AgentFrozenRole {
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
   character?: AgentFrozenCharacter;
+  /** Instructions from the selected Character, including the imported files chosen for this round. */
+  character_instructions?: string;
   role_id: string;
   version: number;
   execution: AgentRoleExecution;
@@ -543,8 +545,8 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** Prompt bodies in composition order. */
-  prompts: AgentPromptText[];
+  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
+  prompts: Array<AgentPromptText & { position?: "after_character" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */

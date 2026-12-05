@@ -47,6 +47,20 @@ test("an explicitly declared inference role runs and restores its original sessi
   await restarted.host.start("prologue", request, authority); assert.equal(f.starts.length, 2);
 });
 
+test("A2-ROLE Character instructions use the marked slot when reply and role prompts move", async () => {
+  const f = fixture();
+  const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
+  const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", version: 1, workspace: "none", execution: "read-only",
+    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "after_character" }, prompt("Base"),
+      { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
+  const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
+  await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
+  assert.equal(f.starts[0]!.character.instructions, ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
+  await f.adapter.start({ ...request, role });
+  assert.equal(f.starts[1]!.character.instructions, ["Reply", "Base", "Project", "Role"].join("\n\n"));
+});
+
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 /**
  * One of the person's originals at a fixed version, as Characters pins it (role-service-design §5). `remove` takes the version away:
@@ -54,12 +68,12 @@ function deferred() { let resolve = () => {}; const promise = new Promise<void>(
  */
 function characterAuthority() {
   let present = true;
-  const character: AgentFrozenCharacter = { version: { kind: "personal", character_id: "original", version: 2 }, character_id: "original", title: "Analyst",
+  const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "original" }, character_id: "original", title: "Analyst",
     instructions: "Use only the supplied evidence.", host_tools: [], project_id: null, owner_actor_id: owner.actor_id, saved_at: "2026-09-26T00:00:00Z" };
   const granted: AgentStartAuthority = { ...authority, manifest: { ...authority.manifest,
     characters: { selection: "optional-role", scope: "owner", role_ids: ["analyst", "reader"] } },
     resolveCharacter() { if (!present) throw new Error("Character removed"); return structuredClone(character); },
-    characterVersion() { if (!present) throw new Error("Character version removed"); return structuredClone(character); } };
+    readCharacter() { if (!present) throw new Error("Character removed"); return structuredClone(character); } };
   return { granted, character, choice: { kind: "personal" as const, character_id: "original" }, remove(value: boolean) { present = !value; } };
 }
 
@@ -70,7 +84,7 @@ for (const workspace of ["none", "required"] as const) test(`${workspace} Charac
   const session = await f.host.createSession("prologue", { ...owner, ...scope, title: "Analysis" }, c.granted);
   const request: AgentStartRequest = { ...owner, ...scope, session, task: "Analyze", character: c.choice };
   const pending = f.host.start("prologue", request, c.granted);
-  const rejected = assert.rejects(pending, /这一轮所用的角色版本已移出或删除/);
+  const rejected = assert.rejects(pending, /这一轮所用的角色已移出或删除/);
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   assert.equal(f.starts.length, 0);
   assert.deepEqual((await f.adapter.readSession(session)).runs, []);
@@ -87,17 +101,17 @@ test("none Character remains guarded after startup and is rechecked after awaite
   await f.host.start("prologue", { ...owner, workspace: "none", role_id: "analyst", session, task: "Analyze", character: c.choice }, c.granted);
   starting = false; delay = true;
   const dispatch = f.starts[0]!.beforeDispatch!;
-  const rejected = assert.rejects(async () => dispatch(), /这一轮所用的角色版本已移出或删除/);
+  const rejected = assert.rejects(async () => dispatch(), /这一轮所用的角色已移出或删除/);
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   c.remove(false); await dispatch();
   const original = structuredClone(c.character);
   for (const change of [
     () => { c.character.character_id = "replacement"; },
-    () => { c.character.version = { kind: "personal", character_id: "original", version: 3 }; },
+    () => { c.character.ref = { kind: "personal", character_id: "different-original" }; },
     () => { c.character.project_id = "another-board"; },
     () => { c.character.owner_actor_id = "another-owner"; },
   ]) {
-    change(); await assert.rejects(async () => dispatch(), /角色版本与本轮固定的不一致/);
+    change(); await assert.rejects(async () => dispatch(), /角色来源与本轮固定的不一致/);
     Object.assign(c.character, structuredClone(original));
   }
   await dispatch();

@@ -50,7 +50,7 @@ import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { assistantPersonActions } from "./assistant-person-actions.js";
 import { assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills } from "./assistant-work-connections.js";
 import type { AssistantStore } from "./assistant-store.js";
-import { readRoleVersion, resolveRoleCharacter } from "../characters-host.js";
+import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { assistantResolveRole, assistantRoleCatalog } from "./assistant-characters.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantContributions } from "./assistant-contributions.js";
@@ -283,10 +283,10 @@ function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantSe
  * The role resolvers a round of this work is given: in project work its project, in personal work the personal space (where only the
  * person's originals are). Characters resolves a new choice now and reads a pinned version; the Host checks it again at dispatch.
  */
-async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "characterVersion">> {
+async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined): Promise<Pick<AgentStartAuthority, "resolveCharacter" | "readCharacter">> {
   const board = project ? await ports.localHost.withProject(project, async runtime => runtime.project_id) : PERSONAL_SPACE_PROJECT_ID;
   return { resolveCharacter: (choice, actorId) => resolveRoleCharacter(ports.homeDirectory, actorId, board, choice),
-    characterVersion: (version, actorId) => readRoleVersion(ports.homeDirectory, actorId, board, version) };
+    readCharacter: (version, actorId) => readCurrentRole(ports.homeDirectory, actorId, board, version) };
 }
 
 /**

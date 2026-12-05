@@ -98,7 +98,7 @@ function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): A
   if (!named.length) throw assistantErrors.not_found(`没有「${wanted}」这个专业角色（只能用「可委托的专业角色」里列出的）；没有换成别的角色`);
   if (named.length > 1) throw assistantErrors.invalid(`叫「${wanted}」的角色不止一个，请用它的 id：${named.map(item => roleKey(item.ref)).join(t.text("common.list.separator"))}`);
   const found = named[0]!;
-  if (!found.available) throw assistantErrors.character_unavailable(`角色「${found.title}」现在不能用（已停用或还没保存成版本）；没有换成别的角色`);
+  if (!found.available) throw assistantErrors.character_unavailable(`所选角色「${found.title}」当前不可用，请重新选择`);
   return { ref: found.ref, title: found.title, character_id: found.character_id };
 }
 

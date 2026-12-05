@@ -56,7 +56,7 @@ async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
     if (!text || /^file:/i.test(text)) return;
     const recorded = await post<SnapshotAnswer>(page, "/clipboard", { text, types });
     page.snapshot = recorded.snapshot;
-    const admitted = await post<SnapshotAnswer>(page, "/items", { text });
+    const admitted = await post<SnapshotAnswer>(page, "/items", { text }, "text");
     applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
   } catch (error) {
     if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));

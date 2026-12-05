@@ -35,7 +35,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
     publisher: { publisher_id: "molis", signature: `${SOURCE}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     process_items: { produces: [type], consumes: [] }, ui: { contributions: [], views: [] },
     ports: { inputs: [], outputs: [{ port: "after", ...type }] },
   } satisfies PluginManifest,

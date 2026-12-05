@@ -10,6 +10,7 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 import { MATERIAL_ORIGINS_MAX, MATERIAL_RECENT_KEEP, MATERIAL_RECENT_RECORD_MAX, MATERIAL_REF_LIMITS, type MaterialOrigin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 // specs/shared-sources-and-surfaces §2, §2.1, §3, §7: the contract alone. The provider here is a stand-in that answers what each test gives it,
 // so the refusals are the schema's and the SDK's own; the behaviour behind the actions is the Host's, tested where it registers them
 // (tests/project-directories.test.ts, tests/security-invariants-material-origins.test.ts and the rest).
@@ -18,7 +19,7 @@ const context = (audience: ActionCallContext["audience"], permissions: string[] 
 const person = context("user", ["projects:settings"]);
 
 function serving(answer: (capabilityId: string) => unknown = () => ({})) {
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const calls: string[] = [], seen: unknown[] = [];
   service.registerProvider({ provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system", project_id: "p" }, definitions: declared,
     handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });

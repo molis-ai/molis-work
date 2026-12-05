@@ -1,7 +1,7 @@
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+
 import { scheduleTracking } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+
 import { scheduleAgentManifest } from "./roles.js";
 import { SCHEDULE_UI_CONTRIBUTION_ID } from "./ui.js";
 import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
@@ -9,7 +9,7 @@ import { SCHEDULE_PROJECT_DATABASE } from "./database.js";
 import { REMINDER_ACTIONS } from "./reminder-actions.js";
 import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
 import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
-import { SCHEDULE_TASK_GRANT_ACTIONS } from "./task-grants.js";
+
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
@@ -38,8 +38,6 @@ export const scheduleManifest: PluginManifest = {
   ],
   capabilities: {
     provides: [],
-    // The platform's grants of this installation's tasks: listed to pick a round's role and mark the page, cleared when a task ends.
-    consumes: [observationActions.report.capability_id, projectDirectoryActions.get.capability_id, ...SCHEDULE_TASK_GRANT_ACTIONS.map(action => action.capability_id)],
   },
   actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).

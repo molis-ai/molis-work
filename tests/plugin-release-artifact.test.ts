@@ -730,7 +730,7 @@ function definition(
     publisher: { publisher_id: variant?.publisherId ?? "fixture", signature: SIGNATURE },
     entrypoints: variant?.entrypoints ?? [{ deployment: "local", entrypoint: variant?.entrypoint ?? "./index.js" }],
     permissions: variant?.permissions ?? [],
-    capabilities: { provides: [], consumes: variant?.requires?.map(requirement => requirement.capability_id) ?? [] },
+    capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(variant?.requires ? { requires: variant.requires } : {}),

@@ -226,10 +226,9 @@ export interface RuntimeStageOwner {
   readonly installation: SurfaceInstallationRef;
   readonly view: UiContribution;
   assertCurrent(): void;
-  capturePermission(permission: string): () => void;
 }
 
-/** Capture the running Manifest, contribution, installation generation and permissions together. */
+/** Capture the running Manifest, contribution, installation generation and grants together. */
 export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; supervisor: PluginSupervisor } | undefined | null,
   scope: RuntimeStageOwner["scope"], entry: StageEntry): RuntimeStageOwner | undefined {
   if (!platform) return undefined;
@@ -257,8 +256,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   };
   assertCurrent();
   return { scope, entry: { project_plugin_id: entry.project_plugin_id, manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
-    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.version, identity.manifest_digest, grants]), view, assertCurrent,
-    capturePermission: permission => platform.runtime.capturePermission(record.install_id, permission) };
+    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.version, identity.manifest_digest, grants]), view, assertCurrent };
 }
 
 /** The owner of the stage, without reading its data or rendering it. */

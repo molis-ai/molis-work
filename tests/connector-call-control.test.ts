@@ -62,7 +62,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
   let delivered = 0;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
     publisher: { publisher_id: "example", signature: "controlled-gmail-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
+    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     connections: { slots: [{ slot_id: "gmail", service_id: "gmail", binding: "per_record", reason: "Source account" }] } },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: async (_caller, input) => {

@@ -52,7 +52,7 @@ async function setup(t: TestContext, rounds: Record<string, Round>, sessionProje
     },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const plugin = callerPlugin("evidence-asker", "project", {}, [agent.checkEvidence.capability_id]);
+  const plugin = callerPlugin("evidence-asker", {});
   await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" });
   t.after(async () => { composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
   const caller = (audience: ActionCallContext["audience"], session?: string, delegated?: ActionCallContext["audience"]): ActionCallContext =>

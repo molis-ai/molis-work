@@ -26,7 +26,7 @@ export const todoManifest: PluginManifest = {
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
   ],
-  capabilities: { provides: [], consumes: ["assistant.works.related"] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync:todoSync,
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).

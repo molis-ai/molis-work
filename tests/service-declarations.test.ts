@@ -21,7 +21,7 @@ const manifest = (extra: Record<string, unknown>, permissions = ["storage:privat
   plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的设置" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
 });
 const settings = defineSettingsActions({ scope: "home",
   read: { capability_id: "probe.preferences.read", version: 1, title: "读取", description: "读取偏好", permissions: ["storage:private"] },

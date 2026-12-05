@@ -18,7 +18,7 @@ function packageFixture() {
   const manifest: PluginManifest = {
     plugin_uuid: "49d9019d-49eb-467e-bc00-5406a91c74c8", version: "1.0.0", name: "Package trust fixture", kind: "app",
     publisher: { publisher_id: "developer", signature: identity }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   };
   const bundle: PluginPackageBundle = {
     payload: { manifest, files: [

@@ -35,7 +35,7 @@ function probe(options: { pluginId?: string; execution?: "sandbox"; signature?: 
   const action = hello(pluginId);
   const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
   return { manifest, ...(execution ? { execution } : {}),
     async start() { return { kind: "app", views: [], actions: [{ ...action, handle: async () => `hello from ${pluginId}` }] }; },
     async stop() {} };

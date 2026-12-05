@@ -64,7 +64,7 @@ export const inboxManifest: PluginManifest = {
     { route_id: "inbox.judgment.evaluate", method: "POST", path: "/judgment/evaluate", permission: "inbox:read" },
   ],
   databases: { project: INBOX_PROJECT_DATABASE },
-  capabilities: { provides: [], consumes: ["feed.briefs.read", "feed.items.content"] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: INBOX_TEXT_PREFIX },
     help: {

@@ -49,7 +49,7 @@ export const pptManifest: PluginManifest = {
     { permission: "artifact:write", reason: "把演示稿存为成果" },
     { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的演示稿" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: {
     produces: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION, title: "演示稿", title_text: { key: "ppt.artifacts.type-title" }, searchable_fields: ["bullets"],
       preview: { capability_id: "ppt.artifacts.preview", version: 1 }, pin: { capability_id: "ppt.artifacts.pin", version: 1 },

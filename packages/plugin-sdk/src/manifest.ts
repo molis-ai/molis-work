@@ -113,7 +113,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
   const capabilities = record(manifest.capabilities, "capabilities");
   strings(capabilities.provides, "capabilities.provides");
-  strings(capabilities.consumes, "capabilities.consumes");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
     const declared = record(manifest[field], field);
@@ -391,7 +390,6 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
   const requires = parsed.requires;
   if (requires === undefined) return [];
   const problems: string[] = [];
-  const consumes = new Set(parsed.capabilities.consumes);
   const seen = new Set<string>();
   for (const requirement of requires) {
     if (!text(requirement.capability_id)) {
@@ -410,11 +408,6 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
     seen.add(key);
     if (!text(requirement.reason)) {
       problems.push(`依赖 ${key} 必须说明用途`);
-    }
-    // A plugin with only declarations calls nothing, so its `consumes` stays empty; its `requires` only decides whether it can be
-    // enabled (specs/skill-packs/contract-design.md §3, batch 08 coordinator 2026-11-06).
-    if (parsed.kind !== "content" && !consumes.has(requirement.capability_id)) {
-      problems.push(`依赖 ${key} 未列入 capabilities.consumes`);
     }
   }
   return problems;

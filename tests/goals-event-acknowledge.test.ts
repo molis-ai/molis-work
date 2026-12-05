@@ -46,7 +46,7 @@ function goalsPlugin() {
   const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
     name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
-    capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
 }

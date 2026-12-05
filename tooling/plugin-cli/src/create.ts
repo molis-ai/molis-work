@@ -57,7 +57,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
     permissions: samplePluginPermissions(owner),
     actions: samplePluginActions(input.plugin_id),
     state_machines: [sampleStateMachine(input.plugin_id)],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },

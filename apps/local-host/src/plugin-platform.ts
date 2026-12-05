@@ -109,7 +109,7 @@ export interface PluginPlatformOptions {
   deleteInstallationData?(installId: string): void;
   capturePrivateData?(installId: string): Promise<unknown> | unknown;
   restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-  /** Whether an action a plugin consumes is registered and ready in this project (`services.actions.availability`). */
+  /** Whether an action a plugin calls is registered and ready in this project (`services.actions.availability`). */
   dependencyCheck?: PluginDependencyCheck;
   scheduler?: PluginHostExecutorOptions["scheduler"];
   /** Stands in for the Home's project catalog behind `services.projects` (S-96), for a test that has no Home. */

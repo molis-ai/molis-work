@@ -131,9 +131,9 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
   const home = await mkdtemp(join(tmpdir(), "goal-management-plugin-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Plugin", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const writer = callerPlugin("goalwriter", "project", { "goals:read": true, "goals:write": true });
+  const writer = callerPlugin("goalwriter", { "goals:read": true, "goals:write": true });
   // A plugin whose Manifest still lists every retired literal: listing one does not bring it back.
-  const retired = callerPlugin("goalretired", "project", {}, RETIRED_GOALS_ENTRIES.map(([capability_id]) => capability_id));
+  const retired = callerPlugin("goalretired", {});
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [writer.definition, retired.definition] } });
   const typed = host.client(ref), project_id = project.project_id, goal_id = "PLUGIN-GOAL";
   const management = managementGoals(host.actionClient(ref), project_id);
@@ -470,7 +470,7 @@ test("structure submit takes a plugin's own action identity, never one claimed i
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "EntriesPlugin", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   // A proposal opens the decision reminder through the platform's Attention service, which asks its caller for `attention:write` (PG-094 S11).
-  const writer = callerPlugin("goalproposer", "project", { "goals:read": true, "goals:write": true, "attention:write": true });
+  const writer = callerPlugin("goalproposer", { "goals:read": true, "goals:write": true, "attention:write": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [writer.definition] } });
   const project_id = project.project_id, actions = host.actionClient(ref), proposal = proposalEntry("plugin-submit");
   try {

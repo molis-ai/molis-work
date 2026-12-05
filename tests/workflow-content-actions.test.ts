@@ -36,7 +36,7 @@ async function fixture(run: (f: {
       plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", version: `${version ?? 1}.0.0`, name: "未知草稿",
       kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
     }, async start() {
       const create = (title: string, body: string, project: string | null) => {
         const id = db.prepare("INSERT INTO drafts (project, title, body) VALUES (?, ?, ?)").run(project, title, body).lastInsertRowid;

@@ -15,7 +15,7 @@ export const jellyManifest: PluginManifest = {
     { permission: "storage:private", reason: "本机日程、分类和随手记" },
     ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按每项能力的授权读写个人日程和随手记" })),
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   actions: localizeManifestActions(JELLY_ACTIONS, ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   // 日历 is the person's 日程 without the notes; 随手记 (full text, search) is a switch of its own.

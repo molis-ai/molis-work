@@ -236,7 +236,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   mcp_sources: { type: "array", maxItems: 200, items: { type: "object", required: ["server", "configuration_version"], properties: mcpRef } },
   budget: { type: "object", properties: { max_turns: count, max_output_tokens: count, max_total_tokens: count, max_duration_ms: { type: "integer", minimum: 1, maximum: 2_147_483_647 }, context_window_tokens: count } },
   workspace: workspaceKind, directory: directoryInput } } as const;
-/** Offered to plugins only, which reach them through `services.actions` once their Manifest consumes them; nothing else needed. */
+/** Offered to plugins only, which reach them through `services.actions` as the permission service allows. */
 const mcpServerInput = { type: "object", required: ["expected_version", "label", "enabled", "timeout_ms", "transport"], properties: {
   id: entryId, expected_version: { type: "integer", minimum: 0 }, label: text(2000), enabled: { type: "boolean" }, timeout_ms: { type: "integer", minimum: 1, maximum: 3_600_000 },
   transport: { enum: ["stdio", "http"] }, directory: directoryInput, executable: text(4096), argv: { type: "array", maxItems: 200, items: text(32_768) }, endpoint: text(4096),
@@ -486,7 +486,7 @@ export const agentHostCapabilities = {
    */
   draftText: {
     capability_id: "agent.draft-text", version: 1, operation: "command",
-    action: { title: "起草一段文字", description: "用调用插件自己登记的指令，让模型就给定材料写一段短文字（如提交说明、对话摘要）：不带工具、不留对话、不记成一轮。会花一次模型调用，返回用量。只给持有 model:invoke 的插件调用。", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
+    action: { title: "起草一段文字", description: "用调用插件自己登记的指令，让模型就给定材料写一段短文字（如提交说明、对话摘要）：不带工具、不留对话、不记成一轮。会花一次模型调用，返回用量。只给插件调用，能不能调由宿主的统一权限服务判。", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
       input_schema: { type: "object", required: ["purpose", "prompt", "material"], properties: {
         purpose: { type: "string", minLength: 1, maxLength: 80, pattern: "\\S" },

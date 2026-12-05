@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
@@ -68,7 +68,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
     mayEdit: hostJudgmentRuleEditPermission(permissions) }));
   const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
@@ -103,9 +103,10 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   assert.equal((await as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Allowed" } })).function.name, "Allowed");
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: theirs.id, patch: { name: "Not this one" } }), { code: "functions.edit_not_allowed" });
   await assert.rejects(as(others.assistant!).invoke(authoring.update, { id: rule.id, patch: { name: "Not the assistant" } }), { code: "functions.edit_not_allowed" });
-  // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09).
+  // Disabling the plugin, then revoking the grant, each refuses its next save with nothing written (C-09). A disabled plugin is refused
+  // at the gateway by the Host's permission service (batch 113 P 0a), before the rule's own edit check.
   enabled.splice(enabled.indexOf(plugin), 1);
-  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "functions.edit_not_allowed" });
+  await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Disabled" } }), { code: "actions.plugin_permission" });
   enabled.push(plugin);
   await permissions.revoke(me, grant.grantId);
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Revoked" } }), { code: "functions.edit_not_allowed" });
@@ -122,7 +123,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   await assert.rejects(person.invoke(authoring.delete, { id: declared.id }), { code: "functions.declared_fixed" });
   // User decision 107: there is no per-permission switch; disabling the plugin refuses its next save, with nothing written.
   enabled.splice(enabled.indexOf(manager), 1);
-  await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "functions.edit_not_allowed" });
+  await assert.rejects(managing.invoke(authoring.update, { id: rule.id, patch: { name: "Disabled manager" } }), { code: "actions.plugin_permission" });
   assert.equal(rules.get(rule.id).name, "Managed");
   // A Host without a permission service refuses everyone, the person included.
   assert.equal(hostJudgmentRuleEditPermission(undefined)(rule.id, owner), false);
@@ -138,7 +139,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   const version = (number: string, permissions: readonly string[], compatible?: string[]): PluginDefinition => ({
     manifest: { plugin_uuid: id, version: number, name: "Manager", kind: "app", publisher: { publisher_id: "example", signature: "rule-manager" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...compatible ? { upgrade_compatibility: { compatible_from_versions: compatible } } : {} },
     async start() { return { kind: "app" }; }, async stop() {},
   }) as PluginDefinition;
@@ -150,7 +151,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
     mayEdit: hostJudgmentRuleEditPermission(permissions) }));
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
@@ -159,15 +160,16 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   // What the store holds on disk: the database and its write-ahead log, byte for byte. A refusal leaves both, and the rule's version, as they were.
   const file = homeSqlitePath(home, FUNCTIONS_HOME_STORE.path);
   const onDisk = async () => Promise.all([file, `${file}-wal`].map(path => readFile(path).catch(() => null)));
-  const refusedUntouched = async (name: string) => {
+  const refusedUntouched = async (name: string, code = "functions.edit_not_allowed") => {
     const [before, kept] = [await onDisk(), rules.get(rule.id)];
-    await assert.rejects(save(name), { code: "functions.edit_not_allowed" });
+    await assert.rejects(save(name), { code });
     assert.deepEqual(rules.get(rule.id), kept, "nothing written: the rule and its version (updated_at) stay");
     assert.deepEqual(await onDisk(), before, "nothing written: the database and its log are unchanged on disk");
   };
   assert.equal((await save("Managed")).function.name, "Managed");
   supervisor.revoke(id);
-  await refusedUntouched("Switched off");
+  // Switched off, it is refused at the gateway (batch 113 P 0a) before the rule's own edit check; a held-permission change reaches that check.
+  await refusedUntouched("Switched off", "actions.plugin_permission");
   await supervisor.enable(id);
   assert.equal((await save("On again")).function.name, "On again");
   // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.

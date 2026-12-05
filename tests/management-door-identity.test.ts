@@ -213,9 +213,9 @@ test("the management MCP's common decision schema names no identity or claimed s
   assert.deepEqual(properties.sort(), ["choice_id", "database_path", "note", "project_id", "reference", "request_key"]);
 });
 
-/** A plugin that lists these entries under capabilities.consumes would otherwise be recorded as the person, or run unsigned code with the grants it names. */
-test("a plugin that lists the plugin development run under consumes is refused", async () => {
-  const writer = callerPlugin("doorwriter", "project", {}, [retiredDevelopment.capability_id]);
+/** A plugin that reached these entries would otherwise be recorded as the person, or run unsigned code with the grants it names. */
+test("a plugin that calls the plugin development run is refused", async () => {
+  const writer = callerPlugin("doorwriter", {});
   const { host, ref, decisions, project_id, done } = await structureProject("plugin", [writer.definition]);
   try {
     await startProjectPlugins(host, ref);
@@ -225,7 +225,7 @@ test("a plugin that lists the plugin development run under consumes is refused",
     ];
     // W3-07-6-02: the old protocol is absent from the actual Host, including the normal user client.
     for (const { capability, input } of entries) await assert.rejects(hostOwnClient(host, ref).invoke(capability, input), { code: "actions.missing" });
-    // The plugin's own action client: listing the entry under consumes does not bring it back.
+    // The plugin's own action client does not bring it back.
     const sdk = writer.actions(project_id), control = { beforeEffect: async () => {} };
     for (const { name, capability, input } of entries) {
       const available = sdk.availability(capability);

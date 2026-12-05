@@ -28,7 +28,7 @@ async function serve(t: TestContext, definitions: PluginDefinition[], installed?
 }
 
 test("S-39 RAC-26 a plugin's material request never carries the Host's helper, platform or caller audience, for files and sources", async t => {
-  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", "project", { "materials:read": true, "materials:fetch": true });
+  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", { "materials:read": true, "materials:fetch": true });
   const { host, space, client, as } = await serve(t, [probe.definition, caller.definition]);
   await grantMaterials(host, space, probe);
   const asPlugin = await callingPlugin(host, space, probe.permissions, caller);
@@ -253,7 +253,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       publisher: { publisher_id: "example", signature: "materials-query-probe" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "query guard test" })),
-      capabilities: { provides: [], consumes: [] },
+      capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       actions: [queryAction],

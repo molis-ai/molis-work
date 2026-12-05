@@ -25,7 +25,7 @@ function directoryProbe(name: string) {
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   // Offered to plugins too, so a plugin's call reaches the read and the service itself decides (RAC-663).
   probe.ask.action = { ...probe.ask.action, audiences: [...probe.ask.action.audiences, "plugin"] };
-  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [`directorya.ask`] } };
+  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [] } };
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read(request));
   return { ...probe, reading: (value: PluginDirectoryReadRequest) => { request = value; } };
 }

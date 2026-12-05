@@ -50,7 +50,8 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the spark it made");
     assert.equal((await bound.invoke(actions.get, { id: received.subject.id })).spark.body, "Written via business action");
-    await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
+    const receiver = (await bound.discover()).find(view => view.capability_id === content.receive.capability_id)!;
+    await assert.rejects(client.invoke({ ...caller, allowed_actions: [{ capability_id: receiver.capability_id, version: receiver.version, provider_id: receiver.provider.provider_id }] }, content.receive,
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).sparks.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;

@@ -94,7 +94,7 @@ import { projectRuntimeSettingProvider } from "./project-runtime-setting-actions
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
-import { createHostPermissions, hostEnabledPlugins, type HostPermissions } from "./permission-host.js";
+import { actionPermission, createHostPermissions, hostEnabledPlugins, spaceOf, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
 import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -210,6 +210,7 @@ export class MolisWorkLocalHost {
   readonly assistantStore?: SharedAssistantStore;
   private readonly host: LocalHost<MolisWorkProjectRuntime>;
   private readonly draftReferences = new DraftReferences();
+  private readonly besidePartitions = new Map<string, Set<EnabledPlugins>>();
   readonly synchronization: ReturnType<typeof projectSyncAccess>;
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
@@ -259,6 +260,7 @@ export class MolisWorkLocalHost {
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
+      pluginPermits: actionPermission(() => this.permissions?.service),
       actionProvidersChanged: (provider, scenes) => {
         this.search?.providerChanged(provider);
         // A scene's own rule is written when the scene is registered, so an installed plugin's rule is there the same way a shipped one is.
@@ -322,7 +324,8 @@ export class MolisWorkLocalHost {
       registry: this.host.actionRegistry(), client: homePluginActions(this.host), entries: homePluginEntries(),
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
-    if (home) this.permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins }));
+    this.permissions = createHostPermissions(home, hostEnabledPlugins({ projects: this.host, homePlugins: () => this.homePlugins,
+      beside: partitionId => [...this.besidePartitions.get(partitionId) ?? []] }));
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
@@ -617,6 +620,22 @@ export class MolisWorkLocalHost {
       bind: async (caller, binding, options) => { await refresh(); return client.bind(caller, binding, options); },
       runScene: async (caller, scene, id, event) => { await refresh(); return client.runScene(caller, scene, id, event); },
     };
+  }
+
+  /**
+   * Plugins run in a partition beside its supervisors (the developer entry's trial run), which the permission service counts as enabled
+   * there (C-09) exactly as it counts a supervisor's, and under every other rule the same. Returns the release; once released, or once the
+   * set no longer lists a plugin, it is not enabled there any more.
+   * Only the developer entry calls it (`local-plugin-development.ts`, `bindInstallation`): its trial run is not assembled through the
+   * supervisors. Once that entry is assembled through them, this method and `HostPluginSources.beside` are deleted.
+   */
+  runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void {
+    // Kept under the space the permission service asks about (`spaceOf`), so a run registered for the Assistant's personal work counts there.
+    const partitionId = spaceOf(projectId);
+    const sets = this.besidePartitions.get(partitionId) ?? new Set();
+    sets.add(plugins);
+    this.besidePartitions.set(partitionId, sets);
+    return () => { sets.delete(plugins); if (!sets.size && this.besidePartitions.get(partitionId) === sets) this.besidePartitions.delete(partitionId); };
   }
 
   actionRegistry(reference?: LocalHostProjectReference): SurfaceInstallRegistry {

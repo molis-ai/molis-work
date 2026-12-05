@@ -63,7 +63,7 @@ test("PA-25 no model's tool, MCP client, workflow or plugin reads or changes the
   assert.deepEqual(save.action.permissions, ["projects:settings"]);
   assert.deepEqual(list.action.audiences, ["user"]);
   // A plugin that holds the settings permission, started by the Host.
-  const f = await fixture(callerPlugin("checkers", "project", { "projects:settings": true }));
+  const f = await fixture(callerPlugin("checkers", { "projects:settings": true }));
   try {
     await f.save({ workspace_id: "app", expected_version: 0, checkers: [NODE] });
     const plugin = await f.asPlugin();

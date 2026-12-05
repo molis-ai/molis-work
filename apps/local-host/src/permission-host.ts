@@ -1,20 +1,22 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionSubjectOf, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldPermissions } from "./plugin-callers.js";
-import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { enabledProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
  * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and
  * what its installation was granted.
  */
-interface EnabledPlugins {
+export interface EnabledPlugins {
   enabledPluginIds(): readonly string[];
   manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
   /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
@@ -33,6 +35,11 @@ export interface HostEnabledPlugins {
 export interface HostPluginSources {
   readonly projects: { openRuntimes(): readonly { readonly project_id: string; readonly store: LocalProjectDatabase }[] };
   readonly homePlugins: () => { surfacePlatform(): { readonly supervisor: EnabledPlugins } | undefined } | undefined;
+  /**
+   * Plugins run in a partition beside its supervisors (`MolisWorkLocalHost.runsPluginsBeside`: the developer entry's trial run), counted
+   * as that partition's supervisors count their own.
+   */
+  readonly beside?: (partitionId: string) => readonly EnabledPlugins[];
 }
 
 /** Reads the enabled sets from the supervisors the Host already runs: a project's from its open runtime, the Home's from the Home plugin host. */
@@ -40,7 +47,8 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
   return {
     partition: partitionId => {
       const runtime = sources.projects.openRuntimes().find(open => open.project_id === partitionId);
-      return runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      const supervisors = runtime ? enabledProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      return [...supervisors, ...sources.beside?.(partitionId) ?? []];
     },
     home: () => sources.homePlugins()?.surfacePlatform()?.supervisor,
   };
@@ -55,12 +63,16 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
+  // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
+  // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
   const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
   const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
-        case "plugin": return serving(scope, subject.pluginUuid).length > 0;
+        // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
+        case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
+          () => serving(scope, subject.pluginUuid).length > 0);
         case "mcp": case "mcp_client": return false;
         default: return true;
       }
@@ -103,15 +115,21 @@ export interface HostPermissions {
   close(): void;
 }
 
-export function createHostPermissions(home: string, enabled: HostEnabledPlugins): HostPermissions {
+/**
+ * The Host's one permission service. With a Home its grants live in the Home's `permissions` table. A Host without a Home (the developer
+ * door, a standalone review, a Home-less MCP server) holds nothing of the person's, so its grants live in a library of its own in memory
+ * and end when the Host closes; every rule, default and floor is the same (batch 113 P 0a: one permission chain, whatever the Host).
+ */
+export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
   let stop: (() => void) | undefined;
+  const memory = home ? undefined : memoryPermissionDatabase();
   const service = createPermissionService({
-    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+    database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(enabled),
-    invalidations: stale => {
+    ...home ? { invalidations: (stale: () => void) => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });
       return stop;
-    },
+    } } : {},
   });
   const stopAborts = service.onRevoked(event => {
     if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
@@ -120,6 +138,45 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     stopAborts();
     stop?.();
     stop = undefined;
+    memory?.close();
   };
   return { service, close };
+}
+
+/** The Assistant's personal work is owned by `home`; as a space it is the personal space, so the personal-space switch governs it (C-11). */
+export const spaceOf = (projectId: string) => projectId === ASSISTANT_PERSONAL_OWNER ? PERSONAL_SPACE_PROJECT_ID : projectId;
+
+/**
+ * The Host's answer to "may this plugin, calling as itself, use this action?" (batch 113 P 0a), asked by the ActionService when the call is
+ * admitted and again before each effect. Its own actions need no answer here: the provider's availability already reads its installation's
+ * grants. Any other provider's action is the permission service's `action:<capability_id>` under the action's effect, in the space the
+ * caller works in (its partition, or the Home when it works in none), so an enabled plugin reaches another in its own space by default and
+ * a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt, a refusal, or a Host without a permission
+ * service is a refusal. A Home action also needs the plugin to hold the permissions it names (transitional, see below).
+ */
+/** What of an action the question needs: which action, its effect, and for a Home action its scope and the permissions it names. */
+type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "scope" | "permissions"> };
+
+export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
+  return (caller, definition, provider) => {
+    const principal = caller.principal;
+    if (principal?.kind !== "plugin") return false;
+    if (provider.plugin_id === principal.plugin_uuid) return true;
+    // Transitional until P3 asks the service in the target's own space: a Home action (the person's connected accounts and their settings,
+    // web search on the person's key) is reached only while the plugin holds every permission it names, declared in its Manifest and
+    // granted at install, as before 0a. The person's connected accounts are not a partition's to share by default.
+    if (definition.action.scope === "home" && !definition.action.permissions.every(permission => caller.permissions.includes(permission))) return false;
+    const permissions = service();
+    if (!permissions) return false;
+    const space = caller.project_id ? spaceOf(caller.project_id) : null;
+    // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
+    return rememberInDirectoryPass(permissions, `action\0${principal.plugin_uuid}\0${space ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+      () => permissions.check({
+        scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
+        subject: permissionSubjectOf(principal),
+        caller: { principal, project_id: space, call_id: caller.call_id },
+        capability: capability.action(definition.capability_id),
+        effect: definition.action.effect,
+      }).verdict === "allow");
+  };
 }

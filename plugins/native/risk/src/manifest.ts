@@ -7,7 +7,7 @@ import { ACTION_TEXT } from "./manifest-action-text.js";
 import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
-import { riskReviewActions, SCHEDULE_TASKS } from "./review.js";
+import { riskReviewActions } from "./review.js";
 import { riskSearchActions } from "./search.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
 
@@ -42,7 +42,7 @@ export const riskManifest: PluginManifest = {
   databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
-  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.query"] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {

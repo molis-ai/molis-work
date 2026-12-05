@@ -7,6 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { runsOutsideSupervisors } from "./outside-supervisors.js";
 
 /** Command actions a fixture plugin provides itself, with their handlers made from its started context (`services.reviews` is asked from inside one). */
 export interface ProvidedActions {
@@ -40,16 +41,17 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}) }),
     { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+  runsOutsideSupervisors(host, reference.project_id, runtime);
   const started = new Map<string, PluginStartContext>(), installs: string[] = [];
   return {
     runtime,
-    /** Installs and starts `plugin_id`, declaring `permissions`, consuming `consumes` and granted `grants`; returns its installation. */
-    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[], provided?: ProvidedActions): Promise<string> {
+    /** Installs and starts `plugin_id`, declaring `permissions` and granted `grants`; returns its installation. */
+    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ deployment: "local", grants: [...grants], definition: {
         manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
+          permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
           ...(provided ? { actions: [...provided.definitions] } : {}) },
         async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });
       installs.push(install.install_id);

@@ -26,7 +26,6 @@ function manifest(input: {
     permissions: [],
     capabilities: {
       provides: input.provides ?? [],
-      consumes: requires.map((requirement) => requirement.capability_id),
     },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },

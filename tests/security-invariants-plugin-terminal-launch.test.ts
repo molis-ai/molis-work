@@ -57,7 +57,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     publisher: { publisher_id: "example", signature: `launch-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [...required.map(permission => ({ permission, reason: "启动终端探针" })),
       ...(options.terminal === false ? [] : [{ permission: TERMINAL, reason: "启动终端探针" }]), { permission: WORKSPACE, reason: "启动终端探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: halves.flatMap(where => Object.values(actions[where])),
     // Owner files are a per-partition instance's (a library of its own in each partition, batch 108 §4.2③): such a probe declares one.
     ...(options.ownerFiles ? { owner_files: { store_name: name, entries: [{ name: "notes", kind: "directory" as const }], read_permission: files.read, write_permission: files.write },
@@ -523,7 +523,7 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run is sto
     ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const started: string[] = [];
   const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });

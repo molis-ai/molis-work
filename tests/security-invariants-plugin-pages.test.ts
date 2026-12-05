@@ -199,10 +199,9 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
   assert.equal(response.status, 499); assert.doesNotMatch(await response.text(), /buffered private content/);
 });
 
-test("SYS-15 S-47 page actions use the real definition, declared dependencies and installation grants", async t => {
+test("SYS-15 S-47 page actions use the real definition, the permission service and installation grants", async t => {
   const source = partitionProbe("pagesource"), target = partitionProbe("pagetarget");
   target.state.action.audiences.push("plugin");
-  source.definition.manifest.capabilities.consumes.push(target.state.capability_id, target.save.capability_id);
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "读取所声明的依赖" });
   const f = await servePartition(t, [source.definition, target.definition]);
   await f.grant(source, [...source.permissions, target.permissions[1]!]); await f.grant(target);
@@ -218,8 +217,9 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
   assert.equal(source.seen.at(-1)?.audience, "user");
   const consumed = await invoke(target.state); assert.equal(consumed.status, 200, await consumed.clone().text());
   assert.equal((await consumed.json()).value, "target-owned");
-  assert.notEqual((await invoke(target.save, { text: "forbidden" })).status, 200, "consumes alone does not grant the target's write or audience");
-  assert.equal((await invoke(target.ask)).status, 403, "undeclared dependency");
+  assert.notEqual((await invoke(target.save, { text: "forbidden" })).status, 200, "another plugin's write open only to people is refused, with no Manifest list to open it (batch 113 P 0b)");
+  // 113 P 0b: with no Manifest list to name it, an action not open to plugins is simply not found for a plugin's page (still refused, never run).
+  const ask = await invoke(target.ask); assert.equal(ask.status, 503); assert.equal((await ask.json()).code, "actions.dependency_missing", "an action not open to plugins");
   assert.equal((await invoke({ ...source.state, provider_id: target.id })).status, 403, "cannot replace an own action's provider");
   assert.equal((await f.request("/api/host/plugin-page-actions", { method: "POST", body: { reference: source.state, input: {} } })).status, 403);
   assert.equal((await (await f.request(`/api/plugins/${target.id}/state`)).json()).value, "target-owned");
@@ -229,7 +229,6 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   const source = partitionProbe("pageavailability"), target = partitionProbe("pageavailabletarget"), entered = deferred(), release = deferred();
   let block = false;
   target.state.action.audiences.push("plugin");
-  source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "Read declared availability" });
   const f = await servePartition(t, [source.definition, target.definition], {
     actionAvailability: async (_caller, view) => { if (block && view.capability_id === target.state.capability_id) { entered.resolve(); await release.promise; } return { available: true }; } });
@@ -240,7 +239,8 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   const availability = (reference: { capability_id: string; version: number; provider_id?: string }) => f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference } });
   const allowed = await availability(target.state); assert.equal(allowed.status, 200, await allowed.clone().text());
   assert.deepEqual(await allowed.json(), { available: true }); assert.equal(target.seen.length, 0, "metadata never calls the state handler");
-  assert.equal((await availability(target.save)).status, 403, "a name outside consumes is refused before discovery");
+  const closed = await availability(target.save); assert.equal(closed.status, 503);
+  assert.equal((await closed.json()).code, "actions.dependency_missing", "an action not open to plugins is refused before discovery (113 P 0b: not found, no Manifest list names it)");
   assert.equal((await availability({ ...source.state, provider_id: target.id })).status, 403, "an own action cannot select another provider");
   assert.equal((await f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference: target.state, input: {} } })).status, 400);
   block = true;
@@ -302,7 +302,7 @@ for (const transport of ["route", "action"] as const) test(`SYS-15 S-47 ${transp
 });
 
 
-test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw foreign routes and undeclared consumers stay refused", async t => {
+test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw foreign routes stay refused and Diff's compare is the page plugin's own in-space read", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Companion page previews", ["pages"]);
   const prefix = `/projects/${project.project_id}`;
   for (const plugin_id of ["coding", "git", "diff"]) {
@@ -326,21 +326,20 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
       assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
       assert.equal((await f.request(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/view-revision", {headers})).status, 403);
     }
-    assert.equal((await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
-      body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}})).status, 403);
+    // Flip (113 P 0b PW-6): no Manifest list decides; the page plugin's read of Diff's compare in its own space is let through by the permission service.
+    const compared = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
+      body: {reference: {capability_id: "diff.compare", version: 1}, input: {before: "a", after: "b"}}});
+    assert.equal(compared.status, 200, await compared.clone().text()); assert.equal((await compared.json()).identical, false);
   }
 });
 
 
-test("SYS-15-U8 S-47 required actions need both a consumer declaration and the consumer's grant", async t => {
-  for (const mode of ["allowed", "undeclared", "ungranted"] as const) await t.test(mode, async t => {
+test("SYS-15-U8 S-47 required actions need the consumer's grant; no Manifest list is asked for (batch 113 P 0b)", async t => {
+  for (const mode of ["allowed", "ungranted"] as const) await t.test(mode, async t => {
     const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
     leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
     Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
-    target.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
     target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
-    source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
-    if (mode !== "undeclared") source.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
     for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
     const start = target.definition.start;
     target.definition.start = async context => {
@@ -359,14 +358,14 @@ test("SYS-15-U8 S-47 required actions need both a consumer declaration and the c
       body:{reference:{capability_id:target.state.capability_id,version:1},input:{}}});
     assert.equal(result.status, mode === "allowed" ? 200 : 403, await result.clone().text());
     if (mode === "allowed") assert.equal((await result.json()).value,"declared dependency data");
-    else assert.equal((await result.json()).code,"actions.forbidden");
+    else assert.equal((await result.json()).code,"actions.plugin_permission", "113 P 0a: the permission service's refusal");
   });
 });
 
 
 test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority and cancels ordinary work", async t => {
   const probe = partitionProbe("pagecleanup"), foreign = partitionProbe("foreigncleanup"), entered = deferred(), release = deferred();
-  probe.definition.manifest.capabilities.consumes.push(foreign.save.capability_id);
+  Object.assign(foreign.save.action, { audiences: [...foreign.save.action.audiences, "plugin"] });
   probe.behavior.ask = async context => { entered.resolve(); await release.promise; context.services!.storage!.set("late", "forbidden"); return "late"; };
   const f = await servePartition(t, [probe.definition, foreign.definition]);
   await f.grant(probe); await f.grant(foreign);
@@ -384,7 +383,7 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
   assert.equal((await finish(page, "duplicate")).status, 200);
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note"), "cleanup");
   assert.equal((await f.request(`/api/plugins/${probe.id}/state`, {headers:{"x-molis-plugin-page":other}})).status, 200);
-  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id,version:1})).status, 403, "even a consumed action cannot be closing cleanup");
+  assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id,version:1})).status, 403, "even an action the plugin may call cannot be closing cleanup");
   assert.equal(foreign.contexts.at(-1)!.services!.storage!.get("note"), null);
   const revoked = await open(); await f.grant(probe, probe.permissions.filter(permission => permission !== "pagecleanup:write"));
   assert.equal((await finish(revoked, "revoked")).status, 200);

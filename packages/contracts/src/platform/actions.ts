@@ -235,8 +235,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Read callbacks may inspect the original authorized directory, but execute only non-metered queries. */
   readonly read_only_effects?: true;
   readonly permissions: readonly string[];
-  readonly allowed_capability_ids?: readonly string[];
-  /** Exact grants; when present, ID-only restrictions cannot widen versions or providers. */
+  /** Exact grants; when present, the call reaches only these actions. */
   readonly allowed_actions?: readonly ActionReference[];
   /** Trusted authority owner rechecks revocable access at dispatch, including after a Host queue. */
   readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
@@ -281,7 +280,8 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   readonly parent_action?: ExactActionReference;
   /** Capture existing registrations while this handler is active. A background owner must recheck the returned guard before each new action; this grants no new permissions and does not extend beforeEffect.
    * `audience: "workflow"` admits each target as the workflow audience sees it instead of this caller's own audience, for the Host when it calls
-   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing. */
+   * the targets under that audience on this caller's behalf (the plugin action directory, S-43). Every other check is the same, and the guard still grants nothing.
+   * A plugin calling as itself retains each target as its own new call to it, decided by the Host's permission service as its direct call is (batch 113 P 0a). */
   readonly retainAuthority?: (references: readonly ActionReference[], options?: { readonly audience?: "workflow" }) => RetainedActionAuthority;
   /** Capture this command's registration and original authority while active, for explicitly accepted background work.
    * Additional permissions must already belong to this caller and remain revocable. Entry-owned transport may detach;
@@ -491,7 +491,8 @@ export type ActionAvailability = { readonly available: true } | {
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
- * agents unless it cannot be undone or opts out; a plugin still needs the person's install-time grant to call it.
+ * agents unless it cannot be undone or opts out. Being offered is not being allowed: whether a plugin may call one is the Host's one
+ * permission service's answer, asked when the call is admitted and again before each effect.
  */
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);

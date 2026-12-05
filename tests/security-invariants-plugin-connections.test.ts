@@ -39,7 +39,7 @@ function manifest(extra: Partial<PluginManifest> & Record<string, unknown>, perm
     plugin_uuid: "ef7c403a-c8a6-4129-b94d-a954b3c6da6f", version: "1.0.0", name: "Connections", kind: "app",
     publisher: { publisher_id: "example", signature: "connections-manifest" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
 }
 

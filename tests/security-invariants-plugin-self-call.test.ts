@@ -6,7 +6,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * S-73 (PG-028): a plugin's call to one of its own actions (`services.actions.invoke`) is made in the audience of the call it is part
@@ -25,7 +25,7 @@ interface StartedProbe {
 }
 
 /** A project plugin (batch 109-3: every plugin runs in a partition) with an outer action, an inner one open to every audience, and one open to the person alone (the plugin audience reaches what agents reach). */
-function selfCallProbe(name: string, options: { consumes?: readonly string[]; delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
+function selfCallProbe(name: string, options: { delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
   const id = testPluginUuid(`com.example.${name}`);
   const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
     title: suffix, description: "A self call probe", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
@@ -37,7 +37,7 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
     permissions: [{ permission: "storage:private", reason: "Keep what a call returned" },
       ...(options.delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" },
         { permission: "self_call:read", reason: "Hold what the delegated target needs" }] : [])],
-    capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
   }, async start(context) {
     contexts.push(context);
     options.atStart?.(context, { actions, started });
@@ -133,18 +133,22 @@ test("RAC-584 S-73 an Agent's, an MCP client's or a workflow's call cannot reach
   assert.equal(probe.ran(probe.actions.userOnly), 1);
 });
 
-test("RAC-585 S-73 a call another plugin made (plugin audience) stays plugin through the callee's own action, which then reaches through the action directory only what the calling plugin could", async t => {
-  const callee = selfCallProbe("callee", { delegate: true }), caller = selfCallProbe("calleruser", { consumes: ["callee.outer"] });
+test("RAC-585 PW-4 S-73 a call another plugin made (plugin audience) stays plugin through the callee's own action, whose directory call is then the callee's own plugin call and reaches only what the permission service lets that plugin reach", async t => {
+  const callee = selfCallProbe("callee", { delegate: true }), caller = selfCallProbe("calleruser");
   const s = await setup(t, [callee, caller]);
+  // The person denies the callee, as a plugin calling on its own, the target (batch 113 P 0a, PW-4): its directory call made inside a plugin's
+  // call is its own new call of the target (S-43), so that deny is what it meets, as a missing `consumes` was before 0b.
+  await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: s.project.project_id },
+    { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: `plugin:${callee.id}`, capability: capability.action(OPEN.capability_id), origin: "explicit_grant", effect: "deny" });
   callee.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.inner, {}, execution) as Promise<unknown>;
   callee.behavior.inner = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
   caller.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.outer, {}, execution) as Promise<unknown>;
-  // The directory keeps that call the calling plugin's own (user decision 2026-10-26, S-43): the target is not among the actions its Manifest consumes.
-  await assert.rejects(s.run(caller, caller.actions.outer, "user"), { code: "actions.dependency_missing" });
+  // The directory keeps that call a plugin's own (user decision 2026-10-26, S-43), never the person's: the permission service does not let it through.
+  await assert.rejects(s.run(caller, caller.actions.outer, "user"), { code: "actions.plugin_permission" });
   const inner = callee.saw(callee.actions.inner).at(-1)!;
   assert.equal(inner.audience, "plugin", "the person's call went through another plugin: what that plugin called is not the person's");
   assert.deepEqual(s.targetRan, [], "the directory's target never ran");
-  // The directory works for the person's own call of the plugin's action: the calling plugin's reach is what the refusal above rests on.
+  // The same directory call works when the person calls the plugin's action directly: the call being a plugin's is what the refusal above rests on.
   callee.behavior.outer = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
   assert.equal(await s.run(callee, callee.actions.outer, "user"), "done");
   assert.deepEqual(s.targetRan, [OPEN.capability_id]);

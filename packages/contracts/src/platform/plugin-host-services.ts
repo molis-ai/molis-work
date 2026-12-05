@@ -49,8 +49,8 @@ export interface PluginActionDirectory {
 /** Query delegation uses the active Runtime action's caller, never a caller supplied by the plugin. */
 export interface PluginActionClient extends BoundActionClient {
   /**
-   * Whether an action this Manifest consumes is registered and ready, without calling it; synchronous, so an action's own
-   * availability can depend on it. Not consumed, a stopped instance, or a Host with no check answer unavailable. A call still
+   * Whether an action is registered and ready, without calling it; synchronous, so an action's own availability can depend
+   * on it. A stopped instance or a Host with no check answers unavailable. A call still
    * checks its caller, input and authority.
    */
   availability(reference: import("./actions.js").ActionReference): import("./actions.js").ActionAvailability;

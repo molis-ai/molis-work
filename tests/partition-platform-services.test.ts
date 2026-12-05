@@ -578,7 +578,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
       { permission: "todo:read", reason: "read todos" },
       { permission: "todo:write", reason: "write todos" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "sample-todo" } },
     databases: { partition: todoDb },
@@ -709,7 +709,7 @@ function evidenceProbe() {
   const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
   let services: PluginHostServices | undefined, next: EvidenceUse | undefined;
   const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;

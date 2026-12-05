@@ -21,7 +21,7 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
 }
 /** A plugin that holds every Form permission; its call carries the caller the Host issued its session (S-15). */
 async function withFormPlugin(t: test.TestContext) {
-  const plugin = callerPlugin("formcaller", "project", Object.fromEntries(FORM_ACTION_PERMISSIONS.map(permission => [permission, true])));
+  const plugin = callerPlugin("formcaller", Object.fromEntries(FORM_ACTION_PERMISSIONS.map(permission => [permission, true])));
   const f = await fixture(t, null, plugin);
   return { ...f, plugin: await projectPluginCaller(f.host, f.ref, plugin, FORM_ACTION_PERMISSIONS) };
 }

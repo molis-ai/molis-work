@@ -859,21 +859,19 @@ test("S-mcp-session-pool: an HTTP call whose session is withdrawn while it waits
 test("S-mcp-session-pool S-43: a call a plugin hands in through its action directory opens its session as the original caller with the plugin as delegator: the person's, and another plugin's own", { timeout: 60_000 }, async t => {
   /** A project plugin whose one action runs `handle`: the relaying one calls the tool through `services.actions.directory`, the asking one calls the relaying one. */
   // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
-  const probe = (name: string, permissions: readonly string[], consumes: string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
+  const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.${name}`);
     const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `relay-${name}` },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
-      capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
     return { id, action, definition };
   };
   const target: { tool?: ActionReference } = {};
-  const relay = probe("relay", ["actions:delegate"], [], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
-  // The asking plugin's Manifest names the tool it reaches; the tool's id is the connection's, known once the connection is made below.
-  const askerConsumes = [relay.action.capability_id];
-  const asker = probe("asker", ["mcp:external"], askerConsumes, (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
+  const relay = probe("relay", ["actions:delegate"], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
+  const asker = probe("asker", ["mcp:external"], (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
   const local = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [relay.definition, asker.definition] } } });
   // The tool only reads: a call a plugin relays runs as a step of a flow, where one that deletes or sends out of the Home is refused before it is sent.
   const remote = await fixture({ tools: () => [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
@@ -884,7 +882,6 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
   await local.host.homeActionClient().invoke(manager, connectorManagementActions.check, { connection_id: started.connectionId });
   target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
   assert.ok(target.tool, "the connection's tool is in the directory");
-  askerConsumes.push(target.tool.capability_id);
   const project = await local.createProject("Relay", []);
   await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate"]);
   await grantPartitionFixture(local.host, project, asker.id, ["mcp:external"]);
@@ -1760,7 +1757,7 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
     name: "Declared MCP fixture", version: identity.version ?? "1.0.0", kind: "integration",
     publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e", signature: identity.signature ?? "fixture-mcp-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: "Declared MCP", group_id: "work", summary: "Controlled MCP service",
       auth_kind: "none", auth: { methods: [method] }, capabilities: [{ label: "MCP", fulfillment: "live" }] }],
   };

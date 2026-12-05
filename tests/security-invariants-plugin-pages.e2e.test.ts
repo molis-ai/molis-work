@@ -477,7 +477,8 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   const url = `http://127.0.0.1:${address.port}/handbook`;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/side/shelf/side` }, browser.sessionId));
-  await child.waitFor("document.querySelector('[data-shelf-side-more]')");
+  // The menu is server-rendered before the child installs its request client.
+  await browser.waitFor("document.querySelector('[data-work-surface=shelf]')?.dataset.uiClientState === 'ready'");
   const route = `/projects/${browser.projectId}/api/platform/shelf/items`;
   const forge = () => child.evaluate<string>(`(async () => {
     const response = await molisWorkRequest(${JSON.stringify(route)}, { method: "POST", as: "response",

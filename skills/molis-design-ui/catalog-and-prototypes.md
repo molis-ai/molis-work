@@ -4,11 +4,11 @@
 
 ---
 
-## 1. 维护生产组件板 `/__ui/catalog`（7 章 + 子路由）
+## 1. 维护生产组件板 `/__ui/catalog`（总览 + 11 章，一章一页 + 子路由）
 
 1. **新增控件先上板，再进业务**：任何新 `mw-*` 原语、状态变体、反馈原语（如 `#platform-feedback`）或复杂交互件，必须先在 `packages/design-system/src/primitives/catalog*.ts`（或工作台经结构化 `CatalogExtraChapter` / `extraChapters` 注入的标本文件）补齐全状态标本（默认 / 悬停 / 聚焦 / 忙碌 / 禁用 / 错误 / 空态），严禁用 `.replace(...)` 正则字符串拼接强插 HTML。
 2. **目录与章节纪律**：
-   - 保持 7 章中文名称稳定（受 `tests/design-language.test.ts` 保护）；`look-card` 标本保持紧邻 `typeface`（受 `tests/appearance-parts.test.ts` 保护）。
+   - 一章一页：`/__ui/catalog` 是总览，`?chapter=<id>` 打开一章，`?section=<id>` 打开标本所在的那一章。十一章的中文名与顺序保持稳定：设计语言、组装、图标与状态、控件、反馈与浮层、列表与条目、动效与机制、展示逻辑、模式、平台场景、外壳（受 `tests/design-language.test.ts` 保护）；`look-card` 标本保持紧邻 `typeface`（受 `tests/appearance-parts.test.ts` 保护）。
    - 标题不写死批次号，不留过期的「待共审」临时标签；所有标本文字走 `t()`，不得裸露未翻译 i18n 键或损坏快捷键。
    - 图标按钮用 `renderButton({ iconOnly: true, icon, label })`。`label` 是必填的动作名，用 `t.text()` 取当前语言的文字，由 SDK 写成可访问名。
    - 左侧目录使用动态 `grid-row: 1 / span ${totalCount}`（严禁写死 `span 76` 截断新增章节），并提供 `[data-catalog-chapter]` 章节筛选芯片与 `[data-catalog-find]` 搜索框。

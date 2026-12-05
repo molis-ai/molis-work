@@ -101,6 +101,8 @@
 
 检查 manifest、协议、版本和生命周期声明是否与真实行为一致，是否通过私有捷径绕开统一入口，协议变化是否同步消费者。
 
+For refresh declarations, trace an unknown topic through author checks, the effective manifest and the packaged JSON. The author should see the exact location, other recognized topics should still work, and the original package should remain installable with the advisory. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+
 项目要求通过 MCP 等渠道开放的能力不得遗漏，但内部 helper 和所有类方法不应机械暴露。
 
 ## 5. 审查自动发现与平台扩展机制

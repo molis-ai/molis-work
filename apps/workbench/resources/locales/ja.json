@@ -3,6 +3,12 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "common.plugin-refresh.query-invalidates": "クエリが成功しても自動更新は行われません。データを変更するコマンドに invalidates を指定できます。",
+    "common.plugin-refresh.unsubscribed-trigger": "このイベントでは更新されません。events.subscribes で購読するか、HOST_EVENT_TYPES のホストイベントを選べます。",
+    "common.plugin-refresh.undeclared-refresh-action": "この更新アクションは actions に見つかりません。このプラグインの capability_id を指定できます。refresh.action を省略すると、画面が直接データを読み直します。",
+    "common.plugin-refresh.short-refresh-interval": "更新間隔が 1 秒未満です。データの変化がそれほど頻繁でなければ、1 秒以上の間隔を試せます。",
+    "common.plugin-refresh.invalidate-without-receiver": "このファイルで invalidate を呼び出しています。更新通知の受け取り先となるビューか集約先をマニフェストに指定できます。",
+    "common.plugin-refresh.unknown-invalidate-topic": "このトピックは更新の対象外です。self、home、overview、search、mainline、badges、または view: に続けてビュー ID を指定できます。すべてのトピックが対象外の場合、更新は行われません。",
     "workbench.owner-unavailable.structure-mismatch": "データ構造が現在のバージョンと一致しません。元のファイルは保持されています。バックアップを取り、対応するバージョンで開いてください。新規に始める場合は、古いデータベースを別の場所に移して再起動してください。",
     "workbench.material.article-text": "公開ページの本文のみ読み取りました。埋め込みの音声・動画・画像は読み取っていません。",
     "workbench.material.video-note-text": "ノート本文のみ読み取りました。動画の文字起こしはしていません。",

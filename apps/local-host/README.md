@@ -367,6 +367,8 @@ Molis Work 不替人安装任何连接用的程序（总规范 D5-04）：本机
 
 `connectors.usages.read` 从共同动作目录发现连接消费方查询，以当前调用者身份汇总真实使用位置；业务模块各读自己的来源、配置和绑定，Host 不存第二份关联。返回原业务动作引用与非敏感部分参数，当前目录不可调用的仍明确阻塞；Home 查询不打开其他项目。模型配置使用位置由 `model-connection-usages.ts` 从原 catalog 和连接引用投影，不增加模型调用通道。插件连接槽的使用位置由平台报（`connectors.plugin_slot.usages@1`，`connector-plugin-slot-actions.ts`）：按安装的槽各一条，按记录的槽按插件、槽、项目计数，不列记录键；项目里的调用只看到本项目的记录（T-121）。插件显示记录时的账号读写经 `plugin-connection-slots-http.ts` 的记录槽路径（S-71）。回归：`tests/connector-consumer-usages.test.ts`。
 
+来源的账号（S-95，C7）：`connector-source-pull.ts` 在拉取时把本人给来源选的那条连接作为 `control.account` 交给集成（自带与外装同一个对象），这是唯一把来源账号交给集成代码的地方；发送走 `connector-plugin-requests.ts` 的 `sourceAccountRequests`，与插件连接槽共用一条发送路（只读、公网、跳转不带凭据）：表里的服务用平台请求表，表外的用集成登记在安装时固定的 `origins`，不读包在调用时交来的任何东西。来源换账号或断开时整次调用中止，`account` 以调用自己的原因拒绝。`health` 与自带驱动删 `credential()` 归 N9。回归：`tests/security-invariants-source-account.test.ts`。
+
 MCP 工具的原始 schema 留在发现快照和版本指纹里。`src/mcp-tool-actions.ts` 只在动作校验副本中去掉一级基本类型参数上的有效 `x-mcp-header` 传输注释；不改参数约束，不关闭严格 schema 检查，未知关键字、嵌套或无效注释继续使该工具不可调用。HTTP 传输仍按 MCP SDK 实际协商的协议执行；这项处理不表示支持 2026-07-28 的头映射。真实 HTTP 派出与拒绝回归见 `tests/connector-mcp.test.ts` 的 ASC-03/13/31 注释用例。
 
 后台类别权限从受理时的真实 MCP allowed refs 固定来源，再与当前精确 grants/声明求交；新授予的同权限动作不能救活旧任务。搜索派出在 DNS 后、TLS 请求体前及后续请求复核同一调用，SearchEvidence/secret/opaque/content 写入保留最终同步检查。回归见 `tests/search-effect-authority.test.ts`、`tests/action-background-authority.test.ts`。

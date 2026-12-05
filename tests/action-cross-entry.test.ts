@@ -2,6 +2,8 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
@@ -158,16 +160,19 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   assert.equal(changed.mock.calls.length, 0, "the Agent service creates no plugin owner-change signal");
 });
 
-test("W3-09-1-01 T2: an owner refusal preserves its literal error and each page/MCP/SDK action diagnostic row without changing tasks", { timeout: 60_000 }, async t => {
+test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK action diagnostic row without changing tasks; page and MCP show it in the owner's own words", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", ["schedule"]);
   await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const path = subject.path(project.project_id), before = await home.web.get(path);
+  // A keyed refusal reaches the page and MCP in the owner's own words for the Home's language (one translation for both); the SDK keeps the thrown error.
+  const ownWords = JSON.parse(await readFile(join(import.meta.dirname, "../plugins/native/schedule/locales/zh.json"), "utf8")).messages["schedule.error.task-missing"];
+  assert.equal(typeof ownWords, "string");
   const refusedPage = await page(home, path + "/tasks/missing/archive", {});
-  assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, subject.missing.message);
+  assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, ownWords);
   assert.equal(refusedPage.callId, refusedPage.body.call_id);
   const refusedMcp = await mcpCall(mcp, subject.archive.capability_id, { task_id: "missing" });
-  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, subject.missing.message);
+  assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, ownWords);
   const typedId = newCallId();
   const sdk = await scheduleSdk(t, home, project);
   await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.archive, { task_id: "missing" }), subject.missing));

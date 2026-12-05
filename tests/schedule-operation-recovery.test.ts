@@ -2,7 +2,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 
@@ -15,7 +15,6 @@ import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedul
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
 const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const,
-  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation,
   occurrence_due_at: view.occurrences.find(item => item.state === 'unknown')!.dueAt });
 
 async function makeUnknown(sdk: BoundActionClient,
@@ -25,7 +24,8 @@ async function makeUnknown(sdk: BoundActionClient,
   await tick(at); return created.scheduleId;
 }
 
-test('operation recovery is a public authorized Host/HTTP action; plugin callers, stale snapshots and other projects are refused', async t => {
+// SCH-REC-01, SCH-REC-02: the same reviewed run can be handed to the currently running installation.
+test('operation recovery is a public authorized Host/HTTP action; plugin callers, unavailable targets and other projects are refused', async t => {
   const f = await scheduleRuntimeFixture(t);
   f.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
   const id = await makeUnknown(f.sdk, f.tick);
@@ -39,19 +39,36 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   await assert.rejects(f.client.invoke({ ...caller, project_id: 'elsewhere' }, scheduleActions.recoverOperation, input), { code: 'actions.scope_mismatch' });
   await assert.rejects(f.client.invoke({ ...caller, permissions: ['schedule:read'] }, scheduleActions.recoverOperation, input), { code: 'actions.forbidden' });
   await assert.rejects(f.client.invoke({ ...caller, validate_authority() { throw new Error('revoked'); } }, scheduleActions.recoverOperation, input), /revoked/);
+  const { db } = await f.store(), installed = await f.record(), repository = pluginInstallRecords(db);
+  const rows = () => [db.prepare('SELECT * FROM schedule_operations WHERE id = ?').get(id),
+    db.prepare('SELECT * FROM schedule_operation_occurrences WHERE operation_id = ? ORDER BY due_at').all(id),
+    scheduleServiceFor(db).get(view.jobId)];
+  const held = rows(); assert.ok(held[0]); assert.equal(view.occurrences.length, 1);
+  for (const state of ['disabled', 'uninstalled'] as const) {
+    repository.save({ ...installed, state });
+    await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /安装并启用/);
+    assert.deepEqual(rows(), held);
+  }
+  repository.save(installed);
   // A retry or skip names the run it was reviewed for: one that does not match the unknown run waiting now leaves it untouched.
   const other = await bound.invoke(scheduleActions.recoverOperation, { ...input, decision: 'retry', occurrence_due_at: '2000-01-01T00:00:00.000Z' });
   assert.deepEqual([other.operation.state, other.operation.occurrences.map(item => item.state)], [view.state, view.occurrences.map(item => item.state)]);
-  let changes = 0;
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed() { changes++; } }));
+  assert.deepEqual(rows(), held);
+  // The ownership lookup has yielded to discovery. Replace the installation at the write's permission check.
+  let switched = false, changes = 0;
+  const atCommit = bindActionClient(f.client, () => ({ ...caller, validate_permissions() {
+    if (!switched) { switched = true; repository.save({ ...installed, installation_generation: 'next-install' }); }
+  } }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: atCommit, changed() { changes++; } }));
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200); assert.equal(changes, 1);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
+  assert.equal(getScheduledOperation(db, id)?.installationGeneration, 'next-install');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
 
-test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a stale installation before an explicit skip', { timeout: 60_000 }, async t => {
+test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {
   const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
   const b = await openGoalBrowser(t, true, seedDemoBoard, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "schedule");
@@ -72,18 +89,22 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   await child.click('[data-schedule-operation-form] footer [data-schedule-operation-close]');
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await child.click('[data-schedule-operation-decision=skip]');
-  pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
+  pluginInstallRecords(store.db).save({ ...original, state: 'disabled' });
   await child.click('[data-schedule-operation-form] [type=submit]');
-  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装已变更')");
+  // The refusal names Schedule's own key, so the page shows Schedule's own words for it in the page's language.
+  const unavailable = JSON.parse(await readFile(join(import.meta.dirname, '../plugins/native/schedule/locales/zh.json'), 'utf8')).messages['schedule.error.plugin-install-first'];
+  assert.equal(typeof unavailable, 'string');
+  await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent === ${JSON.stringify(unavailable)}`);
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);
   await child.click('[data-operation-review-refresh]');
   await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('无法更新')");
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').open"), true);
+  pluginInstallRecords(store.db).save(original);
   await b.evaluate('window.restoreOperationFetch()');
   await child.click('[data-operation-review-refresh]');
-  await child.waitFor("!document.querySelector('[data-schedule-operation-form] [type=submit]').disabled && document.querySelector('[data-schedule-operation-decision=skip]').dataset.confirmation.includes('replacement')");
+  await child.waitFor("!document.querySelector('[data-schedule-operation-form] [type=submit]').disabled && !document.querySelector('[data-operation-review-error]').textContent");
   const rect = await child.evaluate<{ left: number; right: number }>("(() => { const r = document.querySelector('[data-schedule-operation-dialog]').getBoundingClientRect(); return { left: r.left, right: r.right }; })()");
   assert.ok(rect.left >= 0 && rect.right <= 390, JSON.stringify(rect));
   const directory = join(process.cwd(), '.impeccable/qa/review'); await mkdir(directory, { recursive: true });
@@ -94,8 +115,9 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
     const shot = await b.command<{ data: string }>('Page.captureScreenshot', { format: 'png' }, b.sessionId);
     await writeFile(join(directory, `schedule-operation-recovery-${theme}.png`), Buffer.from(shot.data, 'base64'));
   }
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   await child.waitFor("!document.querySelector('[data-schedule-operation-dialog]').open && !document.querySelector('[data-schedule-operation-decision]')");
-  assert.equal(getScheduledOperation(b.store.db, id)?.state, 'completed');
+  assert.deepEqual([getScheduledOperation(b.store.db, id)?.state, getScheduledOperation(b.store.db, id)?.installationGeneration], ['completed', 'replacement']);
   assert.equal(listScheduledOperationOccurrences(b.store.db, id)[0]?.state, 'skipped');
 });

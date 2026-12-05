@@ -442,6 +442,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly query_only?: true;
     readonly read_only_effects?: true;
     readonly permissions: readonly string[];
+    readonly allowed_capability_ids?: readonly string[];
     readonly allowed_actions?: readonly ActionReference[];
     readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
     readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
@@ -597,7 +598,6 @@ export interface ActionMetadata {
     readonly external?: true;
     readonly draft?: true;
     readonly plugin?: false;
-    readonly space?: "personal";
     readonly scheduling?: "concurrent";
     readonly authorship?: "session";
     readonly execution?: ActionExecutionPolicy;
@@ -2292,6 +2292,13 @@ export declare const DUE_REMINDER_WINDOW_SCHEMA: {
     };
     readonly required: readonly ["from", "to"];
 };
+
+export interface DeclaredUndo {
+    readonly reference: ActionReference & {
+        readonly provider_id: string;
+    };
+    readonly input: Record<string, unknown>;
+}
 
 export interface DeliveredIntake {
     readonly intake_id: string;
@@ -5910,6 +5917,8 @@ export type WorkflowStationCreate = boolean | {
     readonly title_text?: TextRef;
 };
 
+export declare function actionDotPathValue(value: unknown, path: string): unknown;
+
 export declare function actionFieldInput(declared?: unknown): "date" | "datetime" | null;
 
 export declare function actionFieldLabel(key: string, declared?: {
@@ -5994,6 +6003,8 @@ export declare function bindObjectMoveHandler(definition: ActionDefinition<Place
 export declare function bindSearchEntriesHandler(definition: ActionDefinition<SearchEntriesInput, SearchEntriesPage>, list: (caller: ActionCallContext) => readonly SearchEntry[] | Promise<readonly SearchEntry[]>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
 
 export declare function bindWorkflowContentHandlers(definitions: WorkflowContentActions | WorkflowSourceContentActions, handlers: WorkflowContentHandlers): ActionHandlerBinding[];
+
+export declare function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | null;
 
 export declare function defineActionUsagesAction(capabilityId: string, version: number, title: string, permissions: string[], scope?: "project" | "home"): ActionDefinition<ActionUsagesInput, {
     usages: ActionUsage[];

@@ -3,7 +3,7 @@ import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type 
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isOwnerFilesSegment, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
@@ -43,8 +43,9 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
   definition: PluginDefinition, context: Pick<PluginStartContext, "install_id" | "installation_generation" | "requireGrant">, assertActive: () => void): { readonly client: PluginOwnerFilesClient; readonly base: string } | undefined {
   const declaration = definition.manifest.owner_files;
   if (declaration === undefined) return undefined;
-  // The folder's name is its owner: a plugin's is its UUID, never a platform part's name or anything a package could make look like one.
-  if (!isPluginUuid(definition.manifest.plugin_uuid)) throw pluginErrors.declaration_invalid("插件的主人文件只按插件 UUID 存放");
+  // The folder's name is its owner: a plugin's UUID, or a platform part's own `system.` id (Shelf's files are `plugin-files/system.shelf/`).
+  // No package installs under that prefix (S-reserved-host-prefix), so a package's folder is always its UUID.
+  if (!isPluginOrPlatformId(definition.manifest.plugin_uuid)) throw pluginErrors.declaration_invalid("主人文件夹只按插件 UUID 或平台部件自己的 system. 名字存放");
   if (scope.partitionScope && (scope.partitionScope.install_id !== context.install_id || scope.partitionScope.partition_id !== scope.project_id)) {
     throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
   }

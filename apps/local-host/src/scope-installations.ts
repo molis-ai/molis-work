@@ -11,7 +11,7 @@ import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-repo
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
+import { directoryWordResolver, registeredInstallationManifest, registeredInstallationText } from "./ui-text-provider.js";
 import { isPersonalSkillPack } from "./installed-plugin-common.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 
@@ -151,6 +151,9 @@ export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginMa
     trust: record.execution !== "sandbox" ? "host" : record.publisher_signature === context.localKey ? "home_local" : "pinned" };
 }
 
+// An installation that does not run here (the Home row of a plugin that runs in the partitions) has no live Manifest; it is named by the declaration it was installed with, which the build
+// registered when the digests match (the same source its words come from), and by its UUID only when neither is there.
 export function kitPluginWords({ manifest, record, readLocalePacks }: ScopeInstallation, locale?: string): { name: string; summary?: string } {
-  return manifest ? pluginNameWords(manifest, directoryWordResolver(readLocalePacks(), locale)) : { name: record.plugin_id };
+  const declared = manifest ?? registeredInstallationManifest(record);
+  return declared ? pluginNameWords(declared, directoryWordResolver(readLocalePacks(), locale)) : { name: record.plugin_id };
 }

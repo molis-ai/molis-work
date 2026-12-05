@@ -13,11 +13,11 @@
  * - `loadSection (nested pages)`: A page inside the section (one method's detail) is kept only until the section itself is asked for.
  * - `loadSection (failure)`: The reason and a way to try again, where the section would be.
  * - `bindGlobal`: A plugin that renders its settings page into this workbench marks it; that page is shown in place.
- * - `globalSectionFromPath (能力)`: 能力: its four pages, and the rules editor inside the library.
+ * - `globalSectionFromPath (pages without a row)`: 全部能力, 提示词, 判断规则 and 调用记录 open under the row they sit under.
  * - `globalSectionFromPath (projects)`: Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
  * - `reopen`: History and the bar reopen a settings cover on the section it last showed. A place is "<section>" or "<section> <address>" (a nested page such as one role's prompts).
  * - `openGlobalSettingsFromUrl`: A project page draws root links under its own prefix; a global page named there is still the global page.
- * - `openGlobalSettingsFromUrl (moved pages)`: MCP, connectors and Functions moved to 能力; their old settings addresses open the 能力 page.
+ * - `openGlobalSettingsFromUrl (moved pages)`: A settings address that moved opens the page it moved to.
  * - `molis-work:model-ready` (models): `modelSaved` below sends it, when the model settings page reports the first model that can run, after the return trip on these settings (settings-return.ts) was read and, when met, settled and taken back. What it means, who hears it and how it reaches other tabs is written once, in that event's entry in `packages/contracts/src/platform/dom-events.ts`, not here.
  * - `returns`: the window's return trips (specs/draft-and-return). A request or a link from outside the settings opens one; a page inside them reports a save through `saved`.
  * - `molis-work:open-settings-section`: A plugin whose page lives in settings (角色) is opened there, from search, a link or an old tab.
@@ -36,7 +36,7 @@ import {
 } from "../../settings-address-params.js";
 
 import { settingsContentOf } from "../../settings-content.js";
-import { CAPABILITY_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
+import { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
@@ -70,7 +70,6 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   };
   const keptHash = (hash, section) => !hash ? "" : (declared(ADDRESS_HASHES, section) + " " + addressOf(section).hash).split(" ").includes(hash) || (section === PROJECT_ID_HASH_SECTION && /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$/u.test(hash)) ? hash : "";
   const keptAddress = (url, defaults, extras, section) => keptQuery(url.search, defaults, extras, section) + keptHash(url.hash, section);
-  const CAPABILITY_SECTIONS = ${JSON.stringify(CAPABILITY_SETTINGS_SECTIONS)};
   const UNLISTED_ROWS = ${JSON.stringify(UNLISTED_SETTINGS_ROWS)};
   const MOVED = ${JSON.stringify(MOVED_SETTINGS_ADDRESSES)};
   const PROJECT_SECTIONS = ${JSON.stringify(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(section => section.id))};
@@ -130,14 +129,14 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         if (owner === before) owner = after;
       },
     };
-    globalThis.molisWorkBindPromptSettings?.(root, { search: root.dataset.settingsSearch || "", hash: root.dataset.settingsHash || "" });
+    globalThis.molisWorkBindPromptSettings?.(root, { search: root.dataset.settingsSearch || "" });
     globalThis.molisWorkBindAssistantSettings?.(root);
     globalThis.molisWorkBindAuthorizationSettings?.(root);
     globalThis.molisWorkBindLocalDirectorySettings?.(root, { search: root.dataset.settingsSearch || "" });
     globalThis.molisWorkBindWebSearchSettings?.(root);
     globalThis.molisWorkBindMemorySettings?.(root, { search: root.dataset.settingsSearch || "" });
     globalThis.molisWorkBindAgentDiagnostics?.(root);
-    globalThis.molisWorkBindRunningSettings?.(root);
+    globalThis.molisWorkBindUpdateSettings?.(root);
     globalThis.molisWorkBindProjectIdentity?.(root);
     globalThis.molisWorkBindProjectManager?.(root, { hash: root.dataset.settingsHash || "" });
     globalThis.molisWorkBindProjectGuidance?.(root, { search: root.dataset.settingsSearch || "" });
@@ -161,7 +160,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     let active = options.preset;
     let loading = null;
     const markNav = (section) => {
-      if (options.kind === "settings" && section && !CAPABILITY_SECTIONS.includes(section)) lastSettingsSection = section;
+      if (options.kind === "settings" && section) lastSettingsSection = section;
       nav?.querySelectorAll("[data-settings-section]").forEach((button) => {
         const current = button.dataset.settingsSection === section;
         if (current) {
@@ -335,7 +334,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       kind: "settings",
       preset: "appearance",
       sectionPath: (section) => {
-        const path = (CAPABILITY_SECTIONS.includes(section) ? "/capabilities/" : "/settings/") + section;
+        const path = "/settings/" + section;
         return projectId ? path + "?project=" + encodeURIComponent(projectId) : path;
       },
       local: (section) => document.querySelector('[data-settings-page="' + CSS.escape(section) + '"]'),
@@ -363,8 +362,6 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     return PROJECT_SECTIONS.includes(section) ? section : "";
   };
   const globalSectionFromPath = (pathname) => {
-    const capability = /^\\/capabilities(?:\\/([^/?#]+))?/.exec(pathname);
-    if (capability) return CAPABILITY_SECTIONS.includes(capability[1]) ? capability[1] : "library";
     if (pathname === "/settings") return "appearance";
     const slug = pathname.replace(/^\\/settings\\//, "").split("/")[0];
     if (!slug || slug === pathname) return "";
@@ -415,7 +412,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const openGlobalSettingsFromUrl = (href, fromPage) => {
     const url = new URL(href, location.origin);
     if (url.origin !== location.origin) return false;
-    const global = (path) => /^\\/(settings\\/|capabilities(\\/|$))/.test(path);
+    const global = (path) => /^\\/settings\\//.test(path);
     const unprefixed = projectPrefix && url.pathname.startsWith(projectPrefix + "/") ? url.pathname.slice(projectPrefix.length) : "";
     let pathname = global(unprefixed) ? unprefixed : url.pathname;
     if (!global(pathname)) return false;
@@ -424,7 +421,6 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       for (const [key, value] of Object.entries(moved.query)) url.searchParams.set(key, value);
       pathname = moved.path;
     }
-    if (pathname === "/capabilities") pathname = "/capabilities/library";
     const section = globalSectionFromPath(pathname);
     if (!section || !globalSettings) {
       globalSettings ||= bindGlobal();
@@ -437,7 +433,9 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       void globalSettings.loadSection("appearance");
       return true;
     }
-    void globalSettings.loadSection(section, pathname + (fromPage === true ? keptAddress(url, GLOBAL_DEFAULTS, GLOBAL_QUERY_EXTRAS, section) : url.search + url.hash));
+    // A page without a row (全部能力, 调用记录) opens under another's row but keeps what it reads itself.
+    const page = pathname.replace(/^\\/settings\\//, "").split("/")[0];
+    void globalSettings.loadSection(section, pathname + (fromPage === true ? keptAddress(url, GLOBAL_DEFAULTS, GLOBAL_QUERY_EXTRAS, page) : url.search + url.hash));
     return true;
   };
   // The request may carry a return trip's need, source and carry (specs/draft-and-return §2.4); the owner checks and keeps them.
@@ -489,7 +487,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     const globalOpener = event.target.closest("[data-directory-open=settings]");
     if (globalOpener) {
       const active = globalSettings?.getActive() || "";
-      openShell("settings", active && !CAPABILITY_SECTIONS.includes(active) ? active : lastSettingsSection);
+      openShell("settings", active || lastSettingsSection);
       return;
     }
     const link = event.target.closest("a[href]");

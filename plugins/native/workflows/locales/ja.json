@@ -246,6 +246,7 @@
     "workflows.verdict.no-result": "結果「なし」",
     "workflows.verdict.result": "結果「{choice}」",
     "workflows.agent-prompt.workflows-ai-handoff.title": "AI引き継ぎ",
+    "workflows.agent-prompt.workflows-ai-handoff.used-by-1": "ワークフロー · AI 引き継ぎ",
     "workflows.agent-prompt.workflows-ai-handoff.purpose": "この引き継ぎの指示に沿って、前のステップの結果を次のステップでそのまま使える内容に整理します",
     "workflows.help.title": "ワークフロー",
     "workflows.help.what": "複数のプラグインを順番につないで定型手順を作り、各ステップの結果を次へどう引き継ぐか決められます。実行ごとに記録が独立して残ります。",

@@ -447,6 +447,18 @@ const pages: Record<string, Draw> = {
 // The 16 page-* records were re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset: the four current pages per language
 // lose the pane (-9154 to -9202 bytes in English, -8649 to -8683 in Chinese), the four archive and trash pages 3 bytes each; view.json,
 // view-words-en.json and the 36 refresh, momentum, document and settings records did not change.
+// Batch 113 U stage three (#2623: the settings directory regrouped into six groups, the /capabilities root retired, 能力 → 能力包):
+// main 2369816e19 and this branch merged with it were both built and drawn with MOLIS_WORK_GOLDEN_DUMP=1 and compared token by token
+// after the same markup() stripping. Main matched every record. The differences are all in the shell's settings list and the
+// capability entry: rows relabelled (输入与输出 → 文件夹, 授权与放行 → 权限与放行, 网页搜索 and AI 与执行工具 →
+// 外部 AI 工具, 本机目录 → 运行与更新 plus a 诊断 row, 对外接入 and 授权管理 → one 权限与放行 row under a new 权限 group heading;
+// en alike: Folders, Permissions, External AI tools, Running and updates, Diagnostics), four row icons (shield → lock, search →
+// terminal, grid → sparkles, folder → refresh), 同步 moved up within its group, and the bar's capability links now go to
+// /settings/kit and read 能力包 / AI kits instead of /capabilities/library and 能力 / 插件 / Capabilities / Plugins. The 16 page-*
+// draws lose 1815 characters in zh and 1948 in en (desktop: 2170 and 2313); settings-general, -guidance and -rules lose 4 in zh and
+// 21 in en (the two relabelled rows and one icon). The 22 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Merged with main after X-T: both changes hold together, and the records were recorded again on the merged code (MOLIS_WORK_GOLDEN_RECORD=1,
+// then re-verified with RECORD unset); only the records the two changes above name moved. 模型设置 keeps its name (the hint that points at it reads the same word).
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

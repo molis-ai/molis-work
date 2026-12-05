@@ -55,7 +55,7 @@ export interface DynamicPluginSettingsNavItem {
 export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
-  capabilities?: import("./capabilities.js").CapabilitiesView;
+  capabilities?: import("./settings-capability-library.js").CapabilitiesView;
   functions_settings?: Omit<import("./judgment-rules/settings-ui.js").FunctionsSettingsUiModel, "primitives">;
   plugin_settings_html?: string;
   /** Settings sections declared dynamically by running third-party / installed plugins (`settings_entries`). */

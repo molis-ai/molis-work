@@ -133,7 +133,7 @@ test("S-return-trip-destination the way back is the workbench's own object link,
   assert.deepEqual(needOfAddress("/settings/models", "http://h", ""), { kind: "model" });
   assert.deepEqual(needOfAddress("/projects/p/settings/models", "http://h", "/projects/p"), { kind: "model" });
   assert.deepEqual(needOfAddress("/settings/connectors?connector=github", "http://h", ""), { kind: "connection", service_id: "github" });
-  assert.deepEqual(needOfAddress("/capabilities/connections?setup=abc", "http://h", ""), { kind: "none" });
+  assert.deepEqual(needOfAddress("/settings/connections?setup=abc", "http://h", ""), { kind: "none" });
   assert.deepEqual(needOfAddress("https://evil.example/settings/models", "http://h", ""), { kind: "none" });
   assert.deepEqual(needOfAddress("/settings", "http://h", ""), { kind: "none" });
 });
@@ -215,7 +215,7 @@ test("S-return-trip-delivery a window's trips are its own", async () => {
   storage.setItem(KEYS.handoff, JSON.stringify({ id: "window-3", at: 80_000 }));
   assert.equal(startReturnWindow(storage, 80_001, true, () => "window-landing"), "window-landing");
   const at = (path: string) => "?settingsPath=" + encodeURIComponent(path);
-  for (const path of ["/settings/connectors?connected=github", "/capabilities/connections?connection_error=denied", "/settings/connectors?setup=a-1"])
+  for (const path of ["/settings/connectors?connected=github", "/settings/connections?connection_error=denied", "/settings/connectors?setup=a-1"])
     assert.equal(returnLanding(at(path), "http://h"), true, path);
   for (const search of [at("/settings/models"), at("/settings/connectors?connector=github"), "?connected=github", ""])
     assert.equal(returnLanding(search, "http://h"), false, search);

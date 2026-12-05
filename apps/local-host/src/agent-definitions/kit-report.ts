@@ -13,7 +13,7 @@ import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js"
 import { promptOverrideActions, promptOverrideHandlers } from "./prompt-overrides.js";
 import { builtinRegistrations } from "./builtin-agents.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
-import { agentDisplayModel } from "./display-words.js";
+import { agentDisplayModel, agentPromptPlaces, agentSourceTitle } from "./display-words.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 
@@ -39,7 +39,7 @@ const manifestTools = (agent: AgentManifest | undefined) => (role: AgentRoleRegi
 
 /** One owner's prompts and roles in one pack (ids carry the pack: one plugin may be installed in the Home and the project): a role points at its prompts; an instruction at its `role_id`; the rest are the assistant's. */
 function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegistration, placed: Placed, counts: ReadonlyMap<string, { count: number; last_at: string }>, say: ReturnType<typeof words>, locale?: string): KitReportedEntry[] {
-  const display = agentDisplayModel([owner], locale)[owner.owner_id];
+  const display = agentDisplayModel([owner], locale)[owner.owner_id], places = agentPromptPlaces(owner, locale);
   const usage = (keys: string[]): KitUsage => {
     const used = keys.map(key => counts.get(key)).filter(row => row !== undefined).sort((a, b) => b.count - a.count || b.last_at.localeCompare(a.last_at))[0];
     return used ? { kind: "recent", count: used.count, last_at: used.last_at, kept: { rows_per_key: PROMPT_USES_KEPT } } : { kind: "none" };
@@ -50,12 +50,12 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
   const rolesOf = (prompt: AgentPromptRegistration): KitRoleRef[] => prompt.kind === "instruction"
     ? prompt.role_id ? [{ kind: "plugin", owner_id: owner.owner_id, role_id: prompt.role_id }] : []
     : owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(roleRef);
-  const prompts = owner.prompts.map((prompt): KitReportedEntry => {
-    const view = definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`);
+  // A protected prompt is not shown in settings (here, the 能力包 page) at all; its protection stays on every write path.
+  const prompts = owner.prompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
     const copy = display?.prompts[prompt.prompt_id];
     return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },
-      where: prompt.used_by.slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
+      where: (places[prompt.prompt_id] ?? prompt.used_by).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
       prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
   });
@@ -101,7 +101,7 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
   for (const { owner_id } of builtinRegistrations()) {
     const owner = registered.get(owner_id);
     if (!owner) continue;
-    const title = owner.source.title;
+    const title = agentSourceTitle(owner, locale);
     entries.push(...ownerEntries(definitions, owner, { pack: "system:builtin", source: { kind: "system", module: owner_id, title }, scope: "home", available: true,
       tools: role => owner_id === ASSISTANT_PLUGIN_ID ? manifestTools(ASSISTANT_AGENT)(role) : [] }, counts, say, locale));
   }

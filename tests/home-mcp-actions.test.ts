@@ -61,7 +61,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "bind-home-mcp",
     }, body: JSON.stringify({ function_key: "system_pick_home_dock" }) });
     assert.equal(configured.status, 200, await configured.clone().text());
-    const rulePage = `${origin}/capabilities/library?project=${project.project_id}&action=functions.rule.system_pick_home_dock&version=1`;
+    const rulePage = `${origin}/settings/library?project=${project.project_id}&action=functions.rule.system_pick_home_dock&version=1`;
     const usagePage = await (await fetch(rulePage)).text();
     assert.ok(usagePage.includes(`href="/projects/${project.project_id}/">首页下一步</a>`), "system rule details expose the real Home binding");
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",

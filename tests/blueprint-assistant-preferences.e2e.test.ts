@@ -12,7 +12,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
-test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prompt simplification, and Scheme A on-demand help work end-to-end", async t => {
+test("ONB-22/23/28, PWA-36, PF-A15, VUX-54/55/56, ONB-48: settings, whole-prompt editing, and Scheme A on-demand help work end-to-end", async t => {
   const b = await openBoardBrowser(t, "user", undefined, null);
   if (!b) return;
   const { localHost, origin, command, sessionId, navigate, evaluate, waitFor, click } = b;
@@ -89,34 +89,18 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   await click("[data-budget-inherit]");
   await waitFor("document.querySelector('[data-assistant-budget-input]')?.value === '' && document.querySelector('[data-budget-preset=\"0\"]')?.getAttribute('aria-pressed') === 'true'");
 
-  // PF-A14: simplified prompt editing preserves locked JSON format contracts and rejects broken full-text overrides with targeted errors.
+  // Batch 113: one text edits the whole prompt; nothing checks its format, only an empty text is refused. 恢复默认 brings the default back.
   const promptKey = "system:skills/skills.revise";
-  const promptDetail = await b.web.get<{ prompt: { key: string; body: string; user: { revision: number } | null }; editor: { editable: string; locked_format: string; required_keys: string[]; format_intact: boolean } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`);
-  assert.ok(promptDetail.editor.locked_format.includes("JSON"), "server splits locked JSON contract");
-  assert.equal(promptDetail.editor.format_intact, true);
-  const savedSimple = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } }; editor: { editable: string; format_intact: boolean } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
-    mode: "simplified",
-    guidance: "请用要点形式写出简洁的改动说明。",
+  const promptDetail = await b.web.get<{ prompt: { key: string; body: string; user: { revision: number } | null } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`);
+  const saved = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
+    body: "直接用纯文字回答即可",
     expected_revision: promptDetail.prompt.user ? promptDetail.prompt.user.revision : null,
   });
-  assert.equal(savedSimple.prompt.effective, "user");
-  assert.equal(savedSimple.editor.editable, "请用要点形式写出简洁的改动说明。");
-  assert.equal(savedSimple.editor.format_intact, true);
-  assert.ok(savedSimple.prompt.body.includes(promptDetail.editor.locked_format), "simplified edit preserves locked JSON format verbatim");
-  await assert.rejects(
-    () => b.web.post(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
-      mode: "full",
-      body: "直接用纯文字回答即可",
-      validate_format: true,
-      expected_revision: savedSimple.prompt.user.revision,
-    }),
-    /JSON/u,
-    "full-text validation points out missing JSON format",
-  );
-  const resetRes = await b.web.post<{ prompt: { effective: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
-    expected_revision: savedSimple.prompt.user.revision,
+  assert.deepEqual([saved.prompt.effective, saved.prompt.body], ["user", "直接用纯文字回答即可"], "a prompt without its JSON format is saved as written");
+  const resetRes = await b.web.post<{ prompt: { effective: string; body: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
+    expected_revision: saved.prompt.user.revision,
   });
-  assert.equal(resetRes.prompt.effective, "default");
+  assert.deepEqual([resetRes.prompt.effective, resetRes.prompt.body], ["default", promptDetail.prompt.body]);
 
   // VUX-55 / ONB-48: settings page mounts Scheme A Help, expanded button shows --nav-active wash, Esc closes and returns focus without losing input.
   const assistantHelp = '[data-mw-help-trigger][data-help-topic="settings-assistant"]';
@@ -137,10 +121,8 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   assert.match(rulesHtml, /data-help-topic="settings-authorizations"/u, "project settings rules redirects to authorizations with help");
   const guidanceEmbedHtml = await (await fetch(`${origin}/projects/${encodeURIComponent(projectId)}/settings/guidance?embed=1`)).text();
   assert.match(guidanceEmbedHtml, /data-help-topic="settings-guidance"/u, "embedded project settings guidance mounts guidance help");
-  const connectionsHtml = await (await fetch(`${origin}/capabilities/connections`)).text();
-  assert.match(connectionsHtml, /data-help-topic="settings-connectors"/u, "capabilities/connections maps to connectors help");
-  const accessHtml = await (await fetch(`${origin}/capabilities/access`)).text();
-  assert.match(accessHtml, /data-help-topic="settings-mcp"/u, "capabilities/access maps to mcp help");
+  const connectionsHtml = await (await fetch(`${origin}/settings/connections`)).text();
+  assert.match(connectionsHtml, /data-help-topic="settings-connectors"/u, "settings/connections maps to connectors help");
 
   // VUX-54 / VUX-55 / VUX-56: catalog specimens prove pre-action facts stay visible when closed, skipped tip persists across reload, failure recovers on retry, side-pane transfer renders lists+collapsible, and 390px has no overflow.
   await navigate(() => command("Page.navigate", { url: origin + "/__ui/catalog?chapter=all#on-demand-help" }, sessionId));
@@ -201,9 +183,9 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   await waitFor("!document.querySelector('.mw-help-card')");
 
-  // P1-2 & P1-4: /capabilities/rules and /capabilities/history each expose their own specialized Help topic and omit broken side-pane transfer on standalone pages.
+  // P1-2 & P1-4: /settings/judgment-rules and /settings/history each expose their own specialized Help topic and omit broken side-pane transfer on standalone pages.
   const rulesHelp = '[data-mw-help-trigger][data-help-topic="settings-judgment-rules"]';
-  await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules" }, sessionId));
   await waitFor(`!!document.querySelector('${rulesHelp}')`);
   await click(rulesHelp);
   await waitFor("/判断规则/u.test(document.querySelector('.mw-help-card__title')?.textContent || '')");
@@ -213,7 +195,7 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
     "P1-4: side-pane transfer button matches whether the shell actually offers the help side tab",
   );
   const historyHelp = '[data-mw-help-trigger][data-help-topic="settings-call-history"]';
-  await navigate(() => command("Page.navigate", { url: origin + "/capabilities/history" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/history" }, sessionId));
   await waitFor(`!!document.querySelector('${historyHelp}')`);
   await click(historyHelp);
   await waitFor("/调用记录/u.test(document.querySelector('.mw-help-card__title')?.textContent || '')");

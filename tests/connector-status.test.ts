@@ -204,7 +204,7 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   await client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id });
   const homeStatus = await read(home.host, saved.id);
   assert.equal(homeStatus.authorization.work.state, "blocked"); assert.equal(homeStatus.capabilities.state, "blocked", "Home scope does not borrow project grants");
-  const settings = await fetch(home.origin + "/capabilities/connections?connector=mcp-bearer").then(response => response.text());
+  const settings = await fetch(home.origin + "/settings/connections?connector=mcp-bearer").then(response => response.text());
   assert.match(settings, /data-connection-status/); assert.ok(settings.includes(saved.id)); assert.ok(settings.includes(project.project_id));
   const management = `/api/settings/connectors/connections/${saved.id}`;
   const preview = await home.web.post<{ tools: unknown[] }>(management + "/preview", {});

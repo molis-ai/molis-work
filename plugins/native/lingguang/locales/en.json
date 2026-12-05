@@ -14,6 +14,7 @@
     "lingguang.action.link-hint": "Keep the text of a web page or video captions as a spark",
     "lingguang.agent-prompt.lingguang-conversation.purpose": "Use the selected idea and conversation history to give a concrete response that can move the work forward",
     "lingguang.agent-prompt.lingguang-conversation.title": "Discuss an idea",
+    "lingguang.agent-prompt.lingguang-conversation.used-by-1": "Idea conversation",
     "lingguang.assistant.ask": "What should the Assistant do?",
     "lingguang.assistant.bring": "Just bring it; I’ll send",
     "lingguang.assistant.hand": "Hand to the Assistant",

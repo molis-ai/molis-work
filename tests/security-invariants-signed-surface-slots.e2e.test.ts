@@ -53,7 +53,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: entry.entry_id }), true,
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: attentionEntryKey(entry) }), true,
     "the original signed package stores the reference");
   // The workbench opens an installed package's stage under its plugin UUID.
   const surfaceId = id;
@@ -82,7 +82,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const doc = "document.querySelector(" + JSON.stringify(stage) + ")";
   const area = '[data-framed-area] .surface-slot-body';
   const one = (selector: string) => doc + "?.querySelector(" + JSON.stringify(selector) + ")";
-  const content = area + ' [data-home-subject-id="' + entry.entry_id + '"]';
+  const content = area + ' [data-home-subject-id="' + attentionEntryKey(entry) + '"]';
   try { await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 10_000); }
   catch (cause) {
     const state = await b.evaluate(`(() => {const holder = document.querySelector(${JSON.stringify(stage)});
@@ -168,7 +168,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);
-  await inbox.click('[data-inbox-detail="' + entry.entry_id + '"] [data-inbox-action="open"]');
+  await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);
   const reactivated = feed.getInboxEntry(projectId, entry.entry_id);
   assert.deepEqual([reactivated.status, reactivated.revision], ["open", written.revision + 1]);

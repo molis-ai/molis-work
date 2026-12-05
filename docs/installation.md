@@ -67,7 +67,7 @@ pnpm install:local
 "$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
 
 # 仅当配置无需修复、只需加载新内容时才 restart
-"$HOME/.molis-work/bin/molis-work" service restart --home "$HOME/.molis-work" --confirm
+"$HOME/.molis-work/bin/molis-work" service restart --home "$HOME/.molis-work"
 ```
 
 `status=needs_repair` 时直接执行 `service install`，不要先尝试 `restart`。`install` 会重写 Molis Work 自己拥有的 plist 和 receipt、受控重启并在失败时回滚；未知 LaunchAgent 或外部端口监听者仍不会被接管。
@@ -114,7 +114,7 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 打开 `http://127.0.0.1:4173` 后，可以在设置中创建、改名和打开项目，也可以先配置 Runtime 接入。选择一个项目只改变网页浏览位置，不会自动绑定或切换当前 Runtime Session。macOS 上也可运行 Desktop 安装包，或从仓库执行 `pnpm desktop`；二者都是同一套页面与本地数据的窗口壳。
 
-直接运行 `molis-work-web` 仍是前台模式，适合临时调试；关闭终端会同时关闭页面。macOS 上可改用用户级 LaunchAgent 常驻服务，先预览再确认：
+直接运行 `molis-work-web` 适合前台调试，关闭终端也会关闭页面。macOS 上可以安装用户级 LaunchAgent 常驻服务。`service start`、`stop` 和 `restart` 直接执行。安装和移除默认先预览，加 `--confirm` 执行。
 
 ```bash
 # 只预览，不写任何系统配置

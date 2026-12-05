@@ -26,7 +26,7 @@
 4. **组装层设计语言。** `DESIGN.md`「Composition」：八条规则、四个高度、节奏、每屏预算、落地范围；设计手册新增 [`composition.md`](../../skills/molis-design-ui/composition.md)。可点定样在 [`docs/design/composition-language/`](../../docs/design/composition-language/README.md)。
 5. **组装零件（SDK + 设计系统）。** `renderPageHead`、`renderRails`（含主角行）、`renderAgentDot`、`renderWell`；样式 `COMPOSITION_STYLES`。
 6. **平的单色数据图。** `renderFigure`（一屏一个的大数字）、`renderColumnChart`、`renderSparkline`、`renderHeatGrid`，原有 `renderTrendChart`、`renderShareBar` 改成无框、单色；样式 `CHART_STYLES`。
-7. **组件板「组装」章。** 同一页画两遍（按新语言拼、按旧办法拼），各带组件板自己量的读数；另有四个高度、设置的拼法、每屏预算表。
+7. **组件板「组装」章。** 两种排法共用同样的六条待办，各显示当前窗口下的实测读数；另有四个高度、设置的拼法、每屏预算表。
 
 ## 验收
 
@@ -36,14 +36,17 @@
 | CBC-02 | 按标本名打开的是它所在那一章；没人用的名字回到总览 | 同上 |
 | CBC-03 | 标本写清零件叫什么，规范有要求的写何时用、何时不用；标题只用当前语言写一次 | 同上 |
 | CBC-04 | 「组装」章按新语言画的那一页：一个实心按钮、一个主角、其余行是同一种零件、琥珀只出现一处、纸上没有卡片、徽标和提示条 | 同上 |
-| CBC-05 | 被量的舞台带着它对照的预算，预算与表里显示的是同一份（框 4、阴影 10、按钮 12、字 420、字色 5、字号 4），超出会标出，调整宽度或切换主题后按当前样例重新量 | 同上 |
+| CBC-05 | 被量的舞台带着它对照的预算，预算与表里显示的是同一份（框 4、阴影 10、按钮 12、字 420、字色 5、字号 4），超出会标出，调整宽度或切换主题后按当前样例重新量 | `tests/design-language.test.ts`、`tests/board-design-language.e2e.test.ts` |
 | CBC-06 | 图与组装零件是平的单色：样式里没有渐变、发光、模糊和写死的颜色，投影只有细线或纸色描环；柱状图共用一个刻度、每根柱不用指也读得到数；行名与标签按文字转义 | 同上 |
 
 ## 核对过什么
 
 - 本机：`pnpm build`；翻译门禁 0 个问题；13 个相关单测文件通过（`design-language`、`translation-check`、`ui-text-locale-files`、`ui-text-no-chinese-punctuation-joins`、`style-has-scope`、`shell-page-gate`、`work-records-board`、`visual-foundation`、`ui-baseline`、`workbench-entry-exports`、`soft-workbench-refinement`、`doc-reference-gates`、`ci-test-selection`）。
-- 实看（隔离 Home 的组件板）：「组装」章与数据图，中文与英文、浅色与深色、1440 与 390 两个宽度。
-- 没在本机做：浏览器用例与全量（交 CI）；日文界面与 680 宽度没有逐屏看。
+- 最终组件板代码 `009ed9a69d` 在隔离 Home 通过版式、触控热区、外观、设计语言浏览器回归和组件板单测，五个文件共 18 项。覆盖从整板回到总览、旧锚点定位、手机顶栏入口，以及改变宽度后用量实时更新。
+- 包边界、健康检查、页面资源与首屏体积均通过。文案巡检的三项提示与合并基线 `6c88b6ca62` 的输出一致。
+- 在隔离 Home 打开实际的「组装」与「数据图」标本，中、英、日分别切换浅深色与 1440、680、390px，共 36 组。检查了横向布局、样例按钮读数和图表输出。中文 1440px 浅色时，同样的六条待办，旧排法是 23 个框、22 处阴影、23 个按钮、385 字，新排法是 2 个框、2 处阴影、4 个按钮、137 字。
+- 产品页面视觉对比（相对 `6c88b6ca62`）中，66 张截图有 10 张不同，单张差异最大为 0.114%。22 份样式快照有两份不同，均位于助理输入区。工作台客户端脚本与基线逐字节相同，工作台和设置样式表只差空白字符。两边都等工作台布局稳定后再打开助理复拍，输入区预留宽度同为 158px，浅深两份样式快照完全一致。六张助理截图仍有两张存在少量像素差异。
+- 全量测试由 PR 的 `full-suite` 运行。
 
 ## 这一轮没做，留给后面
 

@@ -1,6 +1,7 @@
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createHash } from "node:crypto";
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryDisabledReason, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryActor, type MemoryDisabledReason, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
 import { completeRevisionSnapshot } from "./classification.js";
 import { memoryErrors } from "./errors.js";
 import { fromAppliesWhen } from "./facts.js";
@@ -10,6 +11,15 @@ import type { MemoryCaller } from "./service.js";
 /** The longest memory text, in characters. */
 /** The Molis memory package envelope version; the SDK export payload is versioned separately. */
 export const MEMORY_PACKAGE_VERSION = 1 as const;
+
+/** The Host signs action callers. Direct service entries carry their trusted consumer and plugin identity. */
+export function memoryActor(caller: MemoryCaller): MemoryActor {
+  if (caller.by !== undefined) return caller.by;
+  if (caller.person) return "person";
+  if (caller.consumer === "plugin" && isPluginUuid(caller.plugin_id)) return { kind: "plugin", plugin_uuid: caller.plugin_id };
+  if (caller.consumer === "assistant" || caller.consumer === "agent") return caller.consumer;
+  return "unknown";
+}
 
 /** What a work's memory use is called in 最近用于: the work, the caller's own label, or the consumer. */
 export function useTitle(caller: MemoryCaller, usedFor?: string): string {
@@ -32,14 +42,13 @@ export function changeView(record: MemoryChangeRecord): MemoryChange {
 /** Restore's canonical snapshot stays in Prologue Memory; history joins SDK revision contents with ledger attribution. */
 export function revisionView(sdkRev: { version: number; text: string; origin: string; meta: AgentMemoryMeta; created_at_ms: number; updated_at_ms: number }, ledgerRev?: MemoryRevision): MemoryRevisionView {
   const expiry = sdkRev.meta.expires_at_ms;
-  const fallbackBy = sdkRev.meta.approved_by?.by ?? "person";
   return {
     version: sdkRev.version,
     text: sdkRev.text,
     kind: (sdkRev.meta.kind ?? "fact") as MemoryFormalKind,
     applies: fromAppliesWhen(sdkRev.meta.applies_when),
     change: ledgerRev?.change ?? (sdkRev.version <= 1 ? "created" : "edited"),
-    by: ledgerRev?.by ?? fallbackBy,
+    by: ledgerRev?.by ?? "unknown",
     at: ledgerRev?.at ?? new Date(sdkRev.updated_at_ms || sdkRev.created_at_ms || 0).toISOString(),
     classification: sdkRev.meta.classification ?? null,
     expires_at: expiry === undefined || !Number.isFinite(new Date(expiry).getTime()) ? null : new Date(expiry).toISOString(),

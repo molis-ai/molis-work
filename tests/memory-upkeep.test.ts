@@ -57,21 +57,18 @@ test("clearing a scope previews first; anything written after the preview makes 
   const memory = await env.open();
   for (const text of ["一", "二", "三"]) await memory.write(person(), { scope: "personal", text: `偏好${text}` });
   await memory.write(person(), { scope: "project", text: "项目约定" });
-  const preview = await memory.previewScope(person(), "personal");
-  assert.equal(preview.count, 3);
+  assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 3);
   await memory.write(person(), { scope: "personal", text: "预览之后又记的一条" });
-  await assert.rejects(memory.clearScope(person(), "personal", preview.fingerprint), /重新预览/);
   assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 4, "nothing was removed");
-  const again = await memory.previewScope(person(), "personal");
   const expectedIds = (await memory.list(person(), { scope: "personal" })).items.map(item => item.memory_id).sort();
-  const cleared = await memory.clearScope(person(), "personal", again.fingerprint);
+  const cleared = await memory.clearScope(person(), "personal");
   assert.deepEqual({ ...cleared, items: [...cleared.items].sort((a, b) => a.memory_id.localeCompare(b.memory_id)) }, {
     removed: 4, complete: true, items: expectedIds.map(memory_id => ({ memory_id, outcome: "completed" })),
   });
   assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 0);
   assert.equal((await memory.list(person(), { scope: "project" })).items.length, 1, "the project's memories stay");
   assert.equal((await memory.changes(person(), { scope: "personal" }))[0]!.kind, "cleared");
-  await assert.rejects(memory.previewScope(assistant(), "personal"), /只有本人/);
+  await assert.rejects(memory.clearScope(assistant(), "personal"), /只有本人/);
 });
 
 test("export has a version and no secrets or absolute paths; importing twice adds nothing; a damaged package writes nothing", { timeout: 60_000 }, async t => {
@@ -336,8 +333,7 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   if (deletion === "remove") {
     await memory.change({ ...person(), operation_id: "person-forgets-survivor" }, { action: "remove", memory_id: survivor[0]!.memory_id, expected_version: survivor[0]!.version });
   } else {
-    const preview = await memory.previewScope(person(), "project");
-    const cleared = await memory.clearScope(person(), "project", preview.fingerprint);
+    const cleared = await memory.clearScope(person(), "project");
     assert.equal(cleared.complete, true); assert.equal(cleared.removed, 1);
   }
   assert.deepEqual((await memory.list(person(), { scope: "project" })).items, []);

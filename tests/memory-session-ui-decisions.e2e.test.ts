@@ -102,8 +102,8 @@ test("Memory applicability text retains Session restriction and conditions while
 });
 
 // Cancellation and the original version are asserted independently from the fixture's reply.
-// MEM-28/29: expanding a Session's lifecycle or expiry requires confirmation of the original CAS decision.
-test("Session promotion asks before long/short-term reclassification and keeps the chosen expiry and original CAS", { timeout: 90_000 }, async t => {
+// MEM-28/29: expanding a Session's lifecycle or expiry uses one direct save of the original CAS decision.
+test("A cancelled Session edit sends nothing and one explicit promotion retains the chosen expiry and original CAS", { timeout: 90_000 }, async t => {
   const f = await open(t), { page, calls } = f;
   const future = new Date(Date.now() + 86_400_000).toISOString(), chosen = new Date(Date.now() + 172_800_000); chosen.setMilliseconds(0);
   const local = `${chosen.getFullYear()}-${String(chosen.getMonth() + 1).padStart(2, "0")}-${String(chosen.getDate()).padStart(2, "0")}T${String(chosen.getHours()).padStart(2, "0")}:${String(chosen.getMinutes()).padStart(2, "0")}:${String(chosen.getSeconds()).padStart(2, "0")}`;
@@ -112,19 +112,20 @@ test("Session promotion asks before long/short-term reclassification and keeps t
     { lifecycle: "short-term", expiry: future, set: false }, { lifecycle: "short-term", expiry: null, set: true },
   ]) {
     f.projections.project.items[0]!.expires_at = one.expiry; await f.reset(); const at = calls.length;
-    await page.click(row("project") + " button[aria-label^=修改]");
-    await page.click(row("project") + " .memory-origin summary");
-    await choose(page, "[data-memory-lifecycle]", one.lifecycle);
-    if (one.set) { await choose(page, "[data-memory-expiry]", "set"); await page.evaluate(`document.querySelector('[data-memory-expires-at]').value = ${JSON.stringify(local)}`); }
+    const chooseClass = async () => {
+      await page.click(row("project") + " button[aria-label^=修改]");
+      await page.click(row("project") + " .memory-origin summary");
+      await choose(page, "[data-memory-lifecycle]", one.lifecycle);
+      if (one.set) { await choose(page, "[data-memory-expiry]", "set"); await page.evaluate(`document.querySelector('[data-memory-expires-at]').value = ${JSON.stringify(local)}`); }
+    };
+    await chooseClass(); await page.click(row("project") + " .memory-editor-actions .mw-btn--ghost");
+    await page.wait("!document.querySelector('[data-memory-id=project-formal] textarea')");
+    assert.equal(calls.length, at, "cancelling the classification editor sends no write");
+    await chooseClass();
+    assert.equal(calls.length, at, "choosing the class and deadline has not submitted a write");
     await page.click(row("project") + " button[type=submit]");
-    await page.wait("document.querySelector('[data-memory-confirm-yes]') || !document.querySelector('[data-memory-id=project-formal] textarea')");
-    assert.equal(calls.length, at, "saving an expansion must wait for confirmation");
-    assert.match(await page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /会话内.*→.*长期|会话内.*→.*短期/);
-    await page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])");
-    await page.wait("!document.querySelector('dialog.memory-confirm')"); assert.equal(calls.length, at, "cancelling submits nothing");
-    await page.click(row("project") + " button[type=submit]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-    await page.click("[data-memory-confirm-yes]"); await page.wait("!document.querySelector('[data-memory-id=project-formal] textarea')"); await ready(page);
-    assert.equal(calls.length, at + 1, "one confirmed decision sends one request");
+    await page.wait("!document.querySelector('[data-memory-id=project-formal] textarea') && !document.querySelector('[data-memory-confirm-yes]')"); await ready(page);
+    assert.equal(calls.length, at + 1, "one explicit save sends one request");
     const call = calls.at(-1)!; assert.ok(call.path.endsWith("/change"));
     assert.equal(call.body.action, "reclassify"); assert.equal(call.body.memory_id, "project-formal"); assert.equal(call.body.expected_version, 7);
     assert.deepEqual(call.body.classification, { scenes: ["coding"], lifecycle: one.lifecycle });

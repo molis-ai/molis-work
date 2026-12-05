@@ -47,7 +47,7 @@ export type KitSource =
   /** The Agent runtime's own tools. */
   | { kind: "runtime"; package: string; version: string }
   /** Batch 36's references (`modules/character-role-scope`). */
-  | { kind: "character"; role: PersonalCharacterRef | ProjectCharacterMemberRef; title: string; revision: number }
+  | { kind: "character"; role: PersonalCharacterRef | ProjectCharacterMemberRef; title: string }
   | { kind: "mcp_server"; owner: "project" | "connection"; server_id: string; label: string }
   /** Molis Work's own MCP server. */
   | { kind: "outbound"; title: string };
@@ -137,7 +137,7 @@ export type KitReportedEntry =
   | (KitReportedCommon & { kind: "prompt"; ref: { owner_id: string; prompt_id: string };
       /** The roles it belongs to (§4.2); empty means the personal assistant. */
       prompt: { use: "agent" | "instruction"; edited: boolean; roles: KitRoleRef[] } })
-  | (KitReportedCommon & { kind: "role"; ref: KitRoleRef;
+  | (Omit<KitReportedCommon, "version"> & { version?: KitVersion; kind: "role"; ref: KitRoleRef;
       /** `host_tools` as declared: the pack's tools are computed from these (§4.3). */
       role: { subagent: boolean; execution?: AgentRoleExecution; host_tools: string[] } })
   | (KitReportedCommon & { kind: "tool"; ref: { tool: string }; tool: { origin: KitToolOrigin; writes: boolean } })
@@ -195,7 +195,7 @@ export const KIT_PLUGIN_SOURCE_SCHEMA: ActionSchema = pluginSource;
 export const KIT_SOURCE_SCHEMA: ActionSchema = { oneOf: [pluginSource,
   object({ kind: { const: "system" }, module: id, title: text }),
   object({ kind: { const: "runtime" }, package: id, version: id }),
-  object({ kind: { const: "character" }, role: characterRef, title: text, revision: count }),
+  object({ kind: { const: "character" }, role: characterRef, title: text }),
   object({ kind: { const: "mcp_server" }, owner: { enum: ["project", "connection"] }, server_id: id, label: text }),
   object({ kind: { const: "outbound" }, title: text }),
 ] };
@@ -237,7 +237,7 @@ function entrySchema(gathered: boolean): ActionSchema {
     : { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA };
   const required = gathered ? [...REQUIRED, "source", "pack", "key", "reporter"] : REQUIRED;
   return { oneOf: Object.entries(KINDS).map(([kind, fields]) => ({ type: "object", additionalProperties: false,
-    properties: { ...COMMON, ...extra, kind: { const: kind }, ...fields }, required: [...required, "kind", ...Object.keys(fields)] })) };
+    properties: { ...COMMON, ...extra, kind: { const: kind }, ...fields }, required: [...required.filter(field => field !== "version" || kind !== "role"), "kind", ...Object.keys(fields)] })) };
 }
 /** `KitReportedEntry`, closed: what the dispatcher checks a reporter's answer against. */
 export const KIT_REPORTED_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySchema(false));

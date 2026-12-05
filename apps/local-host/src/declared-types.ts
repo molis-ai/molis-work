@@ -2,7 +2,6 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { CHARACTER_ARTIFACT_PRODUCER } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 import { artifactManifestSource, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
@@ -27,7 +26,7 @@ export function projectArtifactDeclaration(db: object, version: ArtifactVersionR
   const sameType = (type: { artifact_type_id: string; schema_version: number }) => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version;
   const host = HOST_ARTIFACT_PRODUCERS.find(row => row.plugin_id === id);
   if (host) {
-    const binding = id === ARTIFACT_PRODUCER.plugin_id ? ARTIFACT_PRODUCER.binding_signature : CHARACTER_ARTIFACT_PRODUCER.binding_signature;
+    const binding = ARTIFACT_PRODUCER.binding_signature;
     if (binding !== version.producer_binding_signature) return undefined;
     const source = { ...host, artifacts: { produces: host.produces.filter(sameType), consumes: [] } };
     return artifactTypeDeclarations([source]).get(version.artifact_type_id);

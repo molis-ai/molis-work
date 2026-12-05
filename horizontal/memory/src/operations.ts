@@ -1,4 +1,4 @@
-import type { MemoryChangeRequest, MemoryOperationsQuery, MemoryOperationsPage, MemoryPendingOperation, MemoryCandidateRecord, MemoryForgettingSelection, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySource } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBatchRequest, MemoryChangeRequest, MemoryDisabledReason, MemoryOperationsQuery, MemoryOperationsPage, MemoryPendingOperation, MemoryCandidateRecord, MemoryForgettingSelection, MemoryForgettingDecision, MemoryLedgerPort, MemoryScope, MemorySource } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
 import type { MemoryCaller } from "./service.js";
 import { memoryErrors } from "./errors.js";
@@ -13,6 +13,7 @@ interface OperationIdentity {
   candidate_id?: string;
   expected_version?: number;
   original_state?: "active" | "disabled";
+  original_reason?: MemoryDisabledReason;
   candidate_expected_version?: number;
   /** Number of evidence additions in a fixed duplicate adoption; never their contents. */
   evidence_count?: number;
@@ -139,19 +140,20 @@ export class MemoryOperations {
           }
           if (plan.complete) continue;
           const accepted = claims.filter(({ decision }) => decision !== undefined).length;
-          items.push({ kind: "session-clear", operation_id: plan.operation_id, at: row.at, preview_id: plan.operation_id, target: plan.binding.target,
+          items.push({ kind: "session-clear", operation_id: plan.operation_id, at: row.at, target: plan.binding.target,
             forgetting: accepted === plan.groups.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: "pending" });
           continue;
         }
         const plan = row.body as { scope: MemoryScope; owner: string; started?: boolean; complete?: boolean; action?: "disable" | "remove";
-          groups?: Array<{ preview?: { operation_id?: string } }>; parts?: Array<{ operation_id?: string; items?: readonly unknown[] }> };
+          selection?: MemoryBatchRequest["items"]; groups?: Array<{ scope: MemoryScope; owner: string; preview?: { operation_id?: string } }>; parts?: Array<{ operation_id?: string; items?: readonly unknown[] }> };
         if (!plan || !allowed(plan.scope, plan.owner) || !plan.started || plan.complete) continue;
         const groups = source === "batch" ? Array.isArray(plan.groups) ? plan.groups.map(group => group?.preview) : undefined : plan.parts;
         const valid = source === "clear" ? isMemoryClearPlan(plan, scopes)
           : typeof plan.complete === "boolean" && Array.isArray(groups) && groups.length > 0 && groups.every(group => typeof group?.operation_id === "string");
         const accepted = valid && Array.isArray(groups) ? groups.filter(group => decisions.some(one => one.actor_id === caller.actor_id && one.operation_id === group?.operation_id)).length : 0;
-        items.push({ kind: source === "batch" ? "batch" : "scope-clear", operation_id: row.key, scope: plan.scope, at: row.at,
-          ...(source === "batch" ? { preview_id: row.key.slice(prefix.length), action: plan.action } : { fingerprint: row.key.slice(prefix.length) }),
+        items.push({ kind: source === "batch" ? "batch" : "scope-clear", operation_id: row.key.slice(prefix.length), scope: plan.scope, at: row.at,
+          ...(source === "batch" && plan.action && plan.selection && plan.groups?.every(group => allowed(group.scope, group.owner))
+            ? { action: plan.action, batch: { scope: plan.scope, action: plan.action, items: plan.selection } } : {}),
           forgetting: !valid ? "unknown" : accepted === groups?.length ? "accepted" : accepted ? "unknown" : "not-accepted", cleanup: valid ? "pending" : "needs-reconcile" });
       }
       if (rows.length > remaining) return next(source, rows[remaining - 1]!.key);
@@ -220,7 +222,7 @@ export class MemoryOperations {
     const restore_version = request.action === "restore" ? request.version : undefined;
     if (request.action === "restore" && (!Number.isSafeInteger(restore_version) || restore_version! < 1))
       throw memoryErrors.invalid("恢复需要明确的历史版本");
-    const session_binding = request.action === "remove" ? caller.memory_session : undefined;
+    const session_binding = request.action === "remove" || request.action === "reclassify" ? caller.memory_session : undefined;
     const existing = this.find(caller, "change-request");
     if (existing) {
       const sameBinding = isDeepStrictEqual(existing.session_binding, session_binding);

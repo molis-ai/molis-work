@@ -132,7 +132,8 @@ export type KitReportedEntry = (KitReportedCommon & {
         edited: boolean;
         roles: KitRoleRef[];
     };
-}) | (KitReportedCommon & {
+}) | (Omit<KitReportedCommon, "version"> & {
+    version?: KitVersion;
     kind: "role";
     ref: KitRoleRef;
     role: {
@@ -197,7 +198,6 @@ export type KitSource = {
     kind: "character";
     role: PersonalCharacterRef | ProjectCharacterMemberRef;
     title: string;
-    revision: number;
 } | {
     kind: "mcp_server";
     owner: "project" | "connection";

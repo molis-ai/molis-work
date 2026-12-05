@@ -15,7 +15,7 @@ import { inspectMemoryForgetting } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRequest, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { MEMORY_PROVIDER_ID, memoryActions, type MemoryCandidate, type MemoryHistoryResponse, type MemoryItem, type MemoryManagementItem, type MemoryPageResponse, type MemorySessionClearPreview, type MemorySessionClearResult, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryCandidate, type MemoryHistoryResponse, type MemoryItem, type MemoryManagementItem, type MemoryPageResponse, type MemorySessionClearResult, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -224,16 +224,17 @@ async function openAssistant(j: Journey, currentProject: string | null, target: 
     "the visible cover retains the exact business kind/id and only the work's actual project in its settings address");
 }
 async function promote(f: Product, j: Journey, target: Target, item: MemoryItem, lifecycle: "long-term" | "short-term") {
-  await j.page.click(row(item.memory_id) + " button[aria-label^=修改]"); await j.page.click(row(item.memory_id) + " .memory-origin summary");
-  await select(j.page, row(item.memory_id) + " [data-memory-lifecycle]", lifecycle);
+  const edit = async () => {
+    await j.page.click(row(item.memory_id) + " button[aria-label^=修改]"); await j.page.click(row(item.memory_id) + " .memory-origin summary");
+    await select(j.page, row(item.memory_id) + " [data-memory-lifecycle]", lifecycle);
+  };
+  await edit();
   const writes = () => j.requests.filter(one => one.method === "POST" && one.path === protectedBase(target) + "/change" && one.body?.memory_id === item.memory_id);
-  const at = writes().length; await j.page.click(row(item.memory_id) + " button[type=submit]");
-  await j.page.wait("document.querySelector('[data-memory-confirm-yes]')"); assert.equal(writes().length, at, "the expansion waits for the person's decision");
-  assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /会话内.*→.*长期|会话内.*→.*短期/);
-  await j.page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])"); await j.page.wait("!document.querySelector('dialog.memory-confirm')");
-  assert.equal(writes().length, at, "cancelling an expansion does not submit");
-  await j.page.click(row(item.memory_id) + " button[type=submit]"); await j.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  await j.page.click("[data-memory-confirm-yes]"); await j.page.wait(`!document.querySelector('${row(item.memory_id)}')`); await ready(j.page);
+  const at = writes().length;
+  await j.page.click(row(item.memory_id) + " .memory-editor-actions .mw-btn--ghost");
+  assert.equal(writes().length, at, "cancelling the edit does not submit");
+  await edit(); await j.page.click(row(item.memory_id) + " button[type=submit]");
+  await j.page.wait(`!document.querySelector('${row(item.memory_id)}')`); await ready(j.page);
   assert.equal(writes().length, at + 1); const decision = writes().at(-1)!.body!;
   assert.equal(decision.action, "reclassify"); assert.equal(decision.expected_version, item.version); assert.equal(Object.hasOwn(decision, "expires_at"), false);
   const bound = await pageFor(f, target, item.scope as Scope); assert.equal(bound.items.some(one => one.memory_id === item.memory_id), false);
@@ -363,7 +364,7 @@ async function canonical(host: MolisWorkLocalHost, home: string, target: Target)
   return [...await reader.list("user", LOCAL_PERSON_ACTOR_ID), ...await reader.list("project", target.project)];
 }
 
-// MEM-03/08/09/17/20/28: actual business-bound fixed preview, independent durable facts and physical SDK rows.
+// MEM-03/08/09/17/20/28: actual business-bound fixed selection, independent durable facts and physical SDK rows.
 // Home/Host close+reopen below is deliberately distinct from an independent OS-process restart.
 for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session clear keeps later items and resumes the original unknown request after Home/Host reopen`, { timeout: 120_000 }, async t => {
   const registerChrome = closeChromeBeforeHost(t);
@@ -378,22 +379,18 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
     "the original records have real ledger history before clear");
   const j = await browserFor(t, f, registerChrome);
   if (kind === "coding") await openCoding(j, target); else await openAssistant(j, target.project, target);
-  const deliveries = () => j.requests.filter(one => new URL(one.path, "http://local").pathname === base + "/clear/apply" && one.method === "POST");
-  const preview = async () => {
+  const deliveries = () => j.requests.filter(one => new URL(one.path, "http://local").pathname === base + "/clear" && one.method === "POST");
+  const openClear = async () => {
     await j.page.click(active + " [data-memory-clear]"); await j.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-    const response = await lastReply<MemorySessionClearPreview>(j, base + "/clear/preview"); assert.equal(response.status, 200);
-    assert.ok(response.value.preview_id); assert.equal(response.value.memory_count, 2); assert.equal(response.value.candidate_count, 0);
-    assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"),
-      /将清除本会话的 2 条记忆和 0 条待认可建议，包括在此学到的长期记忆。对话和其他记忆会保留。/);
-    return response.value.preview_id;
+    assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /长期记忆.*无法撤销/);
+    assert.equal(deliveries().length, 0);
   };
-  const cancelled = await preview();
+  await openClear();
   await j.page.click("dialog.memory-confirm button:not([data-memory-confirm-yes])"); await j.page.wait("!document.querySelector('dialog.memory-confirm')"); await ready(j.page);
   assert.equal(deliveries().length, 0, "cancelling submits no apply and accepts no forgetting fact"); assert.deepEqual(facts(), []);
   for (const item of original) assert.ok((await pageFor(f, target, item.scope as Scope)).items.some(one => one.memory_id === item.memory_id));
 
-  const previewId = await preview(); assert.notEqual(previewId, cancelled, "a later explicit preview is a new decision");
-  const later = [await write(f, target, "project", `${kind} 预览后新增项目记忆`), await write(f, target, "personal", `${kind} 预览后新增个人记忆`)];
+  await openClear();
   const sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home); let reached = false;
   // The real independent-facts directory sync succeeds, then its acknowledgement is lost. No SDK reply is stubbed.
   const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
@@ -406,17 +403,19 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
   syncBuiltinESMExports();
   try {
     await j.page.click("[data-memory-confirm-yes]");
-    await j.page.wait(`document.querySelector('${active} [data-memory-retry]') && !document.querySelector('${active} [data-memory-error]').hidden && document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('清理结果还没确认')`);
+    await j.page.wait(`document.querySelector('${active} [data-memory-retry]') && !document.querySelector('${active} [data-memory-error]').hidden && document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('这次操作还没完成')`);
     assert.equal(reached, true, "the original Host call hit this Home's actual directory sync");
-    assert.equal(deliveries().length, 1); assert.deepEqual(deliveries()[0]!.body, { preview_id: previewId });
+    assert.equal(deliveries().length, 1); assert.equal(typeof deliveries()[0]!.body?.operation_id, "string");
     assert.equal(facts().length, 1, "one durable group exists even though the HTTP result is unknown");
     assert.ok(facts().every(one => one.selection_mode === "exact-identities" && one.memories.every(ref => selected.has(ref.memory_id))));
     const physical = await canonical(f.host, f.home, target);
-    for (const item of [...original, ...later]) assert.ok(physical.some(one => one.memory_id === item.memory_id && one.version === item.version && one.text === item.text),
+    for (const item of original) assert.ok(physical.some(one => one.memory_id === item.memory_id && one.version === item.version && one.text === item.text),
       "unknown acceptance cannot begin physical cleanup before all fixed groups are confirmed");
     assert.equal(await j.page.evaluate(`document.querySelector('${active} [data-memory-batch-results]').textContent.includes('遗忘未接受')`), false,
       "unknown acceptance is not presented as a definite not-accepted item");
   } finally { fault.mock.restore(); syncBuiltinESMExports(); }
+  const operationId = deliveries()[0]!.body!.operation_id;
+  const later = [await write(f, target, "project", `${kind} 确认后新增项目记忆`), await write(f, target, "personal", `${kind} 确认后新增个人记忆`)];
   const originalBody = deliveries()[0]!.rawBody;
   await j.page.command("Page.navigate", { url: "about:blank" }); await j.page.wait("location.href === 'about:blank'");
   // Required final dependency: the approved fixture close shuts both its HTTP transport and Host, sharing one Promise with cleanup.
@@ -430,8 +429,8 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
   let transport: Awaited<ReturnType<typeof serveTestHost>> | undefined;
   try {
     transport = await serveTestHost(null, { home: f.home, host: reopened });
-    const pending = await transport.web.get<{ items: Array<{ kind: string; preview_id?: string; target?: { kind: string; id: string; project_id: string | null; plugin_id?: string; provider_id?: string } }> }>(base + "/operations");
-    const operation = pending.items.find(one => one.kind === "session-clear" && one.preview_id === previewId); assert.ok(operation);
+    const pending = await transport.web.get<{ items: Array<{ kind: string; operation_id: string; target?: { kind: string; id: string; project_id: string | null; plugin_id?: string; provider_id?: string } }> }>(base + "/operations");
+    const operation = pending.items.find(one => one.kind === "session-clear" && one.operation_id === operationId); assert.ok(operation);
     assert.deepEqual(operation.target, kind === "assistant"
       ? { kind, id: target.id, project_id: target.project }
       : { kind, id: target.id, project_id: target.project, plugin_id: target.plugin_id, provider_id: target.provider_id });
@@ -445,7 +444,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
     const interrupted = (bound: Capability): Capability => ({ ...bound,
       withExecution: control => { assert.ok(bound.withExecution); return interrupted(bound.withExecution(control)); },
       purgeSessionTarget: async input => {
-        purged.push(input.id); assert.ok(selected.has(input.id), "only this original preview's exact target reaches the SDK");
+        purged.push(input.id); assert.ok(selected.has(input.id), "only this confirmed operation's exact target reaches the SDK");
         if (purged.length === 2) throw new Error("second fixed physical cleanup interrupted once");
         assert.ok(bound.purgeSessionTarget); await bound.purgeSessionTarget(input);
       } });
@@ -454,7 +453,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
       await j.page.click(active + " [data-memory-retry]");
       await j.page.wait(`document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('这次清理还没完成') && document.querySelectorAll('${active} [data-memory-session-item]').length === 2`); await ready(j.page);
       assert.equal(deliveries().length, 2); assert.equal(deliveries()[1]!.rawBody, originalBody);
-      const partial = await lastReply<MemorySessionClearResult>(j, base + "/clear/apply"); assert.equal(partial.status, 200);
+      const partial = await lastReply<MemorySessionClearResult>(j, base + "/clear"); assert.equal(partial.status, 200);
       assert.deepEqual(partial.value, { complete: false, items: [
         { kind: "memory", memory_id: purged[0], outcome: "completed", forgetting: "accepted", cleanup: "complete" },
         { kind: "memory", memory_id: purged[1], outcome: "unknown", forgetting: "accepted", cleanup: "pending" },
@@ -474,9 +473,9 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
       await j.page.wait(`!document.querySelector('${active} [data-memory-retry]') && document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('本会话清理已完成')`); await ready(j.page);
       assert.deepEqual(purged, [purged[0], purged[1], purged[1]], "the completed first target is never purged again on the original retry");
     } finally { fault.mock.restore(); }
-    assert.equal(deliveries().length, 3); assert.ok(deliveries().slice(1).every(one => one.rawBody === originalBody), "both explicit retries send the exact original preview body");
-    assert.deepEqual(deliveries()[2]!.body, { preview_id: previewId });
-    const response = await lastReply<MemorySessionClearResult>(j, base + "/clear/apply"); assert.equal(response.status, 200); assert.equal(response.value.complete, true);
+    assert.equal(deliveries().length, 3); assert.ok(deliveries().slice(1).every(one => one.rawBody === originalBody), "both explicit retries send the exact original command body");
+    assert.deepEqual(deliveries()[2]!.body, { operation_id: operationId });
+    const response = await lastReply<MemorySessionClearResult>(j, base + "/clear"); assert.equal(response.status, 200); assert.equal(response.value.complete, true);
     assert.deepEqual(response.value.items.map(one => one.kind === "memory" ? one.memory_id : "unexpected-candidate").sort(), [...selected].sort());
     assert.ok(response.value.items.every(one => one.outcome === "completed" && one.forgetting === "accepted" && one.cleanup === "complete"));
     const physical = await canonical(reopened, f.home, target);
@@ -495,7 +494,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} fixed Session
     }
     const otherPage = await transport.web.get<MemoryPageResponse>(protectedBase(other) + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
     assert.deepEqual(otherPage.items.map(one => one.memory_id), [separate.memory_id]);
-    assert.equal(f.requests.length, models, "preview, unknown retry and Home/Host reopen do not dispatch a model");
+    assert.equal(f.requests.length, models, "confirmation, unknown retry and Home/Host reopen do not dispatch a model");
   } finally { await transport?.close(); await reopened.close(); }
 });
 
@@ -610,15 +609,14 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} real Run leav
   assert.equal(only.items.length, 0); assert.deepEqual(only.candidates?.map(one => one.candidate_id), [toolCandidate]);
   const long = (await pageFor(f, null, "project")).items.find(one => one.memory_id === original!.memory_id)!; assert.ok(long);
   await j.page.click(active + " [data-memory-clear]"); await j.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  const preview = await lastReply<MemorySessionClearPreview>(j, base + "/clear/preview"); assert.equal(preview.status, 200);
-  assert.equal(preview.value.memory_count, 0); assert.equal(preview.value.candidate_count, 1); assert.ok(preview.value.preview_id);
-  assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /将清除本会话的 0 条记忆和 1 条待认可建议/);
+  assert.equal(j.requests.filter(one => one.path === base + "/clear" && one.method === "POST").length, 0);
+  assert.match(await j.page.evaluate<string>("document.querySelector('dialog.memory-confirm').textContent"), /候选记忆.*无法撤销/);
   await j.page.click("[data-memory-confirm-yes]");
   await j.page.wait(`document.querySelector('${active} [data-memory-clear-status]')?.textContent.includes('本会话清理已完成')`); await ready(j.page);
-  const result = await lastReply<MemorySessionClearResult>(j, base + "/clear/apply"); assert.equal(result.status, 200); assert.equal(result.value.complete, true);
+  const result = await lastReply<MemorySessionClearResult>(j, base + "/clear"); assert.equal(result.status, 200); assert.equal(result.value.complete, true);
   assert.deepEqual(result.value.items, [{ kind: "memory-candidate", candidate_id: toolCandidate, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
-  const applied = j.requests.filter(one => one.path === base + "/clear/apply" && one.method === "POST"); assert.equal(applied.length, 1);
-  assert.deepEqual(applied[0]!.body, { preview_id: preview.value.preview_id });
+  const applied = j.requests.filter(one => one.path === base + "/clear" && one.method === "POST"); assert.equal(applied.length, 1);
+  assert.equal(typeof applied[0]!.body?.operation_id, "string");
   assert.equal(await j.page.evaluate(`document.querySelector('${active} [data-memory-candidates-section]').hidden`), true);
   assert.equal((await observer.candidates.list("project", target.project!)).some(one => one.candidate_id === toolCandidate), false);
   const physical = await canonical(f.host, f.home, target), kept = physical.find(one => one.memory_id === long.memory_id); assert.ok(kept);
@@ -698,9 +696,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   const fault = t.mock.method(capability, "withCaller", (...args: Parameters<typeof bind>) => failPurge(bind(...args)));
   try {
     for (const target of [codingTarget, altTarget]) {
-      const preview = await f.web.post<MemorySessionClearPreview>(protectedBase(target) + "/clear/preview", {});
-      assert.ok(preview.preview_id);
-      const applied = await f.web.post<MemorySessionClearResult>(protectedBase(target) + "/clear/apply", { preview_id: preview.preview_id });
+      const applied = await f.web.post<MemorySessionClearResult>(protectedBase(target) + "/clear", { operation_id: randomUUID() });
       assert.equal(applied.complete, false);
     }
   } finally { fault.mock.restore(); }
@@ -714,16 +710,16 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   const retryAt = j.requests.length;
   await j.page.evaluate(`([...document.querySelectorAll('[data-memory-retry-list] li[data-memory-command]')].find(n => n.textContent.includes(${JSON.stringify(ALT_CODER_NAME)}))?.querySelector('[data-memory-retry]'))?.click()`);
   await j.page.wait("document.querySelectorAll('[data-memory-retry-list] li[data-memory-command]').length === 1");
-  const altRetryCall = j.requests.slice(retryAt).find(one => one.method === "POST" && one.path.includes("/clear/apply"));
+  const altRetryCall = j.requests.slice(retryAt).find(one => one.method === "POST" && one.path.includes("/clear"));
   assert.ok(altRetryCall);
-  assert.equal(altRetryCall.path, protectedBase(altTarget) + "/clear/apply?memory_session_provider=" + encodeURIComponent(altProviderId));
+  assert.equal(altRetryCall.path, protectedBase(altTarget) + "/clear?memory_session_provider=" + encodeURIComponent(altProviderId));
   const physicalAfterAltRetry = await canonical(f.host, f.home, codingTarget);
   assert.equal(physicalAfterAltRetry.some(one => one.memory_id === altItem.memory_id), false, "Alt Coder session memory physically purged");
   assert.equal(physicalAfterAltRetry.some(one => one.memory_id === codingItem.memory_id), true, "Coding's pending session memory stays untouched until Coding's own retry runs");
   const remainingRetry = await j.page.evaluate<string>("document.querySelector('[data-memory-retry-list] li[data-memory-command] strong')?.textContent || ''");
   assert.ok(remainingRetry.includes("Coding"), "only Coding's own retry remains: " + remainingRetry);
 
-  // Write a fresh Coding session memory after preview so Coding's session page displays live content through Alt Coder's revocation.
+  // Write a fresh Coding session memory after acceptance so Coding's session page displays live content through Alt Coder's revocation.
   const codingKept = await write(f, codingTarget, "project", "Coding 撤权后继续保留的会话记忆");
 
   // Revoke Alt Coder's artifact:read grant: Chrome opening Alt Coder's session memory page shows error with zero leak; Coding's page still opens cleanly.

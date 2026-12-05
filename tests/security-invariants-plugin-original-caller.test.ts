@@ -3,15 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionDefinition, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { charactersActions, createCharactersReplicationBinding, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -274,39 +275,55 @@ test("S-18 a subscriber or a consumer answers to its own delivery, not to the ac
   }
 });
 
-test("S-18 Characters publish: a caller gone after its beforeWrite is refused by the Host's 成果 write for that call", async t => {
+test("S-18 Characters save: losing the original caller before commit rolls back the role and leaves project effects unchanged", async t => {
   const home = mkdtempSync(join(tmpdir(), "characters-original-caller-")), file = join(home, "project.db");
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "owner");
+  ensureStorageSpace(home, space);
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), characters = openCharacters(home, "user");
+  const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), characters = openCharacters(home, LOCAL_PERSON_ACTOR_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const artifacts = new ArtifactsModule(ports);
-  t.after(() => { characters.close(); store.close(); rmSync(home, { recursive: true, force: true }); });
-  // RAC-64: the handlers are the Module's; RAC-72: the Host's provider (CHR-1) binds them and gives each call a 成果库 that writes for it.
-  // Characters checks nothing of its own after `await beforeWrite()`, and its library only reads inside the publish: the 成果
-  // is the one write. The caller goes away in that window, after every wait has passed and before the 成果 is written.
-  let gone: (() => void) | undefined;
-  // The store each call opens is the person's, with its publish reached through the window where the caller goes away.
-  const service: typeof characters.service = Object.assign(Object.create(characters.service), {
-    publish: (...args: Parameters<typeof characters.service.publish>) => { gone?.(); return characters.service.publish(...args); } });
-  const characterPorts = { actorId: "user", open: () => ({ service, close: () => {} }),
-    references: () => artifacts.query.listArtifacts(DEMO_PROJECT_ID).map(record => ({ artifact_id: record.artifact_id, version: record.version })) };
-  t.after(actions.registry.registerProvider(charactersProvider({ project_id: DEMO_PROJECT_ID, artifacts, processItems: new ProcessItemsModule(ports) }, characterPorts)));
-  // A new original is saved as its first version when it is created (role-service-design §3).
-  const draft = characters.service.create({ title: "Guarded", instructions: "Fixed instructions", host_tools: null });
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  const binding = createCharactersReplicationBinding(home, "owner");
+  t.after(() => { binding.close(); permissions.close(); characters.close(); store.close(); rmSync(home, { recursive: true, force: true }); });
+  const original = characters.service.create({ title: "Guarded", instructions: "Original instructions", host_tools: null });
+  const replica = binding.replica({ spaceId: space.spaceId, authorize() {}, canUploadProject: () => false, hasArtifact: () => false,
+    project(): never { throw new Error("The role is personal"); } });
+  const initial = replica.next(); assert.ok(initial);
+  replica.acknowledge(initial.key, initial.operationId, 1);
+  assert.equal(replica.next(), null);
+  const edit = { id: original.character_id, title: "Edited", instructions: "Changed instructions", host_tools: ["search"] };
+  let beforeCommit = () => {};
+  const service = Object.create(characters.service) as typeof characters.service;
+  service.update = (id, patch) => {
+    const saved = characters.service.update(id, patch);
+    beforeCommit();
+    return saved;
+  };
+  t.after(actions.registry.registerProvider(charactersProvider({ project_id: DEMO_PROJECT_ID },
+    { actorId: LOCAL_PERSON_ACTOR_ID, open: () => ({ service, close() {} }) }, undefined, permissions.service)));
+  const effects = () => ({ artifacts: artifacts.query.listArtifacts(DEMO_PROJECT_ID), cursor: store.eventCursor(DEMO_PROJECT_ID) });
+  const before = effects();
   for (const failure of ["revoke", "cancel", "none"] as const) {
+    let reached = false, revoked = false;
     const abort = new AbortController();
-    let revoked = false;
-    const context: ActionCallContext = { actor_id: "user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...charactersActions.publish.action.permissions],
-      signal: abort.signal, assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
-    gone = failure === "none" ? undefined : () => { if (failure === "cancel") abort.abort(); else revoked = true; };
-    const outcome = await actions.client.invoke(context, charactersActions.publish, { id: draft.character_id, expected_revision: draft.revision })
-      .then(() => "published", (error: unknown) => error);
-    const published = artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
-    if (failure === "none") { assert.equal(outcome, "published"); assert.equal(published, 1, "a current caller publishes"); continue; }
-    if (failure === "revoke") assert.equal((outcome as { code?: string }).code, "actions.forbidden", failure);
-    else assert.equal((outcome as { name?: string }).name, "AbortError", failure);
-    assert.equal(published, 0, `${failure}: nothing published once the caller is gone`);
+    const context: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [...charactersActions.update.action.permissions], signal: abort.signal,
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the caller was revoked"); } };
+    beforeCommit = () => { reached = true; if (failure === "cancel") abort.abort(); else if (failure === "revoke") revoked = true; };
+    const saving = actions.client.invoke(context, charactersActions.update, edit);
+    if (failure === "none") {
+      assert.partialDeepStrictEqual(await saving, { character: { instructions: edit.instructions } });
+      assert.equal(characters.service.get(original.character_id)?.instructions, edit.instructions);
+    } else {
+      await assert.rejects(saving, failure === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
+      assert.deepEqual(characters.service.get(original.character_id), original, failure);
+    }
+    if (failure === "none") assert.equal(replica.next()?.key, initial.key, "a permitted save queues the role for sync");
+    else assert.equal(replica.next(), null, "rollback also removes the outgoing sync effect");
+    assert.equal(reached, true, "the role update ran inside the transaction before the final authority check");
+    assert.deepEqual(effects(), before, failure);
   }
 });
 

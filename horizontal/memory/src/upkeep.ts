@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryMeta, AgentMemoryPreviewMutation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryDisabledReason, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort, MemoryRevision, MemoryScope, MemoryUndoPlan, MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryDisabledReason, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort, MemoryScope, MemoryUndoPlan, MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendEntry, MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import type { Located } from "./scope-commands.js";
@@ -134,7 +134,7 @@ export class MemoryUpkeep {
       ...(trigger_evidence.length ? { trigger_evidence } : {}), at, authority: authority(caller), phase: "pending" };
     if (!existing) {
       await this.ports.backend.withCaller(caller).previewMutation({ ...this.condition(step, caller), mutation: this.stateMutation(step) });
-      step = this.prepare(caller, step, { version: one.entry.version, change: "restored", by: "maintenance", at });
+      step = this.prepare(caller, step);
     }
     if (step.phase === "committed") return false;
     const result = await this.apply(caller, step);
@@ -167,7 +167,7 @@ export class MemoryUpkeep {
       const backend = this.ports.backend.withCaller(caller);
       await backend.previewMutation({ ...this.condition(step, caller), mutation: { kind: "update", change } });
       await backend.previewMutation({ ...this.dropCondition(step, caller), mutation: { kind: "remove" } });
-      step = this.prepare(caller, { ...step, merge: { removed } }, { version: keep.entry.version, change: "restored", by: "maintenance", at });
+      step = this.prepare(caller, { ...step, merge: { removed } });
     }
     if (step.phase === "committed") return false;
     keep.entry = await this.apply(caller, step);
@@ -196,7 +196,7 @@ export class MemoryUpkeep {
     }
   }
 
-  private prepare(caller: MemoryCaller, step: Step, revision: MemoryRevision): Step {
+  private prepare(caller: MemoryCaller, step: Step): Step {
     return this.ports.ledger.transaction(() => {
       this.assertOpen(caller, step);
       const existing = this.read(caller, step.operation_id);
@@ -206,7 +206,6 @@ export class MemoryUpkeep {
       if (this.ports.ledger.revisions(step.memory_id).some(item => item.version > step.expected_version)
         || (step.drop && this.ports.ledger.revisions(step.drop.memory_id).some(item => item.version > step.drop!.expected_version)))
         throw memoryErrors.conflict("目标已有后继历史，请重新读取后维护，不能登记过时计划");
-      this.ports.ledger.addRevision(step.memory_id, revision);
       this.ports.ledger.setMarker(caller.actor_id, keyOf(step.operation_id), step, step.at);
       this.ports.ledger.setMarker(caller.actor_id, INDEX, { plans: [...new Set([...pending, step.operation_id])] }, step.at);
       return step;
@@ -298,7 +297,7 @@ export class MemoryUpkeep {
         const meta = removed.snapshot.meta;
         const original = fromEntryMeta({ memory_id: step.drop!.memory_id, scope: step.scope, owner: step.owner, meta, created_at_ms: 0, updated_at_ms: 0 });
         if (!original) throw memoryErrors.conflict("合并撤销缺少原记忆事实");
-        undo = { action: "recreate", text: removed.text, kind: removed.kind, source: original.source, basis: original.basis, applies: removed.applies,
+        undo = { action: "recreate", memory_id: step.drop!.memory_id, text: removed.text, kind: removed.kind, source: original.source, basis: original.basis, applies: removed.applies,
           snapshot: removed.snapshot, source_refs: this.ports.promotions.linked(caller.actor_id, step.drop!.memory_id) };
         this.ports.promotions.link(caller.actor_id, entry.memory_id, this.ports.promotions.linked(caller.actor_id, step.drop!.memory_id));
       }

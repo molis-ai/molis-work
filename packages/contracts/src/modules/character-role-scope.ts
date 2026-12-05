@@ -8,31 +8,25 @@ import type { CharacterImportSnapshot } from "./character-import.js";
 /** Stable references. The owner resolves them in the caller's trusted scope. */
 export type PersonalCharacterRef = { kind: "personal"; character_id: string };
 export type ProjectCharacterMemberRef = { kind: "project"; member_id: string };
-export type PersonalCharacterVersionRef = PersonalCharacterRef & { version: number };
-export type ProjectCharacterVersionRef = ProjectCharacterMemberRef & {
-  member_version: number;
-  original: PersonalCharacterVersionRef;
-};
-export type CharacterRoleVersionRef = PersonalCharacterVersionRef | ProjectCharacterVersionRef;
+export type ProjectCharacterRef = ProjectCharacterMemberRef & { original: PersonalCharacterRef };
+export type CharacterRoleRef = PersonalCharacterRef | ProjectCharacterRef;
 
 export type CharacterRoleSection = "work_style" | "capabilities";
 export type CharacterSectionStatus =
   | { mode: "follow" }
-  | { mode: "override"; based_on_original_version: number; original_changed: boolean };
+  | { mode: "override"; original_changed: boolean };
 
 export type CharacterRole =
   | {
       layer: "personal";
       state: "active" | "disabled";
-      draft_revision: number;
-      current: PersonalCharacterVersionRef;
+      current: PersonalCharacterRef;
       origin: BlueprintPartOrigin | null;
     }
   | {
       layer: "project";
       state: "active" | "disabled";
-      revision: string;
-      current: ProjectCharacterVersionRef;
+      current: ProjectCharacterRef;
       origin: BlueprintPartOrigin | null;
       sections: Record<CharacterRoleSection, CharacterSectionStatus>;
     };
@@ -44,15 +38,15 @@ export type CharacterDefaultSelection =
 export type CharacterTaskSelection = PersonalCharacterRef | ProjectCharacterMemberRef | { kind: "assistant" };
 
 /** Whether a fixed version belongs to the selected original or project member. */
-export function characterVersionMatchesSelection(version: CharacterRoleVersionRef, selection: CharacterTaskSelection): boolean {
-  if (version.kind === "personal") return selection.kind === "personal" && selection.character_id === version.character_id;
-  return version.kind === "project" && selection.kind === "project" && selection.member_id === version.member_id;
+export function characterMatchesSelection(ref: CharacterRoleRef, selection: CharacterTaskSelection): boolean {
+  if (ref.kind === "personal") return selection.kind === "personal" && selection.character_id === ref.character_id;
+  return ref.kind === "project" && selection.kind === "project" && selection.member_id === ref.member_id;
 }
 
 export type EffectiveCharacterSelection =
-  | { kind: "role"; source: "task"; version: CharacterRoleVersionRef }
-  | { kind: "role"; source: "project"; version: ProjectCharacterVersionRef }
-  | { kind: "role"; source: "personal"; version: PersonalCharacterVersionRef }
+  | { kind: "role"; source: "task"; role: CharacterRoleRef }
+  | { kind: "role"; source: "project"; role: ProjectCharacterRef }
+  | { kind: "role"; source: "personal"; role: PersonalCharacterRef }
   | { kind: "assistant"; source: "task" | "project" }
   | { kind: "assistant"; source: "assistant"; stopped_project_default?: ProjectCharacterMemberRef };
 
@@ -76,19 +70,12 @@ export type CharacterRoleReadResult =
 export type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
 const nonEmptyString = { type: "string", minLength: 1 } as const;
-const positiveSafeInteger = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 const nullValue = { type: "null" } as const;
-const personalRef = objectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
+export const personalRef = objectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
 export const projectRef = objectSchema({ kind: { const: "project" }, member_id: nonEmptyString });
 const assistant = objectSchema({ kind: { const: "assistant" } });
-export const personalVersion = objectSchema({ ...personalRef.properties, version: positiveSafeInteger });
-export const projectVersion = objectSchema({
-  ...projectRef.properties,
-  member_version: positiveSafeInteger,
-  original: personalVersion,
-});
-
-export const CHARACTER_ROLE_VERSION_REF_SCHEMA: ActionSchema = { oneOf: [personalVersion, projectVersion] };
+const projectRoleRef = objectSchema({ ...projectRef.properties, original: personalRef });
+export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef] };
 /** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, or the Assistant itself. */
 export const CHARACTER_TASK_SELECTION_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRef, assistant] };
 
@@ -96,19 +83,17 @@ const sectionStatus = { oneOf: [
   objectSchema({ mode: { const: "follow" } }),
   objectSchema({
     mode: { const: "override" },
-    based_on_original_version: positiveSafeInteger,
     original_changed: { type: "boolean" },
   }),
 ] };
 const state = { enum: ["active", "disabled"] };
 const origin = { anyOf: [BLUEPRINT_PART_ORIGIN_SCHEMA, nullValue] };
 const roleSchema: ActionSchema = { oneOf: [
-  objectSchema({ layer: { const: "personal" }, state, draft_revision: positiveSafeInteger, current: personalVersion, origin }),
+  objectSchema({ layer: { const: "personal" }, state, current: personalRef, origin }),
   objectSchema({
     layer: { const: "project" },
     state,
-    revision: nonEmptyString,
-    current: projectVersion,
+    current: projectRoleRef,
     origin,
     sections: objectSchema({ work_style: sectionStatus, capabilities: sectionStatus }),
   }),
@@ -120,9 +105,9 @@ export const CHARACTER_DEFAULT_SELECTION_SCHEMA = inputSchemaFor<CharacterDefaul
 ] });
 
 export const CHARACTER_EFFECTIVE_SELECTION_SCHEMA: ActionSchema = { oneOf: [
-  objectSchema({ kind: { const: "role" }, source: { const: "task" }, version: CHARACTER_ROLE_VERSION_REF_SCHEMA }),
-  objectSchema({ kind: { const: "role" }, source: { const: "project" }, version: projectVersion }),
-  objectSchema({ kind: { const: "role" }, source: { const: "personal" }, version: personalVersion }),
+  objectSchema({ kind: { const: "role" }, source: { const: "task" }, role: CHARACTER_ROLE_REF_SCHEMA }),
+  objectSchema({ kind: { const: "role" }, source: { const: "project" }, role: projectRoleRef }),
+  objectSchema({ kind: { const: "role" }, source: { const: "personal" }, role: personalRef }),
   objectSchema({ kind: { const: "assistant" }, source: { enum: ["task", "project"] } }),
   objectSchema({
     kind: { const: "assistant" },
@@ -178,7 +163,7 @@ export interface CharacterRoleContent {
 
 /** The role a task runs with, fixed when it starts: the version it is, what that version says, and whose and where it is. */
 export type CharacterRoleSnapshot = CharacterRoleContent & {
-  version: CharacterRoleVersionRef;
+  ref: CharacterRoleRef;
   character_id: string;
   /** The project the member belongs to, or null for a personal original. */
   project_id: string | null;
@@ -187,26 +172,24 @@ export type CharacterRoleSnapshot = CharacterRoleContent & {
 };
 
 /** Why a role cannot be chosen now. The page words it; nothing stores the words. */
-export type CharacterRoleUnavailable = "disabled" | "original_disabled" | "unsaved";
+export type CharacterRoleUnavailable = "disabled" | "original_disabled";
 export type CharacterRoleAvailability = { available: true } | { available: false; reason: CharacterRoleUnavailable };
-/** What a role's current version asks of a run: its tools, and the names of the Skills it imported (a run may pick some). */
+/** What a role asks of a run: its tools, and the names of the Skills it imported (a run may pick some). */
 type CharacterRoleTools = Pick<CharacterRoleContent, "host_tools" | "action_tools"> & { imported_skills?: CharacterImportedSkillEntry[] };
 export type CharacterImportedSkillEntry = { id: string; name: string; compatibility: "portable" | "native-only"; reason?: string };
 
-/** One of the person's originals: its current version (null until saved once), where it is used and whether it can be chosen. */
+/** One of the person's originals: where it is used and whether it can be chosen. */
 export type CharacterOriginalEntry = CharacterRoleTools & {
   ref: PersonalCharacterRef;
   title: string;
   state: "active" | "disabled";
-  draft_revision: number;
-  version: number | null;
   origin: BlueprintPartOrigin | null;
   /** Live members in projects, and how many of them changed a section. */
   use: { projects: number; changed: number };
   availability: CharacterRoleAvailability;
 };
 
-/** A member of this project as a role, with its original's title and the tools its current version asks for. */
+/** A member of this project as a role, with its original's title and the tools it asks for. */
 export type CharacterMemberEntry = CharacterRoleTools & {
   role: Extract<CharacterRole, { layer: "project" }>;
   title: string;
@@ -231,15 +214,6 @@ export type CharacterDefaults = {
   project: ProjectCharacterMemberRef | { kind: "assistant" } | null;
 };
 
-/** A fixed version as the drawer lists it, newest first; `sections` says how a member's version took each section. */
-export type CharacterRoleVersionEntry = {
-  ref: CharacterRoleVersionRef;
-  saved_at: string;
-  content: CharacterRoleContent;
-  current: boolean;
-  sections?: Record<CharacterRoleSection, "follow" | "override">;
-};
-
 /** What a task keeps when it starts: the effective value, the stable choice (never a version: the Host pins that) and its title. */
 export type CharacterRoleResolution = { effective: EffectiveCharacterSelection; selection: CharacterTaskSelection; title?: string };
 
@@ -250,7 +224,7 @@ const importedSkills = { type: "array", maxItems: 200, items: objectSchema({ id:
   ["id", "name", "compatibility"]) } as const;
 const availability = { oneOf: [
   objectSchema({ available: { const: true } }),
-  objectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled", "unsaved"] } }),
+  objectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled"] } }),
 ] } as const;
 const memberRoleSchema = (roleSchema.oneOf as readonly ActionSchema[])[1]!;
 const defaultsSchema = objectSchema({
@@ -265,10 +239,10 @@ export const CHARACTER_ROLE_CONTENT_SCHEMA = objectSchema({
 export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
   in_project: { type: "boolean" },
   originals: { type: "array", items: objectSchema({
-    ref: personalRef, title: roleTitle, state, draft_revision: positiveSafeInteger, version: { anyOf: [positiveSafeInteger, nullValue] }, origin,
+    ref: personalRef, title: roleTitle, state, origin,
     use: objectSchema({ projects: { type: "integer", minimum: 0 }, changed: { type: "integer", minimum: 0 } }), availability,
     host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills,
-  }, ["ref", "title", "state", "draft_revision", "version", "origin", "use", "availability", "host_tools"]) },
+  }, ["ref", "title", "state", "origin", "use", "availability", "host_tools"]) },
   members: { type: "array", items: objectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills },
     ["role", "title", "availability", "host_tools"]) },
   defaults: defaultsSchema,
@@ -276,69 +250,53 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
 });
 
 export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
-  ...CHARACTER_ROLE_CONTENT_SCHEMA.properties, version: CHARACTER_ROLE_VERSION_REF_SCHEMA, character_id: nonEmptyString,
+  ...CHARACTER_ROLE_CONTENT_SCHEMA.properties, ref: CHARACTER_ROLE_REF_SCHEMA, character_id: nonEmptyString,
   project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString,
-}, ["title", "instructions", "host_tools", "version", "character_id", "project_id", "owner_actor_id", "saved_at"]);
+}, ["title", "instructions", "host_tools", "ref", "character_id", "project_id", "owner_actor_id", "saved_at"]);
 
 const roleRef = { oneOf: [personalRef, projectRef] } as const;
 const taskSelection = { oneOf: [personalRef, projectRef, assistant] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;
-const memberRevision = { type: "string", pattern: "\\S", maxLength: 200 } as const;
 const memberResult = objectSchema({ role: memberRoleSchema });
 
 export type CharacterRoleListInput = Record<string, never>;
-export type CharacterVersionsReadInput = { role: PersonalCharacterRef | ProjectCharacterMemberRef };
+export type CharacterContentReadInput = { role: PersonalCharacterRef | ProjectCharacterMemberRef };
 export type CharacterMemberAddInput = { character_id: string };
-export type CharacterMemberSaveInput = { member_id: string; expected_revision: string; expected_original_version: number;
-  /** When given, write the edited sections to the original and make those member sections follow it, atomically. */
-  expected_original_draft_revision?: number;
-  work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
-export type CharacterMemberSectionInput = { member_id: string; section: CharacterRoleSection; expected_revision: string; expected_original_version: number; to: "follow" | "keep" };
-export type CharacterMemberStateInput = { member_id: string; expected_revision: string; state: "active" | "disabled" | "removed" };
-export type CharacterRestoreInput =
-  | { version: PersonalCharacterVersionRef; expected_revision: number }
-  | { version: ProjectCharacterVersionRef; expected_revision: string; expected_original_version: number; expected_original_draft_revision?: number };
+export type CharacterSectionPatch = { work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
+export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: string; original?: CharacterSectionPatch;
+  follow?: CharacterRoleSection[] };
+export type CharacterMemberSectionInput = { member_id: string; section: CharacterRoleSection; to: "follow" | "keep" };
+export type CharacterMemberStateInput = { member_id: string; state: "active" | "disabled" | "removed" };
 export type CharacterRoleResolveInput = { selection?: CharacterTaskSelection };
 type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
+const sectionPatch = {
+  work_style: objectSchema({ instructions: { type: "string", maxLength: 20_000 } }),
+  capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools }, ["host_tools"]),
+};
+
 export const CHARACTER_ROLE_SCHEMAS = {
   list: { input: inputSchemaFor<CharacterRoleListInput>()(objectSchema({})), output: CHARACTER_ROLE_CATALOG_SCHEMA },
-  versions: {
-    input: inputSchemaFor<CharacterVersionsReadInput>()(objectSchema({ role: roleRef })),
-    output: objectSchema({ versions: { type: "array", items: objectSchema({
-      ref: CHARACTER_ROLE_VERSION_REF_SCHEMA, saved_at: nonEmptyString, content: CHARACTER_ROLE_CONTENT_SCHEMA, current: { type: "boolean" },
-      sections: objectSchema({ work_style: { enum: ["follow", "override"] }, capabilities: { enum: ["follow", "override"] } }),
-    }, ["ref", "saved_at", "content", "current"]) } }) as ActionSchema,
-  },
+  content: { input: inputSchemaFor<CharacterContentReadInput>()(objectSchema({ role: roleRef })), output: CHARACTER_ROLE_CONTENT_SCHEMA },
   memberAdd: { input: inputSchemaFor<CharacterMemberAddInput>()(objectSchema({ character_id: nonEmptyString })), output: memberResult as ActionSchema },
   memberSave: {
     input: inputSchemaFor<CharacterMemberSaveInput>()(objectSchema({
-      member_id: nonEmptyString, expected_revision: memberRevision, expected_original_version: positiveSafeInteger,
-      expected_original_draft_revision: positiveSafeInteger,
-      work_style: objectSchema({ instructions: { type: "string", maxLength: 20_000 } }),
-      capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools }, ["host_tools"]),
-    }, ["member_id", "expected_revision", "expected_original_version"])),
-    output: objectSchema({ role: memberRoleSchema, original_draft_revision: positiveSafeInteger }, ["role"]) as ActionSchema,
+      member_id: nonEmptyString, original: objectSchema(sectionPatch, []), follow: { type: "array", items: sectionName },
+      ...sectionPatch,
+    }, ["member_id"])),
+    output: memberResult as ActionSchema,
   },
   memberSection: {
     input: inputSchemaFor<CharacterMemberSectionInput>()(objectSchema({
-      member_id: nonEmptyString, section: sectionName, expected_revision: memberRevision, expected_original_version: positiveSafeInteger, to: { enum: ["follow", "keep"] },
+      member_id: nonEmptyString, section: sectionName, to: { enum: ["follow", "keep"] },
     })),
     output: memberResult as ActionSchema,
   },
   memberState: {
     input: inputSchemaFor<CharacterMemberStateInput>()(objectSchema({
-      member_id: nonEmptyString, expected_revision: memberRevision, state: { enum: ["active", "disabled", "removed"] },
+      member_id: nonEmptyString, state: { enum: ["active", "disabled", "removed"] },
     })),
     output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
-  },
-  restore: {
-    input: inputSchemaFor<CharacterRestoreInput>()({ oneOf: [
-      objectSchema({ version: personalVersion, expected_revision: positiveSafeInteger }),
-      objectSchema({ version: projectVersion, expected_revision: memberRevision, expected_original_version: positiveSafeInteger,
-        expected_original_draft_revision: positiveSafeInteger }, ["version", "expected_revision", "expected_original_version"]),
-    ] }),
-    output: objectSchema({ role: roleSchema }) as ActionSchema,
   },
   defaults: {
     input: CHARACTER_DEFAULT_SELECTION_SCHEMA,
@@ -351,4 +309,3 @@ export const CHARACTER_ROLE_SCHEMAS = {
 } as const;
 
 export type CharacterMemberResult = { role: ProjectRole };
-export type CharacterMemberSaveResult = CharacterMemberResult & { original_draft_revision?: number };

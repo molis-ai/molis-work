@@ -58,16 +58,6 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
     body: string;
 }
 
-export interface AgentPromptRevision {
-    default_ref?: SignedAgentReference;
-    revision: number;
-    body: string | null;
-    base_version: number;
-    at: string;
-    actor_id: string;
-    action: "save" | "reset";
-}
-
 export interface AgentPromptUse {
     source_ref?: SignedAgentReference;
     key: string;

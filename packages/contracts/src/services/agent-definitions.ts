@@ -186,18 +186,6 @@ export interface AgentRoleView {
   edited: boolean;
 }
 
-/** A saved edit, for history and restore. */
-export interface AgentPromptRevision {
-  default_ref?: SignedAgentReference;
-  revision: number;
-  body: string | null;
-  base_version: number;
-  at: string;
-  actor_id: string;
-  /** `save` or `reset` (back to the default). */
-  action: "save" | "reset";
-}
-
 /** What a model call used: the registered prompt, and whether it was the person's version. */
 export interface AgentPromptUse {
   source_ref?: SignedAgentReference;

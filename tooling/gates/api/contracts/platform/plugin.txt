@@ -4019,6 +4019,7 @@ export declare const PLUGIN_PACKAGE_FILES: {
     readonly entry: "index.mjs";
     readonly client: "client.mjs";
     readonly locales: "locales";
+    readonly prompts: "prompts";
 };
 
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{

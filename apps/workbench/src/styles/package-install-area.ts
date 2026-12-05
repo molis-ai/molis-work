@@ -54,11 +54,21 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=accent]{background:var(--accent-soft);color:var(--accent-strong)}
 .install-tile[data-addresses]{height:auto;grid-template-rows:36px auto;padding-top:8px;padding-bottom:8px}
 .install-tile__addresses{grid-column:2/-1;display:grid;margin:4px 0 0;padding:0;list-style:none}
-.install-tile__addresses li{display:flex;align-items:center;gap:6px;min-width:0;height:16px;color:var(--ink-soft);font-size:12px;line-height:16px;white-space:nowrap}
-.install-tile__addresses :is(code,span){min-width:0;overflow:hidden;text-overflow:ellipsis}
-.install-tile__addresses code{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px}
-.install-tile__addresses [data-address-more]>span{color:var(--muted)}
-.install-tile__addresses em{flex:none;height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
+.install-tile__addresses>li{display:flex;align-items:center;gap:6px;min-width:0;height:16px;color:var(--ink-soft);font-size:12px;line-height:16px;white-space:nowrap}
+.install-tile__addresses>li>:is(code,span){min-width:0;overflow:hidden;text-overflow:ellipsis}
+.install-tile__addresses>li>code{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px}
+.install-tile__addresses [data-address-more]>button{min-width:0;height:16px;padding:0;border:0;background:none;color:var(--accent-strong);font:inherit;font-size:12px;line-height:16px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.install-tile__addresses [data-address-more]>button:hover{text-decoration:underline}
+.install-tile__addresses [data-address-more]>button:focus-visible{outline:var(--focus-stroke);outline-offset:2px;border-radius:2px}
+.install-addresses{width:min(420px,calc(100vw - 32px));max-height:min(480px,calc(100vh - 32px));box-sizing:border-box;padding:12px 14px;overflow-y:auto}
+@supports (anchor-name:--x){.install-addresses:popover-open{position:fixed;inset:auto;top:calc(anchor(bottom) + 6px);left:anchor(left);margin:0;position-try-fallbacks:flip-block,flip-inline}}
+.install-addresses>strong{display:block;margin:0 0 8px;font-size:13px;font-weight:var(--weight-strong,600);color:var(--ink)}
+.install-addresses ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.install-addresses li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;align-items:center;min-width:0;line-height:16px}
+.install-addresses code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;color:var(--ink)}
+.install-addresses em{height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
+.install-addresses small{grid-column:1/-1;color:var(--muted);font-size:12px;line-height:16px}
+.install-tile__addresses>li>em{flex:none;height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-tile__tag{flex:none;height:16px;padding:0 6px;border-radius:999px;font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-sheet__strip{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
 .install-sheet__strip svg{flex:none;width:14px;height:14px}.install-sheet__strip span{overflow:hidden;text-overflow:ellipsis}
@@ -98,6 +108,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet .mw-btn{height:44px}
 .install-steps li{gap:4px}
 .install-steps li+li::before{width:8px;margin:0 2px}
+.install-tile__addresses [data-address-more]>button{height:44px;margin:-14px 0}
 .install-sheet__result{padding:12px 16px 16px}
 }
 @media (prefers-reduced-motion:reduce){.install-tile,.install-steps li{transition:none}}

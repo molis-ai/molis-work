@@ -41,9 +41,12 @@ export function renderPackageInstallSection(readText: Say): string {
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
     row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
-  // An upgrade that reaches five sites, folded on the tile's last line, and one service with the person's account, one address of it new.
+  // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
+  // account, one address of it new.
   const sites = sample({ version: "1.1.0", from_version: "1.0.0", jobs: [], permissions: [row("storage:private", ""),
-    ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net"]
+    ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net",
+      "auth.calendar.example.com", "rooms.calendar.example.com", "people.example.com", "files.example.com", "maps.example.com",
+      "translate.example.com", "events.example.org", "hooks.example.org"]
       .map(host => row(`network:${host}`, s("workbench.package-install-specimens.read-meetings-in-your-calendar")))],
     origins: [{ title: s("workbench.package-install-specimens.meeting-check-in"), origins: ["https://mail.example.com", "https://files.example.com"], added: ["https://files.example.com"] }] });
   const nothing = sample({ permissions: [], jobs: [] });

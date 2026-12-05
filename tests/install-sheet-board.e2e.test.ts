@@ -79,10 +79,20 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
       return { count: tiles.length, switches: document.querySelectorAll('#install-sheet .install-tile input, #install-sheet .install-tile [role=switch], #install-sheet .install-tile[data-pick]').length, unfocusable: tiles.filter(tile => tile.tabIndex !== 0).length }; })()`);
     assert.ok(tiles.count >= 6, `${at}: the permission tiles are on the board`);
     // X-3: the sites a package reaches and the addresses an integration reaches with the person's account are each written out, a long
-    // list folded on its last line with every folded address still in it, the ones an upgrade adds marked new.
-    const listed = await evaluate<{ sites: string[]; account: string[]; folded: string; added: number }>(`(() => { const tile = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses] .install-tile[data-addresses]'), service = tile.nextElementSibling;
-      return { sites: [...tile.querySelectorAll('[data-address] code')].map(code => code.textContent), account: [...service.querySelectorAll('[data-address] code')].map(code => code.textContent), folded: tile.querySelector('[data-address-more]').title, added: tile.closest('[data-install-sheet-specimen]').querySelectorAll('[data-address-new]').length }; })()`);
-    assert.deepEqual(listed, { sites: ["calendar.example.com", "api.calendar.example.com"], account: ["https://mail.example.com", "https://files.example.com"], folded: "uploads.calendar.example.com\nstatus.calendar.example.com\nexample-cdn.net", added: 1 }, `${at}: ${JSON.stringify(listed)}`);
+    // list folded on its last line, which (brought into view and pressed) opens every address of the tile under it, inside the window and
+    // without changing the sheet's height; the ones an upgrade adds are marked new.
+    const listed = await evaluate<{ sites: string[]; account: string[]; more: string; added: number }>(`(() => { const tile = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses] .install-tile[data-addresses]'), service = tile.nextElementSibling;
+      return { sites: [...tile.querySelectorAll('.install-tile__addresses > [data-address] code')].map(code => code.textContent), account: [...service.querySelectorAll('[data-address] code')].map(code => code.textContent), more: tile.querySelector('[data-address-more] > button').textContent, added: tile.closest('[data-install-sheet-specimen]').querySelectorAll('.install-tile__addresses > [data-address-new]').length }; })()`);
+    assert.deepEqual({ ...listed, more: /11/.test(listed.more) }, { sites: ["calendar.example.com", "api.calendar.example.com"], account: ["https://mail.example.com", "https://files.example.com"], more: true, added: 1 }, `${at}: ${JSON.stringify(listed)}`);
+    const opened = await evaluate<{ open: boolean; all: string[]; inView: boolean; before: number; after: number }>(`(async () => { const card = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses]'), button = card.querySelector('[data-address-more] > button'), pop = document.getElementById(button.getAttribute('popovertarget'));
+      button.scrollIntoView({ block: 'center' }); const before = card.getBoundingClientRect().height; button.click(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const b = pop.getBoundingClientRect(); return { open: pop.matches(':popover-open'), all: [...pop.querySelectorAll('code')].map(code => code.textContent), inView: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && pop.scrollHeight <= pop.clientHeight + 0.5, before, after: card.getBoundingClientRect().height }; })()`);
+    assert.deepEqual({ open: opened.open, count: opened.all.length, last: opened.all.at(-1), inView: opened.inView, same: Math.abs(opened.before - opened.after) <= 0.5 }, { open: true, count: 13, last: "hooks.example.org", inView: true, same: true }, `${at}: ${JSON.stringify(opened)}`);
+    if (shots) {
+      const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+      await writeFile(new URL(`addresses-open-${lang}-${theme}.png`, shots), Buffer.from(shot.data, "base64"));
+    }
+    await evaluate("document.querySelector('.install-addresses:popover-open')?.hidePopover()");
     assert.deepEqual([tiles.switches, tiles.unfocusable], [0, 0], `${at}: ${JSON.stringify(tiles)}`);
     if (shots) {
       // The board scrolls inside its own column, so each figure is brought to the top of a tall window and cut out of what shows.

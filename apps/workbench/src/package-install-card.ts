@@ -72,11 +72,13 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   return tiles;
 }
 
-/** A tile lists this many addresses; past it, the last line says how many more and holds them all (`title`): folded, never dropped. */
+/** A tile lists this many addresses; past it, the last line says how many more and opens them all in a popover: folded, never dropped. */
 export const PACKAGE_INSTALL_ADDRESS_LINES = 3;
 const addressLines = (tile: PackageInstallTile) => Math.min(tile.addresses?.length ?? 0, PACKAGE_INSTALL_ADDRESS_LINES);
 
 const PART = "install-sheet__";
+// Each folded address list opens its own popover; the counter keeps the ids apart when a page draws many sheets (the component board).
+let addressPopovers = 0;
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 
 /** How a permission reads: the platform's own name for its kind, and under it what this package says or what it is held to. */
@@ -191,14 +193,18 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
   const isNew = escape(t("workbench.package-install-card.new"));
   // Each address on its own line in a monospaced face, the ones this version adds marked new; past the fold the last line counts the rest
-  // and holds them whole (`title`, and the shared tooltip when the tile has focus), so no address is dropped from the sheet.
+  // and opens every address of the tile in a popover under that line (each with its own reason where it differs from the tile's), so the sheet
+  // keeps its one-screen height and no address is dropped.
   const address = (one: PackageInstallAddress, mark: boolean) => `<li data-address${one.fresh && mark ? " data-address-new" : ""}><code title="${escape(one.reason ? `${one.text}\n${one.reason}` : one.text)}">${escape(one.text)}</code>`
     + `${one.fresh && mark ? `<em>${isNew}</em>` : ""}</li>`;
-  const addresses = (tile: PackageInstallTile) => {
+  const addresses = (tile: PackageInstallTile, name: string, note: string) => {
     const all = tile.addresses!, mark = tile.account !== undefined || !tile.row.fresh, folded = all.length > PACKAGE_INSTALL_ADDRESS_LINES;
-    const shown = folded ? all.slice(0, PACKAGE_INSTALL_ADDRESS_LINES - 1) : all, rest = all.slice(shown.length);
-    const more = folded ? `<li data-address-more title="${escape(rest.map(one => one.text).join("\n"))}"><span>${escape(t("workbench.package-install-card.count-more-addresses", { count: rest.length }))}</span>`
-      + `${mark && rest.some(one => one.fresh) ? `<em>${isNew}</em>` : ""}</li>` : "";
+    const shown = folded ? all.slice(0, PACKAGE_INSTALL_ADDRESS_LINES - 1) : all, rest = all.slice(shown.length), id = `install-addresses-${(addressPopovers += 1)}`;
+    const listed = (one: PackageInstallAddress) => `<li data-address${one.fresh && mark ? " data-address-new" : ""}><code>${escape(one.text)}</code>${one.fresh && mark ? `<em>${isNew}</em>` : ""}`
+      + `${one.reason && one.reason !== note ? `<small>${escape(one.reason)}</small>` : ""}</li>`;
+    const more = folded ? `<li data-address-more><button type="button" popovertarget="${id}" aria-haspopup="dialog" style="anchor-name: --${id}">${escape(t("workbench.package-install-card.count-more-addresses", { count: rest.length }))}</button>`
+      + `${mark && rest.some(one => one.fresh) ? `<em>${isNew}</em>` : ""}`
+      + `<div class="mw-popover install-addresses" id="${id}" popover="auto" role="dialog" aria-label="${escape(name)}" style="position-anchor: --${id}"><strong>${escape(name)}</strong><ul>${all.map(listed).join("")}</ul></div></li>` : "";
     return `<ul class="install-tile__addresses" aria-label="${escape(all.map(one => one.text).join(", "))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
   const tile = (entry: PackageInstallTile) => {
@@ -206,7 +212,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "");
     const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
-    return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry) : ""}</li>`;
+    return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;
   };
   const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;

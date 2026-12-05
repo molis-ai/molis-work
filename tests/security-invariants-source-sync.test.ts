@@ -27,7 +27,7 @@ test('S-131 PCSYNC-01/22 Sources portable description excludes connection state 
  const incoming=b.section.validate(wire);replicaTransaction(b.port,()=>{b.section.write(incoming);});
  const target=b.owner.query.get('project','source');assert.equal(target.name,'source-device');assert.equal(target.connection_ref,'target-device-reference');assert.equal(target.config.connection_id,'target-device-connection');assert.equal(target.enabled,true);assert.ok(Date.parse(target.updated_at)>Date.parse(source('target-device').updated_at));
  const newRows=fresh.section.validate(wire);replicaTransaction(fresh.port,()=>{fresh.section.write(newRows);});const newSource=fresh.owner.query.get('project','source');assert.equal(newSource.enabled,false);assert.equal(newSource.status,'paused');assert.equal(newSource.connection_ref,null);assert.deepEqual(newSource.config,{});assert.deepEqual(newSource.schedule,{mode:'manual'});
- // Connection state is refused by Feed's own check on its columns; a field Feed has no column for is dropped on read (PCSYNC-22 below).
+ // Connection state is refused by Feed's own check on its columns; a field Feed has no column for is kept apart and sent back as it came (PCSYNC-22 below).
  for(const change of [(r:typeof wire)=>{r.feed_sources![0]!.config_json='{"connection_id":"not-permitted"}';},(r:typeof wire)=>{r.feed_sources![0]!.credential_ref='not-permitted';}]){const bad=structuredClone(wire);change(bad);assert.throws(()=>b.section.validate(bad));assert.equal(b.owner.query.get('project','source').connection_ref,'target-device-reference');}
 });
 test('S-131 PCSYNC-22 Sources keeps fields it has no column for apart from its rows and sends them back as they came; this device\'s setup is never sent; another project is refused',t=>{

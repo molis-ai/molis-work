@@ -9351,7 +9351,6 @@
     "workbench.permission-words.read-pages-on-this-computer": "このコンピューター上のページを読む",
     "workbench.permission-words.read-imported-files-again": "インポートした元のファイルを再度読む",
     "workbench.permission-words.have-ai-work-for-it": "AI に作業させる",
-    "workbench.permission-words.see-scheduled-things": "予定された作業を確認",
     "workbench.permission-words.schedule-things": "指定した時刻に行う作業を予約",
     "workbench.permission-words.send-you-notifications": "通知を送る",
     "workbench.permission-words.see-installed-plugins": "インストール済みのプラグインを確認",

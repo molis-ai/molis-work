@@ -85,12 +85,13 @@ const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}
 /**
  * How a permission reads on the sheet: the platform's own name for it (permission-words.ts, the table the settings page reads too), and
  * under it what this package says it is for or, when it says nothing, what the platform says the permission is. A permission the platform
- * has no name for is the plugin's own, and what it says is shown as its words (「它说：」).
+ * has no name for is the plugin's own, and what it says is shown as its words (「它说：」). A tile that lists its addresses already shows
+ * what the platform's words would name (`{target}`), so there the note is only what the package says.
  */
-function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission): { icon: string; tint: string; name: string; note: string; tag?: string } {
+function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission, listed = false): { icon: string; tint: string; name: string; note: string; tag?: string } {
   const found = permissionWords(PERMISSION_WORDS, row.permission), name = t(found.name), tag = found.online ? t("workbench.permission-words.online") : undefined;
   const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
-    : row.reason || (found.meaning ? t(found.meaning, { target: permissionTarget(row.permission) }) : "");
+    : row.reason || (found.meaning && !listed ? t(found.meaning, { target: permissionTarget(row.permission) }) : "");
   const note = row.permission.startsWith("storage:")
     ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
     : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
@@ -202,7 +203,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return `<ul class="install-tile__addresses" aria-label="${escape(all.map(one => one.text).join(", "))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
   const tile = (entry: PackageInstallTile) => {
-    const row = entry.row, w = words(t, sheet, row), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
+    const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
       + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "");
     const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).

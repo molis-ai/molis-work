@@ -6,7 +6,7 @@ import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
  * read this one table, so a person sees one name for one permission wherever it is shown, in their language; the raw permission id never
  * reaches the screen. Both are text keys here, read with the page's own `t`.
  *
- * A permission the platform has no entry for is the plugin's own (`issues:write`): it reads 「插件自己的权限」 and has no platform meaning,
+ * A permission the platform has no entry for is the plugin's own (`meetings:write`): it reads 「插件自己的权限」 and has no platform meaning,
  * so what the plugin says it is for is shown as the plugin's words (`own`), never as the platform's.
  */
 export interface PermissionWords {
@@ -51,8 +51,6 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     "actions:delegate": entry("user", "amber", "act-as-you", { meaning: "meaning-actions-delegate" }),
     "surface:browser": entry("globe", "blue", "open-sites-in-side-browser", { meaning: "meaning-surface-browser" }),
     "agent:run": entry("sparkles", "accent", "have-ai-work-for-it"),
-    "schedule:read": entry("clock", "plain", "see-scheduled-things"),
-    "schedule:write": entry("clock", "plain", "schedule-things"),
     "notifications:write": entry("bell", "plain", "send-you-notifications"),
     "plugins:read": entry("package", "plain", "see-installed-plugins"),
     "directory:read": entry("folder", "blue", "read-folders-you-choose"),
@@ -64,6 +62,9 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     secret: entry("key", "amber", "use-keys-you-save", { meaning: "meaning-secret" }),
     capabilities: entry("target", "green", "use-other-plugins"),
     background: entry("clock", "plain", "work-in-background"),
+    // The platform's scheduling service: reading what is scheduled and scheduling read as the one name of the stronger, so agreeing never
+    // reads as less than it allows.
+    schedule: entry("clock", "plain", "schedule-things"),
     connections: entry("link", "blue", "use-connected-accounts"),
     model: entry("sparkles", "accent", "use-your-model"),
   },

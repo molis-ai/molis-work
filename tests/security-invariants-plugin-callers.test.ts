@@ -180,6 +180,54 @@ test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's actio
   assert.deepEqual(probe.state.refusals, []);
 });
 
+test("113 P 0a PW-3 C-09 S-15 a plugin calling another provider while its partition is still starting is asked against its supervisor's enabled set: it goes ahead while enabled, and is refused once its project is closed mid-start, nothing reached", async t => {
+  // #2613's own refusal fixed (full suite 47528658009): the permission service read a partition's enabled plugins only once its whole startup had
+  // finished, so a plugin calling another provider while its siblings were still starting (Coding reading its collaboration when its project
+  // opened again) was refused. Two fixtures start one after the other: the first, started, calls the probe while the second is still starting.
+  type Round = { first?: string; sibling: ReturnType<typeof deferred>; proceed: ReturnType<typeof deferred>; done: ReturnType<typeof deferred>; outcome?: string };
+  const newRound = (): Round => ({ sibling: deferred(), proceed: deferred(), done: deferred() });
+  let round = newRound();
+  const starting = (name: string) => {
+    const plugin = callerPlugin(name), start = plugin.definition.start.bind(plugin.definition);
+    plugin.definition.start = async context => {
+      const started = await start(context), current = round;
+      if (current.first === undefined) {
+        current.first = name;
+        void (async () => {
+          await current.sibling.promise; await current.proceed.promise;
+          try { await context.services!.actions!.invoke(probeActions("project").peek, {}); current.outcome = "went ahead"; }
+          catch (error) { current.outcome = (error as { code?: string }).code ?? "refused"; }
+          current.done.resolve();
+        })();
+      } else { current.sibling.resolve(); await current.done.promise; }
+      return started;
+    };
+    return plugin;
+  };
+  const one = starting("startcallerone"), two = starting("startcallertwo");
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [one.definition, two.definition] } } });
+  const opened = async (name: string) => {
+    const project = await home.createProject(name);
+    await home.host.withProject(project.reference, () => undefined);
+    return { ...project, probe: registerProbe(home.host.actionRegistry(project.reference), "project") };
+  };
+  const first = await opened("Starting");
+  round.proceed.resolve();
+  await startProjectPlugins(home.host, first.reference);
+  assert.equal(round.outcome, "went ahead", "PW-3 enabled, its sibling still starting: its supervisor already lists it, so the call is asked and allowed");
+  assert.equal(first.probe.state.callers.length, 1);
+  // C-09: the project is closed while its plugins are still starting. The call made after that is refused and reaches nothing.
+  round = newRound();
+  const second = await opened("Closed mid-start");
+  const startingSecond = startProjectPlugins(home.host, second.reference).catch(() => undefined);
+  await round.sibling.promise;
+  const closing = home.host.closeProject(second.reference);
+  round.proceed.resolve();
+  await round.done.promise; await startingSecond; await closing;
+  assert.ok(round.outcome && round.outcome !== "went ahead", `C-09 closed mid-start: refused (${round.outcome})`);
+  assert.equal(second.probe.state.callers.length, 0, "C-09 nothing reached the provider");
+});
+
 test("PG110-06 S-15 disabling a Home plugin withdraws its caller; enabling it again issues a new one", async t => {
   const reader = consumer("callerdisabled", "required");
   const { probe, platform, space, client } = await homeSetup(t, [reader]);

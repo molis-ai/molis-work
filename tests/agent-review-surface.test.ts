@@ -1,8 +1,13 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
+import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { startProjectPlugins } from "./fixtures/plugin-callers.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -50,11 +55,33 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
   };
 }
 
-test("SUP-09 the task card shows the full target of a pending edit", () => {
-  const pending = row(), document = pending.request.document;
-  assert.ok(document.kind === "text-edit");
+nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
   const target = "project-files/".repeat(80) + "original.md";
-  const decision = projectReviewForTask({ ...pending, request: { ...pending.request, document: { ...document, target_path: target } } });
+  const taskId = "edit-task", sessionId = "edit-session", reviewId = "edit-file";
+  const at = new Date().toISOString();
+  const { definition } = backgroundPlugin((): BackgroundTaskCollection => ({
+    source: { surface: "example", title: "Edits", icon: "list" },
+    tasks: [{
+      subject: { kind: "homebg_task", id: taskId }, title: "Review the edit", state: "approval", waiting: true, updated_at: at,
+      executor: { kind: "plugin", label: "Edits" }, scope: "project", details: [], serves: [], commands: [], decisions: [], open: null,
+      held_reviews: { session_id: sessionId, ids: [reviewId] },
+    }],
+  }));
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [definition] } } });
+  const project = await home.createProject("Edit review");
+  await startProjectPlugins(home.host, project.reference);
+  const agents = ensureSystemAgentService(home.host, home.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews;
+  const owner = { kind: "agent-review" as const, project_id: project.project_id, plugin_id: definition.manifest.plugin_uuid, install_id: installIdentity(definition.manifest) };
+  queue.request({ review_id: reviewId, reference: { owner, id: reviewId, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
+    kind: "text-edit", run: { session_id: sessionId, run_id: "edit-run" }, requested_at: at, expires_at: null,
+    document: { kind: "text-edit", target_path: target, exists: true, before_text: "old", after_text: "new" } });
+  queue.registerDecisionHandler(reviewId, (_input, commit) => commit());
+
+  const { tasks } = await home.web.post<BackgroundTasksReadResult>(`/projects/${project.project_id}/api/mainline/tasks`, {});
+  const task = tasks.find(item => item.subject.id === taskId);
+  const decision = task?.decisions.find(item => item.id === reviewId);
   assert.equal(decision?.ask, target);
 });
 

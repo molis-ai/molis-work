@@ -16,7 +16,7 @@ interface FakeNode {
   dataset: Record<string, string>; style: Record<string, string>; children: FakeNode[];
   listeners: Record<string, (event: unknown) => void | Promise<void>>;
   classList: { toggle(): void; add(): void; remove(): void };
-  setAttribute(name?: string, value?: string): void; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
+  setAttribute(name?: string, value?: string): void; toggleAttribute(name?: string, force?: boolean): boolean; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
   focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
@@ -24,7 +24,7 @@ interface FakeNode {
 function element(): FakeNode {
   const node: FakeNode = {
     hidden: false, textContent: "", value: "", title: "", className: "", innerHTML: "", disabled: false, dataset: {}, style: {}, children: [], listeners: {},
-    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, getAttribute() { return null; },
+    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, toggleAttribute(_name, force) { return force ?? false; }, getAttribute() { return null; },
     append(...nodes) { node.children.push(...nodes); }, replaceChildren(...nodes) { node.children = nodes.flat(); },
     querySelector() { return element(); }, querySelectorAll() { return []; }, closest() { return null; }, contains() { return false; },
     focus() {}, select() {}, removeEventListener() {}, showModal() {}, close() {},

@@ -102,7 +102,6 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's first declaration owns the complete curre
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
     assert.deepEqual(shapeDeclared, { tables: Object.fromEntries([...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"].map(table => [table, shapeBefore.tables[table]])) }, "complete independent Feed schema: columns, checks, keys and indexes");
     assert.equal(FEED_PROJECT_DATABASE.version, 1);
-    assert.equal(FEED_PROJECT_DATABASE.store_name, "feed");
   } finally { before.close(); declared.close(); baseline.close(); }
 });
 
@@ -113,7 +112,7 @@ const scratch = (t: TestContext) => {
 };
 const ledger = (file: string) => {
   const db = new DatabaseSync(file, { readOnly: true });
-  try { return db.prepare("SELECT plugin_id, publisher_signature, store_name, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })) as Array<{ plugin_id: string; version: number; tables_json: string }>; } finally { db.close(); }
+  try { return db.prepare("SELECT plugin_id, publisher_signature, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })) as Array<{ plugin_id: string; version: number; tables_json: string }>; } finally { db.close(); }
 };
 
 test("RAC-2360 RAC-496 a new library uses the current baseline, creates Feed's thirteen declared tables and records the current declaration", t => {

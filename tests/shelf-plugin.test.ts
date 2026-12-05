@@ -115,7 +115,7 @@ test("empty shelf seeds a real extractable sample PDF and keeps origin hash", as
     assert.match(result?.preview_text ?? "", new RegExp(SAMPLE_PDF_TEXT));
     const copy = store.readFile(origin.item_id);
     assert.equal(hashBytes(copy.bytes), origin.origin_hash);
-    const jobRoot = join(home, "shelf", "jobs", job.job_id);
+    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
     assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
     assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
     assert.equal(existsSync(join(jobRoot, "output", "pdf.md")), true);
@@ -230,7 +230,7 @@ test("hide, delete, clipboard, and use-as-material keep copies off the original 
     const reused = await store.useAsMaterial(extracted.result!.item_id);
     assert.equal(reused.group, "material");
     await store.deleteCopy(joined.item_id);
-    assert.equal(existsSync(join(home, "shelf", joined.relative_path)), false);
+    assert.equal(existsSync(join(home, "plugin-files", "system.shelf", joined.relative_path)), false);
     const urlItem = await store.clipboardToMaterial(snapshot.clipboard[1]!.clip_id);
     // A link is captured as a page: the fetch fails offline, the link still lands.
     assert.equal(urlItem.kind, "website");
@@ -315,20 +315,20 @@ test("hide keeps the copy; delete removes the copy and job folder, not the origi
       bytes: Buffer.from("# original stays\n"),
       mime: "text/markdown",
     });
-    const copyPath = join(home, "shelf", item.relative_path);
+    const copyPath = join(home, "plugin-files", "system.shelf", item.relative_path);
     const source = await store.admit({
       filename: "keep-me.pdf",
       bytes: createExtractablePdf("Keep the original where it is."),
       mime: "application/pdf",
     });
     const extracted = await store.runJob({ recipe: "extract_text", item_id: source.item_id });
-    const jobRoot = join(home, "shelf", "jobs", extracted.job.job_id);
+    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", extracted.job.job_id);
     assert.equal(existsSync(jobRoot), true);
     await store.hide(extracted.result!.item_id);
     assert.equal((await store.snapshot()).results.some((entry) => entry.item_id === extracted.result!.item_id), false);
     assert.match(store.readFile(extracted.result!.item_id).bytes.toString("utf8"), /Keep the original where it is/);
     await store.deleteCopy(extracted.result!.item_id);
-    assert.equal(existsSync(join(home, "shelf", extracted.result!.relative_path)), false);
+    assert.equal(existsSync(join(home, "plugin-files", "system.shelf", extracted.result!.relative_path)), false);
     assert.equal(existsSync(jobRoot), false);
     assert.equal(readFileSync(copyPath, "utf8"), "# original stays\n");
     await store.hide(item.item_id);
@@ -584,7 +584,7 @@ test("PG-026-S4-01 PG-026-S4-02 demo HTTP restores samples and preserves a succe
     assert.ok((await projects()).projects.some(project => project.project_id === result.project.project_id));
     assert.equal((await snapshot()).materials[0]?.name, "试用示例.pdf", "a swallowed forbidden error cannot restore the deleted sample");
   }
-  const catalog = join(homeDirectory, "shelf", "catalog.json");
+  const catalog = join(homeDirectory, "plugin-files", "system.shelf", "catalog.json");
   for (const action of ["create", "reset"]) {
     const saved = readFileSync(catalog);
     try {

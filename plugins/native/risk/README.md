@@ -10,7 +10,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/risk.db`（`services.database`）、动作目录接到动作处理器上；同步经 `partitionSync` |
+| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/<plugin_uuid>.db`（`services.database`）、动作目录接到动作处理器上；同步经 `partitionSync` |
 | [src/actions.ts](src/actions.ts) | 动作合同（输入类型由 schema 推出）与处理器 |
 | [src/store.ts](src/store.ts) | 三张表的读写；每次写与它的进展行在同一个事务里提交 |
 | [src/search.ts](src/search.ts) | 系统搜索来源与对象读取器 `risk.subject.read` |

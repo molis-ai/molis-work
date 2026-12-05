@@ -21,7 +21,7 @@ const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginReg
 function declaringEntry(id: string, deletion: { label: string; order?: number }): PluginRegistration {
   const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
   assert.ok(template);
-  const library = { store_name: `${id}-probe`, version: 1, read_permission: "storage:private", write_permission: "storage:private",
+  const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
     manifest: { ...template.manifest, databases: { partition: library } } } as PluginRegistration;

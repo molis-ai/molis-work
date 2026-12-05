@@ -2,17 +2,17 @@ import { lstatSync, realpathSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listProjectRoots, partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { pluginLibraryFile, readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ARTIFACT_HOME_SCHEMA, boundArtifactRootRow, type artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import type { ArtifactRootStore } from "./plugin-artifact-row-transaction.js";
 import type { ProjectArtifactRoot } from "./plugin-artifact-root.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
-import { partitionLibraryPath } from "./partition-plugin-assembly.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 
 export interface ArtifactHomeLibrary {
   readonly home: string;
-  readonly storeName: string;
+  /** The plugin whose library this is: its UUID is the file's name. */
+  readonly pluginUuid: string;
   readonly path: string;
   readonly identity: Stats;
   readonly version: number;
@@ -44,7 +44,7 @@ export function artifactRootStore(project: ProjectLibrary, library: ArtifactHome
   const db = project.journal?.writer.db;
   const path = partitionDatabasePath(library.home, projectId);
   // A partition's own library joins only its own partition's main database.
-  const libraryPath = library.partition_id === projectId ? partitionLibraryPath(partitionRoot(library.home, projectId), library.storeName) : undefined;
+  const libraryPath = library.partition_id === projectId ? pluginLibraryFile(partitionRoot(library.home, projectId), library.pluginUuid) : undefined;
   if (!db || db !== project.db || project.journal?.project_id !== projectId || !project.path || project.path === ":memory:"
     || !lstatSync(project.path).isFile() || realpathSync(project.path) !== path || resolve(db.name) !== resolve(project.path)
     || library.path !== libraryPath) return undefined;

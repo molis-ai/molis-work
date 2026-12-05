@@ -143,13 +143,13 @@ export interface PluginProjectDatabase extends PluginDatabase {
 }
 
 /**
- * A plugin's own tables: the store's name, the version recorded for it, and the statements that create them. Never chosen by an
+ * A plugin's own tables: the version recorded for them and the statements that create them. The library holding them is named by the
+ * plugin's UUID (`pluginLibraryPath`), never by the plugin. Never chosen by an
  * action argument or an installed script. Declared in the Manifest (`databases.project` in a project's library, PG-020;
  * `databases.home` in a library of the Home, PG-022), like any plugin's: the Host starts no plugin with a library the Home's
  * store registry does not hold as that plugin's own, at this baseline.
  */
 export interface PluginDatabaseDeclaration {
-  readonly store_name: string;
   readonly version: number;
   readonly schema: string;
   readonly read_permission: string;
@@ -218,7 +218,7 @@ export interface PluginPartitionDeletionDeclaration {
   readonly order?: number;
 }
 
-/** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/<store_name>/<store_name>.db`. */
+/** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/libraries/<plugin_uuid>.db`. */
 export type HomePluginDatabaseDeclaration = PluginDatabaseDeclaration;
 
 /**
@@ -238,7 +238,7 @@ export interface PluginManifestDatabases {
   readonly home?: HomePluginDatabaseDeclaration;
   /**
    * A library of the plugin's own in every partition it is enabled in, the personal space as well as each project
-   * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<store_name>.db`, given to the (plugin, partition) instance as
+   * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to the (plugin, partition) instance as
    * `services.database`. Each instance reaches only its own partition's file (S-partition-isolation), which the Host derives from the call's
    * trusted partition, never from an input; deleting a partition deletes the file. A plugin that declares it
    * does not also declare `home` or `project`, and records its pins on `pinned_rows`.

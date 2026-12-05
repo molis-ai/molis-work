@@ -11,7 +11,6 @@ import { FEED_MISSED_PULLS_SCHEMA_SQL, SOURCES_SCHEMA_SQL } from "./store/source
  * first time the library opens with Feed and refuses to open it again if its version or shape has changed, stopping only Feed.
  */
 export const FEED_PROJECT_DATABASE: PluginDatabaseDeclaration = {
-  store_name: "feed",
   version: 1,
   upgrades: [],
   schema: [FEED_OUT_RULES_SCHEMA_SQL, FEED_ITEMS_SCHEMA_SQL, SOURCES_SCHEMA_SQL, SIGNALS_SCHEMA_SQL, LISTENER_SCHEMA_SQL, FEED_MISSED_PULLS_SCHEMA_SQL].join("\n"),

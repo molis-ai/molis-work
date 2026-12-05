@@ -77,6 +77,8 @@ test("QEA-22 stopping Git withdraws its card; after restart the person can revie
   await b.setViewport(1440, 900);
   const earlier = new Set((await reviews()).map(row => row.request.review_id));
   await child.click("[data-git-index-action]");
+  // Asking for the review is a request the Git page sends and then redraws the review area for: wait for the new card, as for the first one.
+  await b.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
   await b.click("[data-host-review-slot] [data-agent-review-reject]");
   await b.click("[data-page-dialog=confirm] [type=submit]");
   await b.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");

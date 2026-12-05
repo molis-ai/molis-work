@@ -86,7 +86,7 @@
 | PR | 线 · 分支 | 头 | 评审 | 最终头完整测试 | 下一步 |
 | --- | --- | --- | --- | --- | --- |
 | #2615 | A · `a-line/113-batch-after-d16` | `34f85ee20b` | 安全评审与复看都过 | 47463506666：63 片全绿 | **已入合并队列（12-05 约 03:00Z）**；接手后先看它合入没有，被队列退回就查 merge_group 的 CI 日志。A 线交接 `1204/handoff-A-1204.md` |
-| #2619 | N · `n/113-wave3-stack` | `a0c9d8d563` | 安全评审、复看、增量都过 | 47463681237 在跑（写时 30 片绿、无红） | 绿了入队；与 #2613 交叉（`permission-host.ts` 的 `close()`、用例 Manifest 的 `consumes: []`），谁后合谁解。清单 `1204/n-2619-fixlist-1204.md` |
+| #2619 | N · `n/113-wave3-stack` | `a0c9d8d563` | 安全评审、复看、增量都过 | 47463681237：63 片全绿 | **已入合并队列（12-05 约 03:40Z）**，接手后先看合入没有；与 #2613 交叉（`permission-host.ts` 的 `close()`、用例 Manifest 的 `consumes: []`），谁后合谁解。清单 `1204/n-2619-fixlist-1204.md` |
 | #2621 | T · `t-line/113-t-seg-1204` | `cef8d83f0a` | 统筹看过：只改测试与 test-kit，都是变严 | 47465249479 在跑（刚开始） | 绿了入队 |
 | #2617 | U · `claude/113-u-batch-2` | `58913dd468` | 界面与代码评审都过；适配 #2620 的改法（`appearanceSyncRevision(home)`）统筹已认可 | **没有**：旧头 `914d86ebdc` 那轮绿过，入队后被合并队列退回；新头没跑过 | **现在与 main 文本冲突（DIRTY）**：先 merge main 解冲突，再起一轮完整测试，绿了入队 |
 | #2613 | P · `p/113-permission-wiring` | `480f989b1e` | 最终复看「可以入队」；正文还欠 A–E 五处补写（`1204/p-2613-closing-fixlist-1204.md`） | 47456572821 红：`tests/plugin-registry-generation.test.ts`「RAC-576 W5-02-REG-05 …」（actual 1 expected 0），其余 59 片没跑到 | 与 main 冲突（DIRTY）。P 线在修 RAC-576，**写时没收到 P 的回报，远端头没变，本机可能有没推的修改**（工作树在上一台机器）。修完 → merge main → 整轮 → 入队。之后是 P3（`1204/p-line-service-capability-kind-proposal-1204.md`，裁定在 closing-fixlist 第三节） |

@@ -113,7 +113,7 @@ export function renderColumnChart(options: {
   const high = Math.max(1, ...options.columns.flatMap(column => [column.value, column.compare ?? 0]));
   const peak = options.columns.reduce((best, column, at) => column.value > options.columns[best]!.value ? at : best, 0);
   const columns = options.columns.map((column, at) => {
-    const said = [column.label, column.valueLabel, column.compareLabel].filter(Boolean).join("，");
+    const said = [column.label, column.valueLabel, column.compareLabel].filter(Boolean).join(", ");
     const compare = column.compare === undefined ? "" : `<i class="mw-columns__compare" style="inset-block-end:${round((column.compare / high) * 100)}%"></i>`;
     return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}>
       <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round((column.value / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>
@@ -146,7 +146,7 @@ export function renderHeatGrid(options: {
   attrs?: Record<string, AttrValue>;
 }): string {
   const width = Math.max(1, ...options.rows.map(row => row.cells.length));
-  const rows = options.rows.map(row => `<span class="mw-heat__label">${escapeHtml(row.label)}</span>${row.cells.map(cell => `<i data-level="${cell.level}" title="${escapeHtml(cell.label)}"></i>`).join("")}`).join("");
+  const rows = options.rows.map(row => `<span class="mw-heat__label">${escapeHtml(row.label)}</span>${row.cells.map(cell => `<i data-level="${cell.level}" role="img" aria-label="${escapeHtml(cell.label)}" title="${escapeHtml(cell.label)}"></i>`).join("")}`).join("");
   return `<figure class="${cx("mw-chart", "mw-heat", options.className)}"${renderAttrs(options.attrs)}>
     <figcaption>${escapeHtml(options.caption)}</figcaption>
     <div class="mw-heat__grid" style="--mw-heat-columns:${width}">${rows}</div>

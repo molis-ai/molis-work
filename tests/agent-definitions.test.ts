@@ -8,7 +8,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantAuthority, replyLanguagePrompt } from "@molis-ai/molis-work-app-local-host";
+import {
+  AssistantService, AssistantStore, LocalHost, assistantAuthority, homeAgentDefinitions, installHostUiText,
+  pluginAgentRegistration, registeredBuiltinText, replyLanguagePrompt, resolveConfiguredHome,
+} from "@molis-ai/molis-work-app-local-host";
+import type { AgentPromptView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 
@@ -20,15 +24,14 @@ import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-wo
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
-import { SHELF_INSTRUCTIONS, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
-import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, instructionRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
-import { agentDisplayModel, bindAgentDisplayWords, displayAgentPrompt } from "../apps/local-host/dist/agent-definitions/display-words.js";
-import { registeredBuiltinText } from "../apps/local-host/dist/ui-text-provider.js";
+import { createHomeShelfPlugin, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const BASE_VERSION = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.version;
@@ -473,19 +476,13 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   }
 });
 
-test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", t => {
+test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
   const reader = registeredBuiltinText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = bindAgentDisplayWords({
-    owner_id: SHELF_PLUGIN_ID,
-    source: { kind: "plugin", plugin_id: SHELF_PLUGIN_ID, plugin_version: shelfManifest.version, title: shelfManifest.name, state: "enabled" },
-    prompts: SHELF_INSTRUCTIONS.map(instructionRegistration),
-    roles: [],
-  }, reader);
-
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
-  const definitions = new AgentDefinitions(db);
+  const registration = pluginAgentRegistration(createHomeShelfPlugin());
+  assert.ok(registration);
+  const home = await serveHomeRuntime(t);
+  const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));
   definitions.register(registration);
   const recipes = [...SHELF_RECIPES.filter(recipe => recipe.requires_agent), SHELF_SHORTCUT_RECIPE];
   for (const lang of ["zh", "en", "ja"]) {
@@ -493,7 +490,10 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
     assert.ok(pack);
     const template = pack.messages["shelf.agent-prompt.used-by-recipe"];
     assert.ok(typeof template === "string");
-    const display = agentDisplayModel([registration], lang);
+    const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
+    assert.equal(response.status, 200);
+    const { prompts } = await response.json() as { prompts: AgentPromptView[] };
+    const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
     for (const recipe of recipes) {
       const slug = recipe.recipe.replaceAll("_", "-");
       const label = pack.messages[`shelf.recipe.${slug}.title`];
@@ -503,7 +503,7 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
       for (const id of ids) {
         const key = `${SHELF_PLUGIN_ID}/${id}`;
         assert.deepEqual(definitions.prompt(key, lang).used_by, expected, key);
-        assert.deepEqual(displayAgentPrompt(definitions.prompt(key), display).used_by, expected, key);
+        assert.deepEqual(displayed.get(key), expected, key);
       }
     }
   }

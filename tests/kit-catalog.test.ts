@@ -3,7 +3,7 @@ import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { kitCatalogActions, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
-import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
@@ -167,11 +167,27 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   await h.kit();
   await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "todo", expected_revision: await revisionOf("personal") });
   const withTodo = await readHomeKit();
-  assert.deepEqual(packOf(withTodo, TODO)?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const todoPack = packOf(withTodo, TODO);
+  assert.deepEqual(todoPack?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const homeActions = h.f.host.homeActionClient();
+  const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
+  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
+  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
+  assert.deepEqual(new Set(entriesOf(withTodo, todoPack, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
+  const refs = todoSkills.map(skill => skill.ref);
+  const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };
+  assert.deepEqual(results, refs.map(ref => ({ ref, ok: false, reason: "plugin_disabled" })), "displaying a partition member does not activate its ordinary methods in the Home runtime");
   const personal = await runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, pluginInstallActions.homeInstalled, {})) as { plugins: Array<{ plugin_id: string }> };
   const members = personal.plugins.map(plugin => plugin.plugin_id);
   assert.ok(members.includes(TODO) && members.includes(SCHEDULE), "the personal plugin list includes members of both storage types");
   assert.ok(!members.includes(CODING) && !members.includes(CONTENT_PLUGIN_ID), "the personal plugin list excludes project-only members");
+
+  // The same installed package, added to the personal partition by UUID, now offers its declared Skill there.
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: CONTENT_PLUGIN_ID, expected_revision: await revisionOf("personal") });
+  const withPackage = await readHomeKit();
+  assert.deepEqual(packOf(withPackage, CONTENT_PLUGIN_ID)?.state, { kind: "active" });
+  assert.ok(withPackage.entries.some(row => row.kind === "skill" && row.skill.pack.plugin_id === CONTENT_PLUGIN_ID && row.availability.available));
 
   await h.f.web.delete("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
   assert.equal(packOf(await readHomeKit(), SCHEDULE), undefined, "removing a plugin from personal space removes it from Home AI kits");

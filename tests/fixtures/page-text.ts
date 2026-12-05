@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-workbench";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
@@ -42,6 +43,21 @@ export function pageTextScript(locale: WebLocale, ...plugins: string[]): string 
 }
 export function pageTextReaderScript(locale: WebLocale, ...plugins: string[]): string {
   return pageTextReaderScriptForPacks(locale, ownedPacks(locale, plugins));
+}
+
+/** The translation keys requested by the registered prompt places, including their localized arguments. */
+export function promptPlaceKeys(prompts: readonly InstructionPrompt[]): string[] {
+  const keys: string[] = [];
+  for (const prompt of prompts) {
+    for (const place of prompt.used_by) {
+      if (!("key" in place)) continue;
+      keys.push(place.key);
+      for (const arg of place.args ?? []) {
+        if (arg.kind === "ref" && "key" in arg.ref) keys.push(arg.ref.key);
+      }
+    }
+  }
+  return keys;
 }
 
 /** The shipped packs cover the checked keys across every supported locale and share parameters and plural shapes. */

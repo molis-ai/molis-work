@@ -34,8 +34,9 @@ export interface CatalogSkill {
 }
 export interface SkillCatalogPorts {
   definitions: AgentDefinitions;
-  /** After asynchronous preparation, read the current grants once and call the consumer synchronously with them. */
-  withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result>;
+  /** Read current grants once, then call the consumer synchronously. The display view uses the partition's enablement for browsing. */
+  withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
+    view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
   /** The person's view adds each own Skill's source and each Skill's open draft (batch 42, `SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
@@ -157,14 +158,16 @@ export class SkillCatalog {
     return undefined;
   }
 
-  private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> {
+  private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result,
+    view?: "display"): Promise<Result> {
     return this.ports.withSkills(caller, (skills, scenes) => {
       const settings = new Map(this.ports.definitions.skills.settings(scopeOf(caller)).map(row => [settingKey(row.install_id, row.skill_id), row]));
       return use(skills, settings, scenes ?? builtinActiveSkillScenes());
-    });
+    }, view);
   }
 
   list(caller: ActionCallContext, input: SkillCatalogListRequest): Promise<{ skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] }> {
+    const browsing = caller.audience === "user" && !caller.skill_round;
     return this.withSnapshot(caller, (skills, settings, scenes) => {
       const latest = this.ports.definitions.skills.latestUses(scopeOf(caller)), counted = this.ports.definitions.skills.usesByCaller(scopeOf(caller));
       const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(settingKey(skill.ref.install_id, skill.ref.skill_id))))
@@ -174,8 +177,8 @@ export class SkillCatalog {
         })
         .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
       const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
-      return caller.audience === "user" && !caller.skill_round ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
-    });
+      return browsing ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
+    }, browsing ? "display" : undefined);
   }
 
   private refusal(skill: CatalogSkill | undefined, ref: SkillRef, caller: ActionCallContext, setting: SkillSetting | undefined): SkillReadRefusal | undefined {

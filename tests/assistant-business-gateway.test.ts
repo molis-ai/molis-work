@@ -1602,10 +1602,10 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
 
 test("SLIM-20-L1g find-capabilities returns all matching providers and the end of their descriptions", async () => {
   const description = "description ".repeat(70) + "END";
-  const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + index,
-    provider: { provider_id: "provider-" + index, kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
+  const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + String(index).padStart(2, "0"),
+    provider: { provider_id: "provider-" + String(index).padStart(2, "0"), kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
   const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
-  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never)));
+  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes", page_size: views.length } } as never)));
   assert.deepEqual(answer.capabilities.map((row: { capability_id: string }) => row.capability_id), views.map(view => view.capability_id));
   assert.ok(answer.capabilities.every((row: { description: string }) => row.description === description));
 });

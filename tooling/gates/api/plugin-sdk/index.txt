@@ -330,12 +330,6 @@ export declare const PLUGIN_ROUTE_STREAM_LIMITS: Readonly<{
 
 export { PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
 
-export interface PackagedPrompts {
-    paths: ReadonlySet<string>;
-    prompts: AgentPromptText[];
-    problems: PluginDeclarationProblem[];
-}
-
 export interface PackagedSkillBody {
     skill_id: string;
     version: number;
@@ -668,8 +662,6 @@ export type { UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui
 export type { UiTerminalMountOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 export type { UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 export { WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PATH } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -686,10 +678,6 @@ export type { WorkItemNextResult } from "@molis-ai/molis-work-contracts/platform
 export type { WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalObjectDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptInput } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function actionCardRunInFlight(key: string): boolean;
 
@@ -714,25 +702,12 @@ export declare function actionErrorResponse(error: unknown, options?: ActionErro
 
 export declare function actionHttpStatus(error: unknown): number;
 
-export declare function agentPromptPath(promptId: string, locale?: string): string;
-
 export declare function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[];
 
 export declare function arraySchema<const I>(items: I): {
     type: "array";
     items: I;
 };
-
-export declare function assembleWorkTerminalPrompt(input: {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-    readonly project_guidance_prefix?: string;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-    readonly source_context?: string;
-}): string;
 
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -876,7 +851,6 @@ export { defineTaskServesAction } from "@molis-ai/molis-work-contracts/platform/
 export { defineWorkEventsAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorActions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function dismissActionCard<Card extends ActionCard>(card: Card, store: CardStore<Card>): Card;
@@ -946,8 +920,6 @@ export declare function isProjectReadQuery(definition: {
 export declare function isRecord(value: unknown): value is Record<string, unknown>;
 
 export declare function isTimeZone(value: string): boolean;
-
-export { isWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function joinLines(lines: readonly DiffLine[]): string;
 
@@ -1082,8 +1054,6 @@ export declare function readFields<F extends string>(value: unknown, fields: rea
 
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
 
-export declare function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts;
-
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
 
 export declare function readPromptCommand(file: {
@@ -1197,14 +1167,6 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-export { workTerminalActions } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function workTerminalDeclarationFor(manifest: PluginManifest, kind: string): {
-    readonly declaration: WorkTerminalObjectDeclaration;
-    readonly action: ActionDefinition;
-} | undefined;
-
-export declare function workTerminalDeclarationProblems(parsed: PluginManifest): string[];
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;

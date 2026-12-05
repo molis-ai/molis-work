@@ -26,7 +26,6 @@ const SNAPSHOT = `(() => {
     if (!node) return "";
     if (node.closest(".tree-pane")) return "tree";
     if (node.closest(".document-pane")) return "document";
-    if (node.closest(".tui-pane")) return "tui";
     if (node.closest(".goal-momentum")) return "graph";
     if (node.closest("[data-container-tabs], [data-titlebar-tabs]")) return "tabs";
     return node.tagName.toLowerCase();
@@ -49,7 +48,6 @@ const SNAPSHOT = `(() => {
     tree: measure(document.querySelector(".tree-pane")),
     list: measure(document.querySelector(".goal-list-view")),
     document: measure(document.querySelector(".document-pane")),
-    tui: measure(document.querySelector(".tui-pane")),
     graph: measure(document.querySelector(".goal-momentum")),
     hit: hit(center.x, center.y),
     searchVisible: (() => {
@@ -75,7 +73,6 @@ type PaneSnapshot = {
   tree: { display: string; hidden: boolean; inert: boolean; x: number; y: number; w: number; h: number } | null;
   list: { display: string; hidden: boolean; inert: boolean; x: number; y: number; w: number; h: number } | null;
   document: { display: string; hidden: boolean; inert: boolean; x: number; y: number; w: number; h: number } | null;
-  tui: { display: string; hidden: boolean; inert: boolean; x: number; y: number; w: number; h: number } | null;
   graph: { display: string; hidden: boolean; inert: boolean; x: number; y: number; w: number; h: number } | null;
   hit: string;
   searchVisible: boolean;
@@ -165,7 +162,6 @@ test("narrow Goal drawer shows the list, restores the stored view, and keeps wor
   await waitFor("document.querySelector('[data-goal-event-document]')?.dataset.goalView === 'CORE' || document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE'");
   state = await snap();
   assert.equal(state.hasMobileSwitch, false);
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-goal-work-mode=\"terminal\"]'))"), true);
 
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   assert.deepEqual(after.goals, before.goals);

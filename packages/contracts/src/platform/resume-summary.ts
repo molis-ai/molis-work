@@ -31,14 +31,12 @@ export interface ResumeProgressItem {
   pending_decision_count: number;
   updated_at: string;
 }
-export interface ResumeSummaryInput {
-  /** What the host says it is working on (a terminal opened for an object). The owner answers it as the focus when it is one of its own. */
-  focus?: ActionSubject;
-}
+/** The summary takes no input: each owner picks, from its own records, what to look at first. */
+export type ResumeSummaryInput = Record<string, never>;
 export interface ResumeSummary {
   /** The section's heading: what the plugin calls its work. */
   title: string;
-  /** What to look at first: the host's focus when it is the owner's, otherwise the owner's own pick; null when there is nothing. */
+  /** What to look at first, the owner's own pick; null when there is nothing. */
   focus: ResumeItem | null;
   /** What comes after, at most five. */
   next: ResumeItem[];
@@ -59,7 +57,7 @@ const RESUME_PROGRESS_ITEM_SCHEMA = { type: "object", properties: { id, title: {
   next_hint: text, pending_decision_count: { type: "integer", minimum: 0 }, updated_at: { type: "string", maxLength: 80 } },
   required: ["id", "title", "status", "next_hint", "pending_decision_count", "updated_at"] } as const;
 export const RESUME_SUMMARY_SCHEMAS = {
-  input: inputSchemaFor<ResumeSummaryInput>()({ type: "object", properties: { focus: ACTION_SUBJECT_SCHEMA } } as const),
+  input: inputSchemaFor<ResumeSummaryInput>()({ type: "object", properties: {} } as const),
   output: { type: "object", properties: { title: { ...id, maxLength: 120 }, focus: { anyOf: [{ type: "null" }, RESUME_ITEM_SCHEMA] }, next: { type: "array", maxItems: 5, items: RESUME_ITEM_SCHEMA },
     progress: { type: "object", properties: { total: { type: "integer", minimum: 0 }, done: { type: "integer", minimum: 0 }, items: { type: "array", maxItems: 200, items: RESUME_PROGRESS_ITEM_SCHEMA } },
       required: ["total", "done", "items"] } },

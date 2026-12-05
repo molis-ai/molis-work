@@ -11,11 +11,13 @@
 
 Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开窗口、启动本地服务、在菜单栏放一个只有「打开／退出」的图标，并在本地服务暂时不可用时恢复连接。它不判断 Goal 是否完成、不保存 Project 正式事实，也不复制 Feed、Session 或其他 Module 的业务规则。
 
-例如，用户从一个声明了 `work_terminals` 的插件对象（如 Goal 或第三方插件对象）打开 Codex 终端时（第 44 批 PEQ-17）：
+例如，一个声明了 `terminal:run` 的插件在自己的命令里开终端时：
 
-1. 工作台的终端客户端请平台对象工作终端路由 `/projects/:projectId/api/work-terminals/:pluginId/:kind/:id` 开终端；平台（`system.work-terminal`）校验插件声明与调用者授权后，调平台的启动终端服务（S-103）。
-2. 平台按配方生成命令与环境变量，在项目关联的工作目录里起进程，记下终端（`plugin_terminal_panels`）并把它的 work context 绑到项目；权限撤销、插件停用/卸载或对象删除时平台立即终止存活进程。
-3. 终端客户端经受保护的 `/pty` WebSocket 只附着、输入、改尺寸；这个通道不起进程。Desktop 不参与这条线，Tauri Adapter 控制窗口和原生入口。
+1. 插件调平台的启动终端服务（`services.terminal`，S-103）；平台按插件声明与调用者授权放行。
+2. 平台按配方生成命令与环境变量，在项目关联的工作目录或插件的主人文件目录里起进程，记下终端（`plugin_terminal_panels`）；撤权、插件停用或卸载时平台立即终止存活进程。
+3. 页面终端经受保护的 `/pty` WebSocket 只附着、输入、改尺寸；这个通道不起进程。Desktop 不参与这条线，Tauri Adapter 控制窗口和原生入口。
+
+按对象开的工作终端这一层已按决定 77 删除；人用的工作终端入口以后在个人助理里（`117-10`）。
 
 ## 2. 代码各管什么
 
@@ -34,7 +36,7 @@ Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开�
 - Private Work Context 拥有 Runtime workspace 关联与绑定映射（旧 Work Session 已下线，外部 AI 会话归 `horizontal/sessions`）；终端记录只保存终端到稳定 work context 的别名。
 - Runtime Host 拥有通用 Runtime stream、重连和中断；当前工作台终端的连接在 `apps/workbench/src/terminal/connection.ts`，接 `apps/local-host/src/pty-socket.ts`。Tauri 仍登记原生 PTY 命令，其消费用途与 IPC 可达范围另待实探，不能以登记代替现行动线。
 - Workbench 提供共享页面壳；Local Host 注入主题与语言。所有桌面原生界面文字（菜单栏与 tooltip、Drop Wheel、macOS 原生选目录面板、Shelf 通知、启动失败占位页与 launcher 错误）统一消费 `NativeLanguage` 词包投影与 Home 语言偏好（支持 `zh` / `en` / `ja` 并可扩展至 N 语种）；**严禁新增语言布尔开关（如已退役的 `ENGLISH: AtomicBool`）**，禁止向用户暴露 `宿主`、`Runtime payload`、`pnpm install:local` 等内部词或开发命令；`native_set_locale` 切换语言时同步更新菜单项、菜单栏状态标题与 tooltip。
-- Feed Native Plugin 拥有外部内容脱敏规则；现行对象工作终端由平台 `system.work-terminal` 按各插件声明的 `work_prompt` 组装推进提示，Desktop 不复制业务或脱敏规则。
+- Feed Native Plugin 拥有外部内容脱敏规则，Desktop 不复制业务或脱敏规则。
 
 ## 4. 当前真实能力
 
@@ -51,7 +53,7 @@ AP4 保持并迁移了以下既有能力：
 
 ## 5. 当前退出与发布状态
 
-原混合 Tauri main.rs 已按窗口、菜单、服务、面板等职责拆分；旧 Desktop 转发、Catalog 面板兼容方法与 Web Capsule 文件均已删除，原生胶囊窗口在第 44 批删除。旧面板服务、启动配方及退役的 `goal_desktop_panels` 表均已移除；现行对象工作终端由平台 `system.work-terminal` / `plugin_terminal_panels` 承接，Session 与 Runtime 规则归各 owner。
+原混合 Tauri main.rs 已按窗口、菜单、服务、面板等职责拆分；旧 Desktop 转发、Catalog 面板兼容方法与 Web Capsule 文件均已删除，原生胶囊窗口在第 44 批删除。旧面板服务、启动配方及退役的 `goal_desktop_panels` 表均已移除；插件终端由平台启动终端服务与 `plugin_terminal_panels` 承接，Session 与 Runtime 规则归各 owner。
 
 `apps/desktop/src-tauri/` 保留 Cargo/Tauri 发布配置和资源。最终 App、DMG、zip 与 ad-hoc 签名已构建，DMG 安装至临时目录后真实启动、退出并恢复原服务。没有升级现用安装，也未进行 Developer ID 公证或公开发布。
 

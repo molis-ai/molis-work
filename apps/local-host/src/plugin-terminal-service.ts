@@ -23,6 +23,18 @@ const TEXT_LIMIT = 4096, ARGS_LIMIT = 32, SUBJECT_LIMIT = 200;
 /** The runtime id a terminal running a program the plugin chose is recorded and bound under. */
 const COMMAND_RUNTIME = "command";
 
+/** Each Home's running activations, by plugin: what ends a plugin's terminals in one project when it is taken out of that project (S-103). */
+const activations = new Map<string, Set<{ readonly pluginId: string; endIn(projectId: string): void }>>();
+
+/**
+ * A plugin taken out of a project ends the terminals it opened there; its terminals in other projects keep running. A project instance is
+ * stopped with its partition anyway; a Home instance keeps running, so this is the only end its terminals in that project get. The records
+ * stay, as a stop leaves them: put back, the same key starts the recorded program again.
+ */
+export function endPluginTerminalsInProject(home: string, pluginId: string, projectId: string): void {
+  for (const activation of activations.get(resolve(home)) ?? []) if (activation.pluginId === pluginId) activation.endIn(projectId);
+}
+
 /** The same PTY host that serves page attachments; a second process is never created here. `webUrl` is the server's own origin. */
 export function bindPluginTerminalHost(home: string, host: MolisWorkPtyHost, options: { webUrl: () => string }): () => void {
   const key = resolve(home);
@@ -32,7 +44,7 @@ export function bindPluginTerminalHost(home: string, host: MolisWorkPtyHost, opt
   return () => { if (hosts.get(key) === binding) hosts.delete(key); };
 }
 
-export type TerminalProgram = { readonly runtime: TerminalRuntime; readonly session?: string } | { readonly command: string; readonly args: readonly string[] };
+type TerminalProgram = { readonly runtime: TerminalRuntime; readonly session?: string } | { readonly command: string; readonly args: readonly string[] };
 interface TerminalRequest {
   readonly key: string; readonly title: string | undefined; readonly program: TerminalProgram; readonly subject: string | null;
   readonly directory: PluginTerminalDirectory;
@@ -50,9 +62,15 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
   const { home, storedAllows, manifest, context, ownerFiles, assertActive } = options;
   if (!manifest.permissions.some(item => item.permission === TERMINAL_RUN_PERMISSION)) return undefined;
   if (home === undefined) return undefined;
-  /** Each terminal this instance opened or attached: its host, and how to stop hearing its stored allow end. */
-  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly forget: () => void }>();
+  /** Each terminal this instance opened or attached: its host, its project, and how to stop hearing its stored allow end. */
+  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly project_id: string | null; readonly forget: () => void }>();
   const forget = (panelId: string) => { const entry = panels.get(panelId); panels.delete(panelId); entry?.forget(); };
+  const activation = { pluginId: manifest.plugin_uuid, endIn(projectId: string) {
+    for (const [id, panel] of [...panels]) if (panel.project_id === projectId) { forget(id); panel.host.kill(id); }
+  } };
+  const homeKey = resolve(home);
+  const live = activations.get(homeKey) ?? new Set();
+  activations.set(homeKey, live.add(activation));
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */
   const invocation = (change: boolean) => {
     const scope = currentPluginInvocation();
@@ -93,7 +111,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
           forget(panelId);
           host.kill(panelId);
         });
-        panels.set(panelId, { host, forget: forgetAllow });
+        panels.set(panelId, { host, project_id: owner.project_id, forget: forgetAllow });
         claimed = true;
       };
       const watchGone = () => {
@@ -101,7 +119,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
         if (!claimed || !entry) return;
         const stopWatching = host.whenGone(panelId, () => forget(panelId));
         // Already gone (the listener ran at once): nothing is left to hold.
-        if (panels.get(panelId) === entry) panels.set(panelId, { host, forget: () => { entry.forget(); stopWatching(); } });
+        if (panels.get(panelId) === entry) panels.set(panelId, { host, project_id: owner.project_id, forget: () => { entry.forget(); stopWatching(); } });
       };
       let started: boolean;
       try {
@@ -171,17 +189,21 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
   });
   return {
     client, live: () => [...panels].some(([id, { host }]) => host.alive(id)),
-    dispose() { for (const [id, { host }] of [...panels]) { forget(id); host.kill(id); } },
+    dispose() {
+      live.delete(activation);
+      if (!live.size && activations.get(homeKey) === live) activations.delete(homeKey);
+      for (const [id, { host }] of [...panels]) { forget(id); host.kill(id); }
+    },
   };
 }
 
 /** The panel id: derived from whose terminal it is and its key, so one plugin's key never names another's terminal. */
-export function terminalPanelId(owner: TerminalOwner, key: string): string {
+function terminalPanelId(owner: TerminalOwner, key: string): string {
   const identity = [owner.install_id, owner.project_id, owner.actor_id, key];
   return "plugin-" + createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 32);
 }
 
-export function terminalHost(home: string): TerminalHostBinding {
+function terminalHost(home: string): TerminalHostBinding {
   const binding = hosts.get(resolve(home));
   if (!binding) throw new ActionError("actions.unavailable", "终端宿主尚未连接");
   return binding;
@@ -194,7 +216,7 @@ function catalogFor(home: string) {
 }
 
 /** One projection for catalog failures from open, list, close and their directory reads. Revocation always wins. */
-export async function withTerminalCatalog<T>(home: string, check: () => void,
+async function withTerminalCatalog<T>(home: string, check: () => void,
   read: (catalog: Parameters<Parameters<ReturnType<typeof catalogFor>>[1]>[0]) => T | Promise<T>): Promise<T> {
   try { return await catalogFor(home)({ homeDirectory: home }, read); }
   catch (error) {
@@ -209,7 +231,7 @@ export async function withTerminalCatalog<T>(home: string, check: () => void,
  * The program recorded for a terminal is the one it keeps: a different one under the same key is a conflict, not a replacement. A runtime
  * named without a session resumes the recorded one; naming a session must name that one.
  */
-export function sameProgram(record: PluginTerminalPanelRecord, program: TerminalProgram): boolean {
+function sameProgram(record: PluginTerminalPanelRecord, program: TerminalProgram): boolean {
   if ("runtime" in program) return record.runtime === program.runtime && (program.session === undefined || program.session === record.host_session_id);
   return record.runtime === COMMAND_RUNTIME && record.launch_command === program.command
     && record.launch_args.length === program.args.length && record.launch_args.every((arg, index) => arg === program.args[index]);
@@ -219,7 +241,7 @@ export function sameProgram(record: PluginTerminalPanelRecord, program: Terminal
  * What starts: a recipe's command on the platform's PATH (with the recipe's resume arguments for the session the runtime reported, or the
  * one the first start named), or the plugin's command and arguments. What is recorded is the program as named, resolved again on every start.
  */
-export function terminalLaunch(program: TerminalProgram, existing: PluginTerminalPanelRecord | null, searchPath: string) {
+function terminalLaunch(program: TerminalProgram, existing: PluginTerminalPanelRecord | null, searchPath: string) {
   if ("runtime" in program) {
     const recipe = terminalRuntimeRecipe(program.runtime);
     const recorded = existing ? existing.host_session_id : program.session ?? null;
@@ -234,9 +256,8 @@ export function terminalLaunch(program: TerminalProgram, existing: PluginTermina
 }
 
 /** The platform's variables for a terminal: the runtime in it reaches this Home's MCP as this terminal's work context. */
-export function terminalEnvironment(input: { home: string; record: PluginTerminalPanelRecord; webUrl: string; focusKind?: string; focusId?: string }): Record<string, string> {
+function terminalEnvironment(input: { home: string; record: PluginTerminalPanelRecord; webUrl: string }): Record<string, string> {
   const { record } = input;
-  const focusId = input.focusId ?? record.subject;
   return {
     MOLIS_WORK_HOME: resolve(input.home),
     MOLIS_WORK_MCP_AUDIENCE: "runtime",
@@ -244,8 +265,6 @@ export function terminalEnvironment(input: { home: string; record: PluginTermina
     MOLIS_WORK_WORK_CONTEXT_ID: record.panel_id,
     MOLIS_WORK_WORK_CONTEXT_STABLE: "true",
     MOLIS_WORK_PANEL_ID: record.panel_id,
-    ...(input.focusKind === undefined ? {} : { MOLIS_WORK_FOCUS_KIND: input.focusKind }),
-    ...(focusId === null ? {} : { MOLIS_WORK_FOCUS_ID: focusId }),
     MOLIS_WORK_WEB_URL: input.webUrl,
     TERM: "xterm-256color",
     COLORTERM: "truecolor",
@@ -254,7 +273,7 @@ export function terminalEnvironment(input: { home: string; record: PluginTermina
 
 const invalid = () => new ActionError("actions.input_invalid", "终端启动参数无效");
 const text = (value: unknown, limit = TEXT_LIMIT): value is string => typeof value === "string" && value.length <= limit && !value.includes("\0");
-export const terminalKey = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(value);
+const terminalKey = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(value);
 const subjectText = (value: unknown): value is string => text(value, SUBJECT_LIMIT) && value.length > 0;
 
 function terminalListSubject(input: unknown): string | undefined {
@@ -275,7 +294,7 @@ function terminalRequest(input: unknown): TerminalRequest {
 }
 
 /** A recipe id (with the runtime session to resume, as one argument), or a command with bounded arguments. */
-export function terminalProgram(program: unknown): TerminalProgram {
+function terminalProgram(program: unknown): TerminalProgram {
   if (!plain(program)) throw invalid();
   const keys = Object.keys(program);
   if ("runtime" in program) {
@@ -321,7 +340,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  * files; the real path must stay inside the root's real path and be a directory. Authority is checked again after every wait. A link
  * swapped into the path between this check and the spawn is not caught (S-103 does not cover it); the spawn uses the resolved `target`.
  */
-export async function terminalDirectory(home: string, directory: PluginTerminalDirectory, projectId: string | null | undefined, ownerFiles: PluginOwnerFilesClient | undefined,
+async function terminalDirectory(home: string, directory: PluginTerminalDirectory, projectId: string | null | undefined, ownerFiles: PluginOwnerFilesClient | undefined,
   check: () => void): Promise<string> {
   let rootPath: string;
   if (directory.root === "owner_files") {

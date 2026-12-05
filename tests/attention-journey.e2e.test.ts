@@ -98,7 +98,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   assert.equal(await evaluate(`document.querySelector('[data-frame-picker-asset="feed:${item.item_id}"]').disabled`),true);
   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27},sessionId);
   await waitFor("!document.querySelector('[data-frame-picker]').open");
-  await click('[data-frame-goal-work]');
+  await b.openGoalWork();
   await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView==='${goal.goal_id}' && !document.querySelector('[data-goal-node-workspace]').hidden`);
   assert.equal(await evaluate("document.querySelector('[data-event-sheet]').hidden"),true, "history begins collapsed");
   assert.match(await evaluate<string>("document.querySelector('[data-current-summary]').textContent"),/还没有明确完成要求/);
@@ -109,14 +109,6 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   assert.equal(await evaluate("document.querySelector('[data-event-form=note] textarea').value"),"焦点应留在输入框");
   await click('[data-event-form=note] footer [data-event-back]');
   assert.equal(await evaluate("document.querySelector('[data-event-form=note]').hidden"),true);
-  await waitFor(`document.querySelector('[data-tui-pane]')?.dataset.tuiSubjectId==='${goal.goal_id}' && document.querySelector('[data-tui-pane]')?.getAttribute('data-tui-read-only')!=='true' && !document.querySelector('[data-goal-work-main]')?.hasAttribute('inert')`);
-  // Soft Workbench (DESIGN.md → Goal document): a Goal without a session opens as its document; the terminal
-  // is one switch away.
-  await click('[data-goal-view-tab="work"]');
-  await evaluate("document.querySelector('[data-tui-empty-add]').click()");
-  await waitFor("document.querySelector('[data-tui-menu]')?.classList.contains('is-open') && document.activeElement.matches('[data-tui-kind]')");
-  await click('[data-tui-menu-cancel]');
-  assert.equal(await evaluate("document.activeElement.matches('[data-tui-empty-add]')"),true);
   await click('[data-plugin-id="goals"]');
   await waitFor("document.body.dataset.desktopSurface==='goals' && document.querySelector('[data-goal-momentum]')?.dataset.loaded==='true'");
   await evaluate(`document.querySelector('[data-momentum-node][data-goal-id="${goal.goal_id}"] [data-graph-frame]').click()`);

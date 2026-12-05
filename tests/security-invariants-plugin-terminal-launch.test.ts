@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -410,6 +410,31 @@ test("X-3 S-103 C-09 turned off while an open is starting its terminal: nothing 
   await ranIn(again);
 });
 
+test("RAC-2552b S-103 a plugin taken out of one project ends the terminals it opened there and only there: its instance keeps running, its terminal in another project keeps running", { timeout: 90_000 }, async t => {
+  // A Home instance is not stopped when a project takes the plugin out, so the membership change itself ends its terminals in that project.
+  // The hook is called directly: the project's supervisor, which would also stop a project instance, does not run, so only the hook can end it.
+  const probe = launchProbe("launchmoved");
+  const f = await open(t, [probe]), left = await f.project("移出的项目"), kept = await f.project("留下的项目");
+  const startIn = async (project: Project) => {
+    const { workspace_id } = await linkWorkspace(t, f, project);
+    const { platform, install } = await grantInProject(f, project, probe);
+    const answer = await run(f, probe, "project", "run", own => opened(own, launch(f, "moved", f.marker(), { root: "workspace", workspace_id })), { project });
+    assert.equal(answer.outcome, "ok", answer.message);
+    const panelId = (answer.value as { panelId: string }).panelId;
+    assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, `${project.project_id}: running`);
+    return { platform, install, panelId };
+  };
+  const there = await startIn(left), elsewhere = await startIn(kept);
+
+  partitionMembersMoved(f.home, left.project_id, [probe.id], []);
+  await until(async () => (await panelState(f, there.panelId)).attached === false, "the terminal in the project that took the plugin out kept running");
+  assert.equal(there.platform.runtime.get(there.install.install_id).state, "running", "the instance itself was not stopped: the membership change ended the terminal");
+  assert.deepEqual(await panelState(f, elsewhere.panelId), { started: false, attached: true }, "the terminal in the other project keeps running");
+  await f.withCatalog({ homeDirectory: f.home }, catalog => {
+    assert.equal(catalog.terminalPanels.get(there.panelId)?.project_id, left.project_id, "ending the terminal keeps its record: adding the plugin back can reopen it");
+  });
+});
+
 test("RAC-2553 S-103 a query, a read-only call, another audience (the plugin's own included), an action that does not declare terminal:run, no action and another installation's action are refused", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchcalls"), other = launchProbe("launchcallsother");
   const f = await open(t, [probe, other]), project = await f.project("调用不对");
@@ -648,11 +673,12 @@ test("RAC-2564 S-103 a command is an absolute path or a bare name on the platfor
   assert.equal((await readFile(`${marker}.cwd`, "utf8")).trim(), folder, "the project's output directory");
   assert.deepEqual({ MOLIS_WORK_HOME: env.MOLIS_WORK_HOME, MOLIS_WORK_MCP_AUDIENCE: env.MOLIS_WORK_MCP_AUDIENCE, MOLIS_WORK_RUNTIME_ID: env.MOLIS_WORK_RUNTIME_ID,
     MOLIS_WORK_WORK_CONTEXT_ID: env.MOLIS_WORK_WORK_CONTEXT_ID, MOLIS_WORK_WORK_CONTEXT_STABLE: env.MOLIS_WORK_WORK_CONTEXT_STABLE, MOLIS_WORK_PANEL_ID: env.MOLIS_WORK_PANEL_ID,
-    MOLIS_WORK_FOCUS_ID: env.MOLIS_WORK_FOCUS_ID, MOLIS_WORK_WEB_URL: env.MOLIS_WORK_WEB_URL, TERM: env.TERM, COLORTERM: env.COLORTERM }, {
+    MOLIS_WORK_WEB_URL: env.MOLIS_WORK_WEB_URL, TERM: env.TERM, COLORTERM: env.COLORTERM }, {
     MOLIS_WORK_HOME: f.home, MOLIS_WORK_MCP_AUDIENCE: "runtime", MOLIS_WORK_RUNTIME_ID: "command", MOLIS_WORK_WORK_CONTEXT_ID: panelId,
-    MOLIS_WORK_WORK_CONTEXT_STABLE: "true", MOLIS_WORK_PANEL_ID: panelId, MOLIS_WORK_FOCUS_ID: "S-1", MOLIS_WORK_WEB_URL: f.origin, TERM: "xterm-256color", COLORTERM: "truecolor" });
+    MOLIS_WORK_WORK_CONTEXT_STABLE: "true", MOLIS_WORK_PANEL_ID: panelId, MOLIS_WORK_WEB_URL: f.origin, TERM: "xterm-256color", COLORTERM: "truecolor" });
   assert.equal(env.MOLIS_WORK_GOAL_ID, undefined, "the retired name is not set");
-  assert.deepEqual(Object.keys(env).filter(name => name.startsWith("MOLIS_WORK_")).sort(), ["MOLIS_WORK_FOCUS_ID", "MOLIS_WORK_HOME", "MOLIS_WORK_MCP_AUDIENCE",
+  assert.equal(env.MOLIS_WORK_FOCUS_ID, undefined, "decision 77: the subject is the panel's key, not a focus handed to the program");
+  assert.deepEqual(Object.keys(env).filter(name => name.startsWith("MOLIS_WORK_")).sort(), ["MOLIS_WORK_HOME", "MOLIS_WORK_MCP_AUDIENCE",
     "MOLIS_WORK_PANEL_ID", "MOLIS_WORK_RUNTIME_ID", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_WORK_CONTEXT_ID", "MOLIS_WORK_WORK_CONTEXT_STABLE"],
   "the Molis Work variables are exactly the platform's set: none the login shell exports reach the terminal");
   // A runtime recipe is looked up on the platform's PATH, whose first entry is `~/.local/bin`: for these cases HOME is a folder with a `codex`
@@ -851,6 +877,61 @@ test("RAC-2569 S-103 a terminal's record is its installation's, project's and pe
     assert.equal(catalog.terminalPanels.get(filesPanel)?.project_id, project.project_id, "an owner-files terminal's record is the project's");
     assert.equal(catalog.terminalPanels.listIds(project.project_id).includes(filesPanel), true, "the project counts it");
   });
+});
+
+test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refused by list and by reopening, which start nothing and change no record; repaired, the same key reopens the same panel", { timeout: 60_000 }, async t => {
+  const probe = launchProbe("launchrecord");
+  const f = await open(t, [probe]), project = await f.project("终端记录损坏");
+  const { folder, workspace_id } = await linkWorkspace(t, f, project);
+  await grantInProject(f, project, probe);
+  // The program writes the folder it ran in to its marker and the argument after it to `<marker>.args`: a reopen runs the stored arguments.
+  const marker = f.marker(), stored = ["-c", "pwd -P > \"$0\"; printf '%s' \"$1\" > \"$0.args\"; exec /bin/cat", marker, "second argument"];
+  const input = { key: "stored-record", title: "探针", program: { command: "sh", args: stored }, directory: { root: "workspace", workspace_id } };
+  const list = () => run(f, probe, "project", "query", own => own.terminal!.list({}), { project });
+  const reopen = () => run(f, probe, "project", "run", own => opened(own, input), { project });
+  const first = await reopen();
+  assert.equal(first.outcome, "ok", first.message);
+  const panelId = (first.value as { panelId: string }).panelId;
+  assert.equal(await ranIn(marker), folder);
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument");
+  const own = await pageSocket(t, f, probe.id, project);
+  own.send({ type: "spawn", panelId, attachOnly: true }); await own.wait(message => message.type === "spawned");
+  own.send({ type: "kill", panelId }); await own.wait(message => message.type === "exit");
+  await own.close();
+  await rm(marker); await rm(`${marker}.args`);
+
+  // Fault injection only: the reads and the restart still go through services.terminal in the running Host.
+  const catalogPath = await f.withCatalog({ homeDirectory: f.home }, catalog => catalog.databasePath);
+  const db = openTestSqlite(catalogPath, { fileMustExist: true });
+  t.after(() => db.close());
+  const replaceArgs = db.prepare("UPDATE plugin_terminal_panels SET launch_args = ? WHERE panel_id = ?");
+  const facts = () => ({
+    panels: db.prepare("SELECT * FROM plugin_terminal_panels ORDER BY panel_id").all(),
+    aliases: db.prepare("SELECT * FROM plugin_terminal_panel_aliases ORDER BY panel_id").all(),
+    events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
+  });
+  const original = facts();
+  assert.equal((original.panels[0] as { launch_args: string }).launch_args, JSON.stringify(stored));
+  assert.equal(original.events.length, 1, "opening journals one terminal_opened");
+  for (const damaged of ['["first",', '["first",42]']) {
+    assert.equal(replaceArgs.run(damaged, panelId).changes, 1);
+    const corrupted = facts();
+    for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
+      assert.deepEqual({ outcome: answer.outcome, message: answer.message }, { outcome: "actions.execution_failed", message: "终端面板的启动参数记录无效" }, `${why} refuses ${damaged}`);
+    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
+    await nothingRan(f, marker, panelId, `refusing ${damaged}`);
+  }
+
+  assert.equal(replaceArgs.run(JSON.stringify(stored), panelId).changes, 1);
+  const restored = await list();
+  assert.equal(restored.outcome, "ok", restored.message);
+  assert.deepEqual(restored.value, [{ key: "stored-record", panelId, title: "探针", runtime: "command", program: { command: "sh", args: stored }, subject: null,
+    running: false, created_at: (original.panels[0] as { created_at: string }).created_at }]);
+  const again = await reopen();
+  assert.deepEqual({ outcome: again.outcome, value: again.value }, { outcome: "ok", value: { panelId, started: true } }, again.message);
+  assert.equal(await ranIn(marker), folder, "the repaired record starts its program again");
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument", "with the arguments it was stored with");
+  assert.deepEqual(facts(), original, "the restart reuses the original record");
 });
 
 test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real SQLite failure and recovers without changing its record or process", { timeout: 60_000 }, async t => {

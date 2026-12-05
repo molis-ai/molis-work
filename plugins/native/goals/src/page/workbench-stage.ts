@@ -1,6 +1,6 @@
 import { t as uiText, escapeHtml, icon, renderHelpButton, renderHelpDeclarationScript } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildGoalCollectionModel } from "../collection-model.js";
-import { renderGoalDetailsAside, renderImmersiveGoalHeader, renderImmersiveWorkTabs } from "./chrome.js";
+import { renderGoalDetailsAside, renderImmersiveGoalHeader } from "./chrome.js";
 import { renderGoalFrameStage } from "./frame-stage.js";
 import { createGoalsPage } from "./index.js";
 import type { GoalsPagePorts } from "./ports.js";
@@ -65,9 +65,8 @@ export const goalsStageUiContribution: UiContribution<StagePageModel<GoalsStageD
     if (surface === "board-refresh") return createGoalsWorkbenchStage(page, ports).renderMolisWorkRefreshFragment(view, model.request?.goal_id, archive, trash, model.request?.projection === "collection");
     if (surface === "board-momentum") return page.documents.renderMolisWorkMomentumFragment(view, model.request?.goal_id ?? "", archive ? "archive" : "current") ?? "";
     if (surface === "goal-document") return page.documents.renderGoalDocumentFragment(view, model.request?.goal_id ?? "", data.selection) ?? "";
-    const result = createGoalsWorkbenchStage(page, ports).render(view, model.request?.goal_id, archive, trash, context.cli_availability);
+    const result = createGoalsWorkbenchStage(page, ports).render(view, model.request?.goal_id, archive, trash);
     model.page?.publish({ title: result.title, body_attributes: { "data-board-view": data.selection },
-      workspace_classes: result.showTui ? ["is-desktop-tui"] : [], terminal_client: result.showTui,
       open_stage: Boolean(model.request?.goal_id || archive || trash), bootstrap: { id: "molis-work-data", value: page.documents.clientData(view) },
       overlays: { before_global_search: "create-dialog", after_global_search: "trash-dialog" } });
     return `${result.stage}\n            ${result.frame}`;
@@ -81,7 +80,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
 ) {
   const { readText, goalsL, prefixLocalLinks } = ports;
   const { goalsTreeRenderer, renderMomentumPlaceholder, renderGoalKanban } = page.goals;
-  const { dataJson, renderGoalDocument, renderTrashGoalDocument, goalsDocumentRenderer, renderCreateDialog, renderTuiPane } = page.documents;
+  const { dataJson, renderGoalDocument, renderTrashGoalDocument, goalsDocumentRenderer, renderCreateDialog } = page.documents;
   const renderGoalProposals = (view: TView) => page.goals.renderGoalTreeProposalList(view.snapshot.goal_tree_proposals, view);
 
 function renderMolisWorkRefreshFragment(
@@ -108,12 +107,11 @@ function renderMolisWorkRefreshFragment(
 }
 
 
-  function render(view: TView, requestedGoalId: string | undefined, archiveView: boolean, trashView: boolean,
-    cliAvailability: Record<string, boolean>) {
+  function render(view: TView, requestedGoalId: string | undefined, archiveView: boolean, trashView: boolean) {
     const collection = buildGoalCollectionModel(view, requestedGoalId, archiveView, trashView, goalsL);
     const { selected, title, collectionTitle } = collection;
     const primitives = { readText, escapeHtml, icon };
-  const showTui = !archiveView && !trashView;
+  const showCanvas = !archiveView && !trashView;
   const renderedDocumentContent = selected
     ? trashView ? renderTrashGoalDocument(selected, true) : renderGoalDocument(selected, view, true)
     : goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true);
@@ -121,7 +119,7 @@ function renderMolisWorkRefreshFragment(
     <section class="desktop-work-surface" data-work-surface="goals" data-work-surface-label="Goals">${renderedDocumentContent}</section>
   </section>`;
   const stageList = goalsTreeRenderer.renderGoalStageList(view, collection, renderGoalProposals(view));
-  const goalStage = showTui ? `<div class="goal-canvas-shell" data-goal-canvas-shell data-surface-stage data-surface-host data-record-owner="goals" data-board-view="list">
+  const goalStage = showCanvas ? `<div class="goal-canvas-shell" data-goal-canvas-shell data-surface-stage data-surface-host data-record-owner="goals" data-board-view="list">
     ${stageList}
     ${renderMomentumPlaceholder()}
     ${renderGoalKanban(view, selected?.goal.goal_id || "", view.goals)}
@@ -135,17 +133,13 @@ function renderMolisWorkRefreshFragment(
     <section class="goal-node-workspace" data-goal-node-workspace aria-label="${uiText("goals.workbench-stage.goal-workspace")}" hidden>
       ${renderImmersiveGoalHeader(selected?.goal.title || "", primitives)}
       <div class="goal-node-workbench" data-goal-node-workbench>
-        <section class="goal-work-main" data-goal-work-main>
-          ${renderImmersiveWorkTabs(primitives)}
-          ${renderTuiPane(selected, view, cliAvailability)}
-        </section>
-        ${renderGoalDetailsAside(goalDocument, primitives)}
+        ${renderGoalDetailsAside(goalDocument)}
       </div>
     </section>
     ${renderHelpDeclarationScript(GOALS_UI_HELP)}
   </div>` : `${stageList}${goalDocument}`;
-  const frameStage = showTui ? renderGoalFrameStage({ readText, icon }) : "";
-    return { title, showTui, stage: goalStage, frame: frameStage };
+  const frameStage = showCanvas ? renderGoalFrameStage({ readText, icon }) : "";
+    return { title, stage: goalStage, frame: frameStage };
   }
   return { render, renderMolisWorkRefreshFragment };
 }

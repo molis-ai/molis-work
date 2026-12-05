@@ -170,16 +170,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
     z-index: 8;
     background: color-mix(in srgb, var(--paper) 96%, var(--rail));
   }
-  @media (min-width: 1181px) {
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui {
-      grid-template-columns: var(--tree-width, clamp(360px, 30vw, 480px)) 5px minmax(430px, 1fr) 5px var(--tui-width, clamp(440px, 37vw, 620px));
-    }
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui.is-graph-view,
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui.is-graph-view.is-tui-collapsed,
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui:has(> .tree-pane[data-navigator-view="graph"]) {
-      grid-template-columns: minmax(620px, 1fr) 1px minmax(330px, 390px);
-    }
-  }
   body[data-desktop-shell="true"] .tree-chrome {
     padding: 12px 12px 8px;
     grid-template-columns: auto minmax(0, 1fr);
@@ -236,17 +226,9 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   .theme-menu button[aria-pressed="true"] .theme-check { opacity: 1; }
 
   .workspace { grid-template-columns: var(--tree-width, clamp(292px, 22vw, 380px)) 5px minmax(0, 1fr); }
-  .workspace.is-desktop-tui {
-    grid-template-columns: var(--tree-width, clamp(292px, 22vw, 380px)) 5px minmax(400px, 1fr) 5px var(--tui-width, min(36vw, 600px));
-  }
-  .workspace.is-graph-view,
-  .workspace.is-desktop-tui.is-graph-view,
-  .workspace.is-desktop-tui.is-graph-view.is-tui-collapsed {
+  .workspace.is-graph-view {
     grid-template-columns: minmax(620px, 1fr) 5px minmax(310px, 370px);
   }
-  .workspace.is-graph-view .tui-resizer,
-  .workspace.is-graph-view .tui-pane,
-  .workspace.is-graph-view .tui-expand { display: none; }
   .workbench-header {
     min-width: 0;
     border-bottom: 1px solid var(--line);

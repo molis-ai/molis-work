@@ -35,7 +35,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(jellyManifest.databases?.partition?.store_name, "jelly");
-  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true });
+  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90 });
   assert.equal(jellyManifest.routes, undefined); assert.equal(jellyManifest.settings_entries, undefined);
   assert.ok(!JELLY_ACTION_PERMISSIONS.includes("model:invoke"));
   const directory = await f.bound.discover();

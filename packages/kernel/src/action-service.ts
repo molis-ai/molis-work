@@ -115,8 +115,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
       admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
       /**
-       * Whether the plugin calling as itself (`pluginPrincipalCall`), or the plugin whose action directory handed this call on (`delegated_by`),
-       * may call this action now: the Host's one permission service, asked
+       * Whether the plugin calling as itself (`pluginPrincipalCall`), the plugin whose action directory handed this call on (`delegated_by`),
+       * and the plugins whose calls this one is made inside (`enclosing_plugins`) may call this action now: the Host's one permission service, asked
        * synchronously on admission and again before every effect (C-09). Only `true` lets the call through; a Host that gives no answer
        * refuses every such call, and an answer that throws is a refusal (batch 113 P 0a).
        */
@@ -201,9 +201,10 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
-          // A plugin calling as itself, and a call a plugin's action directory handed on (`delegated_by`): the Host's permission service also
-          // asks the delegating plugin about what the action names (C-11, 统筹 12-05 security review). With no answer either is refused.
-          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined;
+          // A plugin calling as itself, a call a plugin's action directory handed on (`delegated_by`), and any call made inside other plugins'
+          // calls (`enclosing_plugins`): the Host's permission service also asks those plugins about what the action names (C-11, 统筹 12-05
+          // security review). With no answer each is refused.
+          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }

@@ -4,7 +4,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_SCENES_PERMISSION, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
 import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
@@ -826,6 +826,53 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
   assert.equal(reads, 1, "B's own reader ran: its read of Git, asked of A too, is what was refused");
   assert.notEqual(await reached(client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {})), "actions.plugin_permission",
     "a caller holding vcs:run itself reaches Git through B's own action");
+});
+
+test("113 P3 C-11 C-06 S-15 a call handed on into a plugin's own scene keeps the plugin that handed it: the person → A's directory → B's action → B's scene reads Git as B; A without vcs:run is refused, Git runs nothing", async t => {
+  // 统筹 12-05 security review, fifth round (not the user's words): B's scene call is made for the call A handed on, so the plugins that call came
+  // through stay with it (was: the scene named only B and A was dropped), and B's read of Git in its scene is asked of A too.
+  const outcomes: (string | null)[] = [];
+  const base = consumer("callerscenerelay", "required", ["vcs:run", PLUGIN_SCENES_PERMISSION]);
+  const scene: ActionSceneDefinition = { scene_id: `${base.id}.scene`, version: 1, title: "读仓库场景", description: "判断以后读 Git", trigger: "manual",
+    scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
+    permissions: [READ], configuration_permissions: [READ] };
+  const judge: ActionDefinition = { capability_id: "callers.scene.judge", version: 1, operation: "command", action: { title: "场景判断", description: "总是答是",
+    kind: "judgment", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"], permissions: [READ], subject_kinds: [],
+    input_schema: scene.input_schema, output_schema: scene.result_schema } };
+  const binding: ActionSceneBinding = { binding_id: "git-read", scene_id: scene.scene_id, scene_version: 1, project_id: null,
+    function: { capability_id: judge.capability_id, version: 1, provider_id: "scene-judgment" }, enabled: true, title: "Git read", revision: "1" };
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
+    action: { title: "经场景读仓库", description: "运行自己的场景", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"],
+      permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
+  const b = { ...base, relay, definition: { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay], action_scenes: [scene] }, async start(context: PluginStartContext) {
+    await base.definition.start(context);
+    return { kind: "app" as const, views: [], actions: [{ ...relay, handle: async () => { await context.services!.scenes!.runScene(scene, binding.binding_id, {}); return null; } }],
+      action_scenes: [{ ...scene, bindings: () => [binding], targets: () => [{ binding_id: binding.binding_id, title: binding.title, revision: "1" }],
+        prepare: (_caller: ActionCallContext, event: unknown) => ({ input: event }), bind: async () => {},
+        consume: async (caller: ActionExecutionContext) => { await caller.beforeEffect(); outcomes.push(await reached(context.services!.actions!.invoke(gitActions.state, {}))); return null; } }] };
+  } } as PluginDefinition };
+  const handingOn = (name: string, extra: readonly string[]) => relayPlugin(name, ["actions:delegate", ...extra], async context => {
+    const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === relay.capability_id);
+    if (!view) throw new ActionError("actions.dependency_missing", "B's action is not in the directory");
+    return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {});
+  });
+  const bare = handingOn("callerscenebare", []), holder = handingOn("callersceneholder", ["vcs:run"]);
+  const { host, space, client } = await homeSetup(t, [b, bare, holder], ["git"]);
+  Object.assign(binding, { project_id: space.project_id });
+  host.actionRegistry(space.reference).registerProvider({ provider: { provider_id: "scene-judgment", title: "Scene judgment", kind: "system" },
+    definitions: [judge], handlers: [{ ...judge, handle: () => true }] });
+  const asPerson = person([READ], space.project_id), views = await client.discover(asPerson);
+  const ref = (plugin: { relay: { capability_id: string } }) => {
+    const view = views.find(row => row.capability_id === plugin.relay.capability_id);
+    assert.ok(view, `${plugin.relay.capability_id} is in the person's directory`);
+    return { capability_id: view.capability_id, version: 1, provider_id: view.provider.provider_id };
+  };
+  ref(b);
+  await client.invoke(asPerson, ref(bare), {});
+  assert.deepEqual(outcomes, ["actions.plugin_permission"], "handed on by A without vcs:run, B's read of Git in its scene is refused before Git runs");
+  await client.invoke(asPerson, ref(holder), {});
+  assert.equal(outcomes.length, 2, "the scene ran again");
+  assert.notEqual(outcomes[1], "actions.plugin_permission", "handed on by a plugin holding vcs:run, the same read reaches Git");
 });
 
 test("113 P3 C-11 S-15 a Home-level plugin's agreement kept in the Home scope counts when it is asked from a space: not refused there, and its turning off still refuses", async () => {

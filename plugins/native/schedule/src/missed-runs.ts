@@ -154,7 +154,7 @@ export function decideMissedRun(db: ScheduleTaskDatabase, schedule: DecisionSche
     if (job.recurrence.kind === "once") endOnce(db, missed.kind, missed.ref, missed.due_at, now.getTime());
     return { state: "skipped" };
   }
-  if (schedule.isExecuting(job.job_id)) throw scheduleErrors.job_invalid("这项正在运行，等它跑完再试");
+  if (schedule.isExecuting(job.job_id)) throw scheduleErrors.job_invalid("这项正在运行，等它跑完再试", undefined, { key: "schedule.error.running" });
   // Back at the time it missed: the Scheduler wakes it on its next pass, with that due time, and moves a repeating one on from there.
   schedule.register({ plugin_id: job.plugin_id, capability_id: job.capability_id, object_ref: job.object_ref, title: job.title, due_at: missed.due_at, recurrence: job.recurrence });
   mark("run_now");

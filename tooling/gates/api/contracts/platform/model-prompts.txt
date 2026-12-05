@@ -13,8 +13,7 @@ export interface InstructionPrompt extends LocalizedAgentBody {
     readonly version: number;
     readonly title: string;
     readonly purpose: string;
-    readonly used_by: readonly string[];
-    readonly used_by_text?: readonly PromptPlaceText[];
+    readonly used_by: readonly PromptPlaceText[];
     readonly role_id?: string;
     readonly override_policy?: PromptOverridePolicy;
 }

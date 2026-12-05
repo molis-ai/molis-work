@@ -444,6 +444,8 @@ export type { ProjectCopyAsset } from "@molis-ai/molis-work-contracts/services/p
 export type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 export type { ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
+export type { PromptPlaceArg } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 export declare const QUESTION_LIMITS: Readonly<{
     maxQuestions: 10;

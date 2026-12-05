@@ -206,6 +206,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           // security review). With no answer each is refused.
           const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
+            // With no permission service at all, a person's, Agent's or workflow's call that passed through plugins cannot be asked of them,
+            // so it is refused outright, as forbidden: no plugin's grant was asked (S-home-page-approval: such a call is refused either way).
+            if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }
           const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;

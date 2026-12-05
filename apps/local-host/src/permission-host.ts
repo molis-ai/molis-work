@@ -200,6 +200,19 @@ function holdsService(permissions: UnifiedPermissionService, pluginUuid: string,
   return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
 }
 
+/**
+ * Whether the person turned this platform service off for this plugin (an explicit deny in the space, or in the Home): what a plugin that
+ * only hands the person's own call on is asked (统筹 12-05 option 1: it spends nothing of its own, so nothing is asked of its holding).
+ */
+function turnedOff(permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>): boolean {
+  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const explicit = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) => {
+    const decision = permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect) });
+    return decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+  };
+  return (space !== null && explicit({ kind: "partition", partitionId: space })) || explicit({ kind: "home" });
+}
+
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
 type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions"> };
 
@@ -215,8 +228,11 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * refused, ticked or not (C-11, C-09); any other action in the space the caller works in (its partition, or the Home when it works in none).
  *
  * An action that names a held platform service (running a command or a local tool, sending out, using the person's connected account or key)
- * would use it on the calling plugin's behalf: the provider's own holding does not lend it out (P3, rows 22 and 24). So the calling plugin must
- * hold each such service itself, as the stored allow its install, enable or add recorded, as if it used the service directly.
+ * would use it on the calling plugin's behalf: the provider's own holding does not lend it out (P3, rows 22 and 24). So a plugin calling as
+ * itself must hold each such service, as the stored allow its install, enable or add recorded, as if it used the service directly, and so must
+ * every plugin whose call it is made inside (the whole outer chain). A person's, Agent's or workflow's call that a plugin only hands on (its
+ * action directory, its scene) is the original caller's own: each plugin it passed through is asked only whether the person turned the service
+ * off for it (统筹 12-05 option 1: no plugin re-declares what the target names, AGENTS.md).
  */
 export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
   return (caller, definition, provider) => {
@@ -235,13 +251,16 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     const permissions = service();
     if (!permissions) return false;
     const space = caller.project_id ? spaceOf(caller.project_id) : null;
-    // Every platform service the action names is asked of the calling plugin and of each plugin the call passes through: a held one needs its
-    // stored allow, any other passes on the space's default unless the person turned it off for that plugin, so no plugin spends, one call
-    // deeper or through another's directory, what the person refused it or it does not hold (C-09, C-11; 统筹 12-05 security review).
+    // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
+    // A plugin's own call: the calling plugin and its whole outer chain each need a held service's stored allow, and any other passes on the
+    // space's default unless the person turned it off for that plugin, so no plugin spends one call deeper what it does not hold. A call a
+    // plugin only hands on: the person's own, so only what the person turned off for a plugin it passed through refuses it (option 1).
     const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
-      if (effect !== undefined && askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
+      if (effect === undefined) continue;
+      if (plugin === undefined ? askedOf.some(pluginUuid => turnedOff(permissions, pluginUuid, space, permission, effect))
+        : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
     // A person's, Agent's or workflow's call a plugin handed on is otherwise the original caller's to hold; an own action is the provider's.
     if (plugin === undefined || own) return true;

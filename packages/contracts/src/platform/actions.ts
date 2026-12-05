@@ -174,14 +174,15 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /**
    * The plugin (its Manifest `plugin_id`) whose running action made this call through its action directory (`actions:delegate`), on its
    * original caller's behalf. Set only by the Host while it builds that nested caller; the call log keeps it beside the actor. It grants
-   * nothing and narrows nothing. Never business input.
+   * nothing; it narrows only by what the person turned off for that plugin (the call is the person's, the plugin spends nothing of its own).
+   * Never business input.
    */
   readonly delegated_by?: string;
   /**
    * Host-only: the other plugins (their `plugin_uuid`s, outermost first) whose running actions this plugin call is made inside, when a
    * plugin's action calls another provider's action as itself. Each platform service the called action names is asked of them as of the
    * caller (C-11: the intersection only narrows), so a plugin does not reach, one call deeper, a service it does not hold or the person
-   * turned off for it. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
+   * turned off for it; on a person's call a plugin only hands on, they are asked only what the person turned off for them. Set only by the Host while it builds that nested caller (a plugin's own call, its dynamic dependency, a job it kept
    * in another plugin's call, a call its directory hands on); never business input.
    */
   readonly enclosing_plugins?: readonly string[];

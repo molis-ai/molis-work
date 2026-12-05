@@ -97,7 +97,6 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   const savedSimple = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } }; editor: { editable: string; format_intact: boolean } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
     mode: "simplified",
     guidance: "请用要点形式写出简洁的改动说明。",
-    expected_revision: promptDetail.prompt.user ? promptDetail.prompt.user.revision : null,
   });
   assert.equal(savedSimple.prompt.effective, "user");
   assert.equal(savedSimple.editor.editable, "请用要点形式写出简洁的改动说明。");
@@ -108,14 +107,11 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
       mode: "full",
       body: "直接用纯文字回答即可",
       validate_format: true,
-      expected_revision: savedSimple.prompt.user.revision,
     }),
     /JSON/u,
     "full-text validation points out missing JSON format",
   );
-  const resetRes = await b.web.post<{ prompt: { effective: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
-    expected_revision: savedSimple.prompt.user.revision,
-  });
+  const resetRes = await b.web.post<{ prompt: { effective: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {});
   assert.equal(resetRes.prompt.effective, "default");
 
   // VUX-55 / ONB-48: settings page mounts Scheme A Help, expanded button shows --nav-active wash, Esc closes and returns focus without losing input.

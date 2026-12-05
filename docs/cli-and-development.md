@@ -284,7 +284,7 @@ npm 产物随包交付实际依赖的 workspace 与 vendor JavaScript 包，按�
 <a id="local-login-test"></a>
 ### 本机登录测试（dev）
 
-按 Auth 仓库的部署说明准备 dev 环境和 V2 客户端，再执行 `npm start -- --env dev`。在 Work 执行 `pnpm start --env dev` 并打开 127.0.0.1:4207，用已配置供应商的账号完成认证。启动失败时检查 Auth 的客户端登记和固定端口。
+按 Auth 仓库的部署说明准备 dev 环境和 Auth v1 客户端，再执行 `npm start -- --env dev`。在 Work 执行 `pnpm start --env dev` 并打开 127.0.0.1:4207，用已配置供应商的账号完成认证。启动失败时检查 Auth 的客户端登记和固定端口。
 
 macOS payload 从对应环境的 properties 生成公开账号与同步配置。安装版以 `http://127.0.0.1:4173/account/callback` 登记，源码开发以 `http://127.0.0.1:4207/account/callback` 登记。测试环境的 `desktopClientId` 与源码的 `clientId` 分别绑定两个回调。安装版若使用备用 Host 端口，精确回调需要 4173 恢复可用后才能完成登录。安装包内只包含客户端所需的公开配置。
 

@@ -7,6 +7,7 @@ import { keyFileSigner, readPublisherIdentity, signPluginPackageFile, verifyPlug
 import { packBundledContent, packBundledDraft } from "./pack-bundled.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
+import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Each command after the program name; the ones marked `host` run only through the Molis Work app's `molis-work plugin`, which brings its Host. */
 const COMMANDS: readonly { line: string; host?: true }[] = [
@@ -35,6 +36,10 @@ function usage(host: PluginCliHost | undefined): string {
  * `unsigned_development_required`: `dev` without `--allow-unsigned-development`, refused before the Host reads anything.
  * `development_failed`: a `dev` run that stopped for a reason with no code of its own (the plugin's code threw, say); never a Manifest verdict.
  */
+/** Author notes never fail a command; the terminal shows where each one points so the author can act on it. */
+const authorNotes = (notes: readonly ManifestAdvisory[]) =>
+  notes.length ? { advisories: notes.map(({ code, file, path }) => ({ code, file, path })) } : {};
+
 const cliErrors = defineErrorCodes("plugin", {
   host_required: "unavailable",
   unsigned_development_required: "invalid",
@@ -113,8 +118,9 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       return 0;
     }
     if (args[0] === "pack") {
-      const bundle = await packPluginProject(args[1]!, args[2]!);
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], signed: false })}\n`);
+      const advisories: ManifestAdvisory[] = [];
+      const bundle = await packPluginProject(args[1]!, args[2]!, notes => advisories.push(...notes));
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], signed: false, ...authorNotes(advisories) })}\n`);
       return 0;
     }
     if (args[0] === "sign") {
@@ -133,12 +139,13 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       output.stdout(`${JSON.stringify({ created: true, ...result })}\n`);
       return 0;
     }
-    const manifest = await validatePluginManifestFile(args[1]!);
+    const advisories: ManifestAdvisory[] = [];
+    const manifest = await validatePluginManifestFile(args[1]!, notes => advisories.push(...notes));
     // The websites it says it uses in the side panel browser, for the author to check what people will read.
     const sites = browserSiteDeclarations(manifest);
     // A language short of a word does not stop anything, and shows the default's word until someone adds it.
     const localeNotes = await validatePluginLocaleFiles(args[1]!, manifest);
-    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, version: manifest.version, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}),
+    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, version: manifest.version, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories),
       ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines }
         : { state_machine_notes: ['此 Manifest 未声明状态机；有状态的插件可填写 state_machines。'] }) })}\n`);
     return 0;

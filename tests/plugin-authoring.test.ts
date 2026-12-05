@@ -52,6 +52,11 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   assert.equal(warning.code, "unknown-agent-field");
   assert.equal(warning.path, "agent.roles[0].grants");
   assert.deepEqual(packed, checked);
+  // The terminal shows the same note: the command still succeeds and names where it points.
+  const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
+  const shown = spawnSync(process.execPath, [cli, "validate", file], { cwd: directory, encoding: "utf8" });
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.deepEqual(JSON.parse(shown.stdout).advisories, [{ code: "unknown-agent-field", file: "manifest.json", path: "agent.roles[0].grants" }]);
   for (const locale of ["zh", "en", "ja"]) {
     const pack: UiLocalePack = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
     const reader = createTextReader({ locale, packs: [pack], problem: problem => assert.fail(problem.code) });

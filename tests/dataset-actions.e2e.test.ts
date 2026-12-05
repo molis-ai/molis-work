@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -115,7 +115,7 @@ for (const width of [1440, 390]) test(`W5-01-DATASET-03: Dataset ${width}px: edi
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await writeFile(new URL(`dataset-conflict-${width}.png`, output), Buffer.from((await command<{data:string}>('Page.captureScreenshot', {format:'png'}, sessionId)).data, 'base64'));
   // An undeclared trigger is refused before publication. The page keeps the draft and offers an explicit new attempt.
-  const db = openPartitionLibraryDatabase(homeDirectory, projectId!, 'dataset');
+  const db = openPartitionLibraryDatabase(homeDirectory, projectId!, DATASET_PLUGIN_ID);
   try {
     db.exec("CREATE TRIGGER fail_dataset_ui_publication BEFORE UPDATE OF artifact_version ON datasets WHEN NEW.artifact_version > OLD.artifact_version BEGIN SELECT RAISE(ABORT, 'fixture association failed'); END");
     await click('[data-dataset-artifact-bar]'); await idle(); assert.equal(read()[0]!.publication_pending, undefined); assert.equal(read()[0]!.artifact_version, 0);

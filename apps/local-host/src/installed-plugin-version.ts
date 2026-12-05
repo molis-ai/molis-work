@@ -6,7 +6,7 @@ import { finishInstalledPackage, type InstalledLifecycleContext } from './instal
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
 import { hostLog } from './host-log.js';
-import { installationChanged } from './partition-plugin-host.js';
+import { installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** Runtime owns the version switch, and the confirmed permissions with it; this Host operation owns its exposure of the new release. */
 export async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
@@ -41,15 +41,19 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // A partition library that changes version moves in every partition that has one at the Runtime's commit point (ruling (a): the executor's
   // `commitDatabaseUpgrade`), all or nothing. The package's instances in the other partitions hold their libraries open, so they stop first, and
   // start again afterwards: on the new version when the switch went through, on the earlier one when it was refused.
-  const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
-  if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
   // The switch is the Home's one installation's, whichever partition asks for it (batch 109-3): with or without a library to move, the package's
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);
+  // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2). The
+  // mark goes down before the switch, and only the mark, so it is still there at the Runtime's commit: a Host that stops between the commit
+  // and the read after it reads them again when it next opens the partition.
+  const markInstallation = (mark: (home: string, installId: string) => void) => {
+    try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+  };
+  markInstallation(installationMarked);
   try { await switchVersion(); }
   finally {
-    // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2).
-    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+    markInstallation(installationChanged);
     await c.afterInstallationChange?.(pluginId);
   }
 

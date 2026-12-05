@@ -1,26 +1,12 @@
 import { homeDefinitionEntries } from "./plugin-registry.js";
-import { type PluginDefinition, type PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginPlatformHome } from "./home-side.js";
-import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
-import { assertHomeOnlyDeclarations, givenService } from "./plugin-declared-services.js";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import { ownerFileSegments } from "./plugin-owner-files-paths.js";
+import type { PluginPlatformHome } from "./home-side.js";
 
 export interface PluginOwnerFilesEntry {
   readonly definition: PluginDefinition;
 }
-export interface PluginOwnerFilesBinding {
-  readonly declaration: PluginOwnerFilesDeclaration;
-}
-
-/**
- * What a Home instance is given of its Manifest's `owner_files`: nothing when it declares none; the binding the Host's start list
- * holds for this definition object when it does. A definition that declares files and is not on the list (installed beside it) is
- * refused to start, with its own code, not started without the service.
- */
-export function ownerFilesGiven(definition: PluginDefinition, given: PluginOwnerFilesBinding | undefined): PluginOwnerFilesBinding | undefined {
-  return givenService(definition, definition.manifest.owner_files, given, "主人文件");
-}
-
 /**
  * The same catalog used by the Home supervisor, without starting any instance. Fixtures run per partition, never in the Home.
  */
@@ -28,17 +14,15 @@ export function homeOwnerFilesEntries(): PluginOwnerFilesEntry[] {
   return homeDefinitionEntries();
 }
 
-/** Whether a name in a store's root is its library's: the library file and its journals. */
-const libraryHolds = (store: string, name: string) => name === `${store}.db` || name.startsWith(`${store}.db-`);
-
 /**
  * Both scopes are checked together before any managed owner IO or initializer. A definition's files are what its Manifest declares
- * (`owner_files`); a project plugin that declares them is refused.
+ * (`owner_files`), in its own folder `<root>/plugin-files/<plugin_uuid>/`: the UUID alone places them, so no two plugins can share one and
+ * nothing here needs a registry. A project plugin that declares them is refused.
  */
-export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEntry[], projectEntries: readonly PluginOwnerFilesEntry[], home: Pick<PluginPlatformHome, "stores"> | null): void {
+export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEntry[], projectEntries: readonly PluginOwnerFilesEntry[], home: PluginPlatformHome | null): void {
   assertHomeOnlyDeclarations(projectEntries);
   // Without a Home no Home instance starts, so only the project list has anything to check.
-  const all = [...home ? homeEntries : [], ...projectEntries], taken = new Set<string>();
+  const all = [...home ? homeEntries : [], ...projectEntries];
   for (const entry of all) {
     const { definition } = entry, files = definition.manifest.owner_files;
     if (!files) continue;
@@ -46,19 +30,6 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
     if (projectEntries.includes(entry)) continue;
     if (!home) throw new Error(`插件 ${id} 的文件服务需要 Home`);
     if (definition.execution === "sandbox") throw new Error(`代码包 ${id} 不在宿主的启动名单里声明主人文件服务：它的文件走按安装分开的文件端口`);
-    if (!PLUGIN_LIBRARY_NAME.test(files.store_name)) throw new Error("主人文件根必须是普通目录名");
-    const store = home.stores.get(files.store_name);
-    if (store?.owner !== id) throw new Error(`主人文件根 ${files.store_name} 未登记为插件 ${id} 所有`);
-    // The root may hold the plugin's own library, the one its Manifest declares (`databases.home`, same store); no other library, and no
-    // entry may name the library's files.
-    if (store.library && definition.manifest.databases?.home?.store_name !== files.store_name) {
-      throw new Error(`主人文件根 ${files.store_name} 里的数据库不是插件 ${id} 的 Manifest 声明的`);
-    }
-    if (all.some(other => other !== entry && other.definition.manifest.plugin_uuid !== id && other.definition.manifest.databases?.home?.store_name === files.store_name)) {
-      throw new Error(`主人文件根 ${files.store_name} 不能同时用于其他插件的数据库`);
-    }
-    if (taken.has(files.store_name)) throw new Error(`主人文件根 ${files.store_name} 在启动名单中重复`);
-    taken.add(files.store_name);
     const permissions = new Set(definition.manifest.permissions.map(item => item.permission));
     for (const permission of ["storage:private", files.read_permission, files.write_permission]) {
       if (!permission || !permissions.has(permission)) throw new Error(`插件 ${id} 未声明文件权限 ${permission}`);
@@ -68,9 +39,6 @@ export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEn
     for (const item of files.entries) {
       if (ownerFileSegments(item.name).length !== 1 || !["file", "directory"].includes(item.kind) || names.has(item.name)) {
         throw new Error("主人文件条目必须是名称唯一的顶层普通文件或目录");
-      }
-      if (store.library && libraryHolds(files.store_name, item.name)) {
-        throw new Error(`主人文件条目 ${item.name} 是 ${files.store_name} 库自己的文件`);
       }
       names.add(item.name);
     }

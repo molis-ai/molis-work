@@ -1,7 +1,6 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "@molis-ai/molis-work-service-automation-recommender";
 import { shippedParts } from "./plugin-registry.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
-import { partitionLibraryPath } from "./partition-plugin-assembly.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
 import { artifactsProjectData } from "@molis-ai/molis-work-module-artifacts";
@@ -15,7 +14,7 @@ import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
@@ -119,7 +118,7 @@ function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       return [{ id: entry.project_plugin_id, order: partition.deletion?.order,
         ...partition.deletion ? projectDataLabel(partition.deletion.label, entry.manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", entry.manifest, text),
         clear: async (projectId: string) => {
-          const root = partitionRoot(home, projectId), file = partitionLibraryPath(root, partition.store_name);
+          const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, entry.manifest.plugin_uuid);
           await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(file + suffix, { force: true })));
           // A partition with no catalog row (a fixed-id demo made again) must not keep the folders the library was in: only empty ones go.
           for (const directory of [dirname(file), root]) if (!await removeIfEmpty(directory)) break;

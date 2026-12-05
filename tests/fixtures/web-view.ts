@@ -18,9 +18,9 @@ export function readTestGoalCollection(store: LocalProjectDatabase, app: GoalPro
   return buildGoalsDocumentCollection({ snapshot: id => boardSnapshot(store, id), events: id => app.ownedEvents(id),
     goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents }, projectId);
 }
-/** What the Inbox plugin lists (`inbox.list`): every explicitly owned entry of the project, whoever owns it. */
+/** What the Inbox plugin lists (`inbox.list`) of the shared-library owners: every entry of the project, whoever owns it. */
 function ownedInboxEntries(store: LocalProjectDatabase, projectId: string) {
-  return (store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ? AND owner_plugin_id IS NOT NULL ORDER BY updated_at DESC, entry_id").all(projectId) as Array<Record<string, unknown>>)
+  return (store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ? ORDER BY updated_at DESC, entry_id").all(projectId) as Array<Record<string, unknown>>)
     .map(({ detail_json, ...row }) => ({ ...row, detail: JSON.parse(String(detail_json)) as Record<string, unknown> }));
 }
 export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProjectApplication,

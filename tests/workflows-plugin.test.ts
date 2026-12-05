@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
@@ -169,7 +171,10 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     assert.equal((await continueFrom(first, { title: "again", body: "again" })).status, 409, "a stale view cannot hand over twice");
 
     const feed = createLocalFeedApplication(db.db);
-    const entry = feed.getInboxEntry(PROJECT, afterManual.steps[1]!.item!.item_id);
+    // The Inbox hands on an entry by its owner's key; Feed owns the entry the handoff admitted.
+    const handed = attentionEntryOfKey(afterManual.steps[1]!.item!.item_id);
+    assert.equal(handed?.owner_plugin_uuid, FEED_PLUGIN_ID);
+    const entry = feed.getInboxEntry(PROJECT, handed!.entry_id);
     assert.equal(entry.subject_id, items[0]!.item_id);
     // W4-6-03, W4-6-05: a workflow's handoff is still recorded as the workflow's, now read from the call's audience.
     assert.equal(entry.detail.added_by, "workflow");

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createFeedSourceHandlers, feedSourceActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -113,8 +114,10 @@ async function cancellableFeed(run: (fixture: {
 test("a cancelled caller stops the Feed judgments it was making, and a flush puts back what it had not started on (D4)", async () => {
   await cancellableFeed(async ({ feed, calls, ingest, context }) => {
     const [a, b, c] = ["a", "b", "c"].map(ingest);
-    const entry = (item: string) => feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === item)!.entry_id;
-    const [ea, eb, ec] = [a, b, c].map(entry);
+    const record = (item: string) => feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === item)!;
+    const [ea, eb, ec] = [a, b, c].map(item => record(item).entry_id);
+    // The Home names an Inbox entry by its owner's key (the owner plugin's UUID and the entry's id), the Inbox by the entry's id.
+    const [kb, kc] = [b, c].map(item => attentionEntryKey(record(item)));
     await assert.rejects(feed.flushPendingInboxJudgments(context("gone")), { code: "actions.cancelled" });
     assert.deepEqual(calls.splice(0), [`inbox ${ea} gone`], "no model call after the cancel");
     await assert.rejects(feed.flushPendingJudgments(context("gone")), { code: "actions.cancelled" });
@@ -123,7 +126,7 @@ test("a cancelled caller stops the Feed judgments it was making, and a flush put
     // What each flush had not started on is back in the queue. The item and the entry it stopped on are not: some of their
     // judgments may already have taken effect.
     assert.deepEqual(calls.splice(0), [`capture ${b} owner`, `home ${b} owner`, `capture ${c} owner`, `home ${c} owner`,
-      `inbox ${eb} owner`, `home ${eb} owner`, `inbox ${ec} owner`, `home ${ec} owner`]);
+      `inbox ${eb} owner`, `home ${kb} owner`, `inbox ${ec} owner`, `home ${kc} owner`]);
   });
 });
 

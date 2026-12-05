@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -90,7 +90,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
       const replay = await call(restarted, "pages.generate", generationInput);
       assert.equal(replay.document.id, generated.document.id); assert.equal(replay.document.title, "Generated then edited"); assert.equal(replay.replayed, true);
     } finally { store.close(); }
-    const db = openPartitionLibraryDatabase(home, projects.a.project_id, "pages");
+    const db = openPartitionLibraryDatabase(home, projects.a.project_id, PAGES_PLUGIN_ID);
     try {
       const sentinel = (await call(restarted, "pages.create", { title: "Published constraint fixture" })).document;
       await call(restarted, "pages.promote", { id: sentinel.id });

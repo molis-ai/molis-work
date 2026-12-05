@@ -15,6 +15,8 @@ export const modulesAttentionResumptionContract = {
  */
 export const ATTENTION_NAME_PATTERN = "^[a-z][a-z0-9_]{0,63}$";
 export const isAttentionName = (value: unknown): value is string => typeof value === "string" && new RegExp(ATTENTION_NAME_PATTERN, "u").test(value);
+/** An entry, subject or actor id: a non-empty string of at most 500 characters. */
+export const isAttentionId = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= 500;
 /** A subject type its owner declared (`attention.subjects[].type`). */
 export type AttentionSubjectType = string;
 export const ATTENTION_CONTENT_REPLICA_ID = 'attention_content';
@@ -22,24 +24,45 @@ export const ATTENTION_CONTENT_REPLICA_ID = 'attention_content';
 export type AttentionReason = string;
 export type AttentionStatus = "open" | "in_progress" | "done" | "dismissed";
 
+/** The statuses an entry moves through; the same table applies to the owner's own writes and to the person's handling. */
+export const ATTENTION_STATUS_TRANSITIONS: Readonly<Record<AttentionStatus, readonly AttentionStatus[]>> = {
+  open: ["in_progress", "done", "dismissed"],
+  in_progress: ["open", "done", "dismissed"],
+  done: ["open"],
+  dismissed: ["open"],
+};
+
+/** The status table both the owner's writes and the person's handling follow; staying put is always allowed. */
+export function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void {
+  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`attention_invalid_transition:${from}:${to}`);
+}
+
 /**
- * The minimal durable Attention fact migrated in FD2. It stores a reference and
- * a reason, never a copy of the referenced object's content.
+ * One entry as its owner writes it: a reference to one of the owner's own objects and why it needs the person, never a copy of the
+ * object's content. It names neither project nor owner: the platform knows both from where it read the entry.
  */
-export interface AttentionEntryRecord {
-  project_id: string;
+export interface AttentionOwnedEntry {
   entry_id: string;
-  /** The explicitly recorded plugin owner; null is an unassigned object, never inferred from its kind or id. */
-  owner_plugin_id: string | null;
   subject_type: AttentionSubjectType;
   subject_id: string;
   reason: AttentionReason;
   status: AttentionStatus;
   detail: Record<string, unknown>;
   revision: number;
+  /**
+   * Random per creation (the SDK's `create` makes it). The person's handling records the one it saw: an entry deleted and created again
+   * under the same id is a new entry, and the earlier handling no longer applies to it.
+   */
+  incarnation: string;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+}
+
+/** An entry with the project and the owner plugin the platform read it from. */
+export interface AttentionEntryRecord extends AttentionOwnedEntry {
+  project_id: string;
+  owner_plugin_uuid: string;
 }
 
 /** The owner's active references for composition. The caller still needs permission to read each object. */
@@ -57,20 +80,10 @@ export interface AttentionSurfaceEntry {
 export type AttentionCategory = "needs_decision" | "needs_acceptance" | "failed";
 export const ATTENTION_CATEGORIES: readonly AttentionCategory[] = ["needs_decision", "needs_acceptance", "failed"];
 
-/**
- * How the platform reads one owner's entries for composition, from that owner's trusted Manifest: a subject type's object kind, and the
- * category a reason declares. A type the owner did not declare is not composed.
- */
-export interface AttentionSubjectDeclarations {
-  objectKind(ownerPluginId: string, subjectType: AttentionSubjectType): string | undefined;
-  subjectType(ownerPluginId: string, objectKind: string): AttentionSubjectType | undefined;
-  category(ownerPluginId: string, subjectType: AttentionSubjectType, reason: AttentionReason): AttentionCategory | undefined;
-}
-
 export interface CreateAttentionEntryInput {
   project_id: string;
-  /** A trusted owner's declaration. Omitting it creates an explicitly unassigned object. */
-  owner_plugin_id?: string | null;
+  /** The owner plugin, from its trusted installation; every entry has one. */
+  owner_plugin_uuid: string;
   subject_type: AttentionSubjectType;
   subject_id: string;
   reason: AttentionReason;
@@ -83,31 +96,20 @@ export interface AttentionSubjectResolver {
   exists(projectId: string, subjectType: AttentionSubjectType, subjectId: string): boolean;
 }
 
-/**
- * What an owner declared the person's Inbox shows of its entries: the owner plugin's id → the kinds its trusted Manifest lists in
- * `attention.waiting`. It is the owner's own declaration for the owner's own rows (a kind another plugin declared never shows this
- * owner's), and the platform reads it from the installation, never from an id or a kind written in code.
- */
-export type AttentionWaitingDeclarations = ReadonlyMap<string, ReadonlySet<AttentionSubjectType>>;
-
 export interface AttentionQuery {
   list(projectId: string): AttentionEntryRecord[];
   get(projectId: string, entryId: string): AttentionEntryRecord;
-  /** The person's Inbox: the unassigned entries, and the owned ones whose owner declared that kind in `declared`. Nothing else. */
-  listWaiting(projectId: string, declared: AttentionWaitingDeclarations): AttentionEntryRecord[];
-  /** One entry of the person's Inbox; an owned entry its owner did not declare is "not found", as if it were not there. */
-  getWaiting(projectId: string, entryId: string, declared: AttentionWaitingDeclarations): AttentionEntryRecord;
   findActiveForSubject(
     projectId: string,
     subjectType: AttentionSubjectType,
     subjectId: string,
-    ownerPluginId?: string | null,
+    ownerPluginUuid: string,
   ): AttentionEntryRecord | null;
   findForSubject(
     projectId: string,
     subjectType: AttentionSubjectType,
     subjectId: string,
-    ownerPluginId?: string | null,
+    ownerPluginUuid: string,
   ): AttentionEntryRecord[];
 }
 
@@ -119,7 +121,7 @@ export interface AttentionCommands {
     status: AttentionStatus,
     expectedRevision?: number,
   ): AttentionEntryRecord;
-  deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginId?: string | null): number;
+  deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string, ownerPluginUuid: string): number;
 }
 
 export interface AttentionEvent {
@@ -127,7 +129,7 @@ export interface AttentionEvent {
   project_id: string;
   entry_id: string;
   /** Recorded with the event, so deleting an entry does not erase its ownership. */
-  owner_plugin_id: string | null;
+  owner_plugin_uuid: string;
   type: `attention_entry.${"created" | AttentionStatus | "deleted"}`;
   subject_type: AttentionSubjectType;
   subject_id: string;
@@ -145,3 +147,4 @@ export interface AttentionApi {
 }
 
 export { attentionErrors } from "./attention-errors.js";
+import { attentionErrors } from "./attention-errors.js";

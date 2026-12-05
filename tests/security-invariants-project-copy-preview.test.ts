@@ -8,6 +8,8 @@ import {previewProjectCopy,projectCopyIdentities,type ProjectCopySource} from '@
 import type {ProjectCopyAsset,ProjectCopyOwner,ProjectCopyReference} from '@molis-ai/molis-work-contracts/services/placement';
 import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
+// Each plugin's library is named for its UUID (`libraries/<plugin_uuid>.db`).
+const PLUGIN_UUIDS={form:'320281a5-951e-4d88-8059-982a0578e75e',dataset:'2c190cf4-acdf-4090-b805-ddfbc6327da3',ppt:'a1be8c16-c50b-45ea-9235-3bc9a4df9e89',lingguang:'1664eed4-14e6-4a1d-816d-0583cff24bab'} as const;
 
 
 
@@ -96,7 +98,7 @@ test('two real local projects preview and fork all four supported owners indepen
  const context=(direction:'source'|'target'):AggregateCopyContext=>({direction,spaceId:direction==='source'?local.spaceId:personal.spaceId,authorize(){},project(id){const project=projects.find(p=>direction==='source'?p.id===id:maps.project(p.id)===id);assert.ok(project,'only confirmed projects');return {title:project.title};},canUploadProject:()=>false,hasArtifact:()=>false});
  const entries=[['form','320281a5-951e-4d88-8059-982a0578e75e',openFormCopyOwner],['dataset','2c190cf4-acdf-4090-b805-ddfbc6327da3',openDatasetCopyOwner],['ppt','a1be8c16-c50b-45ea-9235-3bc9a4df9e89',openPptCopyOwner],['lingguang','1664eed4-14e6-4a1d-816d-0583cff24bab',openLingguangCopyOwner]] as const;
  // Each project has its own library (U2): an owner per plugin reads and writes the library of the partition its asset's key names.
- const libraries=entries.flatMap(([name])=>projects.map(project=>partitionLibraryFile(localHome,project.id,name)));
+ const libraries=entries.flatMap(([name])=>projects.map(project=>partitionLibraryFile(localHome,project.id,PLUGIN_UUIDS[name])));
  const before=libraries.map(file=>readFileSync(file)),sources=entries.map(([name,ownerId,open])=>({ownerId,port:openPartitionedCopyOwner(name,localHome,context('source'),open)})),targets=entries.map(([name,ownerId,open])=>({ownerId,port:openPartitionedCopyOwner(name,personalHome,context('target'),open)}));
  t.after(()=>{for(const {port} of [...sources,...targets])port.close();});
  const preview=previewProjectCopy({sourceSpaceId:local.spaceId,projectIds:projects.map(p=>p.id),sources:sources.map(({ownerId,port})=>({ownerId,owner:port.owner})),authorize(){}});assert.equal(preview.view.assetCount,9);assert.deepEqual(preview.view.blockers,[]);assert.equal(preview.view.dependencies.length,1);

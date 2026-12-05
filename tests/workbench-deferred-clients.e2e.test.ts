@@ -7,6 +7,7 @@ import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, source preview keeps its Feed tab, and Inbox refresh reads its own owner", { timeout: 90000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
@@ -53,7 +54,7 @@ test("RAC-2516 RAC-2517 RAC-2519 in-place membership owns every Feed mount, sour
   await feed.waitFor("t403Reads.pending===0 && document.querySelector('[data-feed-action=inbox]')?.disabled");
   assert.deepEqual(await feed.evaluate("({search:document.querySelector('[data-feed-search]').value,sort:document.querySelector('[data-feed-sort]').value,filterOpen:!document.querySelector('[data-feed-filter-panel]').hidden})"), { search: "Membership live", sort: "title", filterOpen: true });
   await b.click('[data-plugin-strip] [data-plugin-id=inbox]');
-  await inbox.waitFor(`document.querySelector('[data-inbox-entry-id="${admitted.entry_id}"]') && t403Reads.pending===0`);
+  await inbox.waitFor(`document.querySelector('[data-inbox-entry-key="${attentionEntryKey(admitted)}"]') && t403Reads.pending===0`);
   assert.equal(await inbox.evaluate("t403Mounts"), 1, "the already mounted Inbox refreshes without remounting");
   assert.equal(await inbox.evaluate("t403Reads.owners.every(owner=>owner==='41df8c2c-f1c7-4cd6-8f20-e59848760bc1')"), true);
   await b.click('[data-plugin-strip] [data-plugin-id=feed]');

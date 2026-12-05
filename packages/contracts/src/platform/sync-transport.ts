@@ -114,13 +114,27 @@ export interface ProjectReplicaDefinition {
   beforeClear?(local: ProjectReplicaRows, projectId: string): void;
   /** Merge trusted target-only state before replacement. Local rows never enter the wire representation. */
   restore?(rows: ProjectReplicaRows, local: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
-  /** Exact content-addressed evidence references chosen and validated by this owner, not arbitrary JSON discovery. */
+  /**
+   * Exact content-addressed evidence references chosen by this owner, not arbitrary JSON discovery. On receive it reads the copy as
+   * it came, before `validate` (decision 105): every declared table is there, but a row may lack a column another version did not
+   * send, and such a cell keeps this device's value on apply. Read only cells that are present; the platform checks each reference's form.
+   */
   contentRefs?(rows: ProjectReplicaRows, projectId: string): readonly string[];
 }
 export interface ProjectReplicaSection {
   read(): ProjectReplicaRows;
+  /**
+   * Fills what a received copy lacks (decision 105) from `current`, this device's rows as it would send them (default `read()`): a
+   * declared table the copy lacks keeps these rows; a declared column a row lacks keeps this device's value for that key, else the
+   * column's DEFAULT, else null (a NOT NULL column with no default then refuses the write and the copy is held as a conflict).
+   */
+  fillFrom(rows: ProjectReplicaRows, current?: ProjectReplicaRows): ProjectReplicaRows;
   validate(value: unknown): ProjectReplicaRows;
-  clear(tombstone?: boolean): void;
+  /**
+   * Brings this partition's rows to `rows` in place: rows it lacks are deleted, changed rows updated, new rows inserted, unchanged
+   * rows left alone (so no cascade reaches what the copy keeps). Every table empty removes the section (a deletion; a kept root stays).
+   * `beforeClear` and `restore` run first, on this device's rows as they stood.
+   */
   write(rows: ProjectReplicaRows): void;
   installJournal(mark: (keyExpression: string) => string): void;
 }

@@ -4,6 +4,7 @@ import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 // 「被谁引用」 lists the Assistant's works on a 成果 version (artifact-positioning 五.1), next to the Goals, and opens them.
 test("a 成果 version lists the Assistant work that started from it, and opens that work in the Assistant", { timeout: 120_000 }, async t => {
@@ -33,7 +34,7 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   const { document: citing } = await b.web.post<{ document: { id: string } }>(`/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`, {
     title: "引用需求的周报", markdown: `本周见[需求说明](${b.origin}${version})。`,
   });
-  const pages = openPartitionLibraryDatabase(b.homeDirectory, projectId!, "pages");
+  const pages = openPartitionLibraryDatabase(b.homeDirectory, projectId!, PAGES_PLUGIN_ID);
   t.after(() => pages.close());
   const original = String((pages.prepare("SELECT body_json FROM pages WHERE id = ?").get(citing.id) as { body_json: string }).body_json);
   const saveBody = (value: string) => pages.prepare("UPDATE pages SET body_json = ? WHERE id = ?").run(value, citing.id);

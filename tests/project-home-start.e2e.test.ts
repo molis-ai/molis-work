@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import test from "node:test";
 
 import { mkdir, writeFile } from "node:fs/promises";
@@ -114,6 +115,8 @@ test("WBR-24: Home opens the exact original Inbox item, Feed source, and a newly
   const material = feed.ingestItem({ source, externalId: "home-navigation", title: "The original material", summary: "Source metadata",
     occurredAt: new Date().toISOString(), attention: false }).item;
   const entry = feed.ensureInboxEntryForFeedItem(projectId, material.item_id, "manual").entry;
+  // Home and the Inbox name an entry by its owner's key (the owner plugin's UUID and the entry's id).
+  const entryKey = attentionEntryKey(entry);
   const inbox = await pluginFrameBrowser(t, b, "inbox"), sourceView = await pluginFrameBrowser(t, b, "sources"),
     coding = await pluginFrameBrowser(t, b, "coding"), feedView = await pluginFrameBrowser(t, b, "feed");
   await b.setViewport(1440, 900);
@@ -135,8 +138,8 @@ test("WBR-24: Home opens the exact original Inbox item, Feed source, and a newly
     await b.waitFor(`${visible(peekOpen)} || !${visible(homeSources)}`, 15_000);
     if (await b.evaluate<boolean>(visible(peekOpen))) await b.click(peekOpen);
   };
-  await openRow(homeRow("inbox_entry", entry.entry_id) + ' .mw-presentation__row-title', "inbox");
-  await inbox.waitFor(`document.querySelector('[data-inbox-detail="${entry.entry_id}"]')?.hidden === false`);
+  await openRow(homeRow("inbox_entry", entryKey) + ' .mw-presentation__row-title', "inbox");
+  await inbox.waitFor(`document.querySelector('[data-inbox-detail="${entryKey}"]')?.hidden === false`);
   await home();
   await openRow(homeRow("source", source.source_id) + ' .mw-presentation__row-title', "feed");
   await sourceView.waitFor(`document.querySelector('[data-source-detail="${source.source_id}"]')?.hidden === false`);
@@ -171,13 +174,13 @@ test("WBR-24: Home opens the exact original Inbox item, Feed source, and a newly
     return { fresh: ids('fresh'), earlier: ids('earlier'), divider: Boolean(document.querySelector('[data-work-surface=home] [data-home-earlier]')), focus: document.activeElement?.getAttribute('data-home-control') ?? null };
   })()`);
   const closed = await lists();
-  assert.ok(closed.fresh.includes(selected) && !closed.fresh.includes(entry.entry_id), `only what is new is listed first: ${closed.fresh}`);
+  assert.ok(closed.fresh.includes(selected) && !closed.fresh.includes(entryKey), `only what is new is listed first: ${closed.fresh}`);
   assert.deepEqual([closed.earlier, closed.divider], [[], false]);
   await b.click(more);
   await b.waitFor(visible(less), 10_000);
   const opened = await lists();
   assert.deepEqual(opened.fresh, closed.fresh, "the new rows stay as they were");
-  assert.ok(opened.divider && opened.earlier.includes(entry.entry_id) && !opened.earlier.some(id => opened.fresh.includes(id)), `the earlier ones are under their own word, each object once: ${opened.earlier}`);
+  assert.ok(opened.divider && opened.earlier.includes(entryKey) && !opened.earlier.some(id => opened.fresh.includes(id)), `the earlier ones are under their own word, each object once: ${opened.earlier}`);
   assert.equal(opened.focus, "less", "the focus stays on the key that was pressed");
   await b.click(less);
   await b.waitFor(visible(more), 10_000);

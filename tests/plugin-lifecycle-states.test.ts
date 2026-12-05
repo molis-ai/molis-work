@@ -588,7 +588,7 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
         ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
         ...keepsDatabase ? {
           permissions: [{ permission: "fixture:read", reason: "Read" }, { permission: "fixture:write", reason: "Write" }],
-          databases: { project: { store_name: "fixture", version: 1, read_permission: "fixture:read", write_permission: "fixture:write", schema: "CREATE TABLE fixture_rows (id TEXT PRIMARY KEY);" } },
+          databases: { project: { version: 1, read_permission: "fixture:read", write_permission: "fixture:write", schema: "CREATE TABLE fixture_rows (id TEXT PRIMARY KEY);" } },
         } : {},
       },
     };

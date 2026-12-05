@@ -20,7 +20,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
  */
 
 const held = (home: string, projectId: string) => {
-  const file = partitionLibraryFile(home, projectId, "workflows");
+  const file = partitionLibraryFile(home, projectId, WORKFLOWS_PLUGIN_ID);
   if (!existsSync(file)) return { workflows: 0, runs: 0 };
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -64,7 +64,7 @@ test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses
     return (await response.json() as { replayed?: boolean; deletion: { cleanup_state: string; owner_steps: Array<{ owner_id: string; state: string; error: string | null }> } });
   };
   // Batch 107: the library is in the project's own folder, which the deletion moves aside before any owner step runs; the step completes.
-  const library = partitionLibraryFile(served.home, projects.gone.project_id, "workflows");
+  const library = partitionLibraryFile(served.home, projects.gone.project_id, WORKFLOWS_PLUGIN_ID);
   const first = await send();
   assert.equal(first.deletion.cleanup_state, "complete");
   assert.ok(first.deletion.owner_steps.every(step => step.state === "complete"));

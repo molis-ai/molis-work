@@ -80,14 +80,13 @@ export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string, 
       const revision = Number(db.prepare('SELECT MAX(revision) AS revision FROM prompt_history WHERE key=?').get(key)?.revision ?? 0) + 1;
       if (!Number.isSafeInteger(revision)) throw invalid();
       const at = new Date().toISOString();
-      const ref = prompt.default_ref ? JSON.stringify(prompt.default_ref) : null;
       if (incoming) {
-        db.prepare(`INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?)
-          ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,body=excluded.body,updated_at=excluded.updated_at,default_ref=excluded.default_ref`)
-          .run(key, revision, incoming.baseVersion, incoming.body, at, actor, ref);
+        db.prepare(`INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)
+          ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,body=excluded.body,updated_at=excluded.updated_at`)
+          .run(key, revision, incoming.baseVersion, incoming.body, at, actor);
       } else db.prepare('DELETE FROM prompt_overrides WHERE key=? AND actor_id=?').run(key, actor);
-      db.prepare('INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)')
-        .run(key, revision, incoming ? 'save' : 'reset', incoming?.body ?? null, prompt.default_version, at, actor, ref);
+      db.prepare('INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)')
+        .run(key, revision, incoming ? 'save' : 'reset', incoming?.body ?? null, prompt.default_version, at, actor);
     },
   });
 }

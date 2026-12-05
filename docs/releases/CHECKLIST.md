@@ -38,7 +38,6 @@
 | 安装与发行清单 | `config/installation.json、releases/molis-work-<version>/release.json` | 1 | `schema_version` | `apps/local-host/src/installer/home-contract.ts#SCHEMA_VERSION` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（高版本在修改前拒绝并保留文件） |
 | 项目库（每个分区一份：`projects/<project_id>/` 或个人空间 `personal-space/`） | `<partition>/molis-work.db` | 1 | `user_version` | `apps/local-host/src/project-database-schema.ts#PROJECT_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 场景草稿与采用记录 | `blueprints/blueprints.db` | 1 | `user_version` | `horizontal/blueprints/src/schema.ts#BLUEPRINTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 项目库里 Coding 的表 | `<partition>/molis-work.db#coding` | 1 | `plugin_project_databases.version` | `plugins/native/coding/src/database.ts#CODING_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Coding，旧开发库直接清空重建） |
 | 项目库里 Feed 的表 | `<partition>/molis-work.db#feed` | 1 | `plugin_project_databases.version` | `plugins/native/feed/src/database.ts#FEED_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Feed，旧开发库直接清空重建） |
 | 项目库里 Goals 的表 | `<partition>/molis-work.db#goals` | 1 | `plugin_project_databases.version` | `plugins/native/goals/src/project-database.ts#GOALS_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Goals，旧开发库直接清空重建） |
 | 项目库里 Inbox 的表 | `<partition>/molis-work.db#inbox` | 1 | `plugin_project_databases.version` | `plugins/native/inbox/src/database.ts#INBOX_PROJECT_DATABASE` | 开发前阶段固定 v1，不兼容拒绝（只停 Inbox，旧开发库直接清空重建） |
@@ -53,6 +52,7 @@
 | 插件原文件登记 | `plugin-originals/plugin-originals.db` | 1 | `user_version` | `apps/local-host/src/material-original-files.ts#ORIGINAL_FILES_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 对话附件 | `conversation-attachments/conversation-attachments.db` | 1 | `user_version` | `apps/local-host/src/material-attachments.ts#ATTACHMENTS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Issue | `<partition>/libraries/issues.db` | 1 | `user_version` | `plugins/native/issues/src/database.ts#ISSUES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| Coding | `<partition>/libraries/coding.db` | 1 | `user_version` | `plugins/native/coding/src/database.ts#CODING_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 分区到期登记 | `due-registry/due-registry.db` | 1 | `user_version` | `horizontal/scheduler/src/due-registry.ts#DUE_REGISTRY_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 证据正文持有账 | `evidence/evidence.db` | 1 | `user_version` | `horizontal/evidence/src/index.ts#EVIDENCE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（第 109 批起也记 Feed 来源的正文持有） |
 | 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `horizontal/person-settings/src/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |

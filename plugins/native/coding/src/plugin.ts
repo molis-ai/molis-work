@@ -46,13 +46,13 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       for (const permission of codingManifest.permissions) {
         context.requireGrant(permission.permission);
       }
-      // The session tables are Coding's own, in the project's library: the platform lends them as `services.project_database`
-      // (made when the library opened, `databases.project`). Without it nothing here can keep a session, so the plugin does not start.
-      const database = context.services?.project_database;
-      if (!database) throw new Error("宿主没有提供项目库（services.project_database），Coding 无法保存会话，不能启动");
+      // The session tables are Coding's own library in this partition (`databases.partition`), lent as `services.database`.
+      // Without it nothing here can keep a session, so the plugin does not start.
+      const database = context.services?.database;
+      if (!database) throw new Error("宿主没有提供插件库（services.database），Coding 无法保存会话，不能启动");
       // The directory draws at once and cannot wait for an action, so the titles it shows are the ones the routes last read from Goals
       // (goal-titles.ts); the routes and the directory share this one cache.
-      const sessions = new CodingSessionStore(database, context.services?.overview), goalTitles = codingGoalTitles(context);
+      const sessions = new CodingSessionStore(database), goalTitles = codingGoalTitles(context);
       const surface = codingSurface(context, sessions, goalTitles);
       // No round survives the Home process: what the Home lists as under way from before this Home Host started was cut off
       // (home-background.ts). Stopping and starting Coding again is not a restart: it stops only this activation's background jobs
@@ -62,7 +62,9 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       const startedAt = context.host_started_at;
       return {
         kind: "app",
-        sync:syncBindings(context),
+        // Only the running instance syncs: received saved histories are checked by the agent service it is lent, which the passive
+        // path (`partitionSync`) does not have, so Coding offers none and a partition without it running waits for its next start.
+        sync: syncBindings(context),
         // The page's session directory is read from this store at render, not by the Host from Coding's tables.
         views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
         routes: surface.routes,

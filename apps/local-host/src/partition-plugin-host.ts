@@ -59,12 +59,39 @@ export interface PartitionPluginInstance {
   stop(): Promise<void>;
 }
 
+/**
+ * A partition's running instances' event buses: they share the partition's one event log (its main library), and an event one instance
+ * accepts is offered to the others, whose own subscribers hear it from their own cursors. The partition's assembly keeps one for each partition
+ * it runs and hands it to every instance it starts there, so nothing crosses to another partition (C-11); an instance joins while it runs.
+ */
+export class PartitionEvents {
+  readonly #buses = new Set<PluginPlatform["events"]>();
+
+  /** This instance's bus joins the partition's; the answer leaves it (the instance stops). */
+  join(events: PluginPlatform["events"]): () => void {
+    this.#buses.add(events);
+    const stopObserving = events.observeAccepted(record => {
+      for (const other of this.#buses) {
+        if (other === events) continue;
+        // One instance's trouble is not the publisher's: its event stays in the log for that instance's own resume.
+        try { other.offer(record); } catch { /* left for that instance's resume */ }
+      }
+    });
+    return () => {
+      stopObserving();
+      this.#buses.delete(events);
+    };
+  }
+
+  get empty(): boolean { return this.#buses.size === 0; }
+}
+
 /** Runs `work` with an opened partition's ports, opening its runtime if needed; the Host gives this, a bare platform has none. */
 export type PartitionOpener = <Result>(partitionId: string, work: (ports: ProjectPluginPorts) => Promise<Result>) => Promise<Result>;
 
 /** Starts one instance: a (plugin, partition) instance is given its one entry, the main-library group instance every member it may run. */
 type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plugin-assembly.js").PartitionPluginScope, entries: readonly PluginPlatformEntry[],
-  installDatabase: ReturnType<typeof openHomePluginStore>["db"]) => Promise<PartitionPluginInstance>;
+  installDatabase: ReturnType<typeof openHomePluginStore>["db"], events: PartitionEvents) => Promise<PartitionPluginInstance>;
 
 /** How often the Host sweeps idle instances. */
 const SWEEP_MS = 60_000;
@@ -240,6 +267,8 @@ export class PartitionPluginHost {
   private stopAttentionMarks: (() => void) | undefined;
   private readonly rounds = new Map<string, Promise<void>>();
   private readonly releasing = new Map<string, number>();
+  /** Each running partition's event buses, given to every instance started there. */
+  private readonly events = new Map<string, PartitionEvents>();
 
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
@@ -411,6 +440,12 @@ export class PartitionPluginHost {
     return (this.installs ??= openHomePluginStore(this.home)).db;
   }
 
+  private partitionEvents(partitionId: string): PartitionEvents {
+    let events = this.events.get(partitionId);
+    if (!events) this.events.set(partitionId, events = new PartitionEvents());
+    return events;
+  }
+
   private async start(scope: import("./partition-plugin-assembly.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
     if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     const entry = this.entries.get(scope.plugin_id);
@@ -419,7 +454,7 @@ export class PartitionPluginHost {
     const run = async (ports: ProjectPluginPorts) => {
       if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
       this.noteStore(ports.store, ports.projectId);
-      const instance = await this.startInstance(ports, scope, entries, this.installDatabase());
+      const instance = await this.startInstance(ports, scope, entries, this.installDatabase(), this.partitionEvents(scope.partition_id));
       if (this.closed || this.releasing.has(scope.partition_id)) {
         await instance.stop().catch(() => {});
         throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
@@ -466,7 +501,7 @@ export class PartitionPluginHost {
     if (!opened) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
     const scope = partitionPluginScope(this.home, partitionId, pluginId, installId);
     const entry: { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance } = { install_id: installId,
-      ready: this.startInstance(opened.ports, scope, [], this.installDatabase()) };
+      ready: this.startInstance(opened.ports, scope, [], this.installDatabase(), this.partitionEvents(partitionId)) };
     this.signed.set(key, entry);
     try {
       entry.current = await entry.ready;
@@ -694,6 +729,7 @@ export class PartitionPluginHost {
       const signedStop = this.stopSigned(undefined, partitionId);
       await this.assembly.stopPartition(partitionId);
       await signedStop;
+      if (this.events.get(partitionId)?.empty) this.events.delete(partitionId);
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();
     } finally {
@@ -729,6 +765,7 @@ export class PartitionPluginHost {
     try { this.installs?.db.close(); } catch (error) { failures.push(error); }
     this.services = undefined;
     this.installs = undefined;
+    this.events.clear();
     if (hosts.get(this.home) === this) hosts.delete(this.home);
     for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "分区插件宿主关闭失败");

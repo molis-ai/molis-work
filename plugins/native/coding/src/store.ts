@@ -1,7 +1,8 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import { OVERVIEW_ROW_LIMIT, type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginOverviewClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_ROW_LIMIT, type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
@@ -44,7 +45,7 @@ export interface CreateCodingSessionInput {
   at: string;
 }
 
-/** The Coding session tables, as one current schema; Coding declares them as its project database (`CODING_PROJECT_DATABASE`). */
+/** The Coding session tables, as one current schema; Coding declares them, with the overview table, as its partition library (`CODING_DATABASE`). */
 export const CODING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS coding_sessions (
       session_id TEXT PRIMARY KEY,
@@ -124,50 +125,47 @@ const planIn = (reader: PluginDatabaseReader, projectId: string, sessionId: stri
 };
 
 /**
- * The session tables, over the project library the platform lends the plugin (`services.project_database`). Reads are
+ * The session tables, over the partition library the platform lends the plugin (`services.database`). Reads are
  * synchronous. Every write is one transaction that first waits for `beforeEffect`; the platform checks the original call again at
  * its start, before each statement and at the commit, so a call cancelled or revoked before the commit writes nothing. A write
  * that touches several rows or tables (a plan with its session, a round's name with its state) is one transaction.
  */
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
-  /** `overview` is the platform's summary table in the partition's main database (V17); without it (a test's bare store) no row is kept. */
-  constructor(private readonly db: PluginDatabase, private readonly overview?: PluginOverviewClient) {
+  constructor(private readonly db: PluginDatabase) {
     this.inputs = new CodingInputStore(db);
   }
 
   /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
   private summed(tx: PluginDatabaseTransaction, sessionId: string): void {
-    if (!this.overview) return;
-    // The partition's main database holds this one project, so the session id alone finds the row.
+    // The library holds this one partition, so the session id alone finds the row.
     const row = tx.get("SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json, archived FROM coding_sessions WHERE session_id = ?", [sessionId]);
     const session = row && Number(row.archived) === 0 ? backgroundSessionsOf([row])[0] : undefined;
-    this.overview.join(tx, rows => {
-      if (!session) {
-        rows.remove("background_task", sessionId);
-        return;
-      }
-      const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
-      const total = Number((tx.get(
-        `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
+    const rows = overviewRows(tx);
+    if (!session) {
+      rows.remove("background_task", sessionId);
+      return;
+    }
+    const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
+    const total = Number((tx.get(
+      `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
+      [...CODING_ACTIVE_STATES],
+    ) as { total: number }).total);
+    if (total > OVERVIEW_ROW_LIMIT) {
+      // Bound background_task rows to OVERVIEW_ROW_LIMIT: keep active sessions first, then newest updated_at, evicting older overflow rows before upserting.
+      const all = backgroundSessionsOf(tx.all(
+        `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
         [...CODING_ACTIVE_STATES],
-      ) as { total: number }).total);
-      if (total > OVERVIEW_ROW_LIMIT) {
-        // Bound background_task rows to OVERVIEW_ROW_LIMIT: keep active sessions first, then newest updated_at, evicting older overflow rows before upserting.
-        const all = backgroundSessionsOf(tx.all(
-          `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-          [...CODING_ACTIVE_STATES],
-        )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
-        const evicted = all.slice(OVERVIEW_ROW_LIMIT);
-        let evictedCurrent = false;
-        for (const dropped of evicted) {
-          rows.remove("background_task", dropped.session_id);
-          if (dropped.session_id === sessionId) evictedCurrent = true;
-        }
-        if (evictedCurrent) return;
+      )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
+      const evicted = all.slice(OVERVIEW_ROW_LIMIT);
+      let evictedCurrent = false;
+      for (const dropped of evicted) {
+        rows.remove("background_task", dropped.session_id);
+        if (dropped.session_id === sessionId) evictedCurrent = true;
       }
-      rows.upsert("background_task", codingOverviewRow(session));
-    });
+      if (evictedCurrent) return;
+    }
+    rows.upsert("background_task", codingOverviewRow(session));
   }
 
   savedHistory(projectId:string,sessionId:string):string[] {const record=this.get(projectId,sessionId);return readCodingSavedHistory(this.db,sessionId,record.runtime_session_id);}

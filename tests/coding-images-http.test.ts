@@ -22,7 +22,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 async function codingServer() {
   const root = mkdtempSync(join(tmpdir(), "coding-images-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "首屏", runtime_id: "prologue", at: new Date().toISOString() });
+  await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "首屏", runtime_id: "prologue", at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let latest: AgentRunView | undefined;
   // What the Agent Host answers the next round with instead of starting it.
   const next: { refusal?: unknown } = {};

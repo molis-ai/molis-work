@@ -291,7 +291,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 - `PluginDefinition.event_types` 的 `validate` 必须覆盖自己 publishes 的每一种；Host 只存校验通过的。
 - 发布：`context.services.events.publish({ event_type_id, type_version, payload })`。没声明 publishes 就没有 `services.events`。
 - 接收：`start()` 返回的 contribution 上写 `onEvent(event, delivery)`（Git 用来刷工作区）。使用订阅安装自己的身份及 `delivery.signal`，每次异步等待后、写入前调用 `delivery.beforeEffect()`；传给 Host 端口时继续传该控制，不能长期保留原发布 Action 的临时授权。
-- 落分区库，按 (订阅者 UUID, 来源 UUID) 串行。重启续接未派出的工作，重装同一插件不清理其 `UnifiedPermissionService` 长期权限。
+- 落分区库，按 (订阅者 UUID, 来源 UUID) 串行。同一分区里跑在不同实例的插件（比如有自己分区库的 Coding 与主库组里的 Git）照样互通：一个实例接受的事件由宿主递给同分区的其他实例，各用各的游标；不跨分区。重启续接未派出的工作，重装同一插件不清理其 `UnifiedPermissionService` 长期权限。
 - 处理前持久记录 delivering，确认前重查实例与订阅。处理器已开始但崩溃或被手动撤销，结果未知则隔离，不能自动重试；启动失败且没有派出处理器时可以恢复。普通处理器异常记录后不自动重投，不能声称任意副作用 exactly-once。Host 关闭先 `await events.close()` 再关闭数据库。
 - 隔离事件由人从项目「插件 → 待核对的插件通知」核对后明确 retry/skip（重试存在重复副作用的可能，须在确认中说明）。插件不能给自己恢复；手动撤权（`C-09`）立即生效并阻断后续写入。
 

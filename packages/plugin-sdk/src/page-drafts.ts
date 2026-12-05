@@ -31,10 +31,12 @@ export interface DraftUpdateOptions {
 /**
  * Words from what the page's language entry installs in every Workbench document before its client runs (`globalThis.t`). Read from the
  * page rather than bundling the SDK's own text runtime into each plugin's client: a page keeping drafts already has it. Outside
- * Workbench (an author's own test that installed no `t`) the key stands in for the words.
+ * Workbench (an author's own test that installed no `t`, or a `t` without `text`) the key stands in for the words.
  */
-const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string =>
-  (Reflect.get(globalThis, "t") as UiTextTool | undefined)?.text(key, values) ?? key;
+const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string => {
+  const tool = Reflect.get(globalThis, "t") as Partial<UiTextTool> | undefined;
+  return typeof tool?.text === "function" ? tool.text(key, values) ?? key : key;
+};
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /** Another view of the same page wrote the key after this store read or wrote it, so this write was not made. */
@@ -143,9 +145,11 @@ export class DraftStore {
     return reading;
   }
   /**
-   * Write `value` over the text the entry was built on; the next write builds on this one. Handed to UiPageDrafts at once: its flush
-   * must see every edit, including edits made while another save waits. While this store's read of the key is on its way, writes wait
-   * for it and build on what it found, in the order they were made; a key this store never asked for is taken to hold nothing.
+   * Write `value` over the text the entry was built on; the next write builds on this one. Handed to UiPageDrafts at once, so its flush
+   * sees every edit, including edits made while another save waits; the one exception: while this store's read of the key is on its
+   * way, writes wait for it and are handed over once it answers, building on what it found, in the order they were made. A key this
+   * store never asked for is taken to hold nothing. A key whose base is unknown (`STALE`) is still handed over, as a swap that can only
+   * hold if the key already has this very text, so the write is seen and never writes over another view's.
    */
   #put<T>(slot: Slot<T>, value: T | null): Promise<void> {
     const { key } = slot, bases = this.#inside.bases, raw = value === null ? null : JSON.stringify(value);
@@ -160,7 +164,7 @@ export class DraftStore {
         catch (error) { return { kind: "failed", error, back: undefined }; }
       }
       let error: unknown, swapped = false;
-      try { swapped = expected !== STALE && await this.#storage.compareAndSwap(key, expected, raw); }
+      try { swapped = await this.#storage.compareAndSwap(key, expected === STALE ? raw : expected, raw); }
       catch (thrown) { error = thrown ?? new Error(String(thrown)); }
       if (swapped) return MADE;
       // Built on a write sent before this one that was not made for a reason of its own: the key did not change elsewhere, that

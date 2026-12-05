@@ -21,7 +21,7 @@ import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./revi
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, type PartitionPluginScope } from "./partition-plugin-assembly.js";
-import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionEvents, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 
 export interface ProjectPluginPorts {
@@ -294,7 +294,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
 /** A library outside any Home (a test's standalone one): its main-library group instance runs on its own, with the install table beside its data. */
 async function openHomelessPartition(ports: ProjectPluginPorts, record: ProjectPluginState, group: readonly PluginPlatformEntry[]): Promise<ProjectPluginState> {
   try {
-    const instance = await startGroupInstance(ports, group, undefined);
+    const instance = await startGroupInstance(ports, group, undefined, undefined);
     record.platform = instance.platform;
     record.updateObservers = instance.updateObservers;
     record.refreshEnablement = instance.refresh;
@@ -313,19 +313,20 @@ const released = new WeakSet<ProjectPluginState>();
  * The per-partition assembly's starter (`partition-plugin-assembly.ts`): a platform of its own for one instance in one partition, over that
  * partition's main library, with installation records from the Home's one install table. The main-library group instance (`PARTITION_MAIN_GROUP`)
  * is given every member it may run; a (plugin, partition) instance its one plugin, with its libraries under the partition root. Stopping it stops
- * only that instance.
+ * only that instance. Its event bus joins the partition's `events` the assembly gives it; started without one (a test's bare instance) it shares
+ * events with no other instance.
  */
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
-  installDatabase: PluginRuntimeDatabase): Promise<PartitionPluginInstance> {
+  installDatabase: PluginRuntimeDatabase, events?: PartitionEvents): Promise<PartitionPluginInstance> {
   if (scope.partition_id !== ports.projectId) throw new Error("分区插件实例的分区与入口不一致");
   if (scope.plugin_id === PARTITION_MAIN_GROUP) {
     if (entries.some(entry => assembledPerPartition(entry.definition.manifest))) throw new Error("分区独立库插件不进分区主库组");
-    return startGroupInstance(ports, entries, installDatabase);
+    return startGroupInstance(ports, entries, installDatabase, events);
   }
   // A signed package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
-    const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports);
+    const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports, events);
     const stop = () => {
       observers.stop();
       return stopProjectPlugins(platform, ports.projectId);
@@ -337,7 +338,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     throw new Error("分区插件实例的插件、安装或分区与入口不一致");
   }
   const platform = instancePlatform(ports, scope, installDatabase);
-  const observers = instanceObservers(platform, ports);
+  const observers = instanceObservers(platform, ports, events);
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
@@ -383,7 +384,8 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
  * same-connection transactions (C7), events and default port wiring hold. Which members run is `partition_plugins`, switched one by one by its
  * refresh without restarting it; only an uninstall keeps a listed member from running (BL-755). Started and stopped as one by the assembly.
  */
-async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly PluginPlatformEntry[], installDatabase: PluginRuntimeDatabase | undefined): Promise<PartitionPluginInstance> {
+async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly PluginPlatformEntry[], installDatabase: PluginRuntimeDatabase | undefined,
+  events: PartitionEvents | undefined): Promise<PartitionPluginInstance> {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
   // The only definitions that run in the Host's process without the Host owning them are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
   const platform = createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
@@ -398,7 +400,7 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     actions: ports.actions, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
     ...(installDatabase ? { installDatabase } : {}),
   });
-  const observers = instanceObservers(platform, ports);
+  const observers = instanceObservers(platform, ports, events);
   try {
     // The one membership read the partition host and installed packages take too (C-09): while it is unknown (no catalog bound, or a project
     // the catalog does not list) no plugin of the build is enabled, and the group's refresh switches them on once the catalog lists it. A
@@ -424,9 +426,10 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   } };
 }
 
-/** The forwarders every instance has: its installations hear their settled reviews and continuations (X-6). */
-function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts): { update(): void; stop(): void } {
+/** The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and the partition's plugin events. */
+function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, events: PartitionEvents | undefined): { update(): void; stop(): void } {
   const settlements = reviewSettlementForwarder(platform.hostEvents), continuations = continuationForwarder(platform.hostEvents);
+  const leaveEvents = events?.join(platform.events);
   let closed = false;
   const update = () => {
     if (closed) return;
@@ -436,6 +439,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts):
   update();
   const stop = () => {
     closed = true;
+    leaveEvents?.();
     settlements.stop();
     continuations.stop();
   };

@@ -356,7 +356,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
   // The latest open each person asked for: an earlier open that finishes later does not move their reading position back.
   const opens = new Map<string, number>();
   let openSequence = 0;
-  return { provider: { provider_id: MATERIALS_PROVIDER_ID, kind: "system", title: SYSTEM_MATERIALS_SOURCE.name, project_id: projectId },
+  return { provider: { provider_id: MATERIALS_PROVIDER_ID, kind: "system", title: SYSTEM_MATERIALS_SOURCE.name, title_text: { owner: "workbench", key: "workbench.provider.materials" }, project_id: projectId },
     definitions: SYSTEM_MATERIALS_DEFINITIONS, handlers: [...materialsFiles(core),
       bindActionHandler(materialsActions.open, async (input, caller) => {
         const call = nested(caller, materialsActions.open), path = parseFilePath(input.path);

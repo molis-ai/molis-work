@@ -113,7 +113,7 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   t.after(() => rm(healthy, { recursive: true, force: true }));
   await mkdir(broken);
   await writeFile(join(broken, "note.md"), "a real directory read before its identity changes");
-  const page = origin + "/settings/directories";
+  const page = origin + "/settings/authorizations";
   await navigate(() => command("Page.navigate", { url: page }, sessionId));
   const select = () => evaluate<{ grant_id: string; root: string }>("molisWorkRequest(" + JSON.stringify(`/projects/${projectId}/api/host/directory-grants`) + ", { body: " + JSON.stringify({ plugin_id: probe.id }) + " })");
   chosen = broken; const old = await select(); reading = old.grant_id;
@@ -125,7 +125,7 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   await waitFor("document.querySelector(" + JSON.stringify(oldRow + " .settings-form-error") + ")?.textContent.includes('已失效')");
   assert.match(await evaluate<string>("document.querySelector(" + JSON.stringify(oldRow) + ").textContent"), /重新选择/);
   assert.match(await evaluate<string>("document.querySelector(" + JSON.stringify(currentRow) + ").textContent"), /目录有效/);
-  assert.match(await evaluate<string>("document.querySelector('[data-local-directory-settings]').textContent"), /备份恢复会保留读取历史/);
+  assert.match(await evaluate<string>("document.querySelector('[data-local-directory-settings] h2').textContent"), /本机目录/, "the local folders are a section of 权限与放行");
   assert.match(await evaluate<string>("document.querySelector(" + JSON.stringify(oldRow) + ").textContent"), /读取次数 1/);
   await click(oldRow + " summary");
   await waitFor("document.querySelector(" + JSON.stringify(oldRow + " details") + ")?.open === true");

@@ -296,7 +296,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   ];
   return {
     // Project knowledge reads only this project's own materials, never across plugins: a task may be given it (S-task-grant-subjects).
-    registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system", task_readable: true },
+    registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", title_text: { owner: "workbench", key: "workbench.provider.knowledge" }, kind: "system", task_readable: true },
       definitions: [...Object.values(knowledgeActions), ...Object.values(knowledgeManageActions)], handlers },
     organizer,
     changed,

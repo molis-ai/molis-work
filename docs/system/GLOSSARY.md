@@ -193,7 +193,7 @@
 **判断规则（judgment rule）**
 
 - 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
-- 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「能力 → 能力库 → 编辑判断规则」进入 `/capabilities/rules`。没有独立的 Functions 插件。
+- 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。
 
@@ -471,7 +471,7 @@
 
 **U1　动作叫「能力」还是「动作」（2026-11-17 已批准）**
 
-- 现状：界面把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力库」（`apps/workbench/src/capabilities.ts`、`apps/workbench/src/settings-sections.ts`），创作台「能力板」（`horizontal/plugin-studio/src/agent-studio-client-board.ts`），角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
+- 现状：界面把动作目录叫「能力」：顶栏「能力」「打开能力服务」（`apps/workbench/src/arrival/shell.ts`），页面「能力包 › 全部能力」（`apps/workbench/src/settings-capability-library.ts`、`apps/workbench/src/settings-kit.ts`），创作台「能力板」（`horizontal/plugin-studio/src/agent-studio-client-board.ts`），角色页「角色可选能力」（`modules/characters/src/actions.ts`），助理提示词里的「可用能力目录」（`apps/local-host/src/assistant/assistant-service.ts`），报错「能力未注册或版本已失效」（`packages/kernel/src/action-service.ts`）。在 `apps/workbench/src`、`plugins/native`、`apps/local-host/src` 里，「能力」出现 264 行，「动作」200 行（只数 `.ts/.mts/.mjs`，不含测试和英文翻译文件；含注释、提示词和动作说明，不全是界面文字）。
 - 同一页里两个词并用：判断规则编辑器里既有「从动作库加入」「原动作不可用」（`apps/workbench/src/judgment-rules/client-render.ts`），又有「搜索能力」「没有匹配的能力」（`apps/workbench/src/judgment-rules/ui.ts`、`client-render.ts`）。
 - 同一组页面两个名字：顶栏进入的是「能力 · 系统服务」，设置里同样四页（能力库、服务连接、对外接入、调用记录）却放在「工具与接入」组下（`apps/workbench/src/settings-sections.ts`）。该组还含「AI 与执行工具」，范围比前者大，所以这一条不要求合并，只请确认。
 - 决定（2026-11-17）：界面统一用「能力 / 能力库」指目录里的条目；页面上推荐给用户的下一步仍叫「动作」（「页面动作」「推荐动作」）。代码与文档仍写 Action。
@@ -488,7 +488,7 @@
 
 **U4　消费场景在界面统一叫「用途」（2026-11-17 已批准）**
 
-- 现状：规则编辑器的步骤叫「选择用途」（`apps/workbench/src/judgment-rules/ui.ts`），能力库页和一批报错写「消费场景」（`apps/workbench/src/capabilities.ts`、`apps/local-host/src/judgment-rules-actions.ts`、`apps/local-host/src/local-host.ts`）。
+- 现状：规则编辑器的步骤叫「选择用途」（`apps/workbench/src/judgment-rules/ui.ts`），全部能力页和一批报错写「消费场景」（`apps/workbench/src/settings-capability-library.ts`、`apps/local-host/src/judgment-rules-actions.ts`、`apps/local-host/src/local-host.ts`）。
 - 决定（2026-11-17）：用户可见处统一写「用途」，替换报错和能力库页里的「消费场景」；文档与代码仍写消费场景。
 
 **U5　Board 残留报错改为「目标资料库」或「项目」（2026-11-17 已批准）**

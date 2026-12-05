@@ -27,9 +27,9 @@ import { setInstallGrant } from "./fixtures/runtime-grants.js";
 const MODEL_INVOKE = "model:invoke";
 const PLUGIN_ID = "f01fa9ec-2cea-4986-ba5f-544135b3c26d";
 
-const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
-const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
-const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: ["探针"], body: "别人的指令正文。" });
+const summarize = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "探针" }], body: "把下面的材料压成一句话。" });
+const tone = defineInstructionPrompt({ owner_id: PLUGIN_ID, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: [{ literal: "探针" }], body: "回答要平实、简短。" });
+const foreign = defineInstructionPrompt({ owner_id: "d81a4999-98b8-4591-b491-d0ab858a3f9c", prompt_id: "summarize", version: 1, title: "别人的", purpose: "不是本插件的", used_by: [{ literal: "探针" }], body: "别人的指令正文。" });
 /** One of the plugin's own ids that its definition does not register. */
 const freeform = { ...summarize, prompt_id: "freeform" };
 

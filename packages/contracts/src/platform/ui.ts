@@ -184,6 +184,8 @@ export interface UiPageFiles<Element = unknown> {
   };
   /** Write text after a user interaction; no clipboard read permission is granted. */
   copyText(text: string): Promise<void>;
+  /** Text the person enters into the trusted workbench paste field. */
+  pickMaterialText?(): Promise<string | null>;
   download(blob: Blob, filename: string): Promise<void>;
   printDocument(html: string): void;
   loadMedia(element: Element, path: string): void;

@@ -7,7 +7,6 @@ import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
 import { localPublisherKeyId } from "../installed-plugin-publisher.js";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
 import { resolveModelPrompt } from "./instructions.js";
@@ -64,7 +63,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   const packages = new PluginPackageStore(home);
   // The observation catalog is reserved for candidates with a current installation.
   const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
-  const withSkills = async <Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> => {
+  const withSkills: SkillCatalogPorts["withSkills"] = async (caller, use, view) => {
     const listed = await list(source, caller), { reference } = listed;
     // Batch 113 P3: the Home's installations (the person's own Skills and the packs installed at Home) reach a plugin working in another
     // space only where the personal space ticked that space; the Host's own system packs below are everyone's.
@@ -80,11 +79,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     const categoryFacts = (declared: readonly string[] | undefined) => declared?.length
       ? { category_accounts: new Map(declared.map(category => [category, accounts.get(category) ?? []])) as CategoryAccounts } : {};
     const result: CatalogSkill[] = [];
-    for (const { record, manifest, scope, recoveryCode, readLocalePacks, assertCurrent: assertInstallation } of installations) {
+    for (const { record, manifest, scope, kitEnabled, recoveryCode, readLocalePacks, assertCurrent: assertInstallation } of installations) {
       if (!manifest?.methods?.length) continue;
+      // The person's catalog shares the pack header's enablement. Reads and round discovery use the installation lifecycle.
+      const enabled = view === "display" ? kitEnabled : record.state === "running";
       let availability: SkillAvailability = { available: true };
       if (recoveryCode) availability = { available: false, reason: "resource_invalid" };
-      else if (record.state !== "running") availability = { available: false, reason: "plugin_disabled" };
+      else if (!enabled) availability = { available: false, reason: "plugin_disabled" };
       const missing = manifest.requires?.find(required => !required.optional && !directory.some(action => action.capability_id === required.capability_id
         && action.version === required.version && action.availability.available));
       if (availability.available && missing) availability = { available: false, reason: "requires_unmet", detail: missing.reason };

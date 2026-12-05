@@ -440,13 +440,13 @@ test("B27-UI-03 · BL-958 / VUX-30 / VUX-40: narrow settings links stay single-l
     assert.equal(geometry.overflow, false);
     assert.equal(geometry.scrollable, true);
     await evaluate(`document.querySelector('${links}').focus()`);
-    const toConnections = await evaluate<number>(`[...document.querySelectorAll('${links}')].findIndex(link => new URL(link.href).pathname === '/capabilities/connections')`);
+    const toConnections = await evaluate<number>(`[...document.querySelectorAll('${links}')].findIndex(link => new URL(link.href).pathname === '/settings/connections')`);
     assert.ok(toConnections > 0);
     for (let count = 0; count < toConnections; count++) await press("Tab", 9);
-    assert.equal(await evaluate("new URL(document.activeElement.href).pathname"), "/capabilities/connections");
+    assert.equal(await evaluate("new URL(document.activeElement.href).pathname"), "/settings/connections");
     assert.equal(await evaluate("document.querySelector('.settings-nav-body').scrollLeft > 0"), true);
     await navigate(() => press("Enter", 13));
-    assert.equal(await evaluate("location.pathname"), "/capabilities/connections");
+    assert.equal(await evaluate("location.pathname"), "/settings/connections");
     assert.equal(await evaluate("document.querySelector('.settings-content h1').textContent.trim()"), language === "en" ? "Service connections" : "服务连接");
   }
 });

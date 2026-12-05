@@ -11,7 +11,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
 test('Coding child controls bind original run, keep acceptance separate, reject stale and foreign requests',async()=>{
   const home=mkdtempSync(join(tmpdir(),'coding-child-http-')),dbPath=join(home,'board.db');seedDemoBoard(dbPath);let store=new LocalProjectDatabase(dbPath);
-  const sessions=codingSessions(store);await sessions.create(noEffect, {project_id:DEMO_PROJECT_ID,session_id:'app',title:'App',runtime_id:'prologue',at:new Date().toISOString()});await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID,'app','sdk',new Date().toISOString());
+  const sessions=codingSessions(home, DEMO_PROJECT_ID);await sessions.create(noEffect, {project_id:DEMO_PROJECT_ID,session_id:'app',title:'App',runtime_id:'prologue',at:new Date().toISOString()});await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID,'app','sdk',new Date().toISOString());
   let state='running',cancels=0;
   const agentHost={async invoke<I,O>(definition:{capability_id:string},args:I):Promise<O>{
       const input=args as any[];

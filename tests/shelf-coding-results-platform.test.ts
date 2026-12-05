@@ -83,7 +83,9 @@ test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin in the project reads the text 
   await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("actions.plugin_permission"));
   assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
   const elsewhere = await consumer(t, home, without, { name: "elsewhere", permissions: shelfPermission, grants: ["artifact:read"] });
-  await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.dependency_missing"), "a project that has not installed Coding does not offer its text");
+  // Batch 113 B1: Coding is declared to every partition as its own instance, so a project that has not enabled it answers as for any bundled
+  // plugin it has not enabled (W3-02-C, `actions.plugin_disabled`), no longer as an action nobody provides.
+  await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.plugin_disabled"), "a project that has not installed Coding does not offer its text");
   // Not an action a person, an Agent, a workflow or an MCP client can pick.
   const views = await home.inspect("runtime:coding-text", project.project_id);
   assert.ok(views.some(view => view.capability_id.startsWith("coding.")), "the same directory does list Coding's actions open to an MCP client");

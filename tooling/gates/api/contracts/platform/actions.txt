@@ -420,7 +420,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly skill_round?: import("platform/action-named-skills").ActionSkillRound;
     readonly audit_actor_id?: string;
     readonly delegated_by?: string;
-    readonly enclosing_plugins?: readonly string[];
     readonly delegated_audience?: ActionAudience;
     readonly runtime_session_id?: string;
     readonly runtime_session_missing?: true;
@@ -443,6 +442,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly query_only?: true;
     readonly read_only_effects?: true;
     readonly permissions: readonly string[];
+    readonly allowed_capability_ids?: readonly string[];
     readonly allowed_actions?: readonly ActionReference[];
     readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
     readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
@@ -598,7 +598,6 @@ export interface ActionMetadata {
     readonly external?: true;
     readonly draft?: true;
     readonly plugin?: false;
-    readonly space?: "personal";
     readonly scheduling?: "concurrent";
     readonly authorship?: "session";
     readonly execution?: ActionExecutionPolicy;
@@ -677,6 +676,7 @@ export interface ActionProvider {
     readonly provider_id: string;
     readonly title: string;
     readonly title_text?: OwnedTextRef;
+    readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
     readonly text_prefix?: string;
     readonly kind: "system" | "plugin" | "mcp";
     readonly project_id?: string;

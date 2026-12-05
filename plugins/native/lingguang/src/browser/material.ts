@@ -1,3 +1,4 @@
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required } from "./dom.js";
@@ -18,7 +19,7 @@ export function installMaterial(page: LingguangPage): void {
     dialog.showModal();
     let result: Reading | null = null, failure: Failure | null = null;
     try {
-      result = await molisWorkRequest.stream<Reading | null>(page.host.pluginRoute(path), { body: payload, signal: controller.signal, scope: page.life });
+      result = await molisWorkRequest.stream<Reading | null>(page.host.pluginRoute(path), { body: payload, ...(typeof payload.url === "string" ? { headers: { [MATERIAL_PASTED_FIELD_HEADER]: "url" } } : {}), signal: controller.signal, scope: page.life });
       if (!result) throw new Error(uiText.text("lingguang.reading.empty"));
     } catch (error) { failure = error as Failure; }
     finally { dialog.removeEventListener("close", onClose); if (dialog.open) dialog.close(); }

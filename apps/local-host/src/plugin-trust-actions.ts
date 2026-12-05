@@ -58,7 +58,7 @@ export function pluginInstallProvider(service: PluginInstallService, imports?: S
     definitions.push(localPackageSignAction);
     handlers.push(bindActionHandler(localPackageSignAction, (input, caller) => signLocalPackage(home, service, input, caller)));
   }
-  return { provider: { provider_id: PLUGIN_INSTALL_PROVIDER_ID, title: "插件的安装", kind: "system" }, definitions, handlers };
+  return { provider: { provider_id: PLUGIN_INSTALL_PROVIDER_ID, title: "插件的安装", title_text: { owner: "workbench", key: "workbench.provider.plugin-install" }, kind: "system" }, definitions, handlers };
 }
 
 /**

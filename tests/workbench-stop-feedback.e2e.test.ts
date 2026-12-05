@@ -21,8 +21,8 @@ async function backgroundCommand(browser: AuditBrowser, t: import("node:test").T
   const sessionId = "audit-command-session", title = "Audit background process";
   // The event the task serves: a Coding session of this project, as the process belonged to one before (the work line reads it live).
   await host.ensureWebCatalog(browser.homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: browser.homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: projectId, plugin_id: "coding", actor_id: "audit" }));
+  const store = codingSessions(browser.homeDirectory, projectId);
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
-  const store = await host.withProject(reference, runtime => codingSessions(runtime.store));
   const at = new Date().toISOString();
   await store.create(noEffect, { project_id: projectId, session_id: sessionId, title, runtime_id: "audit-command-runtime", at });
   await store.setState(noEffect, projectId, sessionId, "done", at);

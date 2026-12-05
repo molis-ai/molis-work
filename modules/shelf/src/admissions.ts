@@ -1,6 +1,7 @@
 import { shelfFolderDigest } from "./file-hash.js";
 import path from "node:path";
 import type {
+  ShelfWebsiteReceipt,
   ShelfAdmitFolderInput,
   ShelfAdmitInput,
   ShelfExecutionControl,
@@ -177,7 +178,7 @@ export class ShelfAdmissions {
   private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
     const text = body.trim();
     if (!text) throw shelfErrors.empty_file("剪贴板是空的");
-    if (isHttpUrl(text) && capture) return this.captureUrl(text, control, assertCurrent);
+    if (isHttpUrl(text) && capture) return (await this.captureUrl(text, control, assertCurrent)).item;
     await beforeShelfEffect(control);
     assertCurrent?.();
     if (isHttpUrl(text) && !capture) {
@@ -191,22 +192,19 @@ export class ShelfAdmissions {
     return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" });
   }
 
-  /** DropAgent fetches the page itself; a failed fetch still shelves the link. */
-  admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
-    return this.captureUrl(url, control);
-  }
-
-  private async captureUrl(url: string, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
+  /** A failed HTTP response shelves the link and carries the site's status back to the caller. */
+  async captureUrl(url: string, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfWebsiteReceipt> {
     await beforeShelfEffect(control);
     assertCurrent?.();
     const page = await captureWebsite(url, this.materials.readWebsite, { signal: control?.signal, beforeDispatch: async () => { await beforeShelfEffect(control); assertCurrent?.(); } });
     await beforeShelfEffect(control);
     assertCurrent?.();
-    return this.admit({
+    const item = await this.admit({
       filename: safeFilename(websiteFilename(page.title, page.url)),
       bytes: Buffer.from(page.markdown, "utf8"),
       mime: WEBSITE_MIME,
     });
+    return page.status === undefined ? { item } : { item, status: page.status };
   }
 
   async seedSample(): Promise<ShelfItemRecord> {

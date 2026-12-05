@@ -23,10 +23,10 @@ const CONCURRENT = new Set(["conversation.message", "material.read", "source.rea
 type MaterialUpload = { file_name: string; data_base64: string };
 type MaterialSource = { url: string };
 /** Text read from a file or a public page. Reading keeps no spark: the person keeps what they want from it. */
-interface LingguangMaterial { text: string; title?: string; file_name?: string; source_url?: string; partial?: boolean; issues?: string[] }
+interface LingguangMaterial { text: string; title?: string; file_name?: string; source_url?: string; status?: number; partial?: boolean; issues?: string[] }
 /** What the Host's reader returns; only the text and what it says about its coverage are kept. */
-interface LingguangHostMaterial { text: string; title?: string; file_name?: string; source_url?: string; coverage?: string | { status?: string; issues?: string[] } }
-const material = object({ text, title: text, file_name: text, source_url: text, partial: { type: "boolean" }, issues: { type: "array", items: text } }, ["text"]);
+interface LingguangHostMaterial { text: string; title?: string; file_name?: string; source_url?: string; status?: number; coverage?: string | { status?: string; issues?: string[] } }
+const material = object({ text, title: text, file_name: text, source_url: text, status: { type: "integer" }, partial: { type: "boolean" }, issues: { type: "array", items: text } }, ["text"]);
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema,
   output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
@@ -76,7 +76,7 @@ export const lingguangActions = {
   placementRemove: defineObjectRemoveAction("lingguang.placement.remove", 1, ["lingguang_spark"], "灵光", [...read, ...write]),
   readFile: define<MaterialUpload, LingguangMaterial>("material.read", 1, "读取文件内容", "提取上传文件的文字（含图片里的文字），不保存灵光；音视频不转写", "local_write",
     object({ file_name: { type: "string", minLength: 1, maxLength: 240 }, data_base64: { type: "string", minLength: 1 } }, ["file_name", "data_base64"]), material, [...write, "materials:read"]),
-  readSource: define<MaterialSource, LingguangMaterial>("source.read", 1, "读取链接内容", "读取公开网页或视频字幕的文字，不保存灵光；遵守原来源的边界", "local_write",
+  readSource: define<MaterialSource, LingguangMaterial>("source.read", 1, "读取链接内容", "读取网页、文档或视频字幕中的文字。在工作台粘贴的链接也可以指向内网或本机。", "local_write",
     object({ url: { type: "string", minLength: 1, maxLength: 2000 } }, ["url"]), material, [...write, "materials:fetch"]),
   fragmentOffers: defineFragmentOffersAction("lingguang.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "选中的内容可以记下", read, []),
 };
@@ -156,7 +156,7 @@ const reading = (port: unknown): ActionAvailability => port ? { available: true 
 function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   const coverage = typeof read.coverage === "string" ? { status: read.coverage, issues: [] as string[] } : { status: read.coverage?.status, issues: read.coverage?.issues ?? [] };
   return { text: read.text, ...(read.title ? { title: cutCharacters(read.title, 200) } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
-    ...(read.source_url ? { source_url: read.source_url } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
+    ...(read.source_url ? { source_url: read.source_url } : {}), ...(read.status !== undefined ? { status: read.status } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
 }
 const SPARK_IN_PROMPT = 12_000;
 /** A spark's opening part for the conversation, said so when the rest is left out: up to SPARK_IN_PROMPT UTF-16 units, as the whole prompt is counted, and never half a character. */

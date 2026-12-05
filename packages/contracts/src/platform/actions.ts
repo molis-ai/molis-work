@@ -459,10 +459,15 @@ export interface ActionProvider {
   readonly provider_id: string;
   readonly title: string;
   /**
-   * Set only by the Plugin Runtime's registration, from the Manifest's `name_text` bound to the plugin: the name to keep where it is
-   * shown later, so it reads in the language shown then. `title` is the Manifest's `name` as written.
+   * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
+   * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /**
+   * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
+   * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).
+   */
+  readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
   /**
    * Set only by the Plugin Runtime's registration, from the Manifest (`pluginTextOwner`): the first segment of the plugin's keys, so whoever reads
    * its answers (a page, the Host, another plugin) binds their words to it without its Manifest (batch 113 W1-c2).

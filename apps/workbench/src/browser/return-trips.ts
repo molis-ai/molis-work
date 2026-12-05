@@ -181,7 +181,7 @@ export function needOfAddress(href: string, origin: string, prefix: string): Ret
   const path = (prefix && url.pathname.startsWith(prefix + "/") ? url.pathname.slice(prefix.length) : url.pathname).replace(/\/+$/u, "");
   if (path === "/settings/models") return { kind: "model" };
   const service = url.searchParams.get("connector") ?? "";
-  if ((path === "/settings/connectors" || path === "/capabilities/connections") && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
+  if ((path === "/settings/connectors" || path === "/settings/connections") && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
   return { kind: "none" };
 }
 

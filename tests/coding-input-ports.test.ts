@@ -85,7 +85,7 @@ test("W5-01-CODING-24 Coding reads the model list and each model's availability 
   assert.equal(state.status, 200, JSON.stringify(state.body));
   assert.deepEqual(state.body.models.map(pick), client.choices().map(pick));
   // complete() is the one thing model:read does not give: it is refused before anything is sent, outside an action of Coding's own.
-  const summarize = defineInstructionPrompt({ owner_id: CODING_PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["测试"], body: "把下面的材料压成一句话。" });
+  const summarize = defineInstructionPrompt({ owner_id: CODING_PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "测试" }], body: "把下面的材料压成一句话。" });
   await assert.rejects(client.complete(instructed(summarize, "材料")), { code: "plugin.model_action_required" });
 });
 

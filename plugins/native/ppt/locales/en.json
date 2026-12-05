@@ -12,6 +12,7 @@
     "ppt.actions.pages-unreadable": "Couldn’t read the Pages documents.",
     "ppt.agent-prompt.ppt-draft-outline.purpose": "Organize your text into a slide outline",
     "ppt.agent-prompt.ppt-draft-outline.title": "Organize an outline",
+    "ppt.agent-prompt.ppt-draft-outline.used-by-1": "PPT outline from text",
     "ppt.artifacts.type-title": "Presentation",
     "ppt.capability-library.ppt-create-v1.title": "New deck",
     "ppt.capability-library.ppt-files-entries-v1.title": "Presentation",

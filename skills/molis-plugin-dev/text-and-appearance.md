@@ -250,7 +250,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
+**权限、读取分组、动作与提供方的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（按参数名绑定各自归属主人的 `OwnedTextRef`，例如系统侧每插件提供方以 `{ plugin }` 绑定插件自身的 `name_text`）在展示时按读者语言解析，插件提供方由 Plugin Runtime 自动绑定 Manifest 的 `name_text`；模型指令 `defineInstructionPrompt` 的 `used_by` 直接使用 `PromptPlaceText[]`（词条 `{ key, args?, fallback? }` 或原文 `{ literal }`）。
 
 ## 给模型的内容
 

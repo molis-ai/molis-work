@@ -9,12 +9,12 @@ import {
 
 import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { PluginHostLifecycle } from "./lifecycle.js";
-import type { PluginArtifactReaderPort } from "./wiring.js";
+import type { PluginArtifactReaderPort, PluginWiringPeers } from "./wiring.js";
 import { resolvePortInput } from "./wiring-input.js";
 
 /** Every enabled plugin's output port that offers this type, except the consumer's own. */
 function candidatesFor(
-  input: { projectId: string; lifecycle: PluginHostLifecycle; repository: PluginWiringRepository; systemSources?: readonly SystemOutputSource[] },
+  input: { projectId: string; lifecycle: PluginHostLifecycle; repository: PluginWiringRepository; systemSources?: readonly SystemOutputSource[]; peers?: PluginWiringPeers },
   artifactTypeId: string,
   schemaVersion: number,
   excludePluginId: string,
@@ -25,6 +25,11 @@ function candidatesFor(
   const sources = [...(input.systemSources ?? []).map(source => ({ pluginId: source.plugin_id, name: source.name, outputs: source.outputs })),
     ...input.lifecycle.enabledPluginIds().map(pluginId => {
       const manifest = input.lifecycle.manifest(pluginId);
+      return { pluginId, name: manifest?.name ?? pluginId, outputs: manifest?.ports?.outputs ?? [] };
+    }),
+    // The plugins the partition's other instances run, as sources alike.
+    ...(input.peers?.enabledPluginIds() ?? []).filter(pluginId => !input.lifecycle.manifest(pluginId)).map(pluginId => {
+      const manifest = input.peers!.manifest(pluginId);
       return { pluginId, name: manifest?.name ?? pluginId, outputs: manifest?.ports?.outputs ?? [] };
     })];
   for (const { pluginId, name, outputs } of sources) {
@@ -55,6 +60,7 @@ export function buildWiringView(input: {
   artifacts: PluginArtifactReaderPort;
   selectedGroup(pluginId: string): string | undefined;
   systemSources?: readonly SystemOutputSource[];
+  peers?: PluginWiringPeers;
 }): PluginWiringView {
   const { projectId, lifecycle, repository } = input;
   const plugins = lifecycle.enabledPluginIds()

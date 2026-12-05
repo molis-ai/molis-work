@@ -10,6 +10,7 @@
     "dataset.action.reload": "再読み込み",
     "dataset.agent-prompt.dataset-name-column.purpose": "説明に合わせてデータテーブル用の簡潔な列名を提案します",
     "dataset.agent-prompt.dataset-name-column.title": "列名を提案",
+    "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset の生成列",
     "dataset.ai.by-name": "この列名で追加",
     "dataset.ai.no-model": "利用できるテキストモデルがまだありません。「設定 › モデル」または「設定 › サービス連携」を確認すると続行できます。",
     "dataset.ai.open-settings": "モデル設定を開く",

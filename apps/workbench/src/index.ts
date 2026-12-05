@@ -19,7 +19,7 @@ export { listPluginSettingsNavItems, findPluginSettingsNavItem, pluginSettingsDa
 export type { ChooserArrival } from "./arrival/chooser.js";
 export { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
 export type { DynamicPluginSettingsNavItem, WebSettingsProject, WebInstallationDiagnostics, WebPeriodicTask, MolisWorkSettingsView } from "./settings-view.js";
-export type { CapabilitiesView, CapabilitySection } from "./capabilities.js";
+export type { CapabilitiesView, CapabilitySection } from "./settings-capability-library.js";
 export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from "./mcp-access.js";
 export type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
 export type { PluginRestartOffer, UnavailablePluginStage } from "./unavailable-plugin-stage.js";

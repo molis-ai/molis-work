@@ -95,6 +95,6 @@ export function assertPluginConsentActionEntry(caller: ActionCallContext, refere
 
 /** The Host's own provider of the person's agreements; it grants nothing to a plugin. */
 export function pluginConsentProvider(ledger: PluginConsentLedger): ActionProviderRegistration {
-  return { provider: { provider_id: PLUGIN_CONSENT_PROVIDER_ID, title: "插件的同意", kind: "system" },
+  return { provider: { provider_id: PLUGIN_CONSENT_PROVIDER_ID, title: "插件的同意", title_text: { owner: "workbench", key: "workbench.provider.plugin-consent" }, kind: "system" },
     definitions: Object.values(pluginConsentActions) as ActionDefinition[], handlers: pluginConsentHandlers(ledger) };
 }

@@ -5,7 +5,7 @@ import { refreshCodingSavedHistory } from './saved-history.js';
 
 export function syncBindings(context:PluginStartContext):PluginSyncBinding[] {
  const scope=context.sync;if(!scope)return [];
- const service=context.services?.sync,history=context.services?.savedHistory,db=context.services?.project_database,projectId=context.project_id;
+ const service=context.services?.sync,history=context.services?.savedHistory,db=context.services?.database,projectId=context.project_id;
  if(!service||!history||!db||!projectId)throw new ActionError('actions.unredeemed','Coding 同步服务或历史导出服务未提供');
  const binding=service.sections('sessions',codingSections(json=>history.validate(json)));
  return [{...binding,async prepareUploads(){

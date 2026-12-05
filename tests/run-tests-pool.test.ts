@@ -3,7 +3,7 @@
 // and the run red.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -185,6 +185,53 @@ test("TSA-04 --skip-macos-only runs mixed files, skips declared files, and keeps
   assert.equal(empty.status, 0, empty.stdout + empty.stderr);
   assert.match(empty.stdout, /0 of 0 files/);
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n").sort(), ran);
+});
+
+test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs, runs only those when none are given, deals them over --shard without loss or overlap, and refuses --skip-macos-only", () => {
+  // Inside the repository's ignored `.tmp/`: a single given file runs with `--import tsx`, which resolves from the working directory.
+  const ignored = fileURLToPath(new URL("../.tmp/", import.meta.url));
+  mkdirSync(ignored, { recursive: true });
+  const made = mkdtempSync(path.join(ignored, "molis-run-tests-macos-"));
+  scratch.push(made);
+  mkdirSync(path.join(made, "tests", "fixtures"), { recursive: true });
+  writeFileSync(path.join(made, "tests", "fixtures", "platform.mjs"), 'export const mac = { skip: process.platform !== "darwin" };\n');
+  const seen = path.join(made, "seen");
+  // Each file says it was loaded before its cases run, so what is asserted is which files ran, the same on macOS and Linux.
+  const write = (name: string, head: string, options = "{}") => {
+    writeFileSync(path.join(made, "tests", name), `${head}\nimport test from "node:test";\nimport { appendFileSync } from "node:fs";\n`
+      + `appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name + "\n")});\ntest("runs", ${options}, () => {});\n`);
+    return `tests/${name}`;
+  };
+  const native = write("native.test.mjs", "// @requires-platform darwin");
+  write("cased.test.mjs", "// one case only macOS runs", '{ skip: process.platform !== "darwin" }');
+  write("fixtured.test.mjs", 'import { mac } from "./fixtures/platform.mjs";', "mac");
+  const mixed = write("mixed.test.mjs", "// uses a fake Keychain");
+  write("other.test.mjs", '// branches on process.platform === "darwin" only for a key');
+  const execute = (...args: string[]) => {
+    rmSync(seen, { force: true });
+    const run = spawnSync(process.execPath, [runner, "--jobs", "1", ...args], { encoding: "utf8", timeout: 120_000, cwd: made });
+    return { run, ran: existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n").sort() : [] };
+  };
+  const macOnly = ["cased.test.mjs", "fixtured.test.mjs", "native.test.mjs"];
+  const added = execute("--with-macos-cases", mixed);
+  assert.equal(added.run.status, 0, added.run.stdout + added.run.stderr);
+  assert.match(added.run.stdout, /added 3 files with macOS-only tests to 1 given/);
+  assert.deepEqual(added.ran, [...macOnly, "mixed.test.mjs"].sort(), "the given file, the declared one and the two with macOS-only cases");
+  const given = execute("--with-macos-cases", native);
+  assert.match(given.run.stdout, /added 2 files with macOS-only tests to 1 given/);
+  assert.deepEqual(given.ran, macOnly, "a file that is also given runs once");
+  const alone = execute("--with-macos-cases");
+  assert.equal(alone.run.status, 0, alone.run.stdout + alone.run.stderr);
+  assert.deepEqual(alone.ran, macOnly, "with no files given, only those run, never the whole suite");
+  // The macOS job runs this in two shards and the security-invariants gate counts every added file as run: the two shards
+  // together are the given file and the added ones, each exactly once.
+  const shards = ["1/2", "2/2"].map(shard => execute("--with-macos-cases", mixed, "--shard", shard));
+  for (const shard of shards) assert.equal(shard.run.status, 0, shard.run.stdout + shard.run.stderr);
+  assert.deepEqual(shards.flatMap(shard => shard.ran).sort(), [...macOnly, "mixed.test.mjs"].sort(), "no file left out or run twice");
+  assert.ok(shards.every(shard => shard.ran.length), "each shard runs some of them");
+  const both =execute("--with-macos-cases", "--skip-macos-only", mixed);
+  assert.equal(both.run.status, 2, both.run.stdout + both.run.stderr);
+  assert.deepEqual(both.ran, [], "nothing runs when the two options are given together");
 });
 
 test("TSA-04 a skipped file is reported separately and an empty retry cannot erase a failure", () => {

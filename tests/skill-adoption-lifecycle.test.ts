@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillDraftActions, type SkillDraft, type SkillDraftAdoptResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { LocalHost, PluginInstallService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, PluginInstallService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -24,7 +24,6 @@ const api = (f: Awaited<ReturnType<typeof serveHomeRuntime>>, locale: "zh" | "en
 const install = PluginInstallService.prototype.confirm;
 
 type HomeRuntime = Awaited<ReturnType<typeof serveHomeRuntime>>;
-type HomeRuntimeProject = Awaited<ReturnType<HomeRuntime["project"]>>;
 
 /**
  * The personal Skill pack's row in the Home's one install table. Since batch 109-3 a Home-scoped Skill pack is installed once, as that row,
@@ -33,33 +32,50 @@ type HomeRuntimeProject = Awaited<ReturnType<HomeRuntime["project"]>>;
 const personalPack = (f: HomeRuntime) => runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
   .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home && record.state !== "uninstalled"));
 
+type CatalogRunner = Parameters<MolisWorkLocalHost["configurePersonalPlanning"]>[1];
+type CatalogRead = { after?: (value: unknown) => Promise<void> };
+
 /**
- * Let the real exposure read finish, then hold the final directory refresh for the running candidate. The pack is installed by the adopting
- * project's installed packages, which refresh that project's directory before the adoption settles (`finishInstalledPackage`).
+ * The Home runtime, with each read of its project catalog visible once it returned: a partition's installed packages read their membership
+ * there (`readPartitionMembership`), the final directory refresh of an install included.
  */
-function holdHomeSkillRefresh(t: Parameters<typeof serveHomeRuntime>[0], f: HomeRuntime, project: HomeRuntimeProject, version: string) {
-  const entered = deferred(), release = deferred(), inspect = LocalHost.prototype.inspectActions;
-  let reads = 0;
-  t.after(release.resolve);
-  const hold = t.mock.method(LocalHost.prototype, "inspectActions", async function (this: LocalHost<unknown>, ...args: Parameters<typeof inspect>) {
-    const result = await inspect.apply(this, args);
-    const caller = args[0];
-    if (caller.project_id !== project.project_id || caller.locale !== "zh" || caller.audience !== "plugin" || caller.permissions.length) return result;
-    // The row says which edition is installed; whether it runs is each project's own (its partition keeps that), so the row's state stays
-    // `installed`. The candidate's exposure is the first read at that edition, the final refresh the second.
-    if (personalPack(f)?.version === version && ++reads === 2) {
-      entered.resolve();
-      await release.promise;
-    }
-    return result;
+async function serveReadHome(t: Parameters<typeof serveHomeRuntime>[0], options?: Parameters<typeof serveHomeRuntime>[1]) {
+  const reads: CatalogRead = {}, configure = MolisWorkLocalHost.prototype.configurePersonalPlanning;
+  t.mock.method(MolisWorkLocalHost.prototype, "configurePersonalPlanning", function (this: MolisWorkLocalHost, home: string, run: CatalogRunner) {
+    const read: CatalogRunner = async (input, operation) => {
+      const value = await run(input, operation);
+      await reads.after?.(value);
+      return value;
+    };
+    return configure.call(this, home, read);
   });
-  return { entered: entered.promise, release: release.resolve, restore: () => hold.mock.restore() };
+  return { ...await serveHomeRuntime(t, options), reads };
+}
+
+const isMembership = (value: unknown) => typeof value === "object" && value !== null
+  && Array.isArray((value as { plugins?: unknown }).plugins) && Array.isArray((value as { disabled?: unknown }).disabled);
+
+/**
+ * Hold the final directory refresh for the running candidate once its membership read returned. The pack is installed by the adopting
+ * project's installed packages, which refresh that project's directory before the adoption settles (`finishInstalledPackage`): with the
+ * row at the candidate edition, that refresh's membership read is the first (the candidate's start reads the catalog, not the membership).
+ */
+function holdHomeSkillRefresh(f: HomeRuntime & { reads: CatalogRead }, version: string) {
+  const entered = deferred(), release = deferred();
+  let held = false;
+  f.reads.after = async value => {
+    if (held || !isMembership(value) || personalPack(f)?.version !== version) return;
+    held = true;
+    entered.resolve();
+    await release.promise;
+  };
+  return { entered: entered.promise, release: release.resolve, restore: () => { f.reads.after = undefined; release.resolve(); } };
 }
 
 for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: "refresh", upgrade: false }, { stage: "refresh", upgrade: true }] as const) test(`QEA-104 Home draft adoption at ${stage} of actual ${upgrade ? "upgrade" : "install"} refuses concurrent revision and another project's update`, { ...mac, timeout: 120_000 }, async t => {
   const modelEntered = deferred(), modelRelease = deferred(), installEntered = deferred(), installRelease = deferred();
   t.after(() => { modelRelease.resolve(); installRelease.resolve(); });
-  const f = await serveHomeRuntime(t, { completeText: (async () => {
+  const f = await serveReadHome(t, { completeText: (async () => {
     modelEntered.resolve(); await modelRelease.promise;
     return JSON.stringify({ ...fields, body: "# 等待模型返回的新修订" });
   }) as never });
@@ -77,7 +93,7 @@ for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: 
   const draft = created.body as SkillDraft;
   const revised = post<SkillDraft>(a.project_id, "skills/drafts/revise", { draft_id: draft.draft_id, expected_revision: 1, instruction: "补一个步骤" });
   await modelEntered.promise;
-  const refresh = stage === "refresh" ? holdHomeSkillRefresh(t, f, a, upgrade ? "2.0.0" : "1.0.0") : undefined;
+  const refresh = stage === "refresh" ? holdHomeSkillRefresh(f, upgrade ? "2.0.0" : "1.0.0") : undefined;
   // The other project uses its own language's catalog, so it can reach the draft while this refresh is waiting.
   const other = api(f, "en");
   let installs = 0;
@@ -219,7 +235,7 @@ test("QEA-105 cancelling the real adoption request before installation retains t
 });
 
 for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill adoption at ${stage} has the effect of its actual commit boundary`, { ...mac, timeout: 120_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("采用断连"), post = api(f);
+  const f = await serveReadHome(t), project = await f.project("采用断连"), post = api(f);
   const controller = new AbortController();
   const create = async (target: object, body: string) => {
     const result = await post<SkillDraft>(project.project_id, "skills/drafts/create", { scope: "home", target, fields: { ...fields, body } });
@@ -237,7 +253,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   if (old) assert.equal(old.status, 200);
   const draft = await create(old ? { kind: "own", skill_id: old.body.skill_id } : { kind: "new" }, "# 此次要采用的正文");
   const committed = stage === "committed";
-  const refresh = committed ? undefined : holdHomeSkillRefresh(t, f, project, old ? "2.0.0" : "1.0.0");
+  const refresh = committed ? undefined : holdHomeSkillRefresh(f, old ? "2.0.0" : "1.0.0");
   const entered = deferred(), release = deferred(), abortSeen = deferred(), settled = deferred();
   const delayReceipt = committed ? t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
     const result = await install.apply(this, args);
@@ -297,11 +313,11 @@ test("QEA-119 a real Home settings disable during a new install's final refresh 
   // switch-off is another project's: its switch-off lands during the adopting project's final refresh. The adoption no longer has an
   // activation to lose (the adopting project's instance runs on), so it settles; what the case keeps is that it cannot turn the later
   // switch-off into an uninstall, nor undo it.
-  const f = await serveHomeRuntime(t), project = await f.project("采用期间停用"), other = await f.project("别处停用"), post = api(f);
+  const f = await serveReadHome(t), project = await f.project("采用期间停用"), other = await f.project("别处停用"), post = api(f);
   const opened = await post<SkillDraft>(project.project_id, "skills/drafts/create", { scope: "home", target: { kind: "new" }, fields });
   assert.equal(opened.status, 200);
   const draft = opened.body, pluginId = SKILL_AUTHORED_PLUGIN_UUIDS.home;
-  const refresh = holdHomeSkillRefresh(t, f, project, "1.0.0");
+  const refresh = holdHomeSkillRefresh(f, "1.0.0");
   const pending = post<SkillDraftAdoptResult>(project.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: draft.revision });
   const doorOf = (projectId: string) => `/projects/${projectId}/api/plugin-trust`;
   const listed = async (projectId: string) => {

@@ -1,4 +1,4 @@
-import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, publishedFunctionKey, publishedFunctionProvider, publishedFunctionAction, publishedFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
 import { sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -71,7 +71,7 @@ export class SystemFunctionsActions {
         // evaluates now keeps evaluating but might no longer fit the scene it is bound to; they are the ones in the caller's own space.
         const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(
           [current.criteria, current.scene_map, current.subject_kinds, sceneOf(current)], [next.criteria, next.scene_map, next.subject_kinds, sceneOf(next)])
-          ? (await scenes.usages(caller, { ...publishedFunctionAction(current), provider_id: FUNCTIONS_PROVIDER_ID })).filter(usage => usage.enabled) : [];
+          ? (await scenes.usages(caller, { ...ruleFunctionAction(current), provider_id: FUNCTIONS_PROVIDER_ID })).filter(usage => usage.enabled) : [];
         const named = next.scene_id !== null && next.scene_id !== AGENT_MCP_DESTINATION_ID;
         const pinnedAlready = current !== null && next.scene_version !== null && isDeepStrictEqual(sceneOf(current), sceneOf(next));
         if (!bound.length && (!named || pinnedAlready)) return {};
@@ -92,7 +92,7 @@ export class SystemFunctionsActions {
         }
         if (bound.length) {
           // A rule in use keeps fitting every scene that uses it; the save is refused and the last saved rule stays in effect.
-          const definition = publishedFunctionAction({ ...next, ...(scene && { scene_version: scene.version, scene_provider_id: scene.provider_id }) });
+          const definition = ruleFunctionAction({ ...next, ...(scene && { scene_version: scene.version, scene_provider_id: scene.provider_id }) });
           for (const usage of bound) {
             const target = consumers.find(view => view.definition.scene_id === usage.scene_id && view.definition.version === usage.scene_version
               && (!usage.scene_provider_id || view.provider.provider_id === usage.scene_provider_id));
@@ -112,7 +112,7 @@ export class SystemFunctionsActions {
     this.removeManagement = registry.registerProvider({ ...management,
       // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
       deleted: reference => {
-        const key = publishedFunctionKey(reference);
+        const key = ruleFunctionKey(reference);
         return key !== null && this.ports.read(service => service.getByKey(key)) === null;
       },
       definitions: [...management.definitions, ...Object.values(functionContextActions)],
@@ -133,7 +133,7 @@ export class SystemFunctionsActions {
             const view = directory.find(view => view.capability_id === query.capability_id && view.version === query.version && view.provider.provider_id === scene.provider.provider_id);
             if (!view?.availability.available) return [];
             const result = await actions.invoke(nested, { ...query, provider_id: scene.provider.provider_id },
-              { judgment: publishedFunctionReference(record) }) as { targets: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneTarget[] };
+              { judgment: ruleFunctionReference(record) }) as { targets: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneTarget[] };
             return result.targets;
           }));
           return { targets: targets.flat() };
@@ -148,7 +148,7 @@ export class SystemFunctionsActions {
           if (!scene) throw new ActionError("actions.binding_missing", "原配置位置已不存在或不可访问");
           const configuration = sceneConfigurationActions(scene.definition);
           await actions.invoke(nested, { ...(args.enabled ? configuration.enable : configuration.disable), provider_id: args.provider_id },
-            { binding_id: args.binding_id, expected_revision: args.expected_revision, judgment: publishedFunctionReference(record) });
+            { binding_id: args.binding_id, expected_revision: args.expected_revision, judgment: ruleFunctionReference(record) });
           return { ok: true };
         } },
         { ...functionContextActions.catalog, handle: async caller => {
@@ -159,7 +159,7 @@ export class SystemFunctionsActions {
         { ...functionContextActions.usages, handle: async (caller, input) => {
           const record = this.ports.read(service => service.get((input as { id: string }).id));
           const { scenes } = context(caller);
-          return { usages: await scenes.usages(caller, { ...publishedFunctionAction(record), provider_id: FUNCTIONS_PROVIDER_ID }) };
+          return { usages: await scenes.usages(caller, { ...ruleFunctionAction(record), provider_id: FUNCTIONS_PROVIDER_ID }) };
         } },
       ],
     });
@@ -179,12 +179,12 @@ export class SystemFunctionsActions {
       const key = record.function_key;
       // The model configuration hash excludes scene mappings and subject types.
       // Registration must also follow changes to the actual public contract.
-      const hash = JSON.stringify([record.config_hash, publishedFunctionAction(record)]);
+      const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record)]);
       const existing = this.registrations.get(key);
       if (existing?.hash === hash) continue;
       existing?.dispose();
       this.registrations.delete(key);
-      const dispose = this.registry.registerProvider(publishedFunctionProvider(record, this.ports));
+      const dispose = this.registry.registerProvider(ruleFunctionProvider(record, this.ports));
       this.registrations.set(key, { hash, dispose });
     }
   }

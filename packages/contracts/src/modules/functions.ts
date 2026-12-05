@@ -10,11 +10,11 @@ export const modulesFunctionsContract = {
 
 /** The provider every saved rule is registered under (D-16: a rule is live once saved), and the prefix of its capability id: the one place a rule's key is read from a reference. */
 export const FUNCTIONS_PROVIDER_ID = "system.functions";
-export const PUBLISHED_FUNCTION_PREFIX = "functions.published.";
+export const RULE_FUNCTION_PREFIX = "functions.rule.";
 /** The Functions rule a judgment reference names, if it names one; scene judgments are filed under that rule's key. */
-export function publishedFunctionKey(reference: { readonly provider_id?: string; readonly capability_id: string }): string | null {
-  return reference.provider_id === FUNCTIONS_PROVIDER_ID && reference.capability_id.startsWith(PUBLISHED_FUNCTION_PREFIX)
-    ? reference.capability_id.slice(PUBLISHED_FUNCTION_PREFIX.length) : null;
+export function ruleFunctionKey(reference: { readonly provider_id?: string; readonly capability_id: string }): string | null {
+  return reference.provider_id === FUNCTIONS_PROVIDER_ID && reference.capability_id.startsWith(RULE_FUNCTION_PREFIX)
+    ? reference.capability_id.slice(RULE_FUNCTION_PREFIX.length) : null;
 }
 // A plugin's own scenes and options (Feed's capture, Inbox's next step) are declared and exported by that plugin (M9); this contract
 // keeps the platform's scene (Home) and the general shapes.

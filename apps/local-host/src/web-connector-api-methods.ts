@@ -1,4 +1,5 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { preparedCliRequest, connectPreparedCli } from "./connector-cli-setup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestHost, sendLocalWebJson as json } from "./web-http.js";
@@ -51,7 +52,12 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
     else if (url.pathname === `${ROOT}/device/poll`) json(response, 200, await pollDeviceOAuth(home, { origin, state: str("state"), ...(control?.signal ? { signal: control.signal } : {}) }));
     // Reading what this computer has runs nothing; only the person's check runs the client.
     else if (url.pathname === `${ROOT}/cli/status`) json(response, 200, cliAvailability(str("service_id")));
-    else if (url.pathname === `${ROOT}/cli/check`) { control?.assertCurrent?.(); json(response, 200, await checkCli(home, str("service_id"), control?.signal)); }
+    else if (url.pathname === `${ROOT}/cli/check`) {
+      control?.assertCurrent?.();
+      const call_id = currentCallId(), signal = control?.signal;
+      json(response, 200, await checkCli(home, str("service_id"), { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+        principal: { kind: "human", entry: "workbench" }, permissions: [], ...(signal ? { signal } : {}), ...(call_id ? { call_id } : {}) }));
+    }
     else if (url.pathname === `${ROOT}/cli/login`) {
       const id = str("setup_id"), service = str("service_id");
       const environment: Record<string, string> = {};

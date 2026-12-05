@@ -4,9 +4,8 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { PluginDefinition, PluginLocalToolsClient, PluginLocalToolsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginLocalToolsClient, type PluginLocalToolsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 
-/** Pins the directories searched (replacing `PATH` and the declared ones), for an isolated trial or a test that must not meet this machine's tools. */
-export const LOCAL_TOOLS_PATH_ENV = "MOLIS_WORK_LOCAL_TOOLS_PATH";
 /** `off` finds nothing. */
 export const LOCAL_TOOLS_SWITCH_ENV = "MOLIS_WORK_LOCAL_TOOLS";
 /** A found tool stays found, and a missing one missing, for this long unless the plugin asks again (`refresh`). */
@@ -30,7 +29,7 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
   return {
     async find(declaration, options) {
       const switched = process.env[LOCAL_TOOLS_SWITCH_ENV] === "off";
-      const pinned = process.env[LOCAL_TOOLS_PATH_ENV];
+      const pinned = process.env[HOST_SEARCH_PATH_ENV];
       const key = JSON.stringify([switched, pinned ?? null, process.env.PATH ?? "", declaration]);
       if (!answer || answer.key !== key || now() - answer.at > ANSWER_MS) {
         const found = switched ? Promise.resolve(declaration.tools.map(tool => ({ tool_id: tool.tool_id, executable: null })))
@@ -53,7 +52,7 @@ export function createPluginLocalToolsPort(now: () => number = Date.now): Plugin
   };
 }
 
-/** The pin replaces everything; otherwise `PATH`, then the declared directories (`~/` is the person's home). Only absolute directories count. */
+/** The Host's pin ({@link HOST_SEARCH_PATH_ENV}) replaces everything; otherwise `PATH`, then the declared directories (`~/` is the person's home). Only absolute directories count. */
 function searchDirectories(declaration: PluginLocalToolsDeclaration, pinned: string | undefined): string[] {
   const home = homedir();
   const listed = pinned !== undefined ? pinned.split(path.delimiter)

@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { isMainScript } from "../script-paths.mjs";
 import { LIST_FILE, QUARANTINE_FILE, parseList, parseQuarantine } from "../ci-product-subset/plan.mjs";
+import { DARWIN_SKIP_TEXT, hasMacOnlyCases } from "../ci-linux-probe/select.mjs";
 export const SECURITY_RECORDS = "docs/system/security-invariants/";
 export const SECURITY_DOC = "docs/system/SECURITY-INVARIANTS.md";
 const ROW = /^\|\s*(S-(?:\d+|[a-z][a-z0-9-]*))\s*\|/;
@@ -39,7 +40,6 @@ const SECURITY_TEST = /^tests\/security-invariants-[a-z0-9-]+(?:\.e2e)?\.test\.t
 const CODE_PATH = /`([^`\s]+\.ts)(?::\d+(?:[-–]\d+)?)?`/g;
 const DARWIN_HEADER = /^\/\/ @requires-platform darwin\r?$/u;
 const DARWIN_MENTION = /\b(?:darwin|mac|macOnly|darwinOnly)\b/;
-const DARWIN_SKIP_TEXT = /process\.platform\s*!==?\s*["']darwin["']|platform\(\)\s*!==?\s*["']darwin["']/;
 
 /** Cached per-file darwin-skip analysis so repeated mutation calls in self-tests stay O(1). */
 const darwinAnalysisCache = new Map();
@@ -120,8 +120,11 @@ function stripYamlCommentLines(text) {
   return text.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
 }
 
-/** Test file tokens actually executed by blocking `runs-on: macos-*` jobs in `.github/workflows/ci.yml`. */
-function extractMacosCiTokens(ciYml, packageScripts) {
+/**
+ * Test file tokens actually executed by blocking `runs-on: macos-*` jobs in `.github/workflows/ci.yml`. A job whose command passes
+ * `--with-macos-cases` (scripts/run-tests.mjs) also runs every `tests/` file with a test only macOS runs: `macCaseFiles()` gives them.
+ */
+function extractMacosCiTokens(ciYml, packageScripts, macCaseFiles = () => []) {
   const activeYml = stripYamlCommentLines(ciYml);
   const jobsStart = activeYml.indexOf("\njobs:\n");
   if (jobsStart === -1) return [];
@@ -142,6 +145,7 @@ function extractMacosCiTokens(ciYml, packageScripts) {
     if (!/^    runs-on:\s*macos/m.test(block)) continue;
     if (/^    continue-on-error:\s*true\b/m.test(block)) continue;
     tokens.push(...testTokens(block));
+    if (/\s--with-macos-cases\b/.test(block)) tokens.push(...macCaseFiles());
     for (const match of block.matchAll(/\bpnpm(?:\s+run)?\s+([A-Za-z0-9:_-]+)/g)) {
       const scriptName = match[1];
       if (Object.hasOwn(packageScripts, scriptName)) tokens.push(...testTokens(String(packageScripts[scriptName] ?? "")));
@@ -185,7 +189,8 @@ export function securityInvariantProblems(snapshot) {
   try { packageScripts = JSON.parse(snapshot.read("package.json") ?? "{}").scripts ?? {}; } catch { problems.push("package.json cannot be read"); }
   const subset = productSubsetFiles(snapshot);
   const ciYml = stripYamlCommentLines(snapshot.read(".github/workflows/ci.yml") ?? "");
-  const macosCiTokens = extractMacosCiTokens(ciYml, packageScripts);
+  const macCaseFiles = () => snapshot.files.filter((file) => /^tests\/[^/]+\.test\.(?:ts|mjs)$/.test(file) && hasMacOnlyCases(snapshot.read(file) ?? ""));
+  const macosCiTokens = extractMacosCiTokens(ciYml, packageScripts, macCaseFiles);
   const ciTokens = [...testTokens(String(packageScripts["test:security"] ?? "")), ...macosCiTokens, ...testTokens(String(packageScripts["test:contracts"] ?? "")), ...testTokens(ciYml)];
   const named = new Set(), sources = new Map();
   const ids = [];

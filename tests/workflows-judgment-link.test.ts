@@ -45,7 +45,7 @@ test("a judgment link hands content on only for the ticked results and records w
   try {
     // The rule list comes from the caller's own directory, with the rule's finite answers.
     const { judgments } = await actions.invoke(w.judgments, {});
-    const rule = judgments.find(row => row.ref.capability_id === `functions.published.${published.function_key}`)!;
+    const rule = judgments.find(row => row.ref.capability_id === `functions.rule.${published.function_key}`)!;
     assert.ok(rule, JSON.stringify(judgments));
     assert.deepEqual([...rule.choices].sort(), ["handle", "skip"]);
     const hidden = await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: caller.permissions.filter(p => p !== "functions:invoke") })).invoke(w.judgments, {});

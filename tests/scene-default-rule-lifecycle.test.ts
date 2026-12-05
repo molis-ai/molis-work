@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { collectRetained, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
-import { isReadyToEvaluate, publishedFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
+import { isReadyToEvaluate, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
@@ -20,7 +20,7 @@ import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 function ruleTools(home: string) {
   const declare = (plugin: string, key: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${key}`, declaredRule(key))], OPTIONS);
   const bind = (key: string, projectId: string) => withFunctionsService(home, service => service.saveActionSceneBinding(projectId, { binding_id: `${key}:${projectId}`, scene_id: `scene.${key}`,
-    scene_version: 1, project_id: projectId, function: publishedFunctionReference(service.getByKey(key)!), enabled: true, title: "示例" }), OPTIONS);
+    scene_version: 1, project_id: projectId, function: ruleFunctionReference(service.getByKey(key)!), enabled: true, title: "示例" }), OPTIONS);
   const rule = (key: string) => withFunctionsService(home, service => service.getByKey(key), OPTIONS);
   const bound = (key: string, projectId: string) => withFunctionsService(home, service => service.actionSceneBinding(`scene.${key}`, projectId), OPTIONS) !== null;
   return { declare, bind, rule, bound };

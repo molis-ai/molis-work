@@ -34,8 +34,11 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     if (!scope.definition.action.permissions.includes(permission) || !scope.caller.permissions.includes(permission)) {
       throw new ActionError("actions.forbidden", "动作或调用者没有文件权限");
     }
+    // The caller's own end first, then the instance's: a stopped or revoked instance says so in its own words (SHF-IO-S05), and only then
+    // does its activation's end (C-09) refuse a call that would otherwise pass.
     scope.caller.signal?.throwIfAborted();
     permit(permission);
+    scope.signal?.throwIfAborted();
     requireSynchronous(scope.caller.assert_authority_current?.(), "文件最终授权检查必须同步完成");
   };
   const read = () => check(currentPluginAction(), declaration.read_permission, false);

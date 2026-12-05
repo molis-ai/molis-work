@@ -10,7 +10,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
-import type { ActionDefinition, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const actionToolsModule = () => import('../horizontal/agent-host/dist/adapters/prologue-action-tools.js');
@@ -197,7 +197,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   } finally { await adapter.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("real SDK binds identical tools to separate callers and cancellation reaches the original action handler", { timeout: 40_000 }, async t => {
+test("C-09 real SDK keeps callers separate and stops a read round while its original handler ignores cancellation", { timeout: 40_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-agent-action-isolation-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "p", storage_key: "memory:p" };
@@ -212,7 +212,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
     handlers: [{ ...definition, async handle(context, input) {
       const key = (input as { key: string }).key;
       if (key === "A") { firstEntered.resolve(); await firstRelease.promise; }
-      if (key === "cancel") { cancelledSignal = context.signal; cancelEntered.resolve(); await cancelRelease.promise; context.signal?.throwIfAborted(); cancelledCompleted++; }
+      if (key === "cancel") { cancelledSignal = context.signal; cancelEntered.resolve(); await cancelRelease.promise; cancelledCompleted++; }
       return { actor: context.actor_id };
     } }] });
   const selected = [{ capability_id: definition.capability_id, version: 1, provider_id: "unknown" }];
@@ -255,13 +255,54 @@ test("real SDK binds identical tools to separate callers and cancellation reache
     await cancelEntered.promise;
     await adapter.control(third.ref, { kind: "cancel" });
     assert.equal(cancelledSignal?.aborted, true, "the actual handler must receive the run cancellation despite SDK omitting its signal");
-    cancelRelease.resolve();
     await until(async () => (await adapter.read(third.ref)).phase === "cancelled");
-    assert.equal(cancelledCompleted, 0);
+    assert.equal(cancelledCompleted, 0, "the round ended while the owner was still waiting");
   } finally { firstRelease.resolve(); cancelRelease.resolve(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("Agent tool declarations preserve provider deadlines within the Agent ceiling", async () => {
+test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown after an unverified late failure", async t => {
+  const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue();
+  const view: ActionView = { capability_id: "notes.save", version: 1, operation: "command",
+    provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
+    action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "local_write",
+      scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+  let requested = false, writes = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    if (requested) return response();
+    requested = true;
+    const body = JSON.parse(String(init.body)) as { tools: Array<{ name: string; description: string }> };
+    const tool = body.tools.find(item => item.description.includes(view.action.description)); assert.ok(tool);
+    return response(tool.name, {});
+  });
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.test.fixed-receipt", appVersion: "1.0.0" },
+    storageRoot: join(root, "sdk"), boardPermission: sameProjectBoards, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+  const entered = Promise.withResolvers<void>(), late = Promise.withResolvers<unknown>();
+  t.after(async () => { late.resolve(null); try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
+  const owner = { project_id: "board", plugin_id: "writer", install_id: "original", actor_id: "person" };
+  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Receipt" });
+  const started = await adapter.start({ ...owner, session, directory, task: "Write one note", role_id: "writer",
+    action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id, version: view.version }],
+    role: { role_id: "writer", version: 1, execution: "workspace-write", host_tools: [], prompts: [], actions: {
+      tools: [view], client: { discover: async () => [view], invoke: () => { writes++; entered.resolve(); return late.promise; } },
+    } } });
+  const review = await until(() => queue.list("board", "pending").find(row => row.run?.run_id === started.ref.run_id));
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+  await entered.promise;
+  await adapter.control(started.ref, { kind: "cancel" });
+  await until(async () => (await adapter.read(started.ref)).phase === "reconcile-required");
+  await queue.refresh("board");
+  const unknown = queue.receipt(review.review_id);
+  assert.ok(unknown?.effect_uncertain);
+  assert.equal(unknown.effect_settled, false);
+  late.reject(new Error("owner lost the final result"));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await queue.refresh("board");
+  assert.deepEqual(queue.receipt(review.review_id), unknown);
+  assert.equal(writes, 1);
+});
+
+test("Agent tool declarations preserve each provider's own deadline and leave undeclared actions unlimited", async () => {
   const { prologueActionTools } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const service = new ActionService();
@@ -271,10 +312,10 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   service.registerProvider({ provider: { provider_id: 'fixture', title: 'fixture', kind: 'system' }, definitions, handlers: definitions.map(definition => ({ ...definition, handle: () => ({}) })) });
   const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const tools = service.discover(context);
-  const actions = { tools, client: { discover: () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
-  const projected = prologueActionTools(actions, 60_000);
+  const actions = { tools, client: { discover: async () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
+  const projected = prologueActionTools(actions, Number.MAX_SAFE_INTEGER);
   const [checks, declared] = [projected.pack.tools!.filter(tool => tool.afterWriteCheck === true), projected.pack.tools!.filter(tool => tool.afterWriteCheck !== true)];
-  assert.deepEqual(declared.map(tool => tool.registration.timeoutMs), [2_000, 60_000, 60_000]);
+  assert.deepEqual(declared.map(tool => tool.registration.timeoutMs), [2_000, 120_000, Number.MAX_SAFE_INTEGER]);
   // The pack also carries exactly one after-write check, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
   assert.deepEqual(checks.map(tool => [tool.registration.name, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, "read"]]);
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
@@ -283,7 +324,7 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   const command: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.command', operation: 'command', action: { ...definitions[0]!.action, kind: 'operation', effect: 'read' } };
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
-  const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, 60_000).pack.tools![0]!.registration.effectKind;
+  const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, Number.MAX_SAFE_INTEGER).pack.tools![0]!.registration.effectKind;
   assert.equal(kind('arbitrary.tool0'), 'read');
   assert.equal(kind('arbitrary.writes'), 'external_send');
   assert.equal(kind('arbitrary.command'), 'external_send');

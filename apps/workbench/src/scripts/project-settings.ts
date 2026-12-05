@@ -233,11 +233,19 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
           const action = button.dataset.demoAction;
           const error = button.closest("section, details")?.querySelector("[data-demo-error]") || document.querySelector("[data-demo-error]");
           const toast = document.querySelector("[data-settings-toast]");
-          // Creating a demo only adds a project, so it goes straight through; rebuilding and deleting throw its contents away and ask first.
-          if (action !== "create" && !window.confirm(globalThis.t.text(action === "reset" ? "workbench.project-settings.rebuild-demo-description" : "workbench.project-settings.delete-demo-description"))) return;
-          disable(true);
-          if (error) error.hidden = true;
           try {
+            if (action !== "create") {
+              const label = button.textContent.trim();
+              const confirmed = await globalThis.molisWorkPageConfirm({
+                title: label,
+                body: globalThis.t.text(action === "reset" ? "workbench.project-settings.rebuild-demo-description" : "workbench.project-settings.delete-demo-description"),
+                confirmLabel: label,
+                tone: "danger",
+              });
+              if (!confirmed) return;
+            }
+            disable(true);
+            if (error) error.hidden = true;
             const result = await molisWorkRequest("/api/settings/demo", { body: { action, user_confirmed: true }, fallback: globalThis.t.text("workbench.project-settings.demo-action-failed") });
             const message = result.message || globalThis.t.text("workbench.project-settings.demo-updated");
             if (result.warning && error) {

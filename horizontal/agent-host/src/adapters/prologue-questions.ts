@@ -2,9 +2,8 @@ import { validateQuestionnaireAnswer, type ModelEvent, type PendingQuestion, typ
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
 /** Historical questions remain readable, but only their live owner can accept answers. */
-export function questionUnavailable(pending: { state: string; expiresAtMs?: number }, now: number, live: boolean) {
+export function questionUnavailable(pending: { state: string }, live: boolean) {
   return pending.state !== "open" ? "这条问题已经结束，不能再次回答"
-    : pending.expiresAtMs !== undefined && now >= pending.expiresAtMs ? "这条问题已过期，不能提交原答案"
     : !live ? "原执行者已经停止或离线，不能通过回答重新启动" : undefined;
 }
 

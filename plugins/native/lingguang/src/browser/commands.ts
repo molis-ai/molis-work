@@ -41,7 +41,7 @@ export function installCommands(page: LingguangPage): void {
   };
   const readLink = async () => {
     await page.save();
-    const url = await page.askLink();
+    const url = await (page.host.pickMaterialText ? page.host.pickMaterialText() : page.askLink());
     if (!url) return;
     const reading = await page.readMaterial(`${api}/source`, { url });
     if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }));

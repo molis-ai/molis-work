@@ -151,7 +151,7 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 
 一次展示多个候选时，用 `services.scenes.discoverScenesFor` 传各自的动作 id、版本和提供方。每个输入位置得到一组自己的声明场景，保留输入顺序和重复项；读取前后都检查原调用者和安装权限。展示结果不授予绑定、预览或执行权限，后续操作仍走各自的实时检查。
 
-要让用户在系统判断编辑器里直接启用，场景声明 `configuration_permissions` 并提供 `targets(caller)`，返回原配置位置、名称、链接和 revision。系统绑定会携带准确场景提供方及 `expected_revision`，原 `bind` 必须在同一存储中原子核对；null 只代表业务已提供但尚未绑定的固定位置。发现过程不新建规则，停用保留原引用。仅启用所需的额外权限用 `activation_permissions` 声明，详见 SDK。
+要让用户在系统判断编辑器里直接启用，场景声明 `configuration_permissions` 并提供 `targets(caller)`，返回原配置位置、名称、链接和 revision。调用 `functions.authoring.configure` 或对应场景的启用、停用动作时，指定场景提供方。省略 `expected_revision` 会基于当前配置保存。传入 `targets` 给出的修订号会核对原配置，显式传 `null` 表示预期该位置尚未绑定。消费方按本次读取的修订号原子写入，以识别读取后发生的并发修改。发现过程不新建规则，停用保留原引用。仅启用所需的额外权限用 `activation_permissions` 声明，详见 SDK。
 
 迁移边界：Home、Inbox、Feed、工作流、角色与内置 Agent 及系统规则编辑器都经同一目录和共同场景；Manifest 不再有 `behaviors`、`function_scenes`、`judgment_subjects`；不要用 `requires: functions.evaluate` 作为接入方法。各消费者的现状与证据见迁移清单。
 
@@ -271,6 +271,8 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 ### 已授权材料的提取
 
 插件需要文字/HTML/PDF/OCR 材料时（音视频不转写，第 112 批），Host 执行的 Runtime 插件声明 `materials:read`，用 `context.services.materials.extract({ file_name, bytes }, options)`（上传的文档文件一批读出用 `readDocuments`，同属 `materials:read`）；取公开链接另声明 `materials:fetch`，用 `readSource(url, options)`（`options.allowedDomains` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机）；`imageTextAvailable()` 随 `materials:read`，只回答本机能不能识别图片文字。读本机页面声明 `materials:fetch_local`，用 `readLocalPage(url)`（只到 `127.0.0.1`、`[::1]`、`localhost` 的 HTTP，宿主自己的端口不行）；需要再读一次用户导入的原文件，声明 `materials:original`，导入的动作里 `claimOriginal(recordKey)`，之后 `readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`，路径只由宿主入口交来、插件给不出。各项方法独立暴露，升级预检没有材料服务。只能在自己安装的、声明对应权限且 `scheduling: "concurrent"` 的动作内使用；身份、signal 和 beforeEffect 由运行时取，不从业务参数提供。上传的 Base64 用 SDK `decodeMaterialUpload` 解成已授权字节，不在插件再写校验。合同为 `contracts/services/materials`。输入已授权字节，系统解析器/原生进程归 Host；原件、SHA 引用、业务转换和引用规则留给消费者。检查 coverage 和 truncated，不能把扫描空页或截断当作全文。传递取消，异步返回后与业务写入前复查 beforeEffect。灵光的 Host 适配与 onboarding 是当前接入示例，不在插件复制解析器或绕过 Prologue 生成摘要。
+
+For intentional document imports, use `host.pickMaterialText()` in the view and post the returned value to the plugin’s route. Set `x-molis-work-pasted-field` to the body field containing the URL. The workbench bridge forwards this header only for the exact text submitted in its own picker. Inside the action, call `materials.readSource(url)`. It returns the upstream HTTP status on a successful read and includes the status in the error details on HTTP failure. Only a direct call for that paste may read a private destination. Loopback requires an explicit loopback host with exclusively loopback answers. AI and plugin self-calls use the public-address policy. Surface the Host’s proxy configuration error so the person can change their proxy and retry.
 
 Shelf 的 PDF 预览和 OCR 同样复用公共提取口。语言放在 `ocrLanguages`，逐行置信度读取页面的 `lines`；不能拿页平均值冒充每行置信度。用户提示与结果命名留在消费者，多选材料逐项提取，不按第一项忽略其他内容。异步提取完成后先复查原执行与输入 hash，再写结果；取消/撤权也不能被 catch 成失败成果。已终止执行的历史 running 标签不代表进程仍在运行，不自动恢复外部工作。
 

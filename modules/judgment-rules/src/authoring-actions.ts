@@ -64,9 +64,9 @@ export const functionAuthoringActions = {
 export const functionContextActions = {
   history: define<Record<string, never>, { judgments: JudgmentRecord[] }>("history", 1, "判断调用记录", "读取当前项目或个人范围内保存的判断结果；不包含其他项目的历史。", objectSchema({}, []), { type: "object", properties: { judgments: { type: "array", items: { type: "object", required: ["judgment_id", "subject", "outcome"] } } }, required: ["judgments"] }),
   targets: define<{ id: string }, { targets: readonly ActionSceneTarget[] }>("targets", 1, "判断规则可配置位置", "读取消费方提供的真实配置位置、原绑定及修订号；不会创建规则或授予权限。", objectSchema({ id }, ["id"]), ACTION_SCENE_TARGETS_SCHEMA),
-  configure: define<{ id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision: string | null; enabled: boolean }, { ok: true }>("configure", 1, "配置判断使用位置", "在消费方提供的位置启用、替换或停用当前规则；按原修订号写入，过期页面不能覆盖新配置。", objectSchema({
+  configure: define<{ id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision?: string | null; enabled: boolean }, { ok: true }>("configure", 1, "配置判断使用位置", "在消费方提供的位置启用、替换或停用当前规则。可传原修订号核对，省略时以后写入的配置为准。", objectSchema({
     id, scene_id: id, scene_version: { type: "integer", minimum: 1 }, provider_id: id, binding_id: id, expected_revision: nullableText, enabled: { type: "boolean" },
-  }, ["id", "scene_id", "scene_version", "provider_id", "binding_id", "expected_revision", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
+  }, ["id", "scene_id", "scene_version", "provider_id", "binding_id", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
   catalog: define<Record<string, never>, { catalog: JudgmentRuleAuthoringCatalog }>("catalog", 1, "判断规则可用场景", "读取当前调用者范围内的用途、对象与结果选项；不可用项带原因，目录不授予执行权限。", objectSchema({}, []), {
     type: "object", properties: { catalog: { type: "object", properties: {
       subjects: { type: "array", items: { type: "object" } }, destinations: { type: "array", items: { type: "object" } }, options: { type: "array", items: { type: "object" } },

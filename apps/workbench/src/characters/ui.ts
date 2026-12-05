@@ -39,7 +39,7 @@ function renderDrawer(): string {
           <label class="mw-check-row"><input class="mw-check" type="checkbox" data-character-actions-inherit checked><span>${uiText("workbench.characters.inherit-actions")}</span></label>
           <div data-character-actions-field hidden><p class="mw-field__hint">${uiText("workbench.characters.limit-actions-hint")}</p><div data-character-actions-list></div></div>
           <p class="mw-field__hint" data-character-actions-status role="status"></p>
-          <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/capabilities/access?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
+          <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/settings/runtimes?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
           ${renderNote({ text: uiText.text("workbench.roles.narrow-only"), icon: "shield" })}
         </section>
         ${renderCharacterSource()}

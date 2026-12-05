@@ -688,6 +688,7 @@ export interface ActionProvider {
     readonly provider_id: string;
     readonly title: string;
     readonly title_text?: OwnedTextRef;
+    readonly title_args?: Readonly<Record<string, OwnedTextRef>>;
     readonly text_prefix?: string;
     readonly kind: "system" | "plugin" | "mcp";
     readonly project_id?: string;
@@ -772,7 +773,7 @@ export interface ActionSceneClient {
 
 export interface ActionSceneConfigureOptions {
     readonly provider_id: string;
-    readonly expected_revision: string | null;
+    readonly expected_revision?: string | null;
     readonly required_permissions?: readonly string[];
     readonly before_write?: () => void | Promise<void>;
 }
@@ -3434,6 +3435,7 @@ export interface MaterialSourceContent {
     text: string;
     title?: string;
     source_url: string;
+    status?: number;
     provider: string;
     extractor: string;
     coverage: MaterialExtraction["coverage"];
@@ -7266,7 +7268,7 @@ export declare const SURFACE_BROWSER_PERMISSION = "surface:browser";
 
 export type SceneConfigurationInput = {
     binding_id: string;
-    expected_revision: string | null;
+    expected_revision?: string | null;
     judgment: ActionReference & {
         provider_id: string;
     };

@@ -13,7 +13,6 @@ export function outcomeLabel(_L: Translate, outcome: string): string {
     case "failed": return uiText.text("git.outcome.failed");
     case "denied": return uiText.text("git.outcome.denied");
     case "cancelled": return uiText.text("git.outcome.cancelled");
-    case "expired": return uiText.text("git.outcome.expired");
     case "pending": return uiText.text("git.outcome.pending");
     case "running": return uiText.text("git.outcome.running");
     case "unknown": return uiText.text("git.outcome.unknown");
@@ -27,7 +26,6 @@ function summaryText(outcome: string, action: "stage" | "unstage", reconciled: b
     case "succeeded": return action === "stage" ? uiText.text("git.result.summary.staged") : uiText.text("git.result.summary.unstaged");
     case "denied": return uiText.text("git.result.summary.denied");
     case "cancelled": return uiText.text("git.result.summary.cancelled");
-    case "expired": return uiText.text("git.result.summary.expired");
     default: return reconciled ? uiText.text("git.result.summary.reconciled") : uiText.text("git.result.summary.failed");
   }
 }

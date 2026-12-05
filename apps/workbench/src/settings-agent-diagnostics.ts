@@ -11,9 +11,52 @@ export function renderAgentDiagnostics({ }: { readText(text: string): string }):
     body: `<div data-agent-diagnostics-body><p class="mw-settings-section__note mw-loading">${uiText("workbench.settings-agent-diagnostics.loading")}</p></div>` });
 }
 
-/** Reads only when opened. No template interpolation inside. */
+/** Settings › 诊断 › “提示词与角色登记”: what each source registered, what did not take effect and why. For developers. */
+export function renderPromptRegistryDiagnostics(): string {
+  return renderObjectRow({ name: uiText.text("workbench.settings-call-diagnostics.prompt-character-registry"),
+    hint: uiText.text("workbench.settings-call-diagnostics.see-what-each-source-registered-what-not-effect"),
+    attrs: { id: "prompt-registry", "data-prompt-diagnostics": true },
+    body: `<div data-prompt-diagnostics-body><p class="mw-settings-section__note mw-loading">${uiText("workbench.settings-agent-diagnostics.loading")}</p></div>` });
+}
+
+/** Both rows read only when opened. No template interpolation inside. */
 export const AGENT_DIAGNOSTICS_CLIENT_SCRIPT = String.raw`
+globalThis.molisWorkBindPromptRegistry = (container = document) => {
+  const root = container.matches?.("[data-prompt-diagnostics]") ? container : container.querySelector?.("[data-prompt-diagnostics]");
+  if (!root || root.dataset.promptRegistryBound) return;
+  root.dataset.promptRegistryBound = "1";
+  const body = root.querySelector("[data-prompt-diagnostics-body]");
+  const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+  const say = (key, values) => globalThis.t.text(key, values);
+  const sourceTitle = (source) => say(source.kind === "system" ? "workbench.settings-prompts.system" : "workbench.settings-prompts.plugin") + " · " + source.title
+    + (source.state === "disabled" ? " · " + say("workbench.settings-prompts.disabled-not-called-now") : "");
+  const load = async () => {
+    if (root.dataset.loaded) return;
+    root.dataset.loaded = "1";
+    try {
+      const data = await molisWorkRequest("/api/agent-definitions/diagnostics");
+      const list = el("ul", "prompt-diagnostics-list");
+      data.owners.forEach((owner) => {
+        const item = el("li", "prompt-diagnostics-owner");
+        const counts = [owner.prompts ? say("workbench.settings-prompts.role-part", { n: owner.prompts }) : "", owner.instructions ? say("workbench.settings-prompts.model-call-instructions", { n: owner.instructions }) : "",
+          owner.roles ? say("workbench.settings-prompts.character-part", { n: owner.roles }) : "", owner.edited ? say("workbench.settings-prompts.edited-2", { n: owner.edited }) : ""].filter(Boolean).join(" · ");
+        item.append(el("strong", "", sourceTitle(owner.source)), el("span", "settings-muted", counts || say("workbench.settings-prompts.no-prompts-registered")));
+        if (owner.issues.length) {
+          const issues = el("ul", "prompt-diagnostics-issues");
+          owner.issues.forEach((issue) => issues.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--" + issue.level, issue.text)));
+          item.append(issues);
+        }
+        list.append(item);
+      });
+      body.replaceChildren(list);
+    } catch (failure) { delete root.dataset.loaded; const note = el("p", "settings-form-error"); molisWorkRequest.show(note, failure); body.replaceChildren(note); }
+  };
+  // The row's own <details>: a toggle does not bubble, so it is listened for where it happens.
+  const fold = root.querySelector("details");
+  fold.addEventListener("toggle", () => { if (fold.open) load(); });
+};
 globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
+  globalThis.molisWorkBindPromptRegistry(container);
   const root = container.matches?.("[data-agent-diagnostics]") ? container : container.querySelector?.("[data-agent-diagnostics]");
   if (!root || root.dataset.agentDiagnosticsBound) return;
   root.dataset.agentDiagnosticsBound = "1";

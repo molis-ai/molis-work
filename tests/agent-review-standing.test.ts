@@ -12,7 +12,7 @@ function harness() {
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const executed: string[] = [];
   const ask = (review_id: string, session: string, document: AgentReviewDocument, kind: AgentReviewRequest["kind"] = "command") => {
-    queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, run: { run_id: `run-${session}`, session_id: session }, project_id: BOARD, plugin_id: PLUGIN, kind, document, requested_at: AT, expires_at: null });
+    queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, run: { run_id: `run-${session}`, session_id: session }, project_id: BOARD, plugin_id: PLUGIN, kind, document, requested_at: AT });
     // The execution owner: the only path from a decision to an effect, shared by clicks and rules.
     queue.registerDecisionHandler(review_id, async (input, commit) => {
       const receipt = await commit();
@@ -82,7 +82,7 @@ test("SAI-06/08: revocation after acceptance retains the decision without establ
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   let current = true;
   const ask = (review_id: string) => queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
-    run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT, expires_at: null,
+    run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT,
     document: { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });
   ask("accepted");
   queue.registerDecisionHandler("accepted", async (_input, commit) => { const receipt = await commit(); current = false; return receipt; });
@@ -96,7 +96,7 @@ test("SAI-06/08: revocation after acceptance retains the decision without establ
 test("SAI-06/08: a decision with uncertain delivery cannot establish automatic session approval", async () => {
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const ask = (review_id: string) => queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
-    run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT, expires_at: null,
+    run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT,
     document: { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });
   ask("uncertain");
   queue.registerDecisionHandler("uncertain", async (input, commit) => {

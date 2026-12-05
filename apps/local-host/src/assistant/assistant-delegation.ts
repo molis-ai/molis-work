@@ -74,7 +74,7 @@ interface DelegationPorts {
   latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   /** The work's latest reply in its own words, if it gave one. */
   lastReply(work: StoredWork): Promise<string | undefined>;
-  chooseCharacter(work: StoredWork, choice: AssistantCharacterRef): Promise<StoredWork>;
+  chooseCharacter(work: StoredWork, choice: AssistantCharacterRef, assertCurrent: () => void): Promise<StoredWork>;
   /** The events the work line shows to this work, read with the work's own authority; absent or refused, a sub-task cannot be hung on an event. */
   lineEvents?(work: StoredWork): Promise<ReadonlyArray<{ kind: string; id: string }>>;
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
@@ -148,14 +148,14 @@ export class AssistantDelegations {
         ...(work.delegated_by?.taken_back_at ? { taken_back: true, note: TAKEN_BACK_NOTE } : {}) };
     };
     return {
-      start: async input => {
+      start: async (input, signal) => {
         // As many texts as one Send carries: more is said, never dropped.
         const { round_materials: most, round_text_chars: inAll, material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
         if ((input.materials?.length ?? 0) > most) throw assistantErrors.limit(`一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`);
         // And as much text in all as one Send carries, counting each text as far as it is brought.
         const carried = (input.materials ?? []).reduce((sum, material) => sum + Math.min(typeof material?.text === "string" ? material.text.length : 0, one), 0);
         if (carried > inAll) throw assistantErrors.limit(`一个子任务带的文字合计最多 ${inAll} 个字符：这一件没有开始。只带它需要的部分再委托`);
-        const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent);
+        const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent, signal);
         const graphs = await this.#graphs(host), taskboard_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
         const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(parent.project_ref ?? null) : null, input.character) : undefined;
@@ -189,10 +189,11 @@ export class AssistantDelegations {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).
           const carrier = role?.ref ?? parent.character?.ref;
-          const assigned = carrier ? await this.ports.chooseCharacter(child, carrier) : child;
+          const assigned = carrier ? await this.ports.chooseCharacter(child, carrier, assertCurrent) : child;
           // What being delegated means is the delegated role's own layer; the message is only this part's brief and its bar.
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
-          if (hung) { await hangRequirements(this.ports, child, listed); assertCurrent(); }
+          if (hung) await hangRequirements(this.ports, child, listed, assertCurrent, signal);
+          assertCurrent();
           await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed, hung)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
@@ -217,9 +218,9 @@ export class AssistantDelegations {
         const nodes = await graphs.read(taskboard_id);
         return Promise.all(works().map(work => view(work, nodes, host)));
       },
-      follow_up: async (workId, text) => {
+      follow_up: async (workId, text, signal) => {
         const child = own(workId), { taskboard_id, node_id } = child.delegated_by!;
-        const host = await this.ports.host(), assertParent = await this.#holdParent(host, parent), graphs = await this.#graphs(host);
+        const host = await this.ports.host(), assertParent = await this.#holdParent(host, parent, signal), graphs = await this.#graphs(host);
         if (child.delegated_by?.taken_back_at) throw assistantErrors.invalid("用户已把这个子任务收回到这项工作，这部分由你在这里继续，不要再对它追加");
         if (child.archived) throw assistantErrors.invalid("用户已把这个子任务收起，不要再对它追加；还需要它时告诉用户，由用户先恢复它");
         const assertLifetime = await holdAssistantWorkLifetime(host, child);
@@ -234,19 +235,21 @@ export class AssistantDelegations {
         const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
           : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
-        try { await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
+        try { assertCurrent(); await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
         catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
         return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id));
       },
-      stop: async workId => {
+      stop: async (workId, signal) => {
         const child = own(workId);
         const host = await this.ports.host();
-        const assertCurrent = await this.#holdParent(host, parent);
+        const assertCurrent = await this.#holdParent(host, parent, signal);
         const latest = await this.ports.latestRun(host, child);
         if (latest && !isTerminalAgentPhase(latest.phase)) {
           const control = assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() });
           await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
+          // The stopped child loses its pending approvals even if the parent stopped during settlement.
           host.reviews.cancelPending(latest.ref.run_id, "委托它的工作停止了这个子任务");
+          assertCurrent();
         }
         return view(store.get(actorId, child.work_id), await (await this.#graphs(host)).read(child.delegated_by!.taskboard_id), host);
       },
@@ -307,10 +310,12 @@ export class AssistantDelegations {
     }
   }
 
-  async #holdParent(host: AgentHost, parent: StoredWork): Promise<() => void> {
+  async #holdParent(host: AgentHost, parent: StoredWork, roundSignal?: AbortSignal): Promise<() => void> {
     const { store, actorId } = this.ports, original = store.get(actorId, parent.work_id);
     const assertLifetime = await holdAssistantWorkLifetime(host, original), control = assistantEndControl(store, original);
     return () => {
+      // The work can outlive the issuing round and start another in the same session.
+      roundSignal?.throwIfAborted();
       store.permissionTransitions.assertWorkPermissionTransitionFree(parent.work_id); assertLifetime?.(); control.assertCurrent();
       const current = store.get(actorId, parent.work_id);
       if (current.archived || current.executor.kind !== "assistant" || current.session_id !== parent.session_id) throw assistantErrors.state("原工作已结束或转交");

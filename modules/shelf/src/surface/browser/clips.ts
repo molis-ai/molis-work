@@ -82,11 +82,11 @@ export async function joinClips(page: ShelfPage, ids: readonly string[]): Promis
 
 /** Takes the text on the clipboard onto the shelf, as a clip and as a material. */
 export async function shelveClipboard(page: ShelfPage): Promise<void> {
-  const pasted = (await navigator.clipboard.readText().catch(() => "")).trim();
+  const pasted = (await (page.host.pickMaterialText ? page.host.pickMaterialText() : navigator.clipboard.readText().catch(() => "")))?.trim();
   if (!pasted || /^file:/i.test(pasted)) return;
   const recorded = await post<SnapshotAnswer>(page, "/clipboard", { text: pasted });
   page.snapshot = recorded.snapshot;
-  const admitted = await post<SnapshotAnswer>(page, "/items", { text: pasted });
+  const admitted = await post<SnapshotAnswer>(page, "/items", { text: pasted }, "text");
   applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
 }
 

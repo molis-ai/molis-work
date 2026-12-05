@@ -404,7 +404,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window), Source=window.EventSource;
     const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
-    window.pageConfirmAnswer=(...question)=>{probe.asked.push(question);if(!probe.confirm)return false;probe.dwell?.();return new Promise(resolve=>probe.later(()=>resolve(true),50));};
+    window.pageConfirmAnswer=(title,body,accept,dialog)=>{probe.asked.push([title,body,accept,dialog.ownerDocument===document && dialog.open]);if(!probe.confirm)return false;probe.dwell?.();return new Promise(resolve=>probe.later(()=>resolve(true),50));};
     // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
     const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
@@ -450,7 +450,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   const late = await evaluate<string[]>(`[${JSON.stringify(keys[0])}, 'text-not-saved-lost-on-leaving', ${JSON.stringify(keys[1])}].map(key => globalThis.t.text('workbench.personal-account.' + key))`);
   await choose(intent);
   await waitFor("window.preparationProbe.cancels===1 && !molisWorkAccountTransition.preparing");
-  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, under this step's own title and button, about text that has not finished saving");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[[...late,true]],"the person is asked once, under this step's own title and button, about text that has not finished saving");
   assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.sent]"),[0,0],"cancelling keeps account A: nothing is acknowledged or sent");
   assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,"editing is available again");
   assert.equal(await evaluate("[...document.body.children].some(node => node.inert)"),false,"the page lock is released");
@@ -458,7 +458,7 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   await evaluate("window.preparationProbe.confirm=true");
   await choose(intent);
   await waitFor("window.preparationProbe.acks===1");
-  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late,late],"going ahead is asked the same way");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[[...late,true],[...late,true]],"going ahead is asked the same way");
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
   await waitFor("window.preparationProbe.sent===1");
   assert.equal(await evaluate("window.preparationProbe.cancels"),1,"the person's own time on the question is not another window failing to answer");

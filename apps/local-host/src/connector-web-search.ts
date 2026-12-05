@@ -2,6 +2,7 @@ import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/sear
 import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import {
   WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_MAX_RESULTS, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView,
   type WebSearchSourceView,
@@ -132,6 +133,7 @@ async function searchThrough(home: string, source: WebSearchSourceView, driver: 
   } catch (error) {
     // A call stopped or no longer allowed fails inside the service's request too, which reads it as a network failure: say it as it is.
     current(); await call.beforeEffect(); call.signal.throwIfAborted(); current();
+    if (isMaterialProxyConfigurationError(error)) throw error;
     const failure = driver.failure(error);
     if (!failure) throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
     if (failure.kind === "needs_auth") {
@@ -188,7 +190,11 @@ const noFetch: typeof fetch = () => Promise.reject(new Error("AnySearch is reach
 function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
   return {
     async search({ query, count, signal = new AbortController().signal }) {
-      const transport = createAnySearchTransport({ beforeDispatch: async () => { await beforeDispatch(); signal.throwIfAborted(); }, assertCurrent: () => signal.throwIfAborted() });
+      let proxyError: ActionError | undefined;
+      const transport = createAnySearchTransport({
+        beforeDispatch: async () => { await beforeDispatch(); signal.throwIfAborted(); }, assertCurrent: () => signal.throwIfAborted(),
+        onProxyError: error => { proxyError = error; },
+      });
       const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal,
         binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
           transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
@@ -197,6 +203,8 @@ function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
         const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query }, limit: count, signal }, { execute });
         return candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
           .map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
+      } catch (error) {
+        throw proxyError ?? error;
       } finally {
         await transport.shutdown?.().catch(() => undefined);
       }

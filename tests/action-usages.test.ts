@@ -54,7 +54,7 @@ test("where a capability is used comes from each owner of saved references: work
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
-    assert.equal(grant.href, `/capabilities/access?client=client-x&project=${project.project_id}`);
+    assert.equal(grant.href, `/settings/runtimes?client=client-x&project=${project.project_id}`);
     assert.ok(usages.some(usage => usage.title === "内置 AI（Prologue）" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 

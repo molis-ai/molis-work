@@ -535,6 +535,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
+  /** On a new work, the explicit material whose object the person handed over to start it. This only records the origin. */
+  origin_material_id?: string;
   /**
    * The page sets this on words it wrote itself rather than the person: a canned note, or a request a plugin's page sends for them without showing it first.
    * The Host then does not count the round as something the person said (memory's 「你说过」, what learning draws on). Over HTTP only "page" is accepted: the

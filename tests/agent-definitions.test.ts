@@ -8,7 +8,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
-import { installHostUiText, runWithLocale, AssistantService, AssistantStore, LocalHost, assistantAuthority, composeSimplifiedPrompt, replyLanguagePrompt, splitPromptContract, validateFullPromptBody } from "@molis-ai/molis-work-app-local-host";
+import {
+  AssistantService, AssistantStore, LocalHost, assistantAuthority, homeAgentDefinitions, installHostUiText,
+  pluginAgentRegistration, registeredBuiltinText, replyLanguagePrompt, resolveConfiguredHome,
+} from "@molis-ai/molis-work-app-local-host";
+import type { AgentPromptView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 
@@ -19,12 +23,15 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
+import { createHomeShelfPlugin, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const BASE_VERSION = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.version;
@@ -229,7 +236,8 @@ test("the person's edit is kept apart from the default: saved, the last save win
 
   const reset = definitions.reset(key, "web-user");
   assert.deepEqual([reset.effective, reset.body, reset.user], ["default", "新的默认", undefined]);
-  assert.deepEqual(definitions.history(key).map(row => [row.revision, row.action]), [[3, "reset"], [2, "save"], [1, "save"]]);
+  // The reset is the ledger's third revision: the next save is the fourth.
+  assert.equal(definitions.save(key, "再改一次。", "web-user").user?.revision, 4);
   assert.throws(() => definitions.instruction(ASSISTANT_PLUGIN_ID, "assistant-base", "test"), /不是模型调用的指令/);
 });
 
@@ -371,43 +379,6 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   } finally { db.close(); }
 });
 
-test("PF-A14: prompt guidance splits cleanly from locked JSON output contracts and validates advanced full-text edits", () => {
-  const sample = readFileSync(new URL("../apps/local-host/prompts/skills.revise.md", import.meta.url), "utf8");
-  const split = splitPromptContract(sample, sample);
-  assert.ok(split.locked_format && split.locked_format.includes("JSON"), "detects trailing JSON format contract");
-  assert.ok(split.required_keys.includes("name") && split.required_keys.includes("body"), `extracts schema keys: ${split.required_keys.join(",")}`);
-  assert.equal(split.format_intact, true);
-  assert.ok(!split.editable.includes("只输出一个 JSON 对象"), "editable guidance omits machine JSON constraint");
-
-  const updated = composeSimplifiedPrompt(sample, "语气简洁，按要点整理改动说明。");
-  assert.ok(updated.startsWith("语气简洁，按要点整理改动说明。"), "keeps user guidance");
-  assert.ok(updated.endsWith(split.locked_format), "preserves system-owned output contract verbatim");
-  const reSplit = splitPromptContract(sample, updated);
-  assert.equal(reSplit.editable, "语气简洁，按要点整理改动说明。");
-  assert.equal(reSplit.format_intact, true);
-
-  assert.throws(() => validateFullPromptBody(sample, "直接用自然语言回答即可"), /JSON/u, "rejects dropping JSON contract");
-  assert.throws(() => validateFullPromptBody(sample, '只输出 JSON：{"name":string}'), /body/u, "names missing required JSON fields");
-  assert.doesNotThrow(() => validateFullPromptBody(sample, updated));
-
-  // P1-5: defensive deduplication prevents appending locked_format twice if a client sends the full prompt in simplified mode.
-  const deduped = composeSimplifiedPrompt(sample, updated);
-  assert.equal(deduped, updated, "composeSimplifiedPrompt does not duplicate an already-present locked format block");
-  assert.equal(deduped.split(split.locked_format).length - 1, 1);
-
-  // P1-5: validation errors follow the active UI locale (zh and en).
-  installHostUiText();
-  runWithLocale("en", () => {
-    assert.throws(() => composeSimplifiedPrompt(sample, "   "), /Restore default/u, "English empty guidance error");
-    assert.throws(() => validateFullPromptBody(sample, "plain text"), /missing the required JSON output format/u, "English missing JSON error");
-    assert.throws(() => validateFullPromptBody(sample, 'Output JSON {"name":string}'), /missing required fields: .*body/u, "English missing key error");
-  });
-  runWithLocale("zh", () => {
-    assert.throws(() => composeSimplifiedPrompt(sample, "   "), /恢复默认/u, "Chinese empty guidance error");
-    assert.throws(() => validateFullPromptBody(sample, "纯文本"), /缺少 JSON 输出格式要求/u, "Chinese missing JSON error");
-  });
-});
-
 test("AgentDeclarations preserves body_by_locale on prompts and methods across disable/reload without DDL changes", async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-declarations-locale-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -423,7 +394,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
         kind: "instruction",
         title: "摘要",
         purpose: "整理材料摘要",
-        used_by: ["Localized Plugin"],
+        used_by: [{ literal: "Localized Plugin" }],
         body: "用中文整理材料摘要。",
         body_by_locale: { en: "Summarize the materials in English.", "  ": "ignored", fr: "   " },
       },
@@ -503,4 +474,41 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
     assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
     assert.ok(codingJa[key], `missing Japanese locale key: ${key}`);
   }
+});
+
+test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
+  const reader = registeredBuiltinText(shelfManifest);
+  assert.ok(reader, "Shelf built-in locale packs are registered");
+  const registration = pluginAgentRegistration(createHomeShelfPlugin());
+  assert.ok(registration);
+  const home = await serveHomeRuntime(t);
+  const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));
+  definitions.register(registration);
+  const recipes = [...SHELF_RECIPES.filter(recipe => recipe.requires_agent), SHELF_SHORTCUT_RECIPE];
+  for (const lang of ["zh", "en", "ja"]) {
+    const pack: ReturnType<NonNullable<typeof reader>["pack"]> = reader.pack(lang);
+    assert.ok(pack);
+    const template: unknown = pack.messages["shelf.agent-prompt.used-by-recipe"];
+    assert.ok(typeof template === "string");
+    const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
+    assert.equal(response.status, 200);
+    const { prompts } = await response.json() as { prompts: AgentPromptView[] };
+    const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
+    for (const recipe of recipes) {
+      const slug = recipe.recipe.replaceAll("_", "-");
+      const label = pack.messages[`shelf.recipe.${slug}.title`];
+      assert.ok(typeof label === "string");
+      const expected: string[] = [template.replace("{recipe}", label)];
+      const ids = recipe.recipe === "shortcut" ? ["shelf.shortcut"] : recipe.choices.map(choice => `shelf.${slug}.${choice.id}`);
+      for (const id of ids) {
+        const key = `${SHELF_PLUGIN_ID}/${id}`;
+        assert.deepEqual(definitions.prompt(key, lang).used_by, expected, key);
+        assert.deepEqual(displayed.get(key), expected, key);
+      }
+    }
+  }
+  // Remembered declarations do not carry a live reader. Their authored fallback is still visible.
+  definitions.register(structuredClone(registration));
+  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["总结文件"]);
+  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [SHELF_SHORTCUT_RECIPE.label]);
 });

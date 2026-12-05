@@ -67,7 +67,7 @@ export interface PluginReviewKindDeclaration {
     readonly reconcile_action?: ActionReference;
 }
 
-export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
 
 export interface PluginReviewReconcileAnswer {
     readonly revision: string;

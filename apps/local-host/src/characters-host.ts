@@ -38,7 +38,7 @@ export type CharactersProject = Pick<MolisWorkProjectRuntime, "project_id">;
  */
 export function charactersProvider(project: CharactersProject, actionPorts: CharactersActionPorts, agent?: CharactersAgentCatalog, permissions?: UnifiedPermissionService): ActionProviderRegistration {
   return {
-    provider: { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", kind: "system", project_id: project.project_id },
+    provider: { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", title_text: { owner: "workbench", key: "workbench.provider.characters" }, kind: "system", project_id: project.project_id },
     definitions: CHARACTERS_ACTIONS,
     handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => createCharactersActionHandlers({ ...actionPorts,
       mayEdit: id => permissions?.check({ scope: caller.project_id ? { kind: "partition", partitionId: caller.project_id } : { kind: "home" },

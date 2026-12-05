@@ -138,7 +138,6 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
         // Dispatching is not reviewed (upstream #168: orchestration tools are reads); what the child does in its tree is.
         assert.notEqual(review.kind, "tool-operation", "dispatching a child opens no review");
         // APR-13: a child's write or command waits for the person with no expiry; the child is not stopped meanwhile (the Run completes below).
-        assert.equal(review.expires_at, null);
         assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "PARENT\n");
         assert.equal(await readFile(join(childPath, "sample.txt"), "utf8"), "CHILD ORIGINAL\n", "approval is required before writing");
         if (decision === "command") {

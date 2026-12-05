@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
-import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
+import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
@@ -16,6 +16,8 @@ import { newPublisher } from "./fixtures/code-package.js";
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+const TODO = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 
 const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pack.source?.plugin_id === pluginId)!;
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
@@ -108,8 +110,123 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   const gone = await h.kit(), header = packOf(gone, CONTENT_PLUGIN_ID);
   assert.deepEqual(header.state, { kind: "uninstalled" });
+  assert.equal(header.name, before.name, "named as it was installed, from its kept package, not by its UUID");
+  assert.notEqual(header.name, CONTENT_PLUGIN_ID);
   assert.deepEqual([header.roles, header.skills, header.mcp, header.tools], [[], [], [], []], "only the header is left");
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
+});
+
+// Three languages: where a prompt is used, each platform source's own name, and system reporter titles come in the reader's language.
+test("an English reader sees where each prompt is used and each platform source's name in English", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const kit = await h.kit({ ...h.person, locale: "en" });
+  const prompts = kit.entries.filter(row => row.kind === "prompt");
+  assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
+    "a platform source's name and place");
+  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · Summarize")),
+    "Shelf recipe prompt place translates key and recipe arg in English");
+  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
+    "Shelf shortcut prompt place translates in English");
+  assert.ok(prompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "Prompts and roles"),
+    "system reporter title translates via provider.title_text in English");
+  assert.equal(prompts.some(row => row.where.some(place => /[一-鿿]/u.test(place))), false, "no place left in Chinese");
+
+  const jaKit = await h.kit({ ...h.person, locale: "ja" });
+  const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
+  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · ファイルを要約")),
+    "Shelf recipe prompt place translates key and recipe arg in Japanese");
+  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
+    "Shelf shortcut prompt place translates in Japanese");
+  assert.ok(jaPrompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "プロンプトとロール"),
+    "system reporter title translates via provider.title_text in Japanese");
+});
+
+test("CPK-03: the global kit shows the personal partition's enabled packs and names their prompts from the installation", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const named = packOf(await h.kit(), SCHEDULE).name;
+  const home = { ...h.person, project_id: null };
+  const readHomeKit = () => runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, { capability_id: kitCatalogActions.list.capability_id, version: kitCatalogActions.list.version }, {})) as Promise<KitCatalog>;
+  const kit = await readHomeKit();
+  const header = packOf(kit, SCHEDULE);
+  assert.equal(header.name, named, "named as in the project, not by its UUID");
+  // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
+  assert.equal(h.f.host.homePlugins?.surfacePlatform()?.runtime.get(header.source!.install_id).state, "installed", "reading the kit preserves the Home lifecycle");
+  assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
+  const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
+  const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
+  assert.ok(sources.length > 0, "its prompts are listed");
+  assert.equal(sources.includes(SCHEDULE), false, "no source titled by its UUID");
+  assert.ok(schedulePrompts.every(row => row.availability.available), "enabled personal-space plugin prompts are available at Home");
+  assert.equal(packOf(kit, CODING), undefined, "project-only built-in plugin must not leak into Home as disabled");
+
+  // A project-only signed package installed in f.project also must not leak into Home as disabled.
+  await h.install();
+  assert.equal(packOf(await readHomeKit(), CONTENT_PLUGIN_ID), undefined, "project-only signed package must not leak into Home");
+
+  // Generic across storage modes: enabling a `databases.partition` plugin (`todo`) in both f.project (so its install row exists) and
+  // personal space makes it active at Home too; removing a plugin from personal space removes it from Home.
+  type PartitionPlugins = { projects: Array<{ project_id: string; revision: string }> };
+  const revisionOf = async (projectId: string) => (await h.f.web.get<PartitionPlugins>("/api/settings/project-plugins")).projects.find(row => row.project_id === projectId)!.revision;
+  await h.f.web.post(`/api/settings/projects/${encodeURIComponent(h.f.project.project_id)}/plugins`, { plugin_id: "todo", expected_revision: await revisionOf(h.f.project.project_id) });
+  await h.kit();
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "todo", expected_revision: await revisionOf("personal") });
+  const withTodo = await readHomeKit();
+  const todoPack = packOf(withTodo, TODO);
+  assert.deepEqual(todoPack?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const homeActions = h.f.host.homeActionClient();
+  const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
+  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
+  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
+  assert.deepEqual(new Set(entriesOf(withTodo, todoPack, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
+  const refs = todoSkills.map(skill => skill.ref);
+  const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };
+  assert.deepEqual(results, refs.map(ref => ({ ref, ok: false, reason: "plugin_disabled" })), "displaying a partition member does not activate its ordinary methods in the Home runtime");
+  const personal = await runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, pluginInstallActions.homeInstalled, {})) as { plugins: Array<{ plugin_id: string }> };
+  const members = personal.plugins.map(plugin => plugin.plugin_id);
+  assert.ok(members.includes(TODO) && members.includes(SCHEDULE), "the personal plugin list includes members of both storage types");
+  assert.ok(!members.includes(CODING) && !members.includes(CONTENT_PLUGIN_ID), "the personal plugin list excludes project-only members");
+
+  // The same installed package, added to the personal partition by UUID, now offers its declared Skill there.
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: CONTENT_PLUGIN_ID, expected_revision: await revisionOf("personal") });
+  const withPackage = await readHomeKit();
+  assert.deepEqual(packOf(withPackage, CONTENT_PLUGIN_ID)?.state, { kind: "active" });
+  assert.ok(withPackage.entries.some(row => row.kind === "skill" && row.skill.pack.plugin_id === CONTENT_PLUGIN_ID && row.availability.available));
+
+  await h.f.web.delete("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
+  assert.equal(packOf(await readHomeKit(), SCHEDULE), undefined, "removing a plugin from personal space removes it from Home AI kits");
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
+  assert.deepEqual(packOf(await readHomeKit(), SCHEDULE)?.state, { kind: "active" }, "re-enabling it in personal space makes it active at Home again");
+});
+
+test("CPK-03: in project scope, project A does not see a package installed only in project B, while a personal Skill pack stays visible in both", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const otherRef = molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id });
+  const otherClient = h.f.host.actionClient(otherRef);
+  const otherPerson: ActionCallContext = { ...h.person, project_id: h.f.other.project_id };
+  const otherInvoke = <Output = unknown>(definition: { capability_id: string; version: number }, input: unknown) =>
+    runWithLocale("zh", () => otherClient.invoke(otherPerson, { capability_id: definition.capability_id, version: definition.version }, input)) as Promise<Output>;
+
+  // Install a project-scoped signed package only in project B (`h.f.other`).
+  const projectPreview = await otherInvoke<{ preview_id: string }>(pluginInstallActions.preview, { bundle: signedContentPackage(newPublisher()) });
+  await otherInvoke(pluginInstallActions.confirm, { preview_id: projectPreview.preview_id, consent: true });
+
+  const otherKit = await otherInvoke<KitCatalog>(kitCatalogActions.list, {});
+  assert.ok(packOf(otherKit, CONTENT_PLUGIN_ID), "project B sees the package installed in project B");
+  assert.ok(otherKit.entries.some(row => row.source.kind === "plugin" && row.source.plugin_id === CONTENT_PLUGIN_ID), "project B lists its entries");
+
+  const projectAKit = await h.kit();
+  assert.equal(packOf(projectAKit, CONTENT_PLUGIN_ID), undefined, "project A must not see a package installed only in project B");
+  assert.equal(projectAKit.entries.some(row => row.source.kind === "plugin" && row.source.plugin_id === CONTENT_PLUGIN_ID), false, "project A must not leak entries from project B's package");
+
+  // A personal Skill pack (`scope: "home"`) confirmed from project B stays visible in every project.
+  const PERSONAL_PACK_ID = "884fd18d-8ea6-41e0-a481-49b57b410149";
+  const personalPreview = await otherInvoke<{ preview_id: string }>(pluginInstallActions.preview, {
+    bundle: signedContentPackage(newPublisher(), { pluginId: PERSONAL_PACK_ID, scope: "home" }),
+  });
+  await otherInvoke(pluginInstallActions.confirm, { preview_id: personalPreview.preview_id, consent: true });
+  assert.ok(packOf(await h.kit(), PERSONAL_PACK_ID), "project A sees a personal Skill pack confirmed from project B");
 });
 
 test("CPK-04: prompts count their recent uses with the rows kept per key; tools are never counted; characters say their last run", { timeout: 120_000 }, async t => {
@@ -123,7 +240,7 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 });
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
-  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
+  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [{ literal: "简报编辑器" }], body: "写一份简报。", role_id: "ghost" };
   assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
     { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", plugin_version: "1.0.0", title: "Brief" } as never),
   (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");

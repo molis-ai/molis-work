@@ -60,5 +60,5 @@ export function stepReview(work: Pick<StoredWork, "step_gate">): AssistantPendin
   const gate = work.step_gate;
   return gate ? [{ review_id: gate.id, version: gate.request_key, decisions: { approve: { available: true }, reject: { available: true } }, kind: ASSISTANT_NEXT_STEP_REVIEW, run_id: gate.run_id, summary: uiText.text("workbench.assistant-step-gate.ask"),
     fields: [{ label: uiText.text("workbench.assistant-step-gate.why-label"), value: uiText.text(gate.path === "hand-back" ? "workbench.assistant-step-gate.why-hand-back" : "workbench.assistant-step-gate.why-continuation") }],
-    requested_at: gate.asked_at, expires_at: null }] : [];
+    requested_at: gate.asked_at }] : [];
 }

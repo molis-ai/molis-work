@@ -93,7 +93,7 @@ function toolDetail(kit: Kit, entry: Of<"tool">): string {
 /** The three 「开」 of MCP, each its own row with its own state and where it is changed (contract §4.3). */
 function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
   const ref = entry.ref, state = entry.mcp, rows = [];
-  const library = goTo(readText("workbench.capabilities.capability-library"), "/capabilities/library", "ghost");
+  const library = goTo(readText("workbench.kit.all-capabilities"), "/settings/library", "ghost");
   if (ref.part === "outbound") {
     const clients = state.granted_to ?? [];
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: mark(readText("workbench.kit.runs-with-host"), "idle", "ready") });

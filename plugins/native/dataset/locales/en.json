@@ -10,6 +10,7 @@
     "dataset.action.reload": "Reload",
     "dataset.agent-prompt.dataset-name-column.purpose": "Suggest a concise column name from your description",
     "dataset.agent-prompt.dataset-name-column.title": "Suggest a column name",
+    "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset generated column",
     "dataset.ai.by-name": "Add this column name",
     "dataset.ai.no-model": "No text model is available yet. Check Settings › Models or Settings › Service connections to continue.",
     "dataset.ai.open-settings": "Open model settings",

@@ -1,6 +1,6 @@
 # 系统判断编辑器
 
-从「能力 → 能力库 → 编辑判断规则」进入 `/capabilities/rules`。定义、样本与试跑写入原 Functions 存储，保存即生效（D-16），判断不再是可安装的插件。
+从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。定义、样本与试跑写入原 Functions 存储，保存即生效（D-16），判断不再是可安装的插件。
 
 本目录只拥有界面、浏览器交互、样式与翻译。业务和动作合同在 [modules/judgment-rules](../../../../modules/judgment-rules/README.md)，HTTP 适配在 [Local Host](../../../local-host/src/judgment-rules-http.ts)。编辑操作要求 `functions:manage`，试跑另需 `functions:invoke`，通过同一 Host 动作客户端执行。凭据由服务连接管理，编辑器不保存密钥。
 

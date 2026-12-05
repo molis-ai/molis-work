@@ -67,7 +67,7 @@ test("回执里只有 reconcile / conflict / succeeded 说明文件可能动了"
   assert.equal(mayHaveChangedFiles("reconcile"), true, "说不清有没有落地，就得当成可能落地了");
   assert.equal(mayHaveChangedFiles("conflict"), true);
   assert.equal(mayHaveChangedFiles("denied"), false);
-  assert.equal(mayHaveChangedFiles("expired"), false);
+  assert.equal(mayHaveChangedFiles("cancelled"), false);
   assert.throws(
     () => parseGitResult({ workspace_id: "ws", operation_id: "op", outcome: "maybe", summary: "x" }),
     /outcome 无效/,

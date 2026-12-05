@@ -1,9 +1,10 @@
 import { renderKitSettings } from "./settings-kit.js";
-import { renderWebSearchSettings } from "./settings-web-search.js";
+import { renderWebSearchSection } from "./settings-web-search.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
 import { renderInlinePageText, renderLanguageHead } from "./language-resource.js";
 import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
 import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import type { MolisWorkSettingsView } from "./settings-view.js";
@@ -20,14 +21,12 @@ import { renderAssistantSettings } from "./settings-assistant.js";
 import { renderAuthorizationSettings } from "./settings-authorizations.js";
 import { renderMemorySettings } from "./settings-memory.js";
 import { renderWorkRecordsSettings } from "./settings-work-records.js";
-import { renderLocalDirectorySettings } from "./settings-local-directories.js";
 import { renderDiagnosticsSettings } from "./settings-call-diagnostics.js";
 import { renderUpdateSettings } from "./settings-update.js";
 export { renderUpdateSettings } from "./settings-update.js";
-import { renderRunningSettings } from "./settings-running.js";
 import { renderSyncSettings } from './settings-sync.js';
-import { createCapabilitiesRenderer } from "./capabilities.js";
-import { renderMcpSettings, renderRuntimeSettings } from "./settings-runtimes.js";
+import { createCapabilitiesRenderer } from "./settings-capability-library.js";
+import { renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderProjectSettings } from "./settings-project-manager.js";
 import { renderFunctionsWorkbench } from "./judgment-rules/ui.js";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
@@ -95,7 +94,6 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
     const current = appearance?.current();
     return renderAppearanceSettingsDocument({ readText, currentLocale, localeSwitchHref }, settingsPath, current && appearance ? { current, choices: appearance.choices() } : undefined);
   },
-  directories: ({ primitives: { readText } }) => renderLocalDirectorySettings({ readText }),
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
@@ -104,19 +102,17 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),
   // 角色 is drawn with the person's own roles, which the Host reads (`plugin_settings_html`).
   characters: ({ view }) => view.plugin_settings_html ?? "",
-  prompts: ({ view, primitives: { readText } }) => renderPromptSettings({ readText, displayModel: view.agent_display_model }),
+  prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
   kit: () => renderKitSettings({ projectId: null }),
   runtimes: ({ view, primitives, desktopShell }) => renderRuntimeSettings(view, primitives, desktopShell),
-  library: ({ view, primitives: { readText, escapeHtml }, capabilities }) => view.capabilities?.rules
-    ? renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }) : capabilities?.library() ?? "",
+  library: ({ capabilities }) => capabilities?.library() ?? "",
+  "judgment-rules": ({ primitives: { readText, escapeHtml } }) => renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }),
+  // 服务连接, with 网页搜索 as one of its sections.
   connectors: ({ view, primitives: { readText, escapeHtml, icon, currentLocale } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
-    networkDocHref: networkDocHrefFor(currentLocale()) }),
-  "web-search": ({ view }) => renderWebSearchSettings(view.web_search),
-  mcp: ({ view, primitives, desktopShell }) => renderMcpSettings(view, desktopShell, primitives),
+    networkDocHref: networkDocHrefFor(currentLocale()), webSearch: renderWebSearchSection(view.web_search) }),
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives, desktopShell }) => renderProjectSettings(view, desktopShell, primitives),
-  running: () => renderRunningSettings(),
   update: ({ view, desktopShell }) => renderUpdateSettings(view, desktopShell),
   diagnostics: ({ view, primitives, desktopShell }) => renderDiagnosticsSettings(view, primitives, desktopShell),
 };
@@ -131,26 +127,32 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "",
   const pluginPage = findPluginSettingsNavItem(view.section);
   const declared = platformSettingsPage(view.section);
   const title = declared?.title ? uiText.text(declared.title)
-    : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections(undefined, true).flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
+    : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections().flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
   const contextProject = view.context_project ?? null;
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject, desktopShell);
   const rawReturnHref = contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}/` : "/";
   const returnHref = desktopShell ? withDesktopQuery(rawReturnHref) : rawReturnHref;
   const projectManager = view.section === "projects";
-  const content = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath, desktopShell }) : view.plugin_settings_html ?? "";
+  // The row lit in the directory: a page's own, or the row a page without one opens under (全部能力 under 能力包, 服务连接 by its id).
+  const navRow = declared ? (declared.row ? declared.id : declared.under ?? declared.id) : view.section;
+  const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath, desktopShell }) : view.plugin_settings_html ?? "";
+  // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
+  const parent = declared?.under ? platformSettingsPage(declared.under) : undefined;
+  const content = parent?.row ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
+    { label: uiText.text(parent.row.label), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject, desktopShell) }, { label: title }] }) + drawn : drawn;
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${pluginSettingsStyleLinks(pluginPage?.contribution_id ?? "")}${appearanceHead(appearance)}</head>
-<body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page${capabilities ? " capabilities-page" : ""}" data-settings-section="${escapeHtml(view.section)}" data-desktop-shell="false"${desktopShell ? ' data-native-desktop="true"' : ""}>
+<body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}" data-desktop-shell="false"${desktopShell ? ' data-native-desktop="true"' : ""}>
   ${renderIconSprite()}
-  <header class="project-preferences-chrome"${desktopShell ? ' data-tauri-drag-region="deep"' : ""}><span>${capabilities ? uiText("workbench.settings-renderer.capabilities") : projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText(capabilities ? "workbench.settings-renderer.close-capabilities" : "workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
+  <header class="project-preferences-chrome"${desktopShell ? ' data-tauri-drag-region="deep"' : ""}><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
   <main class="settings-shell${projectManager ? " settings-shell--standalone" : ""}">
-    ${capabilities?.navigation ?? (projectManager ? "" : renderSettingsNavigation(view.section, contextProject, desktopShell, view.projects, view.shown_plugins, view.dynamic_plugin_settings))}
-    <div class="settings-content">${withSettingsHelp(view.capabilities?.rules ? "judgment-rules" : platformSettingsHelp(view.section), content)}</div>
+    ${projectManager ? "" : renderSettingsNavigation(navRow, contextProject, desktopShell, view.projects, view.shown_plugins, view.dynamic_plugin_settings)}
+    <div class="settings-content">${withSettingsHelp(platformSettingsHelp(view.section), content)}</div>
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   <div class="mw-toast toast" data-settings-toast role="status" aria-live="polite"></div>${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${settingsText(pluginPage, primitives.catalogTextPacks)}${renderLanguageHead(htmlLang())}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.capabilities?.rules ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
+  ${settingsText(pluginPage, primitives.catalogTextPacks)}${renderLanguageHead(htmlLang())}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }
 

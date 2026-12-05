@@ -126,13 +126,12 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     integration("worktree", [{ path: "old.cfg", before_text: "x=1\n", after_text: null }], "succeeded"),
     // A confirmed integration of another round's subtask is that round's, not this one's.
     integration("other-round", [{ path: "other-round.cfg", before_text: "x=1\n", after_text: null }], "succeeded", "writer-1", { ...ref, run_id: "earlier" }),
-    // DEL-03: unknown, unconfirmed (still running), failed, denied, cancelled, expired and pending integrations remove nothing that can be shown.
+    // DEL-03: unknown, unconfirmed (still running), failed, denied, cancelled and pending integrations remove nothing that can be shown.
     integration("unknown", [{ path: "maybe.ts", before_text: "m\n", after_text: null }], "unknown", "writer-2"),
     integration("unconfirmed", [{ path: "unconfirmed.ts", before_text: "u\n", after_text: null }], "running", "writer-2"),
     integration("failed", [{ path: "fail.ts", before_text: "f\n", after_text: null }], "failed", "writer-2"),
     integration("rejected", [{ path: "kept-by-person.ts", before_text: "k\n", after_text: null }], "denied", "writer-2"),
     integration("cancelled", [{ path: "cancelled.ts", before_text: "c\n", after_text: null }], "cancelled", "writer-2"),
-    integration("expired", [{ path: "expired.ts", before_text: "e\n", after_text: null }], "expired", "writer-2"),
     integration("pending", [{ path: "waiting.ts", before_text: "w\n", after_text: null }], "pending", "writer-2"),
     // DEL-04: the same result read twice counts once.
     structuredClone(child)];

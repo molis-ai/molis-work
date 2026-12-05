@@ -49,7 +49,6 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
         after_text: "new",
       },
       requested_at: "2026-09-19T14:00:00Z",
-      expires_at: null,
     },
     ...overrides,
   };
@@ -75,7 +74,7 @@ nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeo
   const queue = agents.agentHost.reviews;
   const owner = { kind: "agent-review" as const, project_id: project.project_id, plugin_id: definition.manifest.plugin_uuid, install_id: installIdentity(definition.manifest) };
   queue.request({ review_id: reviewId, reference: { owner, id: reviewId, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
-    kind: "text-edit", run: { session_id: sessionId, run_id: "edit-run" }, requested_at: at, expires_at: null,
+    kind: "text-edit", run: { session_id: sessionId, run_id: "edit-run" }, requested_at: at,
     document: { kind: "text-edit", target_path: target, exists: true, before_text: "old", after_text: "new" } });
   queue.registerDecisionHandler(reviewId, (_input, commit) => commit());
 
@@ -159,7 +158,7 @@ test("只有待决定的条目才给动作按钮：已决定的不能换个入�
   assert.equal(isDecidable(pending), true);
   assert.match(renderAgentReviewSurface({ rows: [pending], primitives: p }), /data-agent-review-approve="r1"/);
 
-  for (const status of ["approved", "rejected", "cancelled", "expired"] as const) {
+  for (const status of ["approved", "rejected", "cancelled"] as const) {
     const settled = row({ receipt: receipt({ status }) });
     assert.equal(isDecidable(settled), false, `${status} 不该还能决定`);
     const html = renderAgentReviewSurface({ rows: [settled], primitives: p });
@@ -367,7 +366,6 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
     [row({ receipt: receipt({ effect_uncertain: "回执不可读" }) }), "verify"],
     [row({ receipt: receipt({ status: "rejected" }) }), "cancelled"],
     [row({ receipt: receipt({ status: "cancelled" }) }), "cancelled"],
-    [row({ receipt: receipt({ status: "expired" }) }), "stale"],
   ];
   for (const [item, state] of cases) {
     const html = renderAgentReviewSurface({ rows: [item], primitives: p });

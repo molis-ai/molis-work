@@ -202,5 +202,5 @@ const handlers = [
   door.bind(action.read, (ports, key, caller) => authorizationDetail(ports, key, caller)),
   door.bind(action.change, (ports, change, caller) => authorizationDetail(ports, change, caller, change)),
 ];
-export const authorizationManagementProvider = () => webEntryProvider(AGENT_AUTHORIZATIONS_PROVIDER_ID, "授权管理", handlers);
+export const authorizationManagementProvider = () => webEntryProvider(AGENT_AUTHORIZATIONS_PROVIDER_ID, "授权管理", handlers, { owner: "workbench", key: "workbench.provider.authorizations" });
 export const invokeAuthorizationManagement = door.invoke;

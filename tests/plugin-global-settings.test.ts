@@ -211,7 +211,7 @@ test("INTEGRATION-FIX72-02: Shelf refuses old missing settings without rewriting
 });
 
 test("settings catalog lists registered settings-pages and ignores Feed, Inbox, and host slugs", () => {
-  assert.equal(isHostGlobalSettingsSection("mcp"), true);
+  assert.equal(isHostGlobalSettingsSection("judgment-rules"), true);
   assert.equal(isHostGlobalSettingsSection("connectors"), true);
   assert.equal(isHostGlobalSettingsSection("runtimes"), true);
   assert.equal(isHostGlobalSettingsSection("functions"), false);
@@ -223,7 +223,7 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   );
   assert.deepEqual(
     pluginSettingsNavItemsFrom([
-      settingsPage({ navigation_id: "mcp", label: "Should not steal MCP" }),
+      settingsPage({ navigation_id: "runtimes", label: "Should not steal external AI tools" }),
     ]),
     [],
   );
@@ -404,17 +404,12 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.doesNotMatch(directory, /data-settings-section="functions"/);
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, ["goals"]);
   const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
-  // One list for the cover and the independent page (specs/archive/page-interaction-flow): host pages by group, 角色 (a Host page since CHR-1) after 助理,
-  // other plugin pages last; 能力 is four of the categories (specs/artifact-positioning S6b). 记忆 and 工作记录 are the
-  // person's own (specs/archive/memory-system §10.1, specs/observation-collection/spec.md §2.4).
-  // 本机目录 (PG-049) is the platform's page of local-folder permissions, under 本机. The AI group is 模型设置 · 助理 · 角色 · 能力包
-  // (specs/capability-pack/spec.md decision 3): 技能 merged into 能力包, and 提示词 is opened from a prompt's detail there.
-  // 更新 (upgrade-continuity U3 §5.4) is under 系统; 运行 (resident-runtime-design §5, RES-11) is the desktop app's own and listed only there.
-  assert.deepEqual(sectionOrder, ["appearance", "directories", "memory", "work-records", "sync", "models", "assistant", "characters", "kit", "runtimes", "library", "connections", "web-search", "access", "authorizations", "history", "update", "diagnostics", "shelf"]);
-  const inDesktop = renderSettingsDirectorySection(directoryPrimitives, ["goals"], true);
-  assert.deepEqual([...inDesktop.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]).slice(16, 19), ["running", "update", "diagnostics"], "RES-11 运行 in the desktop");
+  // One list for the cover and the independent page (specs/archive/page-interaction-flow), in the six groups of the batch 113 settings
+  // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录), 个人, AI (能力包 opens 提示词, 全部能力 and the
+  // judgment rules), 工具与接入 (服务连接 holds 网页搜索; 外部 AI 工具 holds what clients may use), 权限 (权限与放行 holds 本机目录), plugin pages last.
+  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", "shelf"]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
-  assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "系统", "插件"]);
+  assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "权限", "插件"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
   const html = renderMolisWorkSettings({
     section: "shelf",
@@ -442,31 +437,29 @@ test("workbench settings directory and standalone settings list the same grouped
     shown_plugins: [],
   });
   assert.match(appearance, /href="\/settings\/shelf"/);
-  assert.match(appearance, /href="\/capabilities\/library"/);
+  assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
   const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["appearance", "directories", "memory", "work-records", "sync", "models", "assistant", "characters", "kit", "runtimes", "web-search", "authorizations", "update", "diagnostics", "shelf"]);
+  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "connections", "runtimes", "authorizations", "shelf"]);
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
   assert.doesNotMatch(appearance, /data-settings-panel="shelf"|name="drop_wheel_enabled"|class="shelf-settings-document"/);
 });
 
-test("MCP settings page is a Host global section, not a Functions settings-page", () => {
+test("外部 AI 工具 holds the MCP access part as a Host global section, not a Functions settings-page", () => {
   const html = renderMolisWorkSettings({
-    section: "mcp",
+    section: "runtimes",
     runtimes: [],
     projects: [],
     web_service: webService,
     diagnostics,
   });
-  assert.match(html, /data-settings-section="mcp"/);
+  assert.match(html, /data-settings-section="runtimes"/);
   assert.match(html, /data-mcp-settings/);
-  // Every capability reaches a client as an action tool granted under External access; no per-tool switch list.
+  // Every capability reaches a client as an action tool granted in 外部 AI 工具 › 让它们用 Molis Work; no per-tool switch list.
   assert.doesNotMatch(html, /data-mcp-group|data-mcp-tool=/);
-  assert.match(html, /href="\/capabilities\/library"/);
   assert.doesNotMatch(html, /href="\/settings\/connectors"/);
-  // /settings/functions is only a redirect to Capabilities → Connections now; the page points at Runtime access instead.
+  // /settings/functions is only a redirect to 服务连接 now.
   assert.doesNotMatch(html, /href="\/settings\/functions"/);
-  assert.match(html, /href="\/settings\/runtimes"/);
   assert.doesNotMatch(html, /data-settings-panel="functions"/);
   assert.doesNotMatch(settingsDocument(html), /data-connectors-settings|data-connector-token/);
 });
@@ -491,7 +484,7 @@ test("Connectors settings page is a Host global section, not a plugin settings-p
   assert.match(html, /data-settings-section="connectors"/);
   assert.match(html, /data-connectors-settings/);
   assert.doesNotMatch(html, /href="\/settings\/connectors"/);
-  assert.match(html, /href="\/capabilities\/library"/);
+  assert.match(settingsDocument(html), /data-web-search-settings/, "网页搜索 is one section of 服务连接");
   assert.doesNotMatch(settingsDocument(html), /data-mcp-settings|data-mcp-tool=/);
 });
 

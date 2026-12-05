@@ -14,7 +14,7 @@ const literal = (value: string) => {
   const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));
   return `${fence}\n${value}\n${fence}`;
 };
-const DECISIONS = { pending: "待审", approved: "已批准", rejected: "已拒绝", cancelled: "已取消", expired: "已过期" };
+const DECISIONS = { pending: "待审", approved: "已批准", rejected: "已拒绝", cancelled: "已取消" };
 const EXECUTIONS = { applied: "已执行", failed: "执行失败", unknown: "执行结果未知", "not-applied": "未执行" };
 
 /** The change set's files, each with the reviewed text before and after it and what became of the write. */

@@ -418,7 +418,6 @@ export interface AssistantPendingReview {
         value: string;
     }>;
     requested_at: string;
-    expires_at: string | null;
 }
 
 export interface AssistantPluginMessage {
@@ -532,7 +531,9 @@ export type AssistantRequestResult = AssistantSendResult | {
 export interface AssistantRound {
     run_id: string;
     executor?: "assistant" | "plugin";
-    character?: AssistantCharacter;
+    character?: AssistantCharacter & {
+        version?: CharacterRoleVersionRef;
+    };
     text: string;
     written_by?: "host";
     materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object">>;
@@ -588,7 +589,7 @@ export interface AssistantRoundDiagnostics {
         };
         execution: string;
         character: {
-            ref: CharacterRoleRef;
+            version: CharacterRoleVersionRef;
             title: string;
         } | null;
         prompts: Array<{
@@ -692,6 +693,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
     text: string;
     context?: AssistantContextSnapshot;
     materials?: AssistantMaterial[];
+    origin_material_id?: string;
     written_by?: "page";
     target?: "answer" | "steer";
     delivery?: AgentSteerMode;

@@ -3,7 +3,7 @@ import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_F
   PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalJsonText, isRecord } from "./json-value.js";
+import { isRecord } from "./json-value.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
@@ -36,7 +36,6 @@ const ATTENTION: ReadonlySet<string> = new Set(PRESENTATION_ATTENTION_STATES);
 const SLOTS: ReadonlySet<string> = new Set(SURFACE_SLOT_KINDS);
 
 const member = (set: ReadonlySet<string>, value: unknown): value is string => typeof value === "string" && set.has(value);
-const sameJson = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 const metadataOf = (action: Record<string, unknown>) => isRecord(action.action) ? action.action : {};
 const isFieldKey = (value: unknown): value is string => typeof value === "string" && value.length <= PRESENTATION_LIMITS.field_key && FIELD_KEY.test(value);
 
@@ -131,12 +130,30 @@ function valuedKinds(actions: readonly Record<string, unknown>[]): ReadonlySet<s
   return new Set(subjects.filter((kind): kind is string => typeof kind === "string"));
 }
 
-/** A values action is the platform's shape: read-only, with the schemas `definePresentationValuesAction` gives, so the service can ask any owner alike. */
+/** The caller supplies the protocol inputs. A reader may describe extra fields, but cannot require more inputs or omit a promised output. */
+function readerSchemaFits(schema: unknown, protocol: { properties: Readonly<Record<string, { type?: unknown }>>; required?: readonly string[] },
+  direction: "input" | "output"): boolean {
+  if (!isRecord(schema) || schema.type !== "object") return false;
+  const keys = protocol.required ?? [];
+  const required = schema.required ?? [];
+  if (!Array.isArray(required)) return false;
+  if (direction === "input" && required.some(key => !keys.includes(key))) return false;
+  const properties = schema.properties;
+  return keys.every(key => {
+    const field = isRecord(properties) ? properties[key] : undefined;
+    if (!isRecord(field) || (direction === "output" && !required.includes(key))) return false;
+    const type = protocol.properties[key].type;
+    return field.type === type || (Array.isArray(field.type) && field.type.includes(type) && (direction === "input" || field.type.length === 1));
+  });
+}
+
+/** Values reads take subjects and fields and promise an items array. */
 export function isPresentationValuesReader(action: unknown): boolean {
   if (!isRecord(action)) return false;
   const metadata = metadataOf(action);
   return isAutomaticPresentationRead(action, metadata) && isValuesAction(metadata)
-    && sameJson(metadata.input_schema, PRESENTATION_VALUES_INPUT_SCHEMA) && sameJson(metadata.output_schema, PRESENTATION_VALUES_OUTPUT_SCHEMA);
+    && readerSchemaFits(metadata.input_schema, PRESENTATION_VALUES_INPUT_SCHEMA, "input")
+    && readerSchemaFits(metadata.output_schema, PRESENTATION_VALUES_OUTPUT_SCHEMA, "output");
 }
 
 function isAutomaticPresentationRead(action: Record<string, unknown>, metadata: Record<string, unknown>): boolean {
@@ -150,12 +167,13 @@ export function isPresentationOverviewReader(action: unknown): boolean {
   if (!isRecord(action)) return false;
   const metadata = metadataOf(action);
   return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_OVERVIEW_OUTPUT_TYPE
-    && sameJson(metadata.input_schema, PRESENTATION_OVERVIEW_INPUT_SCHEMA) && sameJson(metadata.output_schema, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA);
+    && readerSchemaFits(metadata.input_schema, PRESENTATION_OVERVIEW_INPUT_SCHEMA, "input")
+    && readerSchemaFits(metadata.output_schema, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, "output");
 }
 
 function valuesActionProblems(actions: readonly Record<string, unknown>[]): string[] {
   return actions.filter(action => isValuesAction(metadataOf(action)) && !isPresentationValuesReader(action))
-    .map(action => `给值的动作 ${String(action.capability_id)} 要用 definePresentationValuesAction 定义：只读 query，不调用模型、不外发或计费，输入输出 schema 与平台定的一样`);
+    .map(action => `给值的动作 ${String(action.capability_id)} 要符合 definePresentationValuesAction 的读取合同，接收 subjects 和 fields，返回 items，不调用模型、不外发或计费`);
 }
 
 function objectProblems(object: unknown, at: string, context: ObjectContext): string[] {
@@ -325,7 +343,7 @@ function inputFromProblems(value: unknown, at: string, fields: ReadonlyMap<strin
 const ownAction = (actions: readonly Record<string, unknown>[], capabilityId: unknown, version: unknown) =>
   actions.find(action => typeof capabilityId === "string" && action.capability_id === capabilityId && action.version === version);
 
-/** The overview names one of this Manifest's actions, defined with `definePresentationOverviewAction`: its schemas are the platform's, exactly (SSC-18). */
+/** The overview names a free read declared by this Manifest (SSC-18). */
 function overviewProblems(value: unknown, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
   const at = "presentation.overview";
   if (!isRecord(value)) return [`${at} 必须是对象`];
@@ -333,7 +351,7 @@ function overviewProblems(value: unknown, actions: readonly Record<string, unkno
   const action = ownAction(actions, value.capability_id, value.version);
   if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`);
   else if (!isPresentationOverviewReader(action)) {
-    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要用 definePresentationOverviewAction 定义：只读 query，不调用模型、不外发或计费，输入输出 schema 与平台定的一样`);
+    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、subjects 和 start，不调用模型、不外发或计费`);
   }
   if (value.note !== undefined) problems.push(...textProblems(value.note, `${at}.note`));
   return [...problems, ...startProblems(value.start, `${at}.start`, actions, ui)];

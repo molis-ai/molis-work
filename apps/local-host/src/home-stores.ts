@@ -4,11 +4,10 @@ import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
-import { dirname } from "node:path";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { homeRestoreLeftovers } from "./home-backup.js";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
-import { APPEARANCE_STATE_PATH, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
+import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { pluginSyncDatabaseDeclaration } from './plugin-sync-database.js';
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
 import { shippedParts } from "./plugin-registry.js";
@@ -51,7 +50,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
 export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES];
+  PLUGIN_STUDIO_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -101,7 +100,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
           library: { baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} } } }] : [],
       ];
     }),
-    ...owned("horizontal/appearance", ...at(dirname(APPEARANCE_STATE_PATH), UI_LOCALE_RELATIVE_PATH)),
+    ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
     ...owned("horizontal/automation-recommender", ...at(AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("horizontal/blueprints", BLUEPRINTS_HOME_STORE),

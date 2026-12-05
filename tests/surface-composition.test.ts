@@ -305,7 +305,7 @@ test("X1-09 the home returns after three seconds and hands off a late unversione
   let calls = 0;
   const read = (owner: typeof a, load: () => Promise<{ value: string; revision?: string }>, late = () => false) =>
     pages.events.slices.read(owner, "home", session.signal, "overview", "{}", () => {}, () => { calls++; return load(); }, late,
-      revision => pages.events.late(owner, "home", revision));
+      revision => pages.events.late(owner, "home", session.signal, owner.partition_id, revision));
   const displayed: string[] = [];
   const first = deadline.read(["overview"], () => {}, () => read(a, () => slow.promise, () => !deadline.active),
     (_job, result) => { if ("value" in result) displayed.push(result.value.value); });
@@ -327,4 +327,33 @@ test("X1-09 the home returns after three seconds and hands off a late unversione
   pages.revokeRefresh(probe.id, "project"); blocked.resolve({ value: "after revocation" });
   await assert.rejects(outstanding, { name: "AbortError" });
   await new Promise<void>(resolve => setImmediate(resolve)); assert.equal(frames.length, 1);
+});
+
+test("X1-09 C-09 C-10 C-11 late notices keep their reader and requesting partition through live delivery and replay", async t => {
+  const home = await mkdtemp(join(tmpdir(), "late-reader-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const events = pluginPagesFor(home).events, first = new AbortController(), other = new AbortController();
+  let active = true;
+  const owner = { plugin_uuid: pluginId, provider_id: pluginId, partition_id: null, current: () => active };
+  const listen = (session: AbortSignal) => {
+    const frames: ShellEventFrame[] = [];
+    t.after(events.subscribe(0, frame => frames.push(frame), session));
+    return frames;
+  };
+  const same = listen(first.signal), peer = listen(other.signal);
+  events.late(owner, "home", first.signal, "project-a", "rev-a");
+  const expected = [{ kind: "invalidate", seq: 1, partition_id: null, reader_partition_id: "project-a",
+    plugin_uuid: pluginId, topics: ["home"], revision: "rev-a" }];
+  assert.deepEqual(same, expected);
+  assert.deepEqual(peer, []);
+  assert.deepEqual(listen(first.signal), expected);
+  assert.deepEqual(listen(other.signal), []);
+  first.abort();
+  events.late(owner, "home", first.signal, "project-a", "after-close");
+  assert.deepEqual(listen(first.signal), []);
+  assert.deepEqual(same, expected);
+  active = false;
+  events.late(owner, "home", other.signal, "project-b", "after-revocation");
+  assert.deepEqual(peer, []);
+  assert.deepEqual(listen(other.signal), []);
 });

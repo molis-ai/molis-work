@@ -62,7 +62,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
       const check = () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.({ ...view, provider_id: view.provider.provider_id }, view.action.permissions)); };
       const signal = AbortSignal.any([session, live.owner.lifetime.signal, ...(caller.signal ? [caller.signal] : [])]);
       return pages.events.slices.read(live.owner, "mainline", session, JSON.stringify([caller.actor_id, caller.project_id, caller.locale, view.capability_id, view.version]),
-        JSON.stringify(window), check, () => read(signal), late, revision => pages.events.late(live.owner, "mainline", revision));
+        JSON.stringify(window), check, () => read(signal), late, revision => pages.events.late(live.owner, "mainline", session, caller.project_id, revision));
     };
   };
   const items = host ? mainlineItemPorts(host) : undefined;

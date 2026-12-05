@@ -292,6 +292,7 @@ export function mountHome(host: HomeHost) {
       return;
     }
     if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
+    if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
     if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
     pendingSlices.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame);
     void applySlices();

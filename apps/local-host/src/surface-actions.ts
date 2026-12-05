@@ -92,7 +92,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       const query = JSON.stringify(input);
       return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, view.version, query]), query,
         check, () => invoke(AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
-        revision => pages.events.late(live.owner, "home", revision));
+        revision => pages.events.late(live.owner, "home", session, projectId, revision));
     };
     const home = ports.homeDirectory && slot === "home" ? homePorts(ports, ports.homeDirectory, sample, read) : undefined;
     return {

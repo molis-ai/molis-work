@@ -182,7 +182,7 @@ test("X1-09 the five-second line budget preserves the authorized provider's late
   t.after(() => reader.abort());
   t.after(pages.events.listen(frame => { if (frame.kind === "invalidate" && frame.partition_id === project.project_id && frame.plugin_uuid === owner.plugin_uuid && frame.topics.includes("mainline")) signalled.resolve(); }));
   const sourceRead = (late: () => boolean) => pages.events.slices.read(owner, "mainline", reader.signal, view.capability_id, JSON.stringify(WINDOW), () => {},
-    () => { entered.resolve(); return finished.promise; }, late, revision => pages.events.late(owner, "mainline", revision));
+    () => { entered.resolve(); return finished.promise; }, late, revision => pages.events.late(owner, "mainline", reader.signal, owner.partition_id, revision));
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const first = gatherWorkEvents(caller, client, WINDOW, views, (_view, _window, _read, late) => sourceRead(late));
   await entered.promise; t.mock.timers.tick(5000);

@@ -26,7 +26,7 @@
 - **窄屏可用**：可点目标约 44px，列表行在窄屏把操作换到下一行；工具条放不下时名称收成图标（名称仍是可访问名称）。
 - **悬停才出现的操作，键盘和触控也拿得到**：行里平时藏起、指针停上去才出现的按钮，同一条规则也要写 `:focus-within`（焦点进到行里就出现），并在 `@media (hover: none)` 里一直显示；只有选中后才出现的（选中即点一下）可以不写。键盘停点之外的按钮（如标签上的关闭）在行上用 `aria-keyshortcuts` 写明等价的键。
 - **不干涉原则与创作台软指引（决定 70）**：平台不干涉插件的使用过程、行为、决定与表现（只守 `C-01..C-12` 硬安全底线，不盲注全局 DOM/滚动条劫持脚本、不以审美/颜色/布局/文案拒装或拒渲），插件也不替用户做判断（不拒存未完成草稿、不叠冗余弹窗）。本节工艺标准在插件创作台（特化 Coding Agent）中以用户可配的 **Advanced Settings** 注入 Builder Prompt，并经隔离测试沙箱实时预览，绝不锁死用户试装或自定义外观。
-- Declare the refresh policy on the participating view or aggregate. Register `host.onRefresh`, send precise changes with `host.invalidate(target)`, page lists by cursor and stream large files through `BlobHandle`. The plugin controls its own timers and business limits. See [elements.md](elements.md#manifest-scenarios).
+- Declare the refresh policy on the participating view or aggregate. Register `host.onRefresh`, send precise changes with `host.invalidate(target)`, page lists by cursor and stream large files through `BlobHandle`. For object-scoped notices, declare a local, side-effect-free subject reader for the object's kind. The Host checks that reader for each connection on live delivery and replay. The plugin controls its own timers and business limits. See [elements.md](elements.md#manifest-scenarios).
 - **被截的名字找得回来**：名称、路径、摘要可以用省略号或限定行数截短，但要放在能按下或能移到的控件或行里，平台的提示会在指针停留、键盘聚焦和触控按住时给出全文；不给被截的文字另写 `title` 或自己的提示，错误、状态与操作的标签不截在没有控件包着的地方。
 
 ## 槽：人从哪进来

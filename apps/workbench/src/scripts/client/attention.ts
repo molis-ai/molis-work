@@ -22,11 +22,10 @@
  */
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
-import { pageSessionScope } from "../../account-cache-key.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
-  const { translate: readText, projectId, openItem, route: contextRoute, home = false, eventsPath = "/api/events" } = host;
+  const { translate: readText, projectId, openItem, route: contextRoute, home = false } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
   if (document.body.dataset.paneEmbedded === "true") return;
   const tab = document.querySelector('[data-side-tab="tasks"]');
@@ -134,8 +133,9 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     clearTimeout(scheduled?.timer); scheduled = null; again = false;
   };
   const pendingLine = new Map(), dirtyLine = new Set();
-  const linePartition = id => id === null || (home
-    ? contextRoute("/api/attention") === "/projects/" + encodeURIComponent(id) + "/api/attention" : id === projectId);
+  const readerPartition = id => home
+    ? contextRoute("/api/attention") === (id === null ? "/api/attention" : "/projects/" + encodeURIComponent(id) + "/api/attention")
+    : id === projectId;
   let lastAttention, patching = false, lineController;
   const patchLine = async () => {
     if (patching || reading || document.hidden || !lastAttention) return;
@@ -203,13 +203,13 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const listen = () => {
     if (document.hidden || gone.has(route("/api/attention"))) { discardRead(); return; }
     if (stream) { void read(true); return; }
-    const account = (${pageSessionScope.toString()})(document.querySelector('meta[name="molis-work-page-session"]')?.content);
     stream = (${subscribeShellEvents.toString()})({
       frame(frame) {
         if (frame.kind === "reset") {
           for (const slice of lastAttention?.line?.slices ?? []) if (slice.revision !== undefined) dirtyLine.add(JSON.stringify([slice.plugin_uuid, slice.partition_id]));
         }
-        if (frame.kind === "invalidate" && frame.topics.includes("mainline") && linePartition(frame.partition_id)) {
+        if (frame.kind === "invalidate" && frame.topics.includes("mainline") && (frame.partition_id === null || readerPartition(frame.partition_id))
+          && (frame.reader_partition_id === undefined || readerPartition(frame.reader_partition_id))) {
           pendingLine.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame); void patchLine();
         }
         if (frame.kind === "attention" && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
@@ -219,7 +219,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
         else if (state === "lost") unreachable();
         else if (state === "open" && lost) { lost = false; void read(true); }
       },
-    }, eventsPath, account);
+    });
     void read(true);
   };
   document.addEventListener("molis-work:attention-refresh", (event) => {

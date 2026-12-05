@@ -5,7 +5,7 @@ export function accountCachePrefix(scope: string): string {
 
 /**
  * The Host-provided page-session scope: the one place browser code reads it from the `molis-work-page-session`
- * meta (the proof is `<random>.<scope>`). Cache partitioning and stale-account detection both use this value, so
+ * meta (the proof's second component). Cache partitioning and stale-account detection both use this value, so
  * its extraction must not be copied into each consumer. A page without it has no proven account partition; that
  * is a refusal, not an empty scope (`account-transition.ts` fails closed).
  */

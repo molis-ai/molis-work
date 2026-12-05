@@ -1,5 +1,4 @@
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { pageSessionScope } from "../account-cache-key.js";
 
 type Status = "open" | "lost" | "gone";
 type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): void };
@@ -7,14 +6,16 @@ interface Stream { readers: Set<Reader>; start(): void; stop(): void; reconnect(
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
 /** Also embedded in the pre-bundle attention reader. Keep dependencies explicit. */
-export function subscribeShellEvents(reader: Reader, path = "/api/events", account = pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content)) {
+export function subscribeShellEvents(reader: Reader) {
+  const path = "/api/events";
+  const session = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content.split(".")[2];
   const streams = window.molisShellStreams ??= new Map();
-  const key = JSON.stringify(["molis-work-events", account, path]);
+  const key = JSON.stringify(["molis-work-events", session, path]);
   let bus = streams.get(key);
   if (!bus) {
     const readers = new Set<Reader>();
     let last: number | undefined;
-    const channel = account !== null && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel(key) : undefined;
+    const channel = session && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel(key) : undefined;
     let lease: AbortController | undefined, connection: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
     const project = () => document.querySelector<HTMLElement>(".chooser")?.dataset.selected || document.body.dataset.projectId || null;

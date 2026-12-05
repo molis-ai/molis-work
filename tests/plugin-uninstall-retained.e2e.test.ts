@@ -18,7 +18,7 @@ import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes } from "./fi
 import { captureHostLog, molisWorkHostProjectReference, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { fixture, mac } from "./fixtures/home-sandbox.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { newPublisher, signedPackage, withOwnerFiles } from "./fixtures/code-package.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // BL-915 (specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md, option A chosen by the user 2026-11-11): on the 插件 page, an
@@ -203,8 +203,9 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   await go(`/locale?lang=zh&next=${encodeURIComponent(settings)}`);
 
   // B27-UN-05: a package installed in this project whose clean-up stops part way is said and retried in the project's list, and once nothing is
-  // left it goes with the usual short note, nothing listed in its place.
-  const projectPackage = signedPackage(newPublisher(), undefined, { pluginId: "a7b8dc2f-542d-40b1-81eb-c1e7d6cfd761" }), projectName = projectPackage.payload.manifest.name;
+  // left it goes with the usual short note, nothing listed in its place. It declares its own files, so its clean-up is the one that removes
+  // their folder and stops at a link (S-64).
+  const projectPackage = signedPackage(newPublisher(), withOwnerFiles, { pluginId: "a7b8dc2f-542d-40b1-81eb-c1e7d6cfd761" }), projectName = projectPackage.payload.manifest.name;
   const projectInstall = await installHere(projectPackage);
   const projectFiles = join(h.home, "projects", project.project_id, "plugin-files"), projectHeld = projectFiles + "-held", projectOutside = mkdtempSync(join(tmpdir(), "b27-outside-project-"));
   t.after(() => rmSync(projectOutside, { recursive: true, force: true }));

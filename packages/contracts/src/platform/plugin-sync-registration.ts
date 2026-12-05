@@ -49,14 +49,17 @@ export interface SyncDocumentStorage {
   compareAndSetChecked?(expected:string|null,value:string,validate:()=>void):boolean;
   withReadLock?<R>(read:(current:string|null)=>R):R;
 }
-/** Trusted owner bindings. Declaring one never grants synchronization or execution authority. */
+/**
+ * Trusted owner bindings. Declaring one never grants synchronization or execution authority. A `home-document` binding's `path` is one of the
+ * plugin's declared top-level files (`owner_files`), relative to its own folder `<Home>/plugin-files/<plugin_uuid>/`; `open` receives that folder.
+ */
 export type BuiltinSyncBinding = ({ readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec; readonly scope:'home'|'home-with-projects'|'projects'; readonly keyPrefix?: string; open(home:string,ownerId:string):{close():void;replica(context:AggregateReplicaContext):SyncReplicaAdapter} }
   | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'home-store';readonly path:string;readonly owner:string}
   | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-fixed-versions';readonly store:'library'|'process'}
   | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'home-document';readonly path:string;
     /** Visible conflict metadata and pending counts depend only on this document and the live Host scope. */
     readonly statusScope?: 'document';
-    open(home:string,context:{spaceId:string;storage:SyncDocumentStorage;authorize():void}):SyncReplicaAdapter}
+    open(root:string,context:{spaceId:string;storage:SyncDocumentStorage;authorize():void}):SyncReplicaAdapter}
   | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-database';readonly kind:string;install?(db:ReplicaDatabase,projectId:string):void;create(db:ReplicaDatabase,context:{spaceId:string;projectId:string;title:string;authorize():void}):SyncReplicaAdapter}
   | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-sections';readonly kind:string;readonly namespace:string;readonly owners:readonly ProjectSyncContentOwner[]}
   | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-library';readonly kind:string;open(home:string,projectId:string):{close():void;replica(context:{spaceId:string;projectId:string;title:string;authorize():void}):SyncReplicaAdapter}}) & {readonly copy?:(home:string,context:AggregateCopyContext)=>{owner:import('../services/placement.js').ProjectCopyOwner;close():void}|null;readonly locate?:(key:string)=>string|null};

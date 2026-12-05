@@ -16,12 +16,8 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                         readonly type: "string";
                         readonly minLength: 1;
                     };
-                    readonly version: {
-                        readonly type: "string";
-                        readonly minLength: 1;
-                    };
                 };
-                readonly required: readonly ("kind" | "version" | "plugin_id")[];
+                readonly required: readonly ("kind" | "plugin_id")[];
             }, {
                 readonly type: "object";
                 readonly properties: {
@@ -60,12 +56,8 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
                 readonly type: "string";
                 readonly minLength: 1;
             };
-            readonly version: {
-                readonly type: "string";
-                readonly minLength: 1;
-            };
         };
-        readonly required: readonly ("kind" | "version" | "plugin_id")[];
+        readonly required: readonly ("kind" | "plugin_id")[];
     }, {
         readonly type: "object";
         readonly properties: {
@@ -94,7 +86,6 @@ export type BlueprintPartOrigin = {
 export type BlueprintSource = {
     kind: "package";
     plugin_id: string;
-    version: string;
 } | {
     kind: "draft";
     draft_id: string;
@@ -582,6 +573,17 @@ export type PersonalCharacterRef = {
     character_id: string;
 };
 
+export interface PluginRoleTemplate extends PluginRoleTemplateRef {
+    name: string;
+    purpose: string;
+    plugin_title: string;
+}
+
+export interface PluginRoleTemplateRef {
+    plugin_id: string;
+    role_id: string;
+}
+
 export type ProjectCharacterMemberRef = {
     kind: "project";
     member_id: string;
@@ -673,17 +675,6 @@ export interface RoleTemplate {
     works_with?: string[];
 }
 
-export interface SignedCharacterTemplate extends SignedCharacterTemplateRef {
-    name: string;
-    purpose: string;
-}
-
-export interface SignedCharacterTemplateRef {
-    install_id: string;
-    generation: string;
-    role_id: string;
-}
-
 export declare const characterErrors: import("platform/action-errors").ErrorCodeRaisers<{
     readonly not_found: "invalid";
     readonly conflict: "conflict";
@@ -695,10 +686,10 @@ export declare const characterErrors: import("platform/action-errors").ErrorCode
 export declare function characterMatchesSelection(ref: CharacterRoleRef, selection: CharacterTaskSelection): boolean;
 
 export declare const characterRoleActions: {
-    signedTemplates: ActionDefinition<Record<string, never>, {
-        templates: SignedCharacterTemplate[];
+    pluginTemplates: ActionDefinition<Record<string, never>, {
+        templates: PluginRoleTemplate[];
     }>;
-    adoptSigned: ActionDefinition<SignedCharacterTemplateRef & {
+    adoptPluginTemplate: ActionDefinition<PluginRoleTemplateRef & {
         request_id: string;
     }, CharacterTemplateAdoptionResult>;
     fromTemplate: ActionDefinition<CharacterTemplateAdoptionInput, CharacterTemplateAdoptionResult>;

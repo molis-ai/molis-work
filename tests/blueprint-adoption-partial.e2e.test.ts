@@ -159,7 +159,7 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
   await page?.wait(`${awaiting} && ${unavailableHint}`);
   assert.equal(await a.invoke(projectSettingsCapabilities.runtime, []), null);
   // Shelf's own file, read while its runtime is stopped: nothing changed the preference or its receipts.
-  const catalog = join(env.home, "shelf", "catalog.json");
+  const catalog = join(env.home, "plugin-files", "system.shelf", "catalog.json");
   const preferences = async () => JSON.parse(await readFile(catalog, "utf8")).preferences as { layers: Record<string, { revision: number }>; receipts: Record<string, unknown> };
   const kept = await preferences();
   assert.equal(Object.keys(kept.receipts).length, 1);

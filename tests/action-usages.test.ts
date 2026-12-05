@@ -37,7 +37,7 @@ test("where a capability is used comes from each owner of saved references: work
     // A workflow step, a Character scope and a client grant each save a reference to the same version.
     const step = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === target.capability_id)!;
     const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_id: { from: "title" }, status: { value: "done" } } } }],
+      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_key: { from: "title" }, status: { value: "done" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
     // A saved role takes effect immediately, so grant its action to the built-in Agent first, as the access page does.
     await served.grant("agent:prologue", project.project_id, [status]);
@@ -49,7 +49,7 @@ test("where a capability is used comes from each owner of saved references: work
     assert.deepEqual(issues, []);
     const byReporter = Object.fromEntries(usages.map(usage => [usage.reporter, usage]));
     assert.equal(byReporter["工作流程"]?.title, `流程「完成事项」第 2 步`);
-    assert.match(byReporter["工作流程"]!.detail!, /entry_id ← 标题，status = done/);
+    assert.match(byReporter["工作流程"]!.detail!, /entry_key ← 标题，status = done/);
     assert.equal(byReporter["Characters"]?.title, "角色「收尾员」");
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;

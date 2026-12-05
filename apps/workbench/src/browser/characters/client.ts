@@ -1,4 +1,4 @@
-import type { CharacterRoleCatalog, CharacterRoleContent, SignedCharacterTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterRoleCatalog, CharacterRoleContent, PluginRoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterActionClient, type ActionClient } from "./action-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
 import { messageOf, pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
@@ -149,17 +149,17 @@ class RolesPage {
         ui.add = !ui.add;
         if (ui.add) {
           ui.templates = [];
-          ui.templates = (await this.request<{ templates: SignedCharacterTemplate[] }>("GET", "/roles/templates")).templates;
+          ui.templates = (await this.request<{ templates: PluginRoleTemplate[] }>("GET", "/roles/templates")).templates;
         }
       }, '[data-roles-act="add"]');
       return;
       case "adopt-template": void this.act(async () => {
         const selected = ui.templates?.[Number(arg)];
         if (!selected) return;
-        const { install_id, generation, role_id } = selected, key = JSON.stringify([install_id, generation, role_id]);
+        const { plugin_id, role_id } = selected, key = JSON.stringify([plugin_id, role_id]);
         const request_id = this.adoptionRequests.get(key) ?? crypto.randomUUID();
         this.adoptionRequests.set(key, request_id);
-        await this.request("POST", "/roles/templates/adopt", { install_id, generation, role_id, request_id });
+        await this.request("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
         await this.load();
         this.adoptionRequests.delete(key);
         ui.add = false;

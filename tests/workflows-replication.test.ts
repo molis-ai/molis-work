@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ensureStorageSpace, personalStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import {createWorkflowsActionHandlers, manualLink, newStation, workflowsActions, type WorkflowsActionPorts, } from "@molis-ai/molis-work-plugin-workflows";
+import {createWorkflowsActionHandlers, manualLink, newStation, workflowsActions, type WorkflowsActionPorts, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 function fixture(t: TestContext) {
@@ -81,8 +81,8 @@ test("out-of-order instance waits for its definition and a local active instance
   const own = f.replicas[1]!.next();
   assert.ok(own);
   f.replicas[1]!.receive({ ...own, revision: 3 });
-  const sourceDb = new DatabaseSync(partitionLibraryFile(f.homes[1]!, "project", "workflows"));
-  const targetDb = new DatabaseSync(partitionLibraryFile(f.homes[0]!, "project", "workflows"));
+  const sourceDb = new DatabaseSync(partitionLibraryFile(f.homes[1]!, "project", WORKFLOWS_PLUGIN_ID));
+  const targetDb = new DatabaseSync(partitionLibraryFile(f.homes[0]!, "project", WORKFLOWS_PLUGIN_ID));
   try {
     const source = sourceDb.prepare("SELECT * FROM instances WHERE instance_id=?").get(local.instance_id) as Record<string, string | number>;
     const columns = Object.keys(source);

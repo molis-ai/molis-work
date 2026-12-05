@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -42,7 +42,7 @@ async function world(t: TestContext, projectCount: number) {
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const open = (index: number) => {
     const project = projects[index]!;
-    const rig = opened.get(project.project_id) ?? ownerFilesProject(home, probe, { file: project.database_path, projectId: project.project_id });
+    const rig = opened.get(project.project_id) ?? ownerFilesProject(home, { file: project.database_path, projectId: project.project_id });
     opened.set(project.project_id, rig);
     return rig;
   };
@@ -314,12 +314,17 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
     "the Home could not be read: its image slots stay, and the person taking it off is told");
   assert.deepEqual(kept(), [true]);
 
-  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation.
-  const files = join(dirname(w.projects[1]!.database_path), "plugin-files");
-  mkdirSync(join(files, id), { recursive: true }); writeFileSync(join(files, id, "left.json"), "{}");
-  chmodSync(files, 0o500);
+  // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation. The cleanup is
+  // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
+  // opens one (S-64); it does read the connection bindings. Another connection writes to their store, so the Home's held one opens it again,
+  // and the file cannot be opened: the cleanup fails before it takes anything.
+  const store = join(w.home, "connectors", "connectors.db");
+  const other = new DatabaseSync(store);
+  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
+  const mode = statSync(store).mode & 0o7777;
+  chmodSync(store, 0o000);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { chmodSync(files, 0o700); }
+  finally { chmodSync(store, mode); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

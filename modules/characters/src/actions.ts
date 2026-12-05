@@ -27,8 +27,8 @@ function define<I, O>(name: string, version: number, title: string, description:
 /** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-bindings.ts). */
 export const charactersActions = {
   /** The roles (role-service-design §3), defined in the contracts where the Assistant, Coding and plugins find them. */
-  signedTemplates: characterRoleActions.signedTemplates,
-  adoptSigned: characterRoleActions.adoptSigned,
+  pluginTemplates: characterRoleActions.pluginTemplates,
+  adoptPluginTemplate: characterRoleActions.adoptPluginTemplate,
   fromTemplate: characterRoleActions.fromTemplate,
   rolesRead: characterRoleActions.read,
   rolesList: characterRoleActions.list,

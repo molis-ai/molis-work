@@ -125,7 +125,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
         reason: row.description, effect: candidateWord("workbench.automation-candidates.role-effect", locale),
         requirements: [row.version ? row.source.title + " · " + row.version.label : row.source.title, row.source.publisher_label, ...row.declares.tools],
         risk: candidateWord("workbench.automation-candidates.role-risk", locale),
-        next: { kind: "role", owner_id: row.ref.owner_id, role_id: row.ref.role_id, install_id: row.source.install_id, plugin_version: row.source.version } });
+        next: { kind: "role", owner_id: row.ref.owner_id, role_id: row.ref.role_id } });
     }
   } else gaps.push({ code: "directory-unavailable", category: "skills" }, { code: "directory-unavailable", category: "roles" });
   gaps.push({ code: "directory-unavailable", category: "hooks" }, { code: "directory-unavailable", category: "commands" });

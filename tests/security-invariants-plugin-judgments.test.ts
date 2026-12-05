@@ -5,11 +5,10 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { purgeFunctionsProject } from "@molis-ai/molis-work-module-judgment-rules";
 import { createFeedSceneRuntime, feedCaptureScene, feedCaptureSubjectRevision, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -53,7 +52,7 @@ function probe(short: string, options: ProbeOptions = {}) {
     permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],
     ...(hasScene ? { action_scenes: [scene] } : {}),
-    databases: { project: { store_name: short, version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,
+    databases: { project: { version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,
       schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` } satisfies PluginDatabaseDeclaration },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const record = (input: Pick<StepInput, "scene" | "kind" | "project" | "subject" | "forged"> = {}, outcome: "ok" | "needs_review" = "ok", error_code: string | null = null) =>
@@ -123,7 +122,7 @@ async function platform(t: TestContext) {
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => null, stores: homeStoreRegistry(homeStores().stores) } });
+    home: { directory: home, completeText: () => null } });
   t.after(async () => {
     try {
       await running.closeCoordination();

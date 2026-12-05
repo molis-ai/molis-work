@@ -51,7 +51,7 @@ function feedLedger(ledger: ContextLedgerApi): FeedLedgerPort {
 export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedApplicationOptions = {}): FeedApplication {
   const sql = fromProjectConnection(db);
   const journal = new LocalSqliteJournal(db);
-  let inboxCreated: (entry: { project_id: string; entry_id: string }) => void = () => {};
+  let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
   function appendEvent(...args: Parameters<FeedApplicationPorts["appendEvent"]>): void {
     const [projectId, objectType, objectId, type, reason, payload, at] = args;
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
@@ -82,7 +82,7 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
     }, {
       eventSink: event => {
         appendEvent(event.project_id, "inbox_entry", event.entry_id, event.type, event.reason, event.payload, event.at);
-        if (event.type === "attention_entry.created") inboxCreated({ project_id: event.project_id, entry_id: event.entry_id });
+        if (event.type === "attention_entry.created") inboxCreated({ project_id: event.project_id, owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: event.entry_id });
       },
     })),
     ledger: feedLedger(createContextLedger(db, { authorize: access => access.scope.kind === "personal" && access.actor_id === FEED_PLUGIN_ID })),

@@ -4,13 +4,12 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  assertStorageOwner, readDatabaseSpace, readStorageSpace, readUpgradeStore, recoverSqliteRollbackJournals, sqliteRollbackSidecars, upgradeStepsProblem,
+  assertStorageOwner, pluginLibraryFile, readDatabaseSpace, readStorageSpace, readUpgradeStore, recoverSqliteRollbackJournals, sqliteRollbackSidecars, upgradeStepsProblem,
   type RollbackLibrary, type SqliteDatabase, type StorageOwner, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { partitionOfDatabasePath, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { artifactRowLibraryDeclarations, type ArtifactRowLibraryDeclaration } from "./artifact-row-library-declarations.js";
-import { partitionLibraryPath } from "./partition-plugin-assembly.js";
 import { projectRollbackSidecars, assertArtifactProjectIdentity, wrongArtifactSpace } from "./artifact-row-storage-policy.js";
 import { assertSqliteLibraryReady, pendingSqliteRecovery } from "@molis-ai/molis-work-storage";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -22,9 +21,9 @@ const quoted = (value: string) => `"${value.replaceAll('"', '""')}"`;
 /** A partition's own library file that pins artifacts (`databases.partition`), with the partition it belongs to when known. */
 interface PinnedLibraryFile { readonly declaration: ArtifactRowLibraryDeclaration; readonly path: string; readonly partitionId?: string }
 
-/** Each partition's own pinning library in the partition roots given (`<root>/libraries/<store>.db`). */
+/** Each partition's own pinning library in the partition roots given (`<root>/libraries/<plugin_uuid>.db`). */
 function pinnedLibraryFiles(declarations: readonly ArtifactRowLibraryDeclaration[], partitions: readonly { root: string; id?: string }[]): PinnedLibraryFile[] {
-  return declarations.flatMap(declaration => partitions.map(partition => ({ declaration, path: partitionLibraryPath(partition.root, declaration.library.store_name),
+  return declarations.flatMap(declaration => partitions.map(partition => ({ declaration, path: pluginLibraryFile(partition.root, declaration.manifest.plugin_uuid),
     ...partition.id === undefined ? {} : { partitionId: partition.id } })));
 }
 
@@ -90,7 +89,7 @@ export function assertNoPendingArtifactRows(home: string, owner: StorageOwner): 
   if (declarations.length === 0) return;
   const root = realpathSync(home), space = readStorageSpace(root);
   assertStorageOwner(agentRuntimeDirectory(root), owner);
-  for (const { declaration: { library, pins }, path: file } of pinnedLibraryFiles(declarations, partitionRootsOnDisk(root).map(partition => ({ root: partition })))) {
+  for (const { declaration: { manifest, library, pins }, path: file } of pinnedLibraryFiles(declarations, partitionRootsOnDisk(root).map(partition => ({ root: partition })))) {
     if (!pins.pending_column) continue;
     if (!lstatSync(file, { throwIfNoEntry: false })) continue;
     assertSqliteLibraryReady(file);
@@ -107,7 +106,7 @@ export function assertNoPendingArtifactRows(home: string, owner: StorageOwner): 
         .all().map(row => String(row.id));
     });
     if (ids.length > 0) throw new ActionError("actions.conflict", "发现原发布待处理记录，请由原作者在原版本完成后再启动", {
-      details: { library: library.store_name, pending_ids: ids },
+      details: { plugin_uuid: manifest.plugin_uuid, pending_ids: ids },
     });
   }
 }

@@ -295,13 +295,14 @@ async function backupArea(t: TestContext) {
     (await catalog.createProject({ display_name: "项目 A", actor_id: LOCAL_PERSON_ACTOR_ID })).project_id);
   return { area, home, snapshot: join(area, "snapshot"), projectA };
 }
-const NOTES = { store_name: "notes", version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
+const NOTES_UUID = "5d1c6f0e-8a7b-4c2d-9e3f-0a1b2c3d4e5f";
+const NOTES = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
 const writeNote = (home: string, partition: string, body: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, "com.example.notes", "notes-install"), home, NOTES);
+  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
   try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }
 };
 const readNote = (home: string, partition: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, "com.example.notes", "notes-install"), home, NOTES);
+  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
   try { return library.reader.prepare("SELECT body FROM notes WHERE id = 'n1'").get()?.body; } finally { library.close(); }
 };
 const digest = (file: string) => { const bytes = readFileSync(file); return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; };
@@ -311,7 +312,7 @@ test("UPP-33 the personal space and each partition's own libraries are backed up
   writeNote(f.home, PERSONAL_SPACE_PROJECT_ID, "个人空间里记下的");
   writeNote(f.home, f.projectA, "项目 A 里记下的");
   const due = openDueRegistry(f.home);
-  try { due.register({ install_id: "notes-install", plugin_id: "com.example.notes", partition_id: PERSONAL_SPACE_PROJECT_ID }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" }); }
+  try { due.register({ install_id: "notes-install", plugin_id: NOTES_UUID, partition_id: PERSONAL_SPACE_PROJECT_ID }, { entry_key: "r", due_at: "2026-12-01T00:00:00.000Z" }); }
   finally { due.close(); }
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
   const paths = (JSON.parse(readFileSync(join(f.snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest).entries.map(entry => entry.path);
@@ -329,7 +330,7 @@ test("UPP-33 S-personal-partition-reserved a snapshot or restore refuses partiti
   const f = await backupArea(t);
   writeNote(f.home, PERSONAL_SPACE_PROJECT_ID, "hello");
   // 1. A snapshot is not written while the Home has anything under projects/personal/.
-  for (const [from, forged] of [["personal-space/molis-work.db", "projects/personal/molis-work.db"], ["personal-space/libraries/notes.db", "projects/personal/libraries/notes.db"]] as const) {
+  for (const [from, forged] of [["personal-space/molis-work.db", "projects/personal/molis-work.db"], [`personal-space/libraries/${NOTES_UUID}.db`, `projects/personal/libraries/${NOTES_UUID}.db`]] as const) {
     mkdirSync(join(f.home, forged, ".."), { recursive: true });
     copyFileSync(join(f.home, from), join(f.home, forged));
     try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "bad") }), { code: "host.home_snapshot.invalid" }, forged); }
@@ -369,7 +370,7 @@ test("UPP-33 S-personal-partition-reserved a snapshot or restore refuses partiti
     manifest.entries = manifest.entries.filter(one => one.path !== "personal-space/molis-work.db");
   });
   await attempt("forged-projects-personal-main", (data, manifest) => add(data, manifest, "personal-space/molis-work.db", "projects/personal/molis-work.db"));
-  await attempt("forged-projects-personal-library", (data, manifest) => add(data, manifest, "personal-space/libraries/notes.db", "projects/personal/libraries/notes.db"));
+  await attempt("forged-projects-personal-library", (data, manifest) => add(data, manifest, `personal-space/libraries/${NOTES_UUID}.db`, `projects/personal/libraries/${NOTES_UUID}.db`));
   await attempt("forged-projects-personal-file", (data, manifest) => add(data, manifest, "", "projects/personal/note.txt"));
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored", "the snapshot as taken is restored");
 });

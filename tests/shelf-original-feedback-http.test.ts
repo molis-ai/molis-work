@@ -43,7 +43,7 @@ test("PG-026-S1-S3-3 actual Shelf original registration refuses extraction after
   assert.equal(response.body.original_registered, true);
   assert.ok(response.body.item && response.body.snapshot);
   const id = response.body.item.item_id;
-  const catalogPath = join(env.home, "shelf", "catalog.json");
+  const catalogPath = join(env.home, "plugin-files", "system.shelf", "catalog.json");
   const before = readFileSync(catalogPath, "utf8");
   writeFileSync(original, createExtractablePdf("the changed original"));
   const run = await env.request(API + "/jobs", { method: "POST", body: { recipe: "extract_text", item_id: id } });

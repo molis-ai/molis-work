@@ -5,15 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { HomePluginDatabaseDeclaration, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginHomeSchema, inspectPluginHomeSchema, inspectPluginProjectSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
-import { describeSqliteSchema, homeSqlitePath, listSqliteObjects } from "@molis-ai/molis-work-storage";
-import { homeStores, installedLibrarySnapshots, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { describeSqliteSchema, listSqliteObjects } from "@molis-ai/molis-work-storage";
+import { installedLibrarySnapshots, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { fixture, person, ref } from "./fixtures/home-sandbox.js";
 
 // A package's own library (`databases.partition`) is checked before it is installed: the same lexical and DDL rules as the platform's
 // Home declarations (`inspectPluginHomeSchema`), without the project's `project_root` exception, run on a scratch database in memory.
 
-const declaration: HomePluginDatabaseDeclaration = { store_name: "schema-probe", version: 1, schema: "CREATE TABLE own_rows (id INTEGER PRIMARY KEY, text TEXT);",
+const declaration: HomePluginDatabaseDeclaration = { version: 1, schema: "CREATE TABLE own_rows (id INTEGER PRIMARY KEY, text TEXT);",
   read_permission: "own:read", write_permission: "own:write" };
 const inspector: PluginProjectSchemaInspector = { scratch: () => new DatabaseSync(":memory:"), objects: listSqliteObjects, shape: describeSqliteSchema };
 const invalid = { code: "plugin.project_database.declaration_invalid" };
@@ -83,8 +83,8 @@ test("RAC2866 a code package whose library DDL is refused is refused at the Host
     "CREATE TABLE own_rows(id REFERENCES project_root(project_id));", "CREATE TABLE own_rows(id REFERENCES someone_else(id));"]) {
     await assert.rejects(h.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: bundleOf(schema) }),
       (error: { code?: string }) => ["plugin.manifest_invalid", invalid.code].includes(error.code ?? ""), schema);
-    assert.equal(existsSync(homeSqlitePath(h.home, declaration.store_name)), false);
-    assert.deepEqual(installedLibrarySnapshots(h.home, homeStores()), [], "no ledger owner is written for a refused library");
+    assert.equal(existsSync(join(h.home, "libraries")), false, "no plugin library is made for a refused package");
+    assert.deepEqual(installedLibrarySnapshots(h.home), [], "no ledger owner is written for a refused library");
     assert.deepEqual(entries(), before, "nothing new in the Home");
     assert.equal(readFileSync(sentinel, "utf8"), "keep");
   }

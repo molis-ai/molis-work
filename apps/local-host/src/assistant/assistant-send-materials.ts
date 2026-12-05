@@ -1,7 +1,7 @@
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { SignedAgentReference } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
@@ -32,30 +32,26 @@ function pickedReference(value: unknown): AssistantMaterial["reference"] | null 
 
 const text = (item: unknown, max = 200): item is string => typeof item === "string" && item.length > 0 && item.length <= max;
 const version = (item: unknown): item is number => Number.isSafeInteger(item) && (item as number) >= 1;
-const signedSource = (source: SignedAgentReference["source"] | undefined): SignedAgentReference["source"] | null => source?.kind === "plugin" && text(source.plugin_id)
+const skillSource = (source: SkillRef["source"] | undefined): SkillRef["source"] | null => source?.kind === "plugin" && text(source.plugin_id)
   && text(source.plugin_version) && text(source.publisher_signature) ? { kind: "plugin", plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature } : null;
 
 /**
- * What the person chose with “/”, kept to bounded locator fields: a Skill's exact `SkillRef`, or a signed role's default and installation.
- * Their authority is established later against the catalog and the live installation.
+ * What the person chose with “/”, kept to bounded locator fields: a Skill's exact `SkillRef`, or a role's Plugin id and role id.
+ * Their authority is established later against the catalog and the Plugins running in the scope.
  */
 export function checkedMethodSelection(value: unknown): AssistantMethodSelection {
   const row = value as AssistantMethodSelection | undefined;
   if (row?.kind === "role") return checkedRoleSelection(row);
-  const ref = row?.kind === "skill" ? row.ref : undefined, source = signedSource(ref?.source);
+  const ref = row?.kind === "skill" ? row.ref : undefined, source = skillSource(ref?.source);
   if (!ref || !source || !text(ref.skill_id) || !version(ref.version) || !text(ref.install_id) || !text(ref.installation_generation)) throw assistantErrors.invalid("技能引用无效");
   return { kind: "skill", ref: { source, skill_id: ref.skill_id, version: ref.version, install_id: ref.install_id, installation_generation: ref.installation_generation } };
 }
 
-/** A signed role's material by its exact default and installation; nothing else names one. */
+/** A role's material by its Plugin id (the Plugin's `plugin_uuid`) and role id; nothing else names one. */
 export function checkedRoleSelection(value: unknown): Extract<AssistantMethodSelection, { kind: "role" }> {
   const row = value as Partial<Extract<AssistantMethodSelection, { kind: "role" }>> | undefined;
-  const ref = row?.default_ref, source = signedSource(ref?.source), installation = row?.installation;
-  if (!row || !ref || ref.kind !== "role" || !source || !text(ref.entry_id, 71) || row.method_id !== `signed/${ref.entry_id}` || row.version !== undefined && !version(row.version)
-    || !installation || !text(installation.install_id) || !text(installation.installation_generation)
-    || installation.project_id !== null && !text(installation.project_id)) throw assistantErrors.invalid("角色资料必须携带完整版本与安装引用");
-  return { kind: "role", method_id: row.method_id, ...(row.version === undefined ? {} : { version: row.version }), default_ref: { kind: "role", entry_id: ref.entry_id, source },
-    installation: { install_id: installation.install_id, installation_generation: installation.installation_generation, project_id: installation.project_id } };
+  if (!row || !text(row.plugin_id) || !text(row.role_id, 71)) throw assistantErrors.invalid("角色资料必须写明插件与角色");
+  return { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id };
 }
 
 /** The materials as the page sent them, each kept to its own shape and bounds; what only the Host may add is read later. */

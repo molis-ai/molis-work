@@ -12,7 +12,7 @@ import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-ker
 import { inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 
 const { fromTemplate, read } = characterRoleActions;
-const source = { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a", version: "1.2.0" } as const;
+const source = { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a" } as const;
 const origin = { source, part_id: "weekly-writer" };
 const request = { origin, request_id: "weekly-adoption:weekly-writer" };
 const personal = { kind: "personal", character_id: "writer" } as const;

@@ -1,14 +1,24 @@
-import type { AttentionCommands, AttentionEntryRecord, AttentionQuery } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type {
+  AttentionEntryRecord, AttentionStatus, AttentionSubjectType, CreateAttentionEntryInput,
+} from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { FeedAttentionReason } from "../../contract/feed.js";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 
 /**
- * The Inbox entries Feed writes and reads about its own subjects (`feed_item`, `source_fault`): the part of the Attention API it uses and no more,
- * so the host's Attention Module satisfies it as it is and `services.attention`, joined to the write's transaction, can be adapted to it.
+ * The Inbox entries Feed writes and reads about its own subjects (`feed_item`, `source_fault`). Every one of them is Feed's own: the
+ * port names no owner, and whatever serves it (the host's Attention Module in a fixture, `services.attention` in the platform) reads and
+ * writes only Feed's entries.
  */
 export interface FeedAttentionPort {
-  readonly query: Pick<AttentionQuery, "list" | "get" | "findForSubject">;
-  readonly commands: Pick<AttentionCommands, "create" | "setStatus" | "deleteSubject"> & {
+  readonly query: {
+    list(projectId: string): AttentionEntryRecord[];
+    get(projectId: string, entryId: string): AttentionEntryRecord;
+    findForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): AttentionEntryRecord[];
+  };
+  readonly commands: {
+    create(input: Omit<CreateAttentionEntryInput, "owner_plugin_uuid">): { entry: AttentionEntryRecord; created: boolean };
+    setStatus(projectId: string, entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
+    deleteSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): number;
     /** An entry about one of Feed's own items, for one of the reasons Feed declares for items it puts in the Inbox itself. */
     ensureFeedItem(projectId: string, itemId: string, reason: FeedAttentionReason, detail?: Record<string, unknown>): { entry: AttentionEntryRecord; created: boolean };
   };

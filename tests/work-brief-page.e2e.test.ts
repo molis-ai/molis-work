@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, type BriefSaved } from "@molis-ai/molis-work-plugin-work-brief";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { person } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { specEvidenceDirectory } from "./fixtures/review-evidence.js";
@@ -231,8 +231,8 @@ for (const width of WIDTHS) test(`WBR-02 WBR-22 WBR-25 WBR-27 POLISH-82 the brie
   // The old action's persisted card identifies the interrupted step even after its version was replaced.
   const old = first.version!.next[0]!;
   assert.equal(old.act.kind, "card");
-  // Since batch 109-1 the brief is in the partition's own library, beside its main database (`<partition>/libraries/work-brief.db`).
-  const db = openSqliteConnection(join(dirname(databasePath), "libraries", "work-brief.db"));
+  // Since batch 109-1 the brief is in the partition's own library, beside its main database (`<partition>/libraries/<plugin_uuid>.db`).
+  const db = openSqliteConnection(pluginLibraryFile(dirname(databasePath), WORK_BRIEF_PLUGIN_ID));
   try {
     db.prepare("INSERT INTO brief_next_marks(brief_id,option_id,state,card_json,actor_id,at) VALUES(?,?,'running',?,?,?)")
       .run(step.brief_id, old.option_id, JSON.stringify(old.act.card), me.actor_id, new Date().toISOString());

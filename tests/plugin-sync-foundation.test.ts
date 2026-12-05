@@ -10,7 +10,7 @@ import { parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelect
 import {parseSpaceSyncPolicy} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
-import {pagesManifest} from "@molis-ai/molis-work-plugin-pages";
+import {pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const hasCode = (code: string) => (error: unknown) => error instanceof ActionError && error.code.endsWith(".sync_"+code.split(".")[1]);
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -130,7 +130,7 @@ test("references, unfinished publication and local-only links block without disc
  const f=fixture(t),page=f.a.create({goal_id:'goal-1',title:'linked'}),event=f.source.next()!;
  const waiting=f.b.replica({...f.context,hasReference:()=>false});waiting.receive({...event,revision:1});assert.equal(waiting.conflicts().length,1);assert.equal(f.b.list().length,0);
  f.source.acknowledge(event.key,event.operationId,1);
- const original = new DatabaseSync(partitionLibraryFile(f.aHome,'project','pages'));
+ const original = new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));
  try { original.prepare("UPDATE pages SET publication_pending_json=? WHERE id=?").run(JSON.stringify({ version: 1, source_version: page.version, goal_id: page.goal_id, actor_id: "actor" }), page.id); }
  finally { original.close(); }
  assert.throws(()=>f.source.next());f.a.delete(page.id);
@@ -147,12 +147,12 @@ test("authority revocation during a remote apply rolls back content and technica
  const guarded=f.b.replica({...f.context,authorize(){if(++checks>=6)throw new Error('revoked');}});checks=0;assert.throws(()=>guarded.receive({...event,revision:1}),/revoked/);assert.equal(f.b.list().length,0);assert.equal(f.target.cursor(),0);
 });
 test("business writes from another connection are tracked atomically and project deletion remains pending",t=>{
- const f=fixture(t),page=f.a.create({title:'original'});deliver(f);const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project','pages'));
+ const f=fixture(t),page=f.a.create({title:'original'});deliver(f);const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));
  try{db.exec('BEGIN IMMEDIATE');db.prepare("UPDATE pages SET title='rolled back' WHERE id=?").run(page.id);db.exec('ROLLBACK');assert.equal(f.source.next(),null);
  db.prepare("UPDATE pages SET title='second connection',version=version+1 WHERE id=?").run(page.id);assert.ok(f.source.next());}finally{db.close();}
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
 test("existing databases with missing technical tables are refused intact instead of repaired",t=>{
- const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project','pages'));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
+ const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
  assert.throws(()=>openPagesStore(f.aHome,'project'),{code:'storage.schema_structure_mismatch'});assert.equal(f.a.list()[0]!.title,'retained');
 });

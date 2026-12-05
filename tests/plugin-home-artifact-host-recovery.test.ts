@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { acquireUpgradedHomeOwner, createHomeSnapshot, homeUpgradeDescriptors, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost, pluginSyncNamespace, restoreHomeSnapshot, runHomeUpgrade, runV1Cli, upgradeFingerprint } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { DATASET_DATABASE, datasetActions } from "@molis-ai/molis-work-plugin-dataset";
-import { formManifest } from "@molis-ai/molis-work-plugin-form";
+import { DATASET_DATABASE, datasetActions, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { formManifest, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { isLocalHostHttpError } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { bindDatabaseSpace, ensureStorageSpace, openSqliteConnection, sqliteErrorName } from "@molis-ai/molis-work-storage";
@@ -80,7 +80,7 @@ test("BSH-03 · the real Home owner recovers before its upgrade stamp and an off
 test("BSH-01 · the real owner refuses a nonzero pending library before starting U1", async t => {
   const f = await smallSnapshotHome(t);
   // Dataset's library in the personal partition (U2): the pending check reads every partition's pinned library.
-  const space = ensureStorageSpace(f.home), file = partitionLibraryFile(f.home, "personal", DATASET_DATABASE.store_name);
+  const space = ensureStorageSpace(f.home), file = partitionLibraryFile(f.home, "personal", DATASET_PLUGIN_ID);
   mkdirSync(dirname(file), { recursive: true });
   const db = openSqliteConnection(file);
   try {
@@ -91,7 +91,7 @@ test("BSH-01 · the real owner refuses a nonzero pending library before starting
   } finally { db.close(); }
   const before = readFileSync(file);
   const stamp = await f.file("upgrade/state.json", "deliberately invalid U1 state");
-  const refusal = { code: "actions.conflict", details: { library: "dataset", pending_ids: ["awaiting-author"] } };
+  const refusal = { code: "actions.conflict", details: { plugin_uuid: DATASET_PLUGIN_ID, pending_ids: ["awaiting-author"] } };
   assert.throws(() => acquireUpgradedHomeOwner(f.home), refusal);
   assert.throws(() => runHomeUpgrade(f.home), refusal);
   assert.equal(readFileSync(stamp, "utf8"), "deliberately invalid U1 state");
@@ -111,7 +111,7 @@ test("BSH-01 · the real owner refuses a nonzero pending library before starting
   } finally { newer.close(); }
   const newerBytes = readFileSync(file);
   const report = runHomeUpgrade(f.home);
-  assert.equal(report.units.some(item => item.relative_path.endsWith("libraries/dataset.db")), false);
+  assert.equal(report.units.some(item => item.relative_path.endsWith(`libraries/${DATASET_PLUGIN_ID}.db`)), false);
   assert.deepEqual(readFileSync(file), newerBytes, "the too-new partition library is left untouched");
 });
 
@@ -246,7 +246,7 @@ test("BSH-03 · Host startup rolls back a live pair before resuming the same unf
   await home.close();
   await home.host.close();
 
-  const file = selected.database_path, libraryFile = partitionLibraryFile(home.home, selected.project_id, "dataset");
+  const file = selected.database_path, libraryFile = partitionLibraryFile(home.home, selected.project_id, DATASET_PLUGIN_ID);
   const addPadding = (path: string, replication: string) => {
     const db = openSqliteConnection(path, { fileMustExist: true });
     try {
@@ -339,7 +339,7 @@ test("BSH-03 · cold Host opens the registered pair and retries the same pin aft
       return project;
     } finally { catalog.close(); }
   })();
-  const file = realpathSync(project.database_path), libraryFile = partitionLibraryFile(home, project.project_id, "form");
+  const file = realpathSync(project.database_path), libraryFile = partitionLibraryFile(home, project.project_id, FORM_PLUGIN_ID);
   assert.deepEqual([...readFileSync(file).subarray(18, 20)], [2, 2], "the registered project starts in WAL");
   assert.equal(existsSync(libraryFile), false, "the registered Form library is still unopened");
 

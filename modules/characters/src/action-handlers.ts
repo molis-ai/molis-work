@@ -2,7 +2,7 @@ import { ActionError, searchEntriesPage, subjectContext, type ActionUsagesInput,
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterErrors, type CharacterDefaultSelection, type CharacterPatch, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
-  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type SignedCharacterTemplate, type SignedCharacterTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
+  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
@@ -18,9 +18,13 @@ export interface CharactersActionPorts {
   open(): { service: CharactersService; close(): void };
   mayEdit?(id: string): boolean;
   imports?: CharactersImportPorts;
-  signedTemplates?: {
-    list(): SignedCharacterTemplate[];
-    read(ref: SignedCharacterTemplateRef): { origin: CharacterTemplateAdoptionInput["origin"]; name: string; body: string; assertCurrent(): void };
+  /**
+   * The roles Plugins running in this project offer as templates, found by Plugin id and role id; `assertCurrent` holds while the
+   * role is still offered under that Plugin id and role id.
+   */
+  pluginTemplates?: {
+    list(): PluginRoleTemplate[];
+    read(ref: PluginRoleTemplateRef): { origin: CharacterTemplateAdoptionInput["origin"]; name: string; body: string; assertCurrent(): void };
   };
 }
 
@@ -137,7 +141,7 @@ function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
  * The person's roles (role-service-design §3): the catalog, the role a new task gets, current content, members of this project, defaults and
  * template adoption. Every write is made after the binding's checks (`beforeWrite`) in one transaction on the store.
  */
-function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter, signed?: CharactersActionPorts["signedTemplates"]) {
+function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter, templates?: CharactersActionPorts["pluginTemplates"]) {
   const roles = drafts.roles;
   return {
     rolesList: () => roles.catalog(projectId, drafts.list()),
@@ -155,10 +159,10 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     memberState: (input: CharacterMemberStateInput) => write(() => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
       input.state) }), input.member_id),
     defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
-    signedTemplates: () => ({ templates: signed?.list() ?? [] }),
-    adoptSigned: async (input: SignedCharacterTemplateRef & { request_id: string }) => {
-      if (!signed) throw characterErrors.invalid("当前项目没有可用的随包角色");
-      const selected = signed.read(input);
+    pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
+    adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
+      if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
+      const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },
         request_id: input.request_id, template: { title: { literal: selected.name }, instructions: selected.body } };
       const problems = inspectCharacterTemplateAdoption(adopted);
@@ -207,7 +211,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     });
   };
   return { dispose: () => store.close(), ...recordHandlers(drafts), ...originalHandlers(drafts, write),
-    ...roleHandlers(drafts, runtime.projectId, write, ports.signedTemplates), ...runHandlers(drafts, runtime, imports),
+    ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates), ...runHandlers(drafts, runtime, imports),
     ...importHandlers(drafts, runtime.projectId, imports, write) };
 }
 

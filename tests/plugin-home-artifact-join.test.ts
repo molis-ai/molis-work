@@ -13,6 +13,7 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { probeAction, registerProbe } from "./fixtures/plugin-home-artifact-probe.js";
+import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 
 // A row of the project's partition library (U2) and another row of the same library; a library holds one partition's rows, so the
 // row another call cannot reach is one this library does not have.
@@ -52,7 +53,7 @@ async function fixture(t: TestContext, projectIdentity?: string) {
   const person = await home.host.localPersonContext(selected.reference);
   assert.ok(services);
   const project = await home.host.withProject(selected.reference, runtime => runtime.store);
-  const library = openSqliteConnection(partitionLibraryFile(home.home, projectId, "dataset"), { fileMustExist: true });
+  const library = openSqliteConnection(partitionLibraryFile(home.home, projectId, DATASET_PLUGIN_ID), { fileMustExist: true });
   t.after(() => library.close());
   const insert = library.prepare("INSERT INTO datasets (id, title, description, status, columns_json, rows_json, created_at, updated_at, version) VALUES (?, ?, '', 'draft', '[]', '[]', ?, ?, 1)");
   insert.run(id, "Owned", at, at);
@@ -249,7 +250,7 @@ test("BSH-02 · a live partition row handle refuses a different project or anoth
     assert.ok(join);
     assert.notEqual(join, f.artifacts.join);
     const readPeer = () => owner.host.withProject(reference, ({ artifacts, store }) => {
-      const library = openSqliteConnection(partitionLibraryFile(owner.home, reference.project_id, "dataset"), { readonly: true });
+      const library = openSqliteConnection(partitionLibraryFile(owner.home, reference.project_id, DATASET_PLUGIN_ID), { readonly: true });
       try {
         return [
           artifacts.query.latestArtifactVersion(reference.project_id, name), store.eventCursor(reference.project_id),

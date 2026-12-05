@@ -36,8 +36,8 @@ const ROUTES: readonly CharacterRoute[] = [
   { method: "GET", path: /^\/originals\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
   { method: "POST", path: /^\/originals$/u, action: a.create, input: body => ({ title: body().title, instructions: body().instructions, host_tools: body().host_tools,
     ...(body().action_tools === undefined ? {} : { action_tools: body().action_tools }) }) },
-  { method: "GET", path: /^\/roles\/templates$/u, action: a.signedTemplates, input: () => ({}) },
-  { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptSigned, input: body => body() },
+  { method: "GET", path: /^\/roles\/templates$/u, action: a.pluginTemplates, input: () => ({}) },
+  { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptPluginTemplate, input: body => body() },
   // The roles (role-service-design §3, §6): the current originals, this project's members, and their defaults.
   { method: "GET", path: /^\/roles$/u, action: a.rolesList, input: () => ({}) },
   { method: "POST", path: /^\/roles\/content$/u, action: a.content, input: body => ({ role: body().role }) },

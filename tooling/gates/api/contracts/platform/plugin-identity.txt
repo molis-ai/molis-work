@@ -4,6 +4,8 @@
 
 export declare const PLATFORM_ID_PREFIX = "system.";
 
+export declare const PLUGIN_LIBRARIES_DIRECTORY = "libraries";
+
 export declare const PLUGIN_UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
 
 export type PluginUuid = string;

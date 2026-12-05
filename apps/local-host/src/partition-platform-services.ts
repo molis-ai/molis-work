@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_MAIN_TABLE, type OverviewReadResult, type PluginDueEntry, type OverviewKind, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_MAIN_TABLE, type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
@@ -312,19 +312,19 @@ export class PartitionPlatformServices {
    * before the read and again before the rows are handed over (`overview-readers`).
    */
   readOverview(caller: ActionCallContext, libraries: readonly OverviewLibrary[], now: () => { readonly readable: readonly string[]; readonly grants: readonly OverviewGrant[] },
-    query: { readonly kinds?: readonly OverviewKind[]; readonly limit?: number } = {}): OverviewReadResult & { refreshing?: string[]; unavailable?: string[] } {
+    query: OverviewReadRequest = {}): OverviewReadResult & { refreshing?: string[]; unavailable?: string[] } {
     const initial = overviewReach(caller, now());
     const allowed = new Set(initial.map(entry => entry.partition_id));
     const { pending, unavailable } = this.overviewIndex.refresh(libraries.filter(library => allowed.has(library.partition_id)));
     let reach = initial;
-    const rows = this.overview.read(() => {
+    const page = this.overview.read(() => {
       reach = overviewReach(caller, now());
       return reach;
     }, query);
     const visible = new Set(reach.map(entry => entry.partition_id));
     const missing = [...new Set(unavailable.map(library => library.partition_id).filter(id => visible.has(id)))];
     const refreshing = [...new Set(pending.map(library => library.partition_id).filter(id => visible.has(id)))];
-    return { rows, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
+    return { ...page, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
   }
 
   /** The overview row behind a reminder: the library is read first when it is stale; one that cannot be read now is tried again later. */

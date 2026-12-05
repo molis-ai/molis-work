@@ -1,11 +1,11 @@
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, OVERVIEW_READ_LIMIT, overviewReadAction, type OverviewKind, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewKind, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewReaderKind, type OverviewGrant } from "@molis-ai/molis-work-service-search";
 import { overviewRowsFor, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
 
 /** Where the overview read looks: the Home and its partitions now, and the person's grants to the assistant, read again on every call. */
 export interface OverviewReadPorts {
-  delivered?(caller: ActionCallContext, rows: OverviewReadResult["rows"]): void;
+  delivered?(caller: ActionCallContext, rows: OverviewReadResult["items"]): void;
   source(): HomeOverviewSource | undefined;
   partitions(): Promise<readonly HomeOverviewPartition[]>;
   /** The person's grants to the assistant (`assistant.overview_grants`), as saved now; none when the assistant's store is not there. */
@@ -35,17 +35,16 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
       const reader = overviewReaderKind(caller);
       if (reader === null) throw refusal();
       const source = ports.source();
-      if (!source) return { rows: [] };
+      if (!source) return { items: [], next_cursor: null };
       const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
-      const limit = Math.max(1, Math.min(input.limit ?? 200, OVERVIEW_READ_LIMIT));
       caller.signal?.throwIfAborted();
-      const read = await overviewRowsFor(source, caller, await ports.partitions(), () => reader === "assistant" ? ports.grants() : [], { kinds, limit }, {
+      const read = await overviewRowsFor(source, caller, await ports.partitions(), () => reader === "assistant" ? ports.grants() : [], { cursor: input.cursor, page_size: input.page_size, kinds }, {
         recheckPartitions: () => ports.partitions(),
       });
       caller.signal?.throwIfAborted();
-      const rows = read?.rows ?? [];
-      if (reader === "assistant") ports.delivered?.(caller, rows);
-      return { rows, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+      const items = read?.items ?? [];
+      if (reader === "assistant") ports.delivered?.(caller, items);
+      return { items, next_cursor: read?.next_cursor ?? null, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
     }), availability }],
   };
 }

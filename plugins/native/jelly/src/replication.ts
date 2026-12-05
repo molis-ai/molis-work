@@ -23,8 +23,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
   create(db, context) {
     const local = (kind: JellyRowKind, id: string) => db.prepare(`SELECT * FROM ${JELLY_TABLES[kind]} WHERE id = ?`).get(id);
     // An entry's overview row is written beside it, as the store writes it, so an entry synced from another device shows in the overview too.
-    const overview = { all: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).all(...parameters),
-      get: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).get(...parameters),
+    const overview = { get: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).get(...parameters),
       run: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).run(...parameters) };
     return {
       authorizeKey(key) { parse(key); context.authorize(); },
@@ -39,7 +38,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         const { kind, id } = parse(key), table = JELLY_TABLES[kind];
         if (value === null) {
           db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
-          updateJellyOverview(overview, kind, id, null, true);
+          updateJellyOverview(overview, kind, id, null);
           return;
         }
         if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("Jelly 的一条记录超过同步上限，原记录仍保留在本机", "limit");
@@ -56,7 +55,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         const values = encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]);
         db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")}) ON CONFLICT(id) DO UPDATE SET ${columns.filter(column => column !== "id").map(column => `${column} = excluded.${column}`).join(", ")}`).run(...values);
         const stored = local(kind, id);
-        if (stored) updateJellyOverview(overview, kind, id, decodeJellyRow(kind, stored), Boolean(previous));
+        if (stored) updateJellyOverview(overview, kind, id, decodeJellyRow(kind, stored));
       },
     };
   },

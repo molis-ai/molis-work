@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "../platform/refresh.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
@@ -319,7 +320,7 @@ export interface OverviewIndexPort {
   replace(library: OverviewIndexLibrary, rows: readonly OverviewIndexStoredRow[], sortAt: readonly (string | null)[]): void;
   removeInstall(installId: string, partitionId?: string): void;
   removePartition(partitionId: string): void;
-  rows(query: { readonly partitions: readonly string[]; readonly kinds: readonly string[]; readonly limit: number;
-    readonly ownerRow?: { readonly install_id: string; readonly row_id: string } }): OverviewIndexStoredRow[];
+  rows(query: PageRequest & { readonly partitions: readonly string[]; readonly kinds: readonly string[];
+    readonly ownerRow?: { readonly install_id: string; readonly row_id: string } }): Page<OverviewIndexStoredRow>;
   close(): void;
 }

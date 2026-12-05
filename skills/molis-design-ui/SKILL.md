@@ -16,6 +16,8 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 ---
 
+On a paged overview, render the first page and offer the next one while `next_cursor` is present. A filtered page can be empty while more results are available.
+
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 
 | 你正在做什么 | 必读章节 |

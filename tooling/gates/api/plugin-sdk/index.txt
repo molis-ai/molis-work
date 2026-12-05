@@ -992,7 +992,7 @@ export declare function objectSchema<const P extends Readonly<Record<string, unk
 
 export declare function overviewColumns<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): Record<string, PluginSqlValue>;
 
-export declare function overviewEventWindowEnd(now: Date): Date;
+export declare function overviewEventWindowEnd(now: Date, projection: Pick<PluginOverviewProjectionDeclaration, "event_window_days">): Date | null;
 
 export declare function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction): {
     upsert<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): void;

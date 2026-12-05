@@ -461,7 +461,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
   await save(call, { kind: "risk", id: a.risk_id }, "要决定是否换供应商。");
   await save(second.call, { kind: "risk", id: b.risk_id }, "要决定是否对冲。");
   const me = person([], null);
-  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).rows
+  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).items
     .map(row => [row.partition_id, row.plugin_id, row.fields.title, row.fields.summary]).sort();
   assert.deepEqual(await briefs(), [
     [here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否换供应商。", "还没有人跟进。"], [second.here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否对冲。", "还没有人跟进。"]].sort(),

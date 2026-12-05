@@ -33,6 +33,8 @@ description: How to add or change an AI capability in Molis Work — anything th
 | 推理、Agent 轮次、角色冻结、审查、预算、MCP、任务板 | `horizontal/agent-host` |
 | 与业务无关、多个产品都需要、契约稳定 | 下沉 Prologue（先和 SDK 负责人确认，改 vendored 包按 `vendor/prologue-sdk/README.md`） |
 
+Work-terminal source context goes to the clipboard or the person’s PTY. Apply model-window budgeting inside `horizontal/agent-host` when a Molis model call actually consumes material.
+
 ## 交给 AI 的那部分怎样设计（context over control）
 
 先把目标、事实、能力和反馈给够，让模型在授权范围内自己判断；只有真实的确定性约束才写成代码。细则、正反案例与源码索引在手册第 12–16 节，这里只列动手时对照的几条：

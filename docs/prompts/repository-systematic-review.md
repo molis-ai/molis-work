@@ -84,6 +84,8 @@
 
 ## 4. 核对开发契约、能力注册与协议遵循
 
+For paged lists, follow a real second page with tied sort values. Check that later pages retain their owner, partition and field grants and that an empty filtered page can still lead to visible items.
+
 从有效规则、协议定义、类型与 Schema、注册机制、开发 Skill 和测试中，提取必须遵守的开发要求。
 
 每项要求明确来源、适用范围、行为、实现位置和验证方式。区分强制要求、场景性要求和建议，不把偶然实现当作全仓规范。

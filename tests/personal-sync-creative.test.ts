@@ -340,7 +340,7 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   assert.ok(event, 'source has an attention mutation ready to sync');
 
   const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
-  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
+  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], page_size: 50 }).items
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
   try {
     index.replace({

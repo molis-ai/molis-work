@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 
 /** Clicks the language choice the way the menu does. */
 const choose = (tag: string) => `(() => {
@@ -26,7 +27,8 @@ test("S-language-switch-lock while a language switch saves drafts the page refus
     window.clicks = 0; button.onclick = () => { clicks++; };
     const field = window.probeField = document.createElement('textarea');
     owner.append(button, field); owner.inert = true; document.body.append(owner);
-    window.flushes = 0; window.asked = 0; window.confirm = () => { asked++; return false; };
+    window.flushes = 0; window.asked = 0; window.pageConfirmAnswer = () => { asked++; return false; };
+    ${pageConfirmAnswerer}
     molisWorkAccountTransition.page(owner, () => { flushes++; return new Promise(resolve => { window.releaseFlush = resolve; }); }, () => {}, () => {});
   })()`);
   const rects = await evaluate<{ button: { x: number; y: number }; field: { x: number; y: number } }>(`(() => {

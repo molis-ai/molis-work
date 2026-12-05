@@ -22,7 +22,6 @@ export type AgentDefinitionSource = {
     plugin_id: string;
     plugin_version: string;
     title: string;
-    publisher_signature?: string;
     state?: "enabled" | "disabled";
 };
 

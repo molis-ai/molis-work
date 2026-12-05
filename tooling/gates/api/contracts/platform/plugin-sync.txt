@@ -92,8 +92,6 @@ export interface PluginSyncDeclaration {
 
 export interface PluginSyncIdentity {
     readonly plugin_id: string;
-    readonly publisher_id: string;
-    readonly publisher_signature: string;
 }
 
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & {

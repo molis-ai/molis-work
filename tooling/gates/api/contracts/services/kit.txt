@@ -103,7 +103,6 @@ export type KitPackState = {
 export interface PluginPackageExport {
     plugin_id: string;
     version: string;
-    publisher_key_id: string;
     filename: string;
     media_type: "application/json";
     content: string;

@@ -547,8 +547,9 @@ test("RAC-382 S-84 confirming in a real Host installs the package and starts it 
       assert.deepEqual([record?.install_id, record?.state, record?.version, record?.execution], [PACKAGE_PLUGIN_ID, "installed", "1.0.0", "sandbox"]);
     } finally { db.close(); }
     const rows = (await client.invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
-      { plugins: Array<{ plugin_id: string; state: string; trust: string }> }).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
-    assert.deepEqual(rows.map(row => [row.state, row.trust]), [["running", "pinned"]], "it runs in the project it was installed from");
+      { plugins: Array<{ plugin_id: string; state: string }> }).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
+    // Decision 70: the row carries no trust tier any more; what matters is that it runs.
+    assert.deepEqual(rows.map(row => row.state), ["running"], "it runs in the project it was installed from");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

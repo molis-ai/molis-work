@@ -8,7 +8,6 @@ export type ApprovalRuleOwner = {
 } | {
     readonly kind: "plugin";
     readonly plugin_id: string;
-    readonly publisher_signature: string;
 };
 
 export declare const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA: {
@@ -161,7 +160,6 @@ export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {
     readonly request_key: string;
     readonly choice_fingerprint: string;
     readonly outcome_digest?: string;
-    readonly publisher_signature: string;
     readonly review: ProjectReviewCoverage;
     readonly presentation?: TrustedReviewOffer["request"];
 };

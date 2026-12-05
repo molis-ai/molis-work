@@ -72,8 +72,8 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
   assert.deepEqual([view.plugin_id, view.version, view.from_version, view.runtime_scope], [ID, "1.0.0", null, "project"]);
-  // Batch 113 X-1a: there are no trust tiers; the sheet names the publisher the Manifest declares, and whether this Home signed it.
-  assert.deepEqual(view.publisher, { label: "example", local: false });
+  // Decision 70: no signatures and no trust tiers; the sheet names the author the Manifest declares, as display text only.
+  assert.deepEqual(view.publisher, { label: "Example" });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
   // The rows are the package's own Manifest permissions (batch 113 X-2a), each with the platform's meaning of its kind.
   assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
@@ -95,7 +95,7 @@ test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page w
   const c = await sheetHome(t), publisher = packageAuthor();
   const page = await c.open(), elsewhere = await c.open(c.second.id), before = await c.state();
   const first = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
-  assert.deepEqual(first.publisher, { label: "example", local: false });
+  assert.deepEqual(first.publisher, { label: "Example" });
   // Another page of the same project cannot press the first page's confirmation.
   await refusedWith(await c.sheet(elsewhere, { operation: "confirm", preview_id: first.preview_id }), 404, "host.package_install.preview_unknown");
   // The sheet takes no key (keys are typed only in the connection card, S-57): a confirmation carrying one, of any shape, is refused
@@ -121,7 +121,7 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   assert.equal(confirmed.status, 200, text);
   // What the page may hear is the plugin and its version; where it opens (`open_surface`) is for the shell's own 「打开」.
   const { open_surface: _open, ...done } = JSON.parse(text) as Record<string, unknown>;
-  assert.deepEqual(done, { plugin_id: ID, version: "1.0.0", publisher_key_id: publisher.label });
+  assert.deepEqual(done, { plugin_id: ID, version: "1.0.0" });
   const granted = async () => [...(await partitionInstallation(c.f.host, c.project, ID)).install.grants].sort();
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 
@@ -132,7 +132,7 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   const upgraded = await c.sheet(page, { operation: "confirm", preview_id: next.preview_id });
   assert.equal(upgraded.status, 200, await upgraded.clone().text());
   const { open_surface: _again, ...moved } = await upgraded.json() as Record<string, unknown>;
-  assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0", publisher_key_id: publisher.label });
+  assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0" });
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
   assert.equal((await c.overview()).plugins.find(row => row.plugin_id === ID)!.version, "1.1.0");
 });

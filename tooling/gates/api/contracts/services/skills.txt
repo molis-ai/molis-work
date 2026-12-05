@@ -342,7 +342,6 @@ export interface SkillImportConfirmRequest {
 export interface SkillImportConfirmResult {
     plugin_id: string;
     version: string;
-    publisher_key_id: string;
 }
 
 export interface SkillImportPreview {

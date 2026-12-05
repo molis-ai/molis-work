@@ -158,7 +158,7 @@ export interface ContentPackage {
 
 export interface ContentPackageInput {
     plugin_uuid: string;
-    version: string;
+    version?: string;
     name: string;
     name_text?: PluginManifest["name_text"];
     summary?: string;
@@ -788,9 +788,9 @@ export declare function comparePluginVersions(left: string, right: string): numb
 
 export declare function compareTexts(before: string, after: string): TextDiff;
 
-export declare function completeContentPackagePayload(input: LocalPackageSignInput, publisher: PluginManifest["publisher"]): PluginPackagePayload;
+export declare function completeContentPackagePayload(input: ContentPackageDraft, publisher: PluginManifest["publisher"]): PluginPackagePayload;
 
-export declare function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): LocalPackageSignInput;
+export declare function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): ContentPackageDraft;
 
 export declare function contentPackagePayload(input: ContentPackageInput): PluginPackagePayload;
 
@@ -1018,7 +1018,7 @@ export declare function parseJson<T>(value: unknown, fallback: T): T;
 
 export declare function parsePluginManifest(input: unknown): PluginManifest;
 
-export declare function parsePluginPackageManifest(input: unknown): PluginManifest;
+export declare function parsePluginPackageManifest(input: unknown): PluginPackagePayload["manifest"];
 
 export declare function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration;
 

@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { inDirectoryPass, resolutionError, resolveAction, type ActionResolution, type ActionResolutionSource, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
-import { ActionError, bindActionClient, isSubjectReader, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -13,8 +13,7 @@ import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } fr
 import type { LocalProjectDatabase } from "./project-database.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-types.js";
-import { declaresActionDelegation } from "./plugin-action-delegation.js";
-import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
+import { actionPermission } from "./permission-host.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
 
@@ -25,7 +24,6 @@ export interface LocalWebStageRead {
   readonly installation_generation: string;
   readonly scope: "home" | "project";
   assertCurrent(): void;
-  capturePermission(permission: string): () => void;
 }
 
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
@@ -107,29 +105,27 @@ function localWebAuthority(...args: Parameters<typeof buildLocalWebAuthority>): 
   return inDirectoryPass(() => buildLocalWebAuthority(...args));
 }
 
-/** Stage-read authority: own actions, declared consumes/roles, plus read-only subject readers only when the owner declares and holds `actions:delegate` (RAC-2505). */
-function stageReadAuthority(owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
-  accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, Array<() => void>>): LocalActionMetadata[] {
+/**
+ * Stage-read authority: the owner's own actions, and another provider's only while the Host's one permission service lets the owner reach it,
+ * asked as the owner in the caller's space (batch 113 P 0b; no Manifest list, no grant snapshot of its own). The check kept for later asks the
+ * service again, so a person's revoke stops the next read (C-09).
+ */
+function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
+  accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, () => void>): LocalActionMetadata[] {
   const ownActions = new Set(owner.manifest.actions?.map(action => `${action.capability_id}@${action.version}`));
-  const requiredRoles = owner.manifest.actions?.flatMap(action => action.action.required_roles ?? []) ?? [];
-  const delegateCheck = declaresActionDelegation(owner.manifest)
-    ? (() => { try { return owner.capturePermission(ACTIONS_DELEGATE_PERMISSION); } catch { return undefined; } })()
-    : undefined;
+  const permits = actionPermission(() => host.permissions?.service);
+  const asOwner: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: owner.manifest.plugin_uuid }, permissions: [] };
   return accepted.filter(view => {
     if (ownActions.has(`${view.capability_id}@${view.version}`)) {
       return view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
         && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id);
     }
-    const declared = owner.manifest.capabilities.consumes.includes(view.capability_id)
-      || requiredRoles.some(role => view.action.input_type === role.input_type && view.action.output_type === role.output_type);
-    const delegatedSubject = !declared && Boolean(delegateCheck) && view.operation === "query" && isSubjectReader(view.action);
-    if (!declared && !delegatedSubject) return false;
-    try {
-      const checksForView = view.action.permissions.map(permission => owner.capturePermission(permission));
-      if (delegatedSubject && delegateCheck) checksForView.push(delegateCheck);
-      sourceChecks.set(view, checksForView);
-      return true;
-    } catch { return false; }
+    // Asked as the owner itself, carrying no permissions: the permission service answers from what the owner holds now (each held service
+    // the action names, then the action in the space the owner works in), before listing and again before each read.
+    if (!permits(asOwner, view, view.provider)) return false;
+    sourceChecks.set(view, () => { if (!permits(asOwner, view, view.provider)) throw localAuthorityRefused(); });
+    return true;
   });
 }
 
@@ -178,8 +174,8 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   });
   const owner = entry.stage_read;
   owner?.assertCurrent();
-  const sourceChecks = new Map<LocalActionMetadata, Array<() => void>>();
-  const authority = owner ? stageReadAuthority(owner, reference, accepted, sourceChecks) : accepted;
+  const sourceChecks = new Map<LocalActionMetadata, () => void>();
+  const authority = owner ? stageReadAuthority(host, owner, reference, accepted, sourceChecks) : accepted;
   const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions), ...scenePermissions])];
   const stage = owner && stageAction && owner.manifest.ui.views?.some(view => view.stage_data?.action === stageAction.capability_id)
     ? authority.find(view => view.capability_id === stageAction.capability_id && view.version === stageAction.version
@@ -208,8 +204,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       ownerCap = LOCAL_OWNER_PERMISSIONS;
     }
     if (original) {
-      try { for (const check of sourceChecks.get(original) ?? []) check(); }
-      catch { throw localAuthorityRefused(); }
+      sourceChecks.get(original)?.();
     }
     if (original && original.provider.plugin_install_id === undefined && accept(original, ownerCap)) return;
     const installId = original?.provider.plugin_install_id;

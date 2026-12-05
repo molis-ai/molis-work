@@ -37,6 +37,8 @@ export interface ProjectPluginPorts {
   actorId: string;
   dependencyCheck?: PluginDependencyCheck;
   actions: import("./plugin-platform.js").PluginPlatformOptions["actions"];
+  /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
+  servicePermits?: import("./plugin-platform.js").PluginPlatformOptions["servicePermits"];
   routePrefix?: string;
   homeDirectory?: string;
   /**
@@ -111,7 +113,7 @@ export function projectPluginPlatforms(state: Pick<ProjectPluginState, "platform
   return [...state.platform ? [state.platform] : [], ...state.partitions?.platforms() ?? []];
 }
 
-type StartedProject = { ports: ProjectPluginPorts; ready: Promise<ProjectPluginState>; current?: ProjectPluginState };
+type StartedProject = { ports: ProjectPluginPorts; ready: Promise<ProjectPluginState>; current?: ProjectPluginState; opening?: ProjectPluginState };
 const started = new WeakMap<LocalProjectDatabase, Map<string, StartedProject>>();
 /** A project's plugin platform when it is already running; never starts one. */
 export async function runningProjectPlatform(store: LocalProjectDatabase, projectId: string): Promise<PluginPlatform | null> {
@@ -131,11 +133,52 @@ export async function runningPluginPlatform(store: LocalProjectDatabase, project
   return opening ? projectPluginPlatform(await opening.ready, pluginId) : null;
 }
 
-/** A synchronous view of every platform of a finished startup. */
-export const currentProjectPluginPlatforms = (store: LocalProjectDatabase, projectId: string): PluginPlatform[] => {
-  const current = started.get(store)?.get(projectId)?.current;
-  return current ? projectPluginPlatforms(current) : [];
-};
+/**
+ * Every platform running plugins for a partition now, from its creation until its stop, its plugins' starts included (batch 113 P3): the one
+ * list of a partition's platforms, read by the Host's permission service as the partition's enabled set, so a plugin's start is served like
+ * its later calls. A platform joins it when it is created (`running`) and leaves when it stops.
+ */
+const live = new WeakMap<LocalProjectDatabase, Map<string, Set<PluginPlatform>>>();
+const liveIn = new WeakMap<PluginPlatform, Set<PluginPlatform>>();
+function running(ports: ProjectPluginPorts, platform: PluginPlatform): PluginPlatform {
+  const partitions = live.get(ports.store) ?? new Map<string, Set<PluginPlatform>>();
+  live.set(ports.store, partitions);
+  const set = partitions.get(ports.projectId) ?? new Set<PluginPlatform>();
+  partitions.set(ports.projectId, set);
+  set.add(platform); liveIn.set(platform, set);
+  return platform;
+}
+export const currentProjectPluginPlatforms = (store: LocalProjectDatabase, projectId: string): PluginPlatform[] => [...live.get(store)?.get(projectId) ?? []];
+
+/** Each partition's platforms whose plugins are activating now: a platform is here from its supervisor's start until that start settles. */
+const startingPlatforms = new WeakMap<LocalProjectDatabase, Map<string, Set<PluginPlatform>>>();
+
+async function whileStarting<T>(ports: ProjectPluginPorts, platform: PluginPlatform, start: () => Promise<T>): Promise<T> {
+  const byProject = startingPlatforms.get(ports.store) ?? new Map<string, Set<PluginPlatform>>();
+  startingPlatforms.set(ports.store, byProject);
+  const platforms = byProject.get(ports.projectId) ?? new Set<PluginPlatform>();
+  byProject.set(ports.projectId, platforms);
+  platforms.add(platform);
+  try { return await start(); } finally {
+    platforms.delete(platform);
+    if (platforms.size === 0 && byProject.get(ports.projectId) === platforms) byProject.delete(ports.projectId);
+  }
+}
+
+/**
+ * Every platform whose supervisor says which of this partition's plugins are enabled now, for the permission service (C-09): a finished
+ * startup's, and while the partition is still opening, each instance already running and each one whose plugins are activating. A plugin
+ * calling another provider while it activates (Coding reading its collaboration when the project opens again) is asked against its
+ * supervisor's enabled set, not refused because the Host has not finished starting its siblings. Only enabled plugins are in that set, so
+ * nothing switched off, uninstalled or released is let through.
+ */
+export function enabledProjectPluginPlatforms(store: LocalProjectDatabase, projectId: string): PluginPlatform[] {
+  // A released project counts nothing, even while one of its platforms is still finishing a start (C-09).
+  const project = started.get(store)?.get(projectId);
+  if (!project) return [];
+  const state = project.current ?? project.opening;
+  return [...new Set([...state ? projectPluginPlatforms(state) : [], ...startingPlatforms.get(store)?.get(projectId) ?? []])];
+}
 
 /** The action handle the project's platform registers its plugins' actions with: whoever runs plugins on it registers through the same one. */
 export const projectPlatformActions = (store: LocalProjectDatabase, projectId: string) => started.get(store)?.get(projectId)?.ports.actions;
@@ -188,6 +231,10 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
 }
 
 async function stopProjectPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
+  try { await stopPlatformPlugins(platform, projectId); } finally { liveIn.get(platform)?.delete(platform); }
+}
+
+async function stopPlatformPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
   const failures: unknown[] = [];
   // Each step is isolated: a failure to stop the jobs or close the coordination still closes every plugin, and is reported with them.
   try { await platform.stopProjectJobs(projectId); } catch (error) { failures.push(error); }
@@ -230,8 +277,9 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<P
   if (inLanguagePreview()) throw languagePreviewUnavailable();
   started.set(ports.store, boards);
   const configuration = { ...ports };
-  const opening = openPartitionPlugins(configuration);
-  const project: StartedProject = { ports: configuration, ready: opening.then(state => { project.current = state; return state; }) };
+  // The opening state is published as soon as its platforms can be read, so the permission service sees the plugins activating in it.
+  const project = { ports: configuration } as StartedProject;
+  project.ready = openPartitionPlugins(configuration, state => { project.opening = state; }).then(state => { project.current = state; return state; });
   boards.set(ports.projectId, project);
   noteProjectOpened(project);
   return project.ready;
@@ -252,7 +300,7 @@ export function declarePartitionPlugins(home: string): void {
  * fixtures) as a member of the partition's main-library group instance, all read from the Home's one install table. This is only the door: the
  * state it answers reads the assembly's instances as they are now (`platform` is the group's while it runs), and closing the partition stops them.
  */
-async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
+async function openPartitionPlugins(ports: ProjectPluginPorts, opened: (state: ProjectPluginState) => void = () => {}): Promise<ProjectPluginState> {
   const all = [...projectPluginEntries(), ...projectFixtureEntries(ports.homeDirectory)];
   const partitioned = all.filter(entry => assembledPerPartition(entry.definition.manifest));
   const group = all.filter(entry => !assembledPerPartition(entry.definition.manifest));
@@ -279,6 +327,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
     return own ? own.refresh(partitionId) : null;
   };
   record.reconciledAt = consentRevision();
+  opened(record);
   try {
     // A plugin that did not start here is unavailable on its own; the partition's other plugins run.
     await host.openPartition(ports);
@@ -341,7 +390,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
-    const report = await platform.start([{ ...entry, enabled: !uninstalled }]);
+    const report = await whileStarting(ports, platform, () => platform.start([{ ...entry, enabled: !uninstalled }]));
     // A start the platform recorded as failed is no instance: the assembly forgets it and the next use tries again.
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.
     const failed = uninstalled ? undefined : report.failed.find(item => item.plugin_id === scope.plugin_id) ?? report.blocked.find(item => item.plugin_id === scope.plugin_id);
@@ -364,7 +413,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
 /** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
 function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): PluginPlatform {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  return createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
+  return running(ports, createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
@@ -373,9 +422,9 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
     ...(ports.acceptDemoRequirements ? { acceptDemoRequirements: ports.acceptDemoRequirements } : {}),
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
-    actions: ports.actions, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
+    actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
     installDatabase, partitionScope: scope,
-  });
+  }));
 }
 
 /**
@@ -386,7 +435,7 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
 async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly PluginPlatformEntry[], installDatabase: PluginRuntimeDatabase | undefined): Promise<PartitionPluginInstance> {
   const storage = new SqlitePluginPrivateStorage(ports.store.db);
   // The only definitions that run in the Host's process without the Host owning them are the Host's test fixtures, admitted as the objects they are (S-75 ⑥); a product Host is given none.
-  const platform = createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
+  const platform = running(ports, createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
     inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
@@ -395,9 +444,9 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
     ...(ports.acceptDemoRequirements ? { acceptDemoRequirements: ports.acceptDemoRequirements } : {}),
-    actions: ports.actions, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
+    actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
     ...(installDatabase ? { installDatabase } : {}),
-  });
+  }));
   const observers = instanceObservers(platform, ports);
   try {
     // The one membership read the partition host and installed packages take too (C-09): while it is unknown (no catalog bound, or a project
@@ -406,10 +455,10 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     // with no Home at all enables every one.
     const read = await projectPluginEnablement(ports.homeDirectory, ports.projectId, ports.membersWithoutCatalog === "every shipped plugin");
     const enabled = (pluginId: string) => read.state === "known" ? read.value.get(pluginId) ?? true : read.state === "every" || !builtinPluginByManifestId(pluginId);
-    await platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
+    await whileStarting(ports, platform, () => platform.start(withoutRefusedPlugins(ports.store.db, entries, entry => entry.definition.manifest.plugin_uuid).map(entry => {
       const pluginId = entry.definition.manifest.plugin_uuid;
       return { ...entry, enabled: enabled(pluginId) && !installationSwitchedOff(platform, pluginId) };
-    }));
+    })));
     bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {
     observers.stop();

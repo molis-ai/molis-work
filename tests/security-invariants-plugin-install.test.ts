@@ -53,7 +53,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
   const installed: Array<{ project: string; plugin: string }> = [];
   const projectRecords: PluginInstanceRecord[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (project, release) => {
       installed.push({ project, plugin: release.pluginId });
       if (!recordInstalls) return;

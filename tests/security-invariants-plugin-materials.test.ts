@@ -8,7 +8,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, grantPartitionFixture, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantMaterials, materialsProbe } from "./fixtures/materials-runtime.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 
@@ -16,6 +16,8 @@ type Space = Parameters<typeof grantMaterials>[1];
 
 /** Another plugin the Host runs in the project, holding the material permissions: the call context it presents to the probe's actions carries the caller the Host issued it. */
 async function callingPlugin(host: Parameters<typeof grantMaterials>[0], space: Space, permissions: readonly string[], caller: ReturnType<typeof callerPlugin>) {
+  // What the person agreed to when the calling plugin was turned on (batch 113 P3): sending out passes only on that stored allow.
+  await holdServicesAsGranted(host, space.project_id, caller.id, caller.held);
   const issued = await issuedCaller(registerProbe(host.actionRegistry(space.reference), "project"), caller, space.project_id);
   return callAs(issued, permissions);
 }
@@ -28,7 +30,7 @@ async function serve(t: TestContext, definitions: PluginDefinition[], installed?
 }
 
 test("S-39 RAC-26 a plugin's material request never carries the Host's helper, platform or caller audience, for files and sources", async t => {
-  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", "project", { "materials:read": true, "materials:fetch": true });
+  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", { "materials:read": true, "materials:fetch": true });
   const { host, space, client, as } = await serve(t, [probe.definition, caller.definition]);
   await grantMaterials(host, space, probe);
   const asPlugin = await callingPlugin(host, space, probe.permissions, caller);
@@ -60,13 +62,24 @@ test("S-39 RAC-26 a plugin's material request never carries the Host's helper, p
   assert.equal(seen.length, 10); assert.deepEqual(new Set(seen), new Set(["extract", "source"]));
 });
 
-test("RAC-25 material methods are independently declared; real Host extraction works and startup, serial and undeclared actions are refused", async t => {
+test("RAC-25 material methods are given to every enabled plugin and each call is held to what its action names; real Host extraction works and startup, serial and undeclared actions are refused", async t => {
   const probes = [materialsProbe("onlyread", { permissions: ["materials:read"] }), materialsProbe("onlyfetch", { permissions: ["materials:fetch"] }), materialsProbe("nomaterials", { permissions: [] })];
   const { host, space, client, as } = await serve(t, probes.map(probe => probe.definition));
   for (const probe of probes) await grantMaterials(host, space, probe);
-  assert.deepEqual(Object.keys(probes[0]!.contexts.at(-1)!.services!.materials!), ["extract", "readDocuments", "imageTextAvailable", "attach", "readAttachment"]);
-  assert.deepEqual(Object.keys(probes[1]!.contexts.at(-1)!.services!.materials!), ["readSource"]);
-  assert.equal(probes[2]!.contexts.at(-1)!.services!.materials, undefined);
+  // Batch 113 P3, refused → allowed (coordinator ruling 12-05 「删「没声明就不发服务」：read/local_write 平台服务对同空间已启用插件一律发出、
+  // 每次只问权限服务」): the same methods for every enabled plugin, declared or not (was: only the declared permission's methods, none without).
+  const methods = probes.map(probe => Object.keys(probe.contexts.at(-1)!.services!.materials!));
+  for (const method of ["extract", "readDocuments", "imageTextAvailable", "attach", "readAttachment", "readSource"]) assert.ok(methods[0]!.includes(method), method);
+  assert.deepEqual(methods[1], methods[0]); assert.deepEqual(methods[2], methods[0]);
+  // What still refuses: an action that does not name the permission, whatever the plugin declared.
+  await assert.rejects(client.invoke(as(probes[2]!.permissions), probes[2]!.read, {}), { code: "plugin.materials_permission_undeclared" });
+  await assert.rejects(client.invoke(as(probes[0]!.permissions), probes[0]!.source, {}), { code: "plugin.materials_permission_undeclared" });
+  // RAC-25 (user 12-05: test the refusal that remains): a reader the package did not declare is issued but refused when called, before
+  // anything is read: a public page (`readSource`, above) and a page on this machine (`readLocalPage`).
+  const local = probes[0]!.behavior.read;
+  probes[0]!.behavior.read = context => context.services!.materials!.readLocalPage!("http://127.0.0.1/");
+  await assert.rejects(client.invoke(as(probes[0]!.permissions), probes[0]!.read, {}), { code: "plugin.materials_permission_undeclared" });
+  probes[0]!.behavior.read = local;
   const probe = probes[0]!, caller = as(probe.permissions);
   const result = await client.invoke(caller, probe.read, {}) as { text: string; coverage: { status: string } };
   assert.equal(result.text, "材料原文"); assert.equal(result.coverage.status, "sufficient");
@@ -105,15 +118,17 @@ test("RAC-25 S-60 RAC-235 an installed code package receives the Host's readers 
     await platform.start([{ definition: reads.definition, grants: reads.permissions }]);
     assert.equal(reads.contexts.length, 1);
     const materials = reads.contexts[0]!.services!.materials!;
-    assert.deepEqual(Object.keys(materials).sort(), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments"]);
+    // Every reader is issued (batch 113 P3, ruling 5); one the package did not declare is refused when called (asserted in RAC-25 above).
+    const has = (keys: readonly string[], wanted: readonly string[]) => { for (const key of wanted) assert.ok(keys.includes(key), key); };
+    has(Object.keys(materials), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments"]);
     // A page on this machine and the saved original files are given (S-65): the Host's client has the methods that are declared.
     const local = materialsProbe("boxedlocal", { execution: "sandbox", permissions: ["materials:read", "materials:fetch_local", "materials:original"] });
     await platform.start([{ definition: local.definition, grants: local.permissions }]);
-    assert.deepEqual(Object.keys(local.contexts[0]!.services!.materials!).sort(), ["attach", "claimOriginal", "extract", "imageTextAvailable", "readAttachment", "readDocuments", "readLocalPage", "readOriginal", "readOriginalRange", "releaseOriginal"]);
+    has(Object.keys(local.contexts[0]!.services!.materials!), ["claimOriginal", "readLocalPage", "readOriginal", "readOriginalRange", "releaseOriginal"]);
     // A package that asks to read a public page is started too: its client has the page reader (S-93).
     const pages = materialsProbe("boxedpages", { execution: "sandbox", permissions: ["materials:read", "materials:fetch"] });
     await platform.start([{ definition: pages.definition, grants: pages.permissions }]);
-    assert.deepEqual(Object.keys(pages.contexts[0]!.services!.materials!).sort(), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments", "readSource"]);
+    has(Object.keys(pages.contexts[0]!.services!.materials!), ["readSource"]);
   } finally {
     for (const installed of platform.runtime.list()) if (installed.state === "running") await platform.runtime.stop(installed.install_id);
     store.close();
@@ -253,7 +268,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       publisher: { publisher_id: "example", signature: "materials-query-probe" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "query guard test" })),
-      capabilities: { provides: [], consumes: [] },
+      capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       actions: [queryAction],

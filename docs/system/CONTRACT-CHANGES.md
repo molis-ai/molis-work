@@ -483,6 +483,17 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新子路径 `platform/credential-paths`：** `isCredentialPath(path)` 与 `CREDENTIAL_PATH_NAMES`，只回答「这个路径是不是凭据」，不带主体、不碰文件系统。名单与判法和 Prologue SDK 的 `hitsHardSensitive`（`packages/sdk/src/kernel/core/hard-sensitive.ts`）逐条一致，只有一份口径：同一个文件 AI 走 SDK 的文件工具和走 Work 动作得到同一个答案；要改先改 SDK。15 条：`.env`、`.p12`、`.pfx` 按结尾，`.pem` 按结尾且不是公开证书名、名字不含 `pub`，其余按整段（`.npmrc` `.netrc` `.git-credentials` `.pypirc` `.pgpass` `id_rsa` `id_ed25519` `id_ecdsa` `id_dsa` `.aws` `.ssh`）；`.env.example`/`.sample`/`.template` 除外。只看字面名：调用方传 `realpath` 之后的真实路径（与 `isPathInsideRoot` 同一份）。只对 AI、插件与外部工具生效，本人亲手选的照常可读；是否本人只按 `isDirectHuman(caller)`。
   - **对调用方：** 仓内只有 `tests/plugin-identity-permissions-contract.test.ts` 用到这些类型。统一权限服务（#2429）合入并同步 main 后按本合同接线；`ActionCallContext.principal` 与宿主内部调用选项上的签发主体都归 W1-e，本 PR 不加（插件看得见的 `HostCapabilityCallOptions` 不带它）。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/permissions.txt`，新增 `credential-paths.txt`。
+- **2026-12-04 第 113 批 P 线 0a（#2613）：插件以自己的身份调别家动作只问统一权限服务，删 `ActionCallContext.allowed_capability_ids`**（[瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md)第 2.4 节矩阵、PW-1～PW-7）：开发前阶段，原地改、不留兼容。
+  - **`platform/actions`：** 删 `ActionCallContext.allowed_capability_ids`（只按 id 收窄的旧名单；精确名单 `allowed_actions` 留着）。`retainAuthority` 的选项不变（仍只有 `audience: "workflow"`）：插件以自己的身份保留目标时，内核按调用者自己推断，钉在目标上、由宿主的权限服务判，没有新选项。
+  - **判断换了主人：** 主体是 `plugin{plugin_uuid}`、受众是 `plugin` 的调用（生成首页的调用除外，它的名单仍是本人在那一版页面上同意的），调别的提供方的动作时，入场与每次写之前都问宿主的统一权限服务（内核 `ActionService` 的 `pluginPermits` 端口，宿主给 `actionPermission`）：作用域是调用者自己的空间，能力 `action:<capability_id>`，效果按动作声明；不放行、服务不在或抛错一律 `actions.plugin_permission`（已有的错误码，没有新错误码）。不再比对插件持有的权限字符串，也不再读 Manifest 的 `capabilities.consumes`（字段本身同 PR 的 0b 删，见下一条）。过渡：Home 范围的动作（人连上的账号与它们的设置、网页搜索）另要插件持有该动作写下的每项权限，到 P3 改为在目标空间问时去掉。
+  - **对调用方：** 外部插件不构造调用上下文，也不调 `retainAuthority`，不受影响；插件原来因为没声明 `consumes` 或没持有权限字符串而被拒的同空间读与普通写现在放行（逐个列在 PR 正文），命令、外发与删除没有本人授权仍拒。本人写「这个插件不许调这个动作」的入口还没有（第 107 条，② 窗口接上）。仓内构造 `allowed_capability_ids` 的地方同 PR 删净。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
+- **2026-12-04 第 113 批 P 线 0b（#2613，叠在 0a 上）：删 Manifest 的 `capabilities.consumes`**（决定 70 取消二次白名单）：开发前阶段，原地改、不留兼容。
+  - **`platform/plugin-manifest`：** `capabilities` 只剩 `provides`。`artifacts.consumes` 与 `process_items.consumes`（成果与过程项的输入类型）是另外的字段，不动。
+  - **SDK `parsePluginManifest` / 声明检查：** 不再要求 `requires` 里的能力也列进 `consumes`，也不再检查 `consumes` 的空项；写了 `capabilities.consumes` 的旧清单按未知字段处理，不读。
+  - **宿主：** 舞台数据读取（`local-web-actions.ts` 的 `stageReadAuthority`）原来按 `consumes`、角色名单与委托主体名单放行别家动作，改为以页面所属插件的身份问统一权限服务（同 0a 的 `actionPermission`）；自己的动作照旧放行。
+  - **对调用方：** 插件作者删掉 Manifest 里的 `capabilities.consumes` 即可；调别家动作不需要任何名单，能不能调只看统一权限服务。仓内所有 Manifest、示例、Skill 与文档同 PR 删净。不新增错误码。
+  - **快照：** `pnpm api:update` 重生 `contracts/platform/plugin-manifest.txt` 与 SDK 的快照。
 - **2026-12-04 第 113 批 C 批二：插件拒绝时能说的话收成「自己的 + 共用拒绝句」，宿主两条错误出口一个判据**（113 页「宿主两条错误出口合成一处」、#2610 增量评审两条建议）：只收窄，不新增放行。
   - **`contracts/platform/actions`：** 新导出 `isSharedRefusalTextKey(key)`：共用拒绝句只有每类失败一句（`common.error.<kind>`，11 句，按 `ACTION_ERROR_KIND_NAMES`）与场景不匹配的话（`common.scene-mismatch.<code>`，按 `ACTION_SCENE_MISMATCHES`）。别的 `common.error.*`（账号、凭据、同步、升级、模型密钥等）只归宿主说。
   - **`plugin-runtime`：** 插件动作与场景的门（`pluginActionProvider`、`pluginSceneHandler`）把插件抛出的失败与返回的不可用里、既不是自己前缀（`<text_prefix>.`）也不是共用拒绝句的 `text_key`/`text_args` 去掉（失败重建为同码、同类、同 details、同 message 的 `ActionError`）；新导出 `platformRefusal(error)`：宿主自己在插件调用外围报的失败（扩展进程「插件没有响应」）照原样过门。

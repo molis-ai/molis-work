@@ -125,7 +125,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     ],
     capabilities: {
       provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],
-      consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },

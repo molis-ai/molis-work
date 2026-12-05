@@ -37,7 +37,7 @@ function probe(options: { pluginId?: string; version?: string; methods?: PluginM
   const { pluginId = PLUGIN_ID, version = "1.0.0", methods = [declared("triage")], bodies = [body("triage")], execution, signature = "probe-methods" } = options;
   const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: "方法探针", kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   let started = 0;
   const definition: PluginDefinition = { manifest, methods: bodies, ...(execution ? { execution } : {}),

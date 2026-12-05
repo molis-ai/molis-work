@@ -72,6 +72,11 @@ export interface ContextOnboardingPorts {
    * once it is made, and the personal space for the drafts made before it is (`draftPartition`).
    */
   take?: (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => Promise<BoundActionClient>;
+  /**
+   * The person's adoption at their own onboarding page is their agreement to the plugins it turns on in the project (batch 113 P3, user 12-05
+   * popup 「两条路都算」): recorded as if they had enabled each one themselves. Only the page's route offers it; nothing else adopts a round.
+   */
+  consent?: (home: string, projectId: string, enabled: readonly string[]) => Promise<void>;
 }
 
 // The local Host is the single writer. Persistent checkpoints survive restarts;
@@ -678,9 +683,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       if (!journey.adoption!.blank && !journey.existing) setProjectDescription(home, journey.project_id, descriptionFromSummary(journey.adoption!.body));
       if (!ports.actions) throw new Error("当前环境没有提供动作服务，已确认内容仍保留");
       const client = await ports.actions(home, journey.project_id);
+      const adoption = journey.adoption!, drafter = adoption.keep?.length && !journey.existing ? journey.drafts?.surface : undefined;
       const actions = Object.assign(client, { forOriginal: (path: string) => ports.actions!(home, journey.project_id, { path, install_id: ARTIFACTS_PLUGIN_ID }) });
       const documentsTaker = ports.takers?.("documents").find(one => one.plugin_id === journey.adoption!.documents!.plugin_id);
       if (!documentsTaker || !ports.take) throw new Error("保存文档的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
+      // The person's press is recorded as their agreement only once every check above passed, so a round that stops here leaves no allow.
+      await ports.consent?.(home, journey.project_id, [adoption.documents!.project_plugin_id, ...(drafter ? [drafter] : []),
+        ...(adoption.take && !journey.existing ? [adoption.take.project_plugin_id] : [])]);
       const keeper = await ports.take(home, journey.project_id, documentsTaker.take);
       const handed = await importAdoptedMaterialsAndSummary({ home, id, journey, actions, documents: { client: keeper, action: documentsTaker.take } });
       await keepDrafts(home, journey, ports);

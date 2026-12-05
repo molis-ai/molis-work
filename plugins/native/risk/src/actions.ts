@@ -131,7 +131,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       return { links: store.links(risk_id, tx) };
     })),
     bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write(caller, (store, tx) => ({ event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
-    // The pickers search as the person: a page's own call of search only sees the sources this plugin consumes, the person sees all.
+    // The pickers search as the person: a page's own call of search only sees the sources this plugin may read, the person sees all.
     bindActionHandler(riskActions.findLinks, async ({ query, kinds, limit }) => {
       const { hits } = await ports.schedule<SearchQueryResponse>(SEARCH_QUERY, { query, scope: "project", limit, ...(kinds?.length ? { kinds } : {}) });
       return { candidates: hits.map(hit => ({ kind: hit.subject.kind, id: hit.subject.id, label: hit.title, plugin_title: hit.plugin_title, snippet: hit.snippet })) };

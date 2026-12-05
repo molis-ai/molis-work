@@ -25,7 +25,7 @@ export const probeManifest: PluginManifest = {
     { permission: PROBE_READ, reason: "读取探针的笔记" },
     { permission: PROBE_WRITE, reason: "记下或删掉探针的笔记" },
   ],
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: PROBE_ACTIONS,
   artifacts: { produces: [], consumes: [] },
   routes: [

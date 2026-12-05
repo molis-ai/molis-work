@@ -198,7 +198,6 @@ export interface PluginManifest {
   permissions: PluginPermissionDeclaration[];
   capabilities: {
     provides: string[];
-    consumes: string[];
   };
   /**
    * Types this Plugin pins into the 成果库 (versions people keep and cite), and the 成果 types it reads. Each produced

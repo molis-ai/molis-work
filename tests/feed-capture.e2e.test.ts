@@ -162,7 +162,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
   const inputs: string[] = [];
   const plugin = definePlugin({ manifest: { plugin_uuid: "77c605dd-4e09-4af9-8bcf-ffe9ae383a22", version: "1.0.0", name: "捕捉判断示例",
     kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
   admitted.add(plugin);
   const runtime = await projectPluginRuntime(localHost, reference);

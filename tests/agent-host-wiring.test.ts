@@ -139,8 +139,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
     );
 
     // 插件以自己的身份调（R8 第 4 批）
-    const plugin = callerPlugin("wiring", "project", {}, [agentHostCapabilities.listRuntimes, agentHostCapabilities.availableRoles, agentCollaborationActions.read, agentCollaborationActions.control]
-      .map(definition => definition.capability_id));
+    const plugin = callerPlugin("wiring", {});
     await startPlugin(localHost, reference, store, plugin);
     const client = hostOwnClient(localHost, reference), actions = plugin.actions(reference.project_id);
     const runtimes = await actions.invoke(agentHostCapabilities.listRuntimes, []);

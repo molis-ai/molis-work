@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -25,6 +25,9 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const panel = directory.filter(row => !row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(panel.map(row => row.capability_id).sort(), SHELF_ACTIONS.map(row => row.capability_id).sort());
     assert.ok(panel.every(row => row.action.scheduling === "concurrent"));
+    // Batch 113 P3 (统筹 12-05 ruling c): a plugin working in a space reaches nothing of the person's Shelf but putting a copy in; admit returns only what it put.
+    // A settings read is listed to plugins by the settings protocol itself (`defineSettingsActions`); Shelf's handler refuses every caller but the local person (below).
+    assert.deepEqual(directory.filter(row => actionReachesAudience(row.action, "plugin")).map(row => row.capability_id).sort(), [a.admit.capability_id, "shelf.preferences.read"].sort());
     const preferences = directory.filter(row => row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {

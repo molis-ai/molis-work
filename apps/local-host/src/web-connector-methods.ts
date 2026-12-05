@@ -8,6 +8,7 @@ import { connectorAuthorizationFailed } from "./connector-authorization-return.j
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connector-mcp-actions.js";
 import { EXTERNAL_MCP_PERMISSION } from "./mcp-tool-actions.js";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -127,7 +128,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
 /** A connection never listed before is listed once, then used through the directory like any other. */
 async function runThroughDirectory(localHost: MolisWorkLocalHost, directory: ConnectorMcpDirectory, home: string, connectionId: string, capabilityId: string,
   input: Record<string, unknown>, missing: string, control: { signal: AbortSignal; beforeDispatch: () => void; assertCurrent: () => void }): Promise<unknown> {
-  const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
+  const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
   let reference = directory.reference(connectionId, capabilityId);
   if (!reference) {
     const inspected = await inspectMcpConnection(home, connectionId, control);

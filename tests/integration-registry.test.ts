@@ -127,7 +127,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home),
+  const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
     installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });
@@ -189,7 +189,7 @@ function manifestOf(pluginId: string, services: readonly PluginConnectionService
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
-    capabilities: { provides: [`connector.driver.${pluginId}.v1`], consumes: ["connector.host.v1"] },
+    capabilities: { provides: [`connector.driver.${pluginId}.v1`] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(services.length ? { connection_services: services } : {}),

@@ -54,7 +54,7 @@ function packageManifest(plugin_id: string, service: Partial<PluginConnectionSer
     publisher: { publisher_id: "example", signature: "unsigned" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "connections:use", reason: "通过本人选的账号读取来源" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
     connection_services: [{ title: "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "Feed 拉取", fulfillment: "live" }], ...service }],
     integrations: [{ integration_id: service.service_id, kind: "source", service_id: service.service_id }],
@@ -431,7 +431,7 @@ test("S-95 C7: an installed code package (execution sandbox) is never started as
 
 test("S-95 C7: the install preview lists the exact origins of each service the platform's request table lacks, and nothing for a table service", async t => {
   const home = await mkdtemp(join(tmpdir(), "c7-preview-origins-")), registry = new IntegrationRegistry(); t.after(() => rm(home, { recursive: true, force: true }));
-  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
+  const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value), installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => undefined });
   const publisher = newPublisher(), caller = { project_id: "c7-preview", actor_id: "person" };
@@ -446,7 +446,7 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   // version's Manifest to the same registry, as the project's supervisor does.
   const f = await rig(t), publisher = newPublisher(), ADDED = "https://other.example-feed.com";
   const rows: Array<{ record: PluginInstanceRecord; manifest: PluginManifest }> = [];
-  const install = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(f.home),
+  const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(f.home),
     assertIntegrationsFree: async value => f.registry.assertFree(value), installed: async () => [...rows], control: async () => ({ state: "disabled" }),
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;

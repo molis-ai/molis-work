@@ -13,7 +13,6 @@ import { withPluginModelImages } from "./plugin-model-images.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import type { PluginPlatformHome } from "./home-side.js";
 import { modelRoundLocale } from "./reply-language.js";
-import { MODEL_PERMISSIONS } from "./plugin-service-permissions.js";
 
 /**
  * `services.model` for a plugin this Host runs: declared `model:read` or `model:invoke`, on a platform that reaches a Home. A
@@ -23,7 +22,7 @@ import { MODEL_PERMISSIONS } from "./plugin-service-permissions.js";
  */
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void): PluginModelClient | undefined {
-  if (!home || !definition.manifest.permissions.some(item => MODEL_PERMISSIONS.includes(item.permission))) return undefined;
+  if (!home) return undefined;
   const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
   return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => definition.instructions ?? []), gate));
 }

@@ -77,7 +77,7 @@ function probe(options: ProbeOptions = {}) {
   const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: options.signature ?? `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), ...(instructions.length ? { instructions } : {}),
@@ -155,7 +155,7 @@ async function withoutEnvironmentModel<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); } finally { for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name]; }
 }
 
-test("services.model is for a plugin the Host runs itself that declares model:invoke, on a platform that reaches a Home: not for a plugin that declares no model, a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
+test("services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
   withDirectory(async directory => {
     const item = platformIn(directory), declared = probe(), undeclared = probe({ name: "nomodel", declares: false });
     try {
@@ -163,7 +163,10 @@ test("services.model is for a plugin the Host runs itself that declares model:in
       const model = declared.model();
       assert.deepEqual(Object.keys(model).sort(), ["availability", "choices", "complete"]);
       assert.equal(Object.isFrozen(model), true, "what the plugin holds cannot be extended into a way round the Host");
-      assert.equal(undeclared.started.at(-1)?.model, undefined, "the Manifest is the account of what a plugin reaches");
+      // Batch 113 P3 (统筹 12-05 裁定 5): the model is a local_write service given to every enabled plugin (was: none to a plugin that
+      // declares no model); a call from an action that does not name model:invoke is still refused before anything reaches the model.
+      assert.deepEqual(Object.keys(undeclared.model()).sort(), ["availability", "choices", "complete"]);
+      await assert.rejects(item.invoke(undeclared.ask), refusal("permission_undeclared"));
 
       // The preflight of an upgrade is read-only: it is given no model.
       const next = probe({ version: "1.1.0" });
@@ -307,7 +310,7 @@ test("the model is for an action: not for start(), not for a handler of another 
     } finally { item.store.close(); }
   }));
 
-test("the Runtime asks the call itself and not only the kernel: a handler reached with a caller that does not hold model:invoke is refused, and one whose beforeEffect refuses never reaches the model",
+test("113 P3 the Runtime asks the call itself and not only the kernel: one whose beforeEffect refuses never reaches the model, while a caller that does not hold model:invoke reaches it on the action's declaration and the installation's grant",
   { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), registered: ActionProviderRegistration[] = [];
@@ -318,11 +321,13 @@ test("the Runtime asks the call itself and not only the kernel: a handler reache
         ?? assert.fail("the Runtime registered the plugin's action");
       const context = (extra: Partial<ActionExecutionContext>): ActionExecutionContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [MODEL_INVOKE], beforeEffect: async () => {}, ...extra });
-      await assert.rejects(Promise.resolve(handler.handle(context({ permissions: [] }), {})), { code: "actions.forbidden" });
       await assert.rejects(Promise.resolve(handler.handle(context({ beforeEffect: async () => { throw new Error("这次调用已经结束"); } }), {})), /这次调用已经结束/);
-      assert.equal(model.calls.length, 0, "neither reached the model");
+      assert.equal(model.calls.length, 0, "it did not reach the model");
       assert.deepEqual(JSON.parse(await handler.handle(context({}), {}) as string), { text: "摘要结果" });
       assert.equal(model.calls.length, 1);
+      // Billed row 13: the gateway asks people, Agents and clients for what the action declares; the service asks the caller nothing more.
+      assert.deepEqual(JSON.parse(await handler.handle(context({ permissions: [] }), {}) as string), { text: "摘要结果" });
+      assert.equal(model.calls.length, 2);
     } finally { item.store.close(); }
   }));
 

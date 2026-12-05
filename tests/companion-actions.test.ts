@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -33,6 +33,9 @@ test("headless runtime companions are discovered and called by the official MCP 
       const project = await catalog.createProject({ display_name: "Headless companions", actor_id: "owner" });
       // Git embeds Diff, and nothing else in this project does: taking Git out takes Diff's actions with it.
       catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "owner" });
+      // The person turned Git on, as its plugin switch records it (batch 113 P3): Git runs commands, which pass only on the stored allow that
+      // switch writes. The catalog was written directly above; this is that press.
+      await recordInstallConsent(host.permissions!.service, gitManifest, project.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id });
       const served = await serveTestHost(null, { home, host });
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const caller: ActionCallContext = { actor_id: "runtime:reader", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["artifact:read"] };

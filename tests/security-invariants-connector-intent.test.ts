@@ -216,7 +216,7 @@ else{fs.writeFileSync(${JSON.stringify(entered)},'entered');const timer=setInter
     const kept = await decide(home, request.authorization_id, "keep-cli");
     assert.equal(kept.status, "connected"); assert.equal(withConnectorConnections(home.home, store => store.require(kept.connection_id)).account_label, "intent-cli");
     assert.equal(existsSync(calls), false, "retention verifies the identity without business reads");
-    await home.host.homeActionClient().invoke({ ...caller, permissions: [...caller.permissions, CONNECTOR_RECORDS_READ] }, connectorRecordActions.read, { connection_id: kept.connection_id });
+    await home.host.homeActionClient().invoke({ ...caller, permissions: [...caller.permissions, CONNECTOR_RECORDS_READ, "connections:use"] }, connectorRecordActions.read, { connection_id: kept.connection_id });
     assert.equal(readFileSync(calls, "utf8"), "read\n");
     assert.equal(secret(home.home, request.authorization_id), null);
   } catch (error) {

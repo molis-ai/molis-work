@@ -39,6 +39,8 @@ export interface InstalledPluginHostOptions {
   routePrefix?: string;
   actions?: PluginPlatformOptions['actions'];
   dependencyCheck?: PluginPlatformOptions['dependencyCheck'];
+  /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
+  servicePermits?: PluginPlatformOptions['servicePermits'];
   /**
    * The plugins this partition enables (`partition_plugins`), read from the project catalog by the one read the built-in plugins take
    * (`readPartitionMembership`): a signed package is installed here when it is one of them (batch 109-3), whatever other partitions run it.
@@ -474,7 +476,8 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
 
 async function projectPlatform(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions']): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
   const state = await ensureProjectPlugins({ store: options.store, ...openProjectVersionStores(options.store), projectId: options.projectId, actorId: options.actorId ?? 'web-user',
-    homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
+    homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
+    ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
   if (!state.platform) throw new Error(state.error ?? '项目插件平台没有启动，安装的插件也无法运行');
   return { platform: state.platform, actions: projectPlatformActions(options.store, options.projectId) ?? actions };
 }

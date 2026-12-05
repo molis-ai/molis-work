@@ -105,7 +105,7 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
     version: input.version, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
     kind: "content", entrypoints: [], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
     methods: input.skills.map(skill => skill.declaration),
     ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}),

@@ -58,7 +58,7 @@ export const pagesManifest: PluginManifest = {
     { permission: "artifact:read", reason: "读取自己固定的文档以编号、恢复或对比版本" },
     { permission: "goals:read", reason: "项目启用 Goals 时选择文档所属的目标" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: ["goals.collection.read"] },
+  capabilities: { provides: [] },
   actions: localizeManifestActions([...PAGES_ACTIONS, ...Object.values(pagesContentActions)], ACTION_TEXT),
   artifacts: {
     produces: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: "文档", title_text: { key: "pages.artifacts.type-title" },

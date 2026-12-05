@@ -21,7 +21,7 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 
 | services | 何时有 | 做什么 |
 | --- | --- | --- |
-| `storage` | 声明了 `storage:private`，安装持有授权 | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
+| `storage` | 本空间已启用的插件都有（第 113 批 P3：读与本机写的平台服务一律发出，每次调用只问宿主权限服务 `service:storage:private`，本人关掉即拒） | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
 | `artifacts` | 有真实项目的执行器；Home 不提供 | publish 固定一版成果：除内容外必须写 `origin`（`{kind:"pinned", subject:{kind,id}, revision}` 或导入文件 `{kind:"imported", file_name}`）、`title`、真实 `media_type`，可选 `trace`（来自哪些过程项）；按 id+version read 成果或过程项；`listConsumable()` 返回所有可消费固定版本摘要（成果在前、过程在后），每行带平台记下的生产插件 UUID，不含正文/owner/路径；传 `{ producer_plugin_id }` 或 `{ artifact_type_id }` 只取某一家或某一类，条件只缩小名单。Host 绑定项目、用户、生产者。有分区库的插件另有 `join(transaction, writer => …)`：在自己独立分区库的写事务里固定成果版本，与自己的行同一次提交或回滚；动作要是并发的、声明 `artifact:write`，写入器每次都重新认调用方，事务结束后失效 |
 | `processItems` | 有真实项目的执行器；方法按权限与声明检查 | 项目执行器的 `record` 记下过程项（不进成果库）；`head/readOwn` 核对提供方 UUID 与个人 owner 后读取自己的记录供恢复，允许归档/unavailable，不要求 consumes；读需 `artifact:read`。端口 `outputs.publish` 也是过程项 |
 | `ui` | While active | Register and unregister declared contributions. Call `invalidate(target?)` to notify the plugin’s views or aggregate slices. With no receiver the notification does nothing. Deactivation revokes the call. [Refresh and invalidation](elements.md#1-refresh-and-invalidation) |

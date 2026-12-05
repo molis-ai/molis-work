@@ -66,13 +66,13 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
 });
 
 // Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
-// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep or
-// did not declare consuming is forbidden.
+// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep
+// is forbidden.
 const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
-  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing", consumes: "actions.forbidden" } as const;
+  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing" } as const;
 for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
-    const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
+    const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
       allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
@@ -143,7 +143,7 @@ test("AQD-07 Home start may await action discovery without re-entering its own r
 });
 
 
-test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query authority from consumes and grants", async t => {
+test("AQD-01/AQD-06 113 P 0b PW-6 autonomous own invocation reads only as the plugin itself, never with the person's query authority", async t => {
   const probe = queryProbe("queryautonomous", "project");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Autonomous query", ["pages"]);
@@ -151,9 +151,12 @@ test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query auth
     pagesActions.create, { title: "Available material", markdown: "Must not borrow the owner" }) as { document: { id: string } };
   const context = probe.contexts.at(-1)!;
   assert.ok(context.grants.includes("pages:read")); assert.equal(probe.action.action.required_actions, undefined);
-  await assert.rejects(context.services!.actions!.invoke(probe.action, { item_id: page.document.id }), { code: "actions.dependency_missing" });
-  assert.equal(probe.seen.at(-1)!.project_id, project.project_id);
-  assert.ok(probe.seen.at(-1)!.allowed_actions?.every(item => item.capability_id === probe.action.capability_id));
-  assert.equal(context.services!.storage!.get("delivered"), null);
+  // Flip (113 P 0b PW-6): the plugin's own call reads Pages as the plugin, on its own granted `pages:read` in its space, decided by the
+  // permission service; it is never the person's call (audience and principal stay the plugin's).
+  const read = await context.services!.actions!.invoke(probe.action, { item_id: page.document.id }) as { body: string };
+  assert.match(read.body, /Must not borrow the owner/);
+  const seen = probe.seen.at(-1)!;
+  assert.equal(seen.project_id, project.project_id); assert.equal(seen.audience, "plugin"); assert.deepEqual(seen.principal, { kind: "plugin", plugin_uuid: probe.id });
+  assert.ok(seen.allowed_actions?.every(item => item.capability_id === probe.action.capability_id));
   assert.equal(await context.services!.actions!.invoke(probe.action, { text: "Autonomous direct text" }), "Autonomous direct text");
 });

@@ -13,13 +13,26 @@ import { characterRoleActions, type CharacterRoleResolution } from "@molis-ai/mo
  * the Host's call log (`logs/action-calls.jsonl`) does; only the call that makes the Kernel is heard.
  */
 const services = new WeakMap<object, Map<string, ActionService>>();
+/**
+ * The Kernel stands in for the Host's permission service as it answers inside one space (113 P 0a PW-6): a plugin's call to another
+ * provider passes unless the test has the person deny that action with `denyToPlugins` (PW-4).
+ */
+const denials = new WeakMap<ActionService, Set<string>>();
 export function pluginActions(owner: object, project_id: string, settled?: CallSettled) {
   let projects = services.get(owner);
   if (!projects) { projects = new Map(); services.set(owner, projects); }
   let service = projects.get(project_id);
-  if (!service) { service = new ActionService(undefined, settled ? { settled } : {}); projects.set(project_id, service); }
+  if (!service) {
+    const denied = new Set<string>();
+    service = new ActionService(undefined, { pluginPermits: (_caller, definition) => !denied.has(definition.capability_id), ...settled ? { settled } : {} });
+    denials.set(service, denied);
+    projects.set(project_id, service);
+  }
   return { registry: service, client: service, scenes: service, project_id };
 }
+
+/** The person denies plugins this action in the fixture's space (113 P 0a PW-4): the next plugin call to it is refused before it runs. */
+export function denyToPlugins(actions: ReturnType<typeof pluginActions>, capability_id: string): void { denials.get(actions.registry)?.add(capability_id); }
 
 /**
  * The project's knowledge as `knowledge.read` answers it, for a plugin test without the knowledge service (whose reads, refusals

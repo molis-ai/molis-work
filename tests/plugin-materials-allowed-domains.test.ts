@@ -13,7 +13,7 @@ const manifest: PluginManifest = {
   plugin_uuid: "f9802a74-b0a2-461d-9da5-5c120a36b3fa", version: "1.0.0", name: "Domains probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-domains" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, reason: "probe" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 
 test("BL492-05 the plugin client passes a checked list to the Host's reader, and nothing leaves on a list it refuses", async () => {

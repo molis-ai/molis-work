@@ -5,6 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { hostLog } from "./host-log.js";
 import { decideProjectReview, readProjectReview } from "./project-review-commands.js";
 import { projectReviewPerson } from "./project-review-entry.js";
 
@@ -116,14 +117,21 @@ export async function initializeDemoPlugins(input: {
       input.assertCurrent?.();
       if (!entry.current() || !await isRegenerableDemo(input.home, input.projectId)) throw new ActionError("actions.forbidden", "演示项目或插件已经改变");
     };
-    await runDemoPluginSeed({
-      projectId: input.projectId,
-      actorId: input.actorId,
-      client: input.client,
-      entry,
-      assertCurrent,
-      assertSyncCurrent: input.assertCurrent,
-      acceptDemoRequirements: input.acceptDemoRequirements,
-    });
+    try {
+      await runDemoPluginSeed({
+        projectId: input.projectId,
+        actorId: input.actorId,
+        client: input.client,
+        entry,
+        assertCurrent,
+        assertSyncCurrent: input.assertCurrent,
+        acceptDemoRequirements: input.acceptDemoRequirements,
+      });
+    } catch (error) {
+      // A seed that needs what the person has not allowed in this space (batch 113 P3: sending out passes only on a stored allow) is
+      // left out, as the Shelf sample is when Shelf is not granted (`seedDemoHomeSamples`): the demo and the other plugins start either way.
+      if ((error as { code?: unknown }).code !== "actions.plugin_permission") throw error;
+      hostLog.warn("plugins", "demo_seed_not_allowed", error, { project_id: input.projectId, plugin_id: entry.manifest.plugin_uuid });
+    }
   }
 }

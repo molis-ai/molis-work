@@ -21,7 +21,7 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `projects-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Ask whether projects exist" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [exist] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [exist] },
     async start(context) {
       contexts.push(context);
       return { kind: "app", views: [], actions: [{ ...exist, handle: (_caller, input) => client().exist(input.ids) }] };

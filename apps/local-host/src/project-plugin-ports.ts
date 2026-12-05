@@ -42,6 +42,8 @@ export interface ProjectPluginHost {
   readonly options: MolisWorkLocalHostOptions;
   agents(): AgentHostComposition | undefined;
   ownerClosing?(): boolean;
+  /** The Host's permission service for the platform services a partition's plugins use (batch 113 P3); required, so a partition never answers from the installation's grants. */
+  servicePermits(projectId: string): NonNullable<import("./project-plugins.js").ProjectPluginPorts["servicePermits"]>;
   /** The Home's plugin host, which runs a package that asks for the Home (BL-628); none when the Host has no Home. */
   homePlugins(): HomePluginHost | undefined;
   /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
@@ -197,7 +199,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const membership = partitionMembership(source, runtime.project_id);
   return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID, ...membership ? { membership } : {},
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
-    dependencyCheck: hostDependencyCheck(host.client(reference)),
+    dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
       inspect: caller => host.inspectActions(caller, reference) } });
@@ -397,7 +399,7 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
   const agents = () => source.agents();
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
-    dependencyCheck: hostDependencyCheck(host.client(reference)),
+    dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     ...(source.localHost ? { acceptDemoRequirements: items => acceptDemoProjectRequirements(source.localHost!, reference, items) } : {}),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,

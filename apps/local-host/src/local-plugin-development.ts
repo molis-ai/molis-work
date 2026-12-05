@@ -118,7 +118,14 @@ export async function developInPrivateHost(host: MolisWorkLocalHost, reference: 
       projectLibrary: typeof runtime.store.db.name === "string" ? { db: runtime.store.db, path: runtime.store.db.name } : null,
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: runtime.project_id },
       artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),
-      repository, bindInstallation: view => bindProjectArtifacts(runtime.store.db, view),
+      repository, bindInstallation: (view, grants) => {
+        // The run's plugin counts as enabled in its project, while it is installed or running, as a supervisor's would (113 P 0a, C-09).
+        const releaseArtifacts = bindProjectArtifacts(runtime.store.db, view);
+        const inEffect = (pluginId: string) => view.effectiveManifests().find(manifest => manifest.plugin_uuid === pluginId);
+        const releaseEnabled = host.runsPluginsBeside(runtime.project_id, { enabledPluginIds: () => view.effectiveManifests().map(manifest => manifest.plugin_uuid),
+          manifest: inEffect, grantsOf: pluginId => inEffect(pluginId) ? grants() : undefined });
+        return () => { releaseEnabled(); releaseArtifacts(); };
+      },
       privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
       deleteInstallationData: id => privateStorage.deleteInstallationData(id) });
   });

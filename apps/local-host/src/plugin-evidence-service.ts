@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_EVIDENCE_BATCH, PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type PluginEvidenceRelease } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import { openEvidenceLedger, type EvidenceHolder, type EvidenceLedger } from "@molis-ai/molis-work-service-evidence";
@@ -14,7 +14,7 @@ const refsOf = (value: readonly string[], what: string): string[] => {
 
 /**
  * `services.evidence` (specs/unified-partition-plugins §5, S-98, batch 109): the platform's evidence ledger (`horizontal/evidence`) for one
- * instance of a plugin the Host runs itself, in one partition, given when its Manifest declares `evidence:collect`. The holder is the
+ * instance of a plugin the Host runs itself, in one partition; each call asks the permission service for `evidence:collect` (batch 113 P3). The holder is the
  * partition and installation the Host started the instance for, plus the key the plugin names; the plugin never names the partition or
  * the installation, so it reaches only its own holds.
  *
@@ -26,9 +26,9 @@ const refsOf = (value: readonly string[], what: string): string[] => {
  * Every write to the ledger waits for the calling action's `beforeEffect` right before it, so a call cancelled, revoked or stopped while it
  * worked records nothing; a scene callback writes only after its own `beforeEffect` returned, and a kept job on its captured authority.
  */
-export function pluginEvidenceFor(manifest: PluginManifest, context: PluginStartContext, partitionId: string, home: string | undefined,
+export function pluginEvidenceFor(context: PluginStartContext, partitionId: string, home: string | undefined,
   assertActive: () => void, store?: EvidenceContentStore): PluginEvidenceClient | undefined {
-  if (home === undefined || !partitionId || !manifest.permissions.some(item => item.permission === PLUGIN_EVIDENCE_COLLECT_PERMISSION)) return undefined;
+  if (home === undefined || !partitionId) return undefined;
   const holder = (holderKey: string): EvidenceHolder => {
     if (typeof holderKey !== "string" || holderKey.length < 1 || holderKey.length > 200) throw new ActionError("actions.input_invalid", "持有键是 1 到 200 个字的文本");
     return { partition_id: partitionId, owner_install: context.install_id, holder_key: holderKey };

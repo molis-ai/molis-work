@@ -59,8 +59,7 @@
     }
   ],
   "capabilities": {
-    "provides": [],
-    "consumes": []
+    "provides": []
   },
   "artifacts": {
     "produces": [

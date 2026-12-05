@@ -29,7 +29,7 @@ function portPlugin(pluginId: string, outputs: boolean, library = true): PluginM
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: !outputs && library ? [type] : [] },
     process_items: { produces: outputs ? [type] : [], consumes: outputs ? [] : [type] },
     ui: { contributions: [], views: [] },

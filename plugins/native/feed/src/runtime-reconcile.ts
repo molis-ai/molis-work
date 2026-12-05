@@ -257,6 +257,20 @@ export function keepFeedReconcile(
   watch: ReturnType<typeof createConnectionWatch>,
   retryDelays: readonly number[] = FEED_HOLD_RETRY_DELAYS_MS,
 ): void {
+  try { keepReconcileJob(background, ports, watch, retryDelays); } catch (error) {
+    // What the job uses is not allowed (the person turned the account use off, or never agreed to it; batch 113 P3): Feed runs without the
+    // job, as a revocation would stop it, and a sync's body hold is refused at once instead of waiting for a job that never runs.
+    if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+    watch.failPendingHolds(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+  }
+}
+
+function keepReconcileJob(
+  background: PluginBackgroundClient | undefined,
+  ports: FeedReconcilePorts,
+  watch: ReturnType<typeof createConnectionWatch>,
+  retryDelays: readonly number[],
+): void {
   background?.keep(FEED_RECONCILE_JOB, async (control) => {
     try {
       await setTimeout(0, undefined, { signal: control.signal });

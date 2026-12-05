@@ -19,8 +19,7 @@ test("Git operations approved together in several workspaces each keep what they
   t.mock.method(globalThis, "fetch", async () => { throw new Error("this test sends nothing"); });
   const f = await gitHomeHost(t);
   const projects = [f, ...await Promise.all(NAMES.map(name => f.project(name)))];
-  const plugin = callerPlugin("details", "project", Object.fromEntries(GRANTS.map(grant => [grant, false])),
-    [gitActions.prepareOperation.capability_id, gitActions.operations.capability_id, gitActions.inspect.capability_id]);
+  const plugin = callerPlugin("details", Object.fromEntries(GRANTS.map(grant => [grant, false])));
   for (const [index, { reference }] of projects.entries()) {
     const store = new LocalProjectDatabase(join(f.root, `plugins-${index}.sqlite`));
     t.after(() => store.close());

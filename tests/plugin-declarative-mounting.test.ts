@@ -51,7 +51,7 @@ function manifestFor(input: {
       permission,
       reason: "测试权限",
     })),
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: input.views.map((item) => `${input.id}.${item.view_id}`),

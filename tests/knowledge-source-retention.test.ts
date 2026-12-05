@@ -133,7 +133,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const definition = (withState: boolean) => admit(definePlugin({ manifest: { plugin_uuid: "25122526-b655-4eb2-a8e2-357782206dd4", version: `1.0.${version++}`, name: "A4 owner",
     kind: "app", publisher: { publisher_id: "example", signature: "a4-source" }, ...(version > 1 ? { upgrade_compatibility: { compatible_from_versions: Array.from({ length: version - 1 }, (_, index) => `1.0.${index}`) } } : {}), entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取资料" }], actions: [source, reader, ...(withState ? [state] : [])],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [bindSearchEntriesHandler(source, () => listed ? [{ subject, title: "原始资料", revision: "1", summary: "", updated_at: null, content: "context", open: { surface: "a4", id: "one" } }] : []),
       { ...reader, handle: () => subjectContext({ subject, revision: "1", title: "原始资料", content: "ONLY_CURRENT_OWNER_BODY" }) },
       ...(withState ? [{ ...state, availability: () => available ? { available: true as const } : { available: false as const, code: "actions.forbidden", reason: "state grant withdrawn" }, handle: async (caller: ActionExecutionContext) => {
@@ -201,7 +201,7 @@ test("A4-K a current legacy reader without a search source keeps the raw-subject
   const reader = defineSubjectContextAction("legacy.body", 1, "legacy_document", "原资料", ["artifact:read"]), subject = { kind: "legacy_document", id: "direct" };
   const plugin = definePlugin({ manifest: { plugin_uuid: "7bf70eb8-3c43-4d64-9520-65a26ed39eff", version: "1.0.0", name: "reader only",
     kind: "app", publisher: { publisher_id: "example", signature: "reader-only" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", reason: "读取" }], actions: [reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    permissions: [{ permission: "artifact:read", reason: "读取" }], actions: [reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title: "仅供引用", content: "legacy-body" }) }] }; } });
   // The reader runs in the partition as the Host runs a plugin (a project fixture, batch 109-3), so the partition sees it running.
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("reader only");

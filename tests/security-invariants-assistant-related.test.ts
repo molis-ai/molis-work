@@ -32,11 +32,10 @@ const plugin = (manifest: PluginManifest, permissions: readonly string[]): Actio
 const readerOf = (manifest: PluginManifest, kind: string) => manifest.actions!.find(definition => definition.action.input_type === "molis.subject-reference.v1"
   && definition.action.subject_kinds.includes(kind))!;
 
-test("RAC-912: the action is open to the person and to plugin pages, and Todo declares that it consumes it", () => {
+test("RAC-912: the action is open to the person and to plugin pages", () => {
   assert.equal(assistantRelatedAction.capability_id, "assistant.works.related");
   assert.equal(assistantRelatedAction.version, 1);
   assert.deepEqual(assistantRelatedAction.action.audiences, ["user", "plugin"]);
-  assert.ok(todoManifest.capabilities.consumes.includes("assistant.works.related"));
   assert.ok(readerOf(todoManifest, "todo_item"), "Todo reads its own todo_item back");
 });
 

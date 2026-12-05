@@ -40,7 +40,7 @@ export {
   scheduleManifest,
 } from "./manifest.js";
 export { SCHEDULE_BRIEF_ROLE, SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
-export { SCHEDULE_TASK_GRANT_ACTIONS, createScheduleTaskGrants, roundRole, scheduleTaskReads, type ScheduleTaskGrants, type ScheduleTaskReads } from "./task-grants.js";
+export { createScheduleTaskGrants, roundRole, scheduleTaskReads, type ScheduleTaskGrants, type ScheduleTaskReads } from "./task-grants.js";
 export {
   nextDailyLocalDue,
   parseClockTime,

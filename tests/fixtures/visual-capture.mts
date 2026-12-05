@@ -39,7 +39,11 @@ const SURFACES: Surface[] = [
   plugin("pages"),
   {
     id: "assistant",
-    open: async ({ evaluate }) => { await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))"); },
+    open: async browser => {
+      // Opening the Assistant retains the counter width from the closed work line. Let that layout settle before the action.
+      await stablePicture(browser, "workbench before opening the Assistant");
+      await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))");
+    },
     ready: visible("[data-assistant-panel]"),
   },
   {

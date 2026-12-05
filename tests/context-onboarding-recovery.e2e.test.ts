@@ -60,7 +60,7 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
   const output = reviewEvidenceUrl("batch33-recovery-catalog/");
   await mkdir(output, { recursive: true });
 
-  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=zh#recovery-closures` }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=zh#recovery-closures` }, sessionId));
   await waitFor("Boolean(document.getElementById('recovery-closures')) && Boolean(document.querySelector('[data-primitive=\"round-materials\"]'))");
   await evaluate("document.getElementById('recovery-closures').setAttribute('data-audit-scope', '')");
 
@@ -79,7 +79,7 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
   }
 
   // B6: English catalog #recovery-closures renders with zero Han characters and clean layout.
-  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=en#recovery-closures` }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en#recovery-closures` }, sessionId));
   await waitFor("Boolean(document.getElementById('recovery-closures')) && Boolean(document.querySelector('[data-primitive=\"round-materials\"]'))");
   await evaluate("document.getElementById('recovery-closures').setAttribute('data-audit-scope', '')");
   const enHan = await evaluate<string[]>(`(() => {

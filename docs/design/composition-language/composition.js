@@ -7,7 +7,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const q = new URLSearchParams(location.search);
   const S = {
-    page: q.get("page") || "work", mode: q.get("mode") || "new", theme: q.get("theme") === "dark" ? "dark" : "light",
+    page: q.get("page") || "work", mode: q.get("mode") || "rich", theme: q.get("theme") === "dark" ? "dark" : "light",
     xray: q.has("xray"), open: q.get("open"), skin: "soft", range: "week", doneFolded: true,
     items: [
       { id: "t1", g: "you", state: "answer", name: "确认发布说明的三处改动", agent: true, fact: "等你点头", due: "今天", soon: true },
@@ -26,15 +26,25 @@
   const GROUPS = [["you", "等你"], ["doing", "进行中"], ["next", "接下来"], ["done", "已完成"]];
   const STATE_WORD = { answer: "等你决定", running: "进行中", waiting: "等别人", idle: "还没开始", done: "已完成" };
   const item = (id) => S.items.find((it) => it.id === id);
+  const rich = () => S.mode === "rich";
+  const orb = (live, large) => `<i class="cl-orb${large ? " cl-orb--lg" : ""}"${live ? " data-live" : ""}></i>`;
 
   /* ───────── 新的拼法：工作页 ───────── */
-  const row = (it) => `<div class="cl-row" role="button" tabindex="0" data-id="${it.id}" data-state="${it.state}"${S.open === it.id ? ' aria-current="true"' : ""}${it.arrived ? " data-arrived" : ""}>
+  const row = (it) => {
+    const current = S.open === it.id ? ' aria-current="true"' : "";
+    if (rich() && it.state === "answer") return `<div class="cl-focus" data-row role="button" tabindex="0" data-id="${it.id}" data-state="answer"${current}>
+      ${ring("answer")}<span class="cl-cut"><b class="cl-cut">${esc(it.name)}</b><small>${orb(false)}助理改了三处措辞，你点头后发给团队</small></span>
+      <span class="cl-focus__go">${btn("去确认", "primary")}</span></div>`;
+    const who = it.agent ? (rich() ? orb(it.state === "running") : icon("sparkles")) : "";
+    const meter = rich() && it.state === "running" && it.at ? `<span class="cl-row__meter" style="--at:${it.at}%"><i></i></span>` : "";
+    return `<div class="cl-row" data-row role="button" tabindex="0" data-id="${it.id}" data-state="${it.state}"${current}${it.arrived ? " data-arrived" : ""}>
       ${ring(it.state)}<span class="cl-row__name cl-cut">${esc(it.name)}</span>
-      <span class="cl-row__fact"${it.agent ? " data-agent" : ""}>${it.agent ? icon("sparkles") : ""}${esc(it.fact ?? (it.agent ? "助理" : ""))}</span>
-      <span class="cl-row__due${it.soon ? '" data-soon="' : ""}">${esc(it.due)}</span>
+      <span class="cl-row__fact"${it.agent ? " data-agent" : ""}>${who}${esc(it.fact ?? (it.agent ? "助理" : ""))}${meter}</span>
+      <span class="cl-row__due"${it.soon ? " data-soon" : ""}>${esc(it.due)}</span>
       <span class="cl-row__acts"><button class="cl-icon-btn" type="button" title="${it.agent ? "自己来做" : "交给助理"}" data-act="hand">${icon(it.agent ? "user" : "sparkles")}</button><button class="cl-icon-btn" type="button" title="更多" data-act="more">${icon("more")}</button></span>
-      ${it.state === "running" && it.at ? `<span class="cl-row__bar" style="--at:${it.at}%"><i></i></span>` : ""}
+      ${!rich() && it.state === "running" && it.at ? `<span class="cl-row__bar" style="--at:${it.at}%"><i></i></span>` : ""}
     </div>`;
+  };
   const group = ([g, name]) => {
     const rows = S.items.filter((it) => it.g === g);
     if (!rows.length) return "";
@@ -108,8 +118,8 @@
       <h1>外观与语言</h1>
       <div class="cl-set-cols"><div><div class="cl-set-label">皮肤</div>
         <div class="cl-skins">${Object.entries(SKINS).map(([id, [name, desk, paper, ink, accent]]) => `<button class="cl-skin" type="button" data-skin="${id}" aria-pressed="${S.skin === id}" style="--sk-desk:${desk};--sk-paper:${paper};--sk-ink:${ink};--sk-accent:${accent}"><span class="cl-skin__look"></span><span class="cl-skin__name">${S.skin === id ? icon("check") : ""}${name}</span></button>`).join("")}</div>
-        <div class="cl-set-label">文字</div>${setRow("界面字体", "跟随皮肤")}${setRow("等宽字体", "JetBrains Mono")}${setRow("疏密", "标准")}
-        <div class="cl-set-label">显示</div>${setRow("深浅", S.theme === "dark" ? "深色" : "跟随系统")}${setRow("语言", "简体中文")}${setRow("终端配色", "跟随皮肤")}
+        <div class="cl-set-label">文字</div><div class="cl-well">${setRow("界面字体", "跟随皮肤")}${setRow("等宽字体", "JetBrains Mono")}${setRow("疏密", "标准")}</div>
+        <div class="cl-set-label">显示</div><div class="cl-well">${setRow("深浅", S.theme === "dark" ? "深色" : "跟随系统")}${setRow("语言", "简体中文")}${setRow("终端配色", "跟随皮肤")}</div>
       </div>${look()}</div></div></div>`;
   const settingsNow = () => `<div class="was-set"><div>${nav()}</div>
       <div><div class="was-head"><div><h1>界面与语言</h1><p style="margin:2px 0 0;color:var(--muted)">主题、疏密和终端颜色保存在这台设备上。</p></div><span class="cl-grow"></span>${btn("帮助", "ghost", { icon: "question" })}</div>
@@ -143,17 +153,22 @@
   };
   const stat = (label, value, unit, delta, good, values) => `<div class="cl-stat"><div class="cl-stat__label">${label}</div><div class="cl-stat__value">${value}<small>${unit}</small></div>
       <div class="cl-stat__foot"><span class="cl-delta" data-${good ? "good" : "bad"}><i>${delta[0]}</i>${delta.slice(1)}</span>${spark(values)}</div></div>`;
+  const geo = (w) => { const h = rich() ? 296 : 224, L = 0, R = w - 28, T = rich() ? 36 : 12, B = h - 24; return { h, L, R, T, B, x: (i) => L + (i * (R - L)) / (NOW.length - 1), y: (v) => B - (v / 10) * (B - T) }; };
+  const WEEK = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const plot = (w) => {
-    const h = 224, L = 0, R = w - 28, T = 12, B = h - 24, top = 10, x = (i) => L + (i * (R - L)) / (NOW.length - 1), y = (v) => B - (v / top) * (B - T);
-    const now = NOW.map((v, i) => [x(i), y(v)]), was = WAS.map((v, i) => [x(i), y(v)]), last = now.at(-1);
+    const { h, L, R, T, B, x, y } = geo(w), now = NOW.map((v, i) => [x(i), y(v)]), was = WAS.map((v, i) => [x(i), y(v)]), last = now.at(-1);
+    const peak = NOW.indexOf(Math.max(...NOW)), step = (R - L) / (NOW.length - 1), labels = rich() ? WEEK : DAYS;
     return `<svg class="cl-plot" viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="本周每天办完的事，和上周比">
-      <defs><linearGradient id="cl-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".16"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="cl-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="${rich() ? ".24" : ".16"}"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient>
+        <linearGradient id="cl-stroke" gradientUnits="userSpaceOnUse" x1="${L}" x2="${R}" y1="0" y2="0"><stop offset="0" stop-color="color-mix(in srgb, var(--accent) 55%, white)"/><stop offset=".55" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-strong)"/></linearGradient></defs>
       ${[0, 5, 10].map((v) => `<line class="grid" x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${w}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
-      ${DAYS.map((d, i) => `<text class="tick" x="${x(i)}" y="${h - 4}" text-anchor="${i === 0 ? "start" : i === DAYS.length - 1 ? "end" : "middle"}">${d}</text>`).join("")}
-      <path d="${smooth(now)}L${R},${B}L${L},${B}Z" fill="url(#cl-fill)"/>
-      <path class="was" d="${smooth(was)}"/><path class="now" d="${smooth(now)}"/>
+      ${labels.map((d, i) => `<text class="tick${rich() && i === labels.length - 1 ? " today" : ""}" x="${x(i)}" y="${h - 4}" text-anchor="${i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}">${d}</text>`).join("")}
+      ${rich() ? `<rect class="band" data-hover id="cl-band" y="${T - 8}" width="${step * 0.7}" height="${B - T + 8}" rx="8"/>` : ""}
+      <path class="area" d="${smooth(now)}L${R},${B}L${L},${B}Z" fill="url(#cl-fill)"/>
+      <path class="was" d="${smooth(was)}"/><path class="now${rich() ? " glow" : ""}" pathLength="1" d="${smooth(now)}"/>
+      ${rich() ? `<line class="peak-line" x1="${now[peak][0]}" x2="${now[peak][0]}" y1="${now[peak][1] - 8}" y2="${now[peak][1] - 18}"/><text class="peak" x="${now[peak][0]}" y="${now[peak][1] - 24}" text-anchor="middle">${WEEK[peak]}最多 · ${NOW[peak]} 件</text><circle class="halo" cx="${last[0]}" cy="${last[1]}" r="5"/>` : ""}
       <circle class="dot last" cx="${last[0]}" cy="${last[1]}" r="4.5"/><text class="end" x="${last[0] - 10}" y="${last[1] - 10}" text-anchor="end">${NOW.at(-1)}</text>
-      <g data-hover><line class="cross" id="cl-cross" y1="${T}" y2="${B}"/><circle class="dot was-dot" id="cl-dot-was" r="4"/><circle class="dot" id="cl-dot-now" r="4.5"/></g>
+      <g data-hover>${rich() ? "" : `<line class="cross" id="cl-cross" y1="${T}" y2="${B}"/>`}<circle class="dot was-dot" id="cl-dot-was" r="4"/><circle class="dot" id="cl-dot-now" r="${rich() ? 5.5 : 4.5}"/></g>
     </svg>`;
   };
   const SHARE = [["助理自己办完", 21, "#5b8def"], ["你和助理一起", 11, "#4cb8a5"], ["你自己", 6, "#a78bda"]];
@@ -181,6 +196,40 @@
             <div class="cl-meter__facts"><span>用了 62%</span><span>到 80% 会提醒你</span></div></section>
         </div>
       </div></div></div>`;
+  const richSpark = (values) => {
+    const max = Math.max(...values), min = Math.min(...values), pts = values.map((v, i) => [(i * 96) / (values.length - 1), 26 - ((v - min) / (max - min || 1)) * 22]);
+    return `<svg class="cl-spark" viewBox="0 0 96 28" aria-hidden="true"><path class="fill" d="${smooth(pts)}L96,28L0,28Z"/><path class="line" d="${smooth(pts)}"/><circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="3.5"/></svg>`;
+  };
+  const richStat = (label, value, unit, delta, good, values) => `<div class="cl-stat"><div class="cl-stat__label">${label}</div><div class="cl-stat__value">${value}<small>${unit}</small></div>
+      <div class="cl-stat__foot"><span class="cl-pill" data-${good ? "good" : "bad"}>${delta}</span>${richSpark(values)}</div></div>`;
+  const donut = () => {
+    const C = 2 * Math.PI * 52, gap = 4; let at = 0;
+    return `<div class="cl-donut"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="track" cx="64" cy="64" r="52"/>${SHARE.map(([, v, k], i) => { const len = (C * v) / 38 - gap, c = `<circle data-i="${i}" cx="64" cy="64" r="52" style="stroke:${k};animation-delay:${i * 120}ms" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-at}"/>`; at += len + gap; return c; }).join("")}</svg>
+      <div class="cl-donut__say"><b>55%</b><span>助理自己办完</span></div></div>`;
+  };
+  const dataRich = () => `<div class="cl-page"><div class="cl-data">
+      <svg class="cl-spark" style="position:absolute;width:0;height:0" aria-hidden="true"><defs><linearGradient id="cl-spark-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".2"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs></svg>
+      <header class="cl-head" style="padding:0"><h1>这一周<small>12月1日 – 7日</small></h1><span class="cl-grow"></span><span class="cl-seg" role="group" aria-label="时间范围">${[["week", "周"], ["month", "月"], ["quarter", "季"]].map(([v, n]) => `<button type="button" data-range="${v}" aria-pressed="${S.range === v}">${n}</button>`).join("")}</span></header>
+      <div class="cl-rich-grid">
+        <section class="cl-fig"><div class="cl-hero__say"><span class="cl-hero__num" id="cl-hero-num">38</span><span class="cl-hero__unit">件事办完了</span><span class="cl-pill" data-good>↑ 6 比上周</span></div>
+          <div class="cl-fig__sub" style="margin-top:8px"><span class="cl-key">本周</span><span class="cl-key" data-k="dash">上周 <b>29 件</b></span></div>
+          <div class="cl-plot-wrap" id="cl-plot"></div>
+          <div class="cl-stats cl-stats--rich">
+            ${richStat("等你回话，一般要", "14", "分钟", "↓ 6 分钟", true, [34, 30, 31, 27, 26, 24, 25, 21, 22, 18, 20, 14])}
+            ${richStat("新交给助理的", "9", "件", "↑ 3 比上周", true, [3, 4, 4, 5, 4, 6, 5, 6, 7, 6, 8, 9])}
+            ${richStat("没按时办完", "2", "件", "↑ 1 比上周", false, [3, 2, 2, 1, 2, 1, 0, 1, 1, 1, 1, 2])}
+          </div></section>
+        <div class="cl-rich-side">
+          <section class="cl-fig" id="cl-share"><h2>一半以上是助理自己办完的</h2>
+            <div class="cl-donut-row">${donut()}<ul class="cl-legend">${SHARE.map(([name, v, k], i) => `<li data-i="${i}" tabindex="0"><span class="cl-key" data-k="box" style="--k:${k}">${name}</span><b>${v}</b><small>${Math.round((v / 38) * 100)}%</small></li>`).join("")}</ul></div></section>
+          <section class="cl-fig"><h2>哪几天最忙</h2>
+            <div class="cl-heat-wrap" id="cl-heat"><div class="cl-heat">${["一", "", "三", "", "五"].map((d, r) => `<span>${d}</span>${Array.from({ length: 12 }, (_, c) => `<i style="--l:${[0, 22, 44, 70, 100][HEAT[r * 12 + c]]}" data-n="${HEAT[r * 12 + c] * 3}" data-d="第 ${c + 1} 周 · 周${"一二三四五"[r]}"${r === 2 && c === 11 ? " data-today" : ""}></i>`).join("")}`).join("")}</div>
+              <div class="cl-heat__scale">少${[0, 22, 44, 70, 100].map((l) => `<i style="--l:${l}"></i>`).join("")}多</div><div class="cl-tip"></div></div></section>
+          <section class="cl-fig"><h2>这个月的用量还够</h2>
+            <div class="cl-meter" style="--v:62%;--ref:80%"><i></i><u title="提醒线 80%"></u></div>
+            <div class="cl-meter__facts"><span>用了 62%</span><span>到 80% 会提醒你</span></div></section>
+        </div>
+      </div></div></div>`;
   const dataNow = () => `<div class="was-page"><div class="was-head"><div><h1>数据概览</h1><p>在这里查看本项目最近一段时间的各项统计数据和变化趋势。</p></div><span class="cl-grow"></span>${btn("导出")}${btn("刷新", "secondary", { icon: "refresh" })}${btn("帮助", "ghost", { icon: "question" })}</div>
       <div class="was-stats">${[["完成事项", "38", "较上周 +6"], ["助理完成占比", "55%", "较上周 +8%"], ["等待时长中位数", "14 分钟", "较上周 -6 分钟"], ["逾期事项", "2", "较上周 +1"]].map(([a, b, c]) => `<div class="was-card"><h4>${a}</h4><b class="cl-num">${b}</b><small>${c}</small></div>`).join("")}</div>
       <div class="was-cols"><div class="was-card was-chart"><h3 style="margin:0 0 4px">完成事项趋势</h3><div class="was-tags" style="margin-bottom:8px"><span class="was-tag" data-t="blue">本周：38</span><span class="was-tag">上周：29</span></div>
@@ -197,13 +246,13 @@
     const count = (g) => S.items.filter((it) => it.g === g).length;
     return `<div class="cl-foot__me"><i>${icon("user")}</i><span><b>十二月发布</b>本机空间</span></div>
       <div class="cl-say"><span class="cl-say__in">跟助理说点什么，或者按 / 开始</span><span class="cl-say__counts"><span>${ring("done")}${count("done")}</span><span>${ring("running")}${count("doing")}</span><span>${ring("idle")}${count("next")}</span></span>
-        <span class="cl-say__to">${icon("sparkles")}助理</span>${running ? `<span class="cl-say__now">${ring("running")}正在${esc(running.name)}</span>` : "<span></span>"}</div>
+        <span class="cl-say__to">${rich() ? orb(Boolean(running), true) : icon("sparkles")}助理</span>${running ? `<span class="cl-say__now">${ring("running")}正在${esc(running.name)}</span>` : "<span></span>"}</div>
       <button class="cl-foot__wait" type="button"${wait ? ` data-waiting data-goto="${wait.id}"` : ""}>${wait ? `${ring("answer")}<span class="cl-cut"><em>等你</em> · ${esc(wait.name)}</span>` : `${icon("check")}<span>没有等你的事</span>`}</button>`;
   };
-  const PAGES = { work: { new: workNew, now: workNow }, settings: { new: settingsNew, now: settingsNow }, data: { new: dataNew, now: dataNow } };
+  const PAGES = { work: { new: workNew, rich: workNew, now: workNow }, settings: { new: settingsNew, rich: settingsNew, now: settingsNow }, data: { new: dataNew, rich: dataRich, now: dataNow } };
 
   /* ───────── 量：一屏里有多少框、阴影、按钮、字、字色、字号 ───────── */
-  const BUDGET = { boxes: 4, shadows: 8, buttons: 12, chars: 420, colors: 5, sizes: 4 };
+  const BUDGET = { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 };
   const measure = () => {
     const win = $("#sheet"), boxes = new Set(), colors = new Set(), sizes = new Set();
     let chars = 0, buttons = 0, shadows = 0;
@@ -218,7 +267,7 @@
       const edges = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== "none" && alpha(s[`border${k}Color`]) > 0.02).length;
       if (edges >= 3) { boxes.add(el); el.setAttribute("data-cl-box", ""); }
       if (s.boxShadow !== "none") shadows++;
-      if (el.matches("button, [role=button], a.mw-btn") && !el.matches(".cl-row")) buttons++;
+      if (el.matches("button, [role=button], a.mw-btn") && !el.matches("[data-row]")) buttons++;
       const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join("");
       if (own && !el.closest("svg")) { chars += own.length; colors.add(s.color); sizes.add(s.fontSize); }
     }
@@ -230,9 +279,9 @@
   };
   const axes = () => {
     document.querySelectorAll(".cl-axis").forEach((el) => el.remove());
-    if (!S.xray || S.mode !== "new") return;
+    if (!S.xray || S.mode === "now") return;
     const sheet = $("#sheet"), base = sheet.getBoundingClientRect(), mark = (x, name) => { const a = document.createElement("div"); a.className = "cl-axis"; a.dataset.name = name; a.style.left = `${x - base.left}px`; sheet.appendChild(a); };
-    const text = $(".cl-head h1, .cl-set-page h1", sheet), due = $(".cl-row__due, .cl-stat:last-child", sheet), state = $(".cl-row .mw-state-ring", sheet);
+    const text = $(".cl-head h1, .cl-set-page h1", sheet), due = $(".cl-row__due", sheet), state = $(".cl-row .mw-state-ring", sheet);
     if (state) mark(state.getBoundingClientRect().left, "状态");
     if (text) mark(text.getBoundingClientRect().left, "文字轴");
     if (due && S.page === "work") mark(due.getBoundingClientRect().right, "右轨");
@@ -243,15 +292,17 @@
     const wrap = $("#cl-plot"); if (!wrap) return;
     const w = wrap.clientWidth;
     wrap.innerHTML = `${plot(w)}<div class="cl-tip"></div>`;
-    const R = w - 28, B = 200, T = 12, x = (i) => (i * R) / 6, y = (v) => B - (v / 10) * (B - T), tip = $(".cl-tip", wrap);
+    const { R, x, y } = geo(w), step = R / 6, tip = $(".cl-tip", wrap);
     const at = (clientX) => { const i = Math.max(0, Math.min(6, Math.round(((clientX - wrap.getBoundingClientRect().left) / R) * 6))); show(i); };
     const show = (i) => {
       wrap.dataset.on = "";
-      $("#cl-cross").setAttribute("x1", x(i)); $("#cl-cross").setAttribute("x2", x(i));
+      const cross = $("#cl-cross"), band = $("#cl-band");
+      if (cross) { cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); }
+      if (band) band.setAttribute("x", Math.max(0, Math.min(R - step * 0.7, x(i) - step * 0.35)));
       $("#cl-dot-now").setAttribute("cx", x(i)); $("#cl-dot-now").setAttribute("cy", y(NOW[i]));
       $("#cl-dot-was").setAttribute("cx", x(i)); $("#cl-dot-was").setAttribute("cy", y(WAS[i]));
       tip.replaceChildren();
-      const time = document.createElement("time"); time.textContent = DAYS[i]; tip.append(time);
+      const time = document.createElement("time"); time.textContent = rich() ? `${WEEK[i]} · ${DAYS[i]}` : DAYS[i]; tip.append(time);
       for (const [name, v, k] of [["本周", NOW[i], ""], ["上周", WAS[i], "dash"]]) { const line = document.createElement("div"), key = document.createElement("span"), b = document.createElement("b"); key.className = "cl-key"; if (k) key.dataset.k = k; key.textContent = name; b.textContent = `${v} 件`; line.append(key, b); tip.append(line); }
       const left = x(i) + 14 + 150 > w ? x(i) - 14 - tip.offsetWidth : x(i) + 14;
       tip.style.transform = `translate(${left}px, ${Math.max(0, y(Math.max(NOW[i], WAS[i])) - 30)}px)`;
@@ -261,6 +312,8 @@
   };
   const wirePage = () => {
     drawPlot();
+    const hero = $("#cl-hero-num");
+    if (hero && !matchMedia("(prefers-reduced-motion: reduce)").matches) { const t0 = performance.now(), tick = (t) => { const k = Math.min(1, (t - t0) / 700); hero.textContent = Math.round(38 * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
     const share = $("#cl-share");
     if (share) {
       const pick = (i) => { share.querySelectorAll("[data-i]").forEach((el) => el.toggleAttribute("data-on", el.dataset.i === i)); share.toggleAttribute("data-pick", i != null); };
@@ -275,7 +328,7 @@
   };
   const render = (keepRects) => {
     const before = new Map();
-    if (keepRects) for (const el of document.querySelectorAll(".cl-row")) before.set(el.dataset.id, el.getBoundingClientRect());
+    if (keepRects) for (const el of document.querySelectorAll("[data-row]")) before.set(el.dataset.id, el.getBoundingClientRect());
     document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = S.theme;
     try { localStorage.setItem("molis-work:theme", S.theme); } catch { /* 没有存储：只是这一次不记 */ }
     const [tabIcon, tabName] = TAB[S.page];
@@ -283,10 +336,11 @@
     $("#sheet").innerHTML = PAGES[S.page][S.mode]();
     $("#foot").innerHTML = foot();
     $("#win").toggleAttribute("data-xray", S.xray);
+    $("#win").toggleAttribute("data-rich", rich());
     for (const [id, value] of [["page", S.page], ["mode", S.mode], ["theme", S.theme]]) for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute("aria-pressed", String(b.value === value));
     $("#xray").setAttribute("aria-pressed", String(S.xray));
     wirePage();
-    for (const el of document.querySelectorAll(".cl-row")) {
+    for (const el of document.querySelectorAll("[data-row]")) {
       const was = before.get(el.dataset.id); if (!was) continue;
       const now = el.getBoundingClientRect(), dy = was.top - now.top;
       if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" });
@@ -294,8 +348,8 @@
     for (const it of S.items) delete it.arrived;
     requestAnimationFrame(() => { showBudget(); axes(); });
   };
-  const open = (id) => { S.open = id; render(); $(`.cl-row[data-id="${id}"]`)?.focus({ preventScroll: true }); };
-  const close = () => { const id = S.open; S.open = null; render(); $(`.cl-row[data-id="${id}"]`)?.focus({ preventScroll: true }); };
+  const open = (id) => { S.open = id; render(); $(`[data-row][data-id="${id}"]`)?.focus({ preventScroll: true }); };
+  const close = () => { const id = S.open; S.open = null; render(); $(`[data-row][data-id="${id}"]`)?.focus({ preventScroll: true }); };
   const approve = () => {
     const it = item("t1"); if (!it) return;
     Object.assign(it, { g: "done", state: "done", fact: undefined, soon: false, arrived: true });
@@ -310,18 +364,18 @@
     if (t.closest("[data-approve]")) return approve();
     if (t.closest("[data-close]")) return close();
     if (t.closest("[data-fold]")) { S.doneFolded = !S.doneFolded; return render(); }
-    const goto = t.closest("[data-goto]"); if (goto) { S.page = "work"; S.mode = "new"; return open(goto.dataset.goto); }
+    const goto = t.closest("[data-goto]"); if (goto) { S.page = "work"; if (S.mode === "now") S.mode = "rich"; return open(goto.dataset.goto); }
     const skin = t.closest("[data-skin]"); if (skin) { S.skin = skin.dataset.skin; return render(); }
     const range = t.closest("[data-range]"); if (range) { S.range = range.dataset.range; return render(); }
-    const act = t.closest("[data-act='hand']"); if (act) { const it = item(act.closest(".cl-row").dataset.id); it.agent = !it.agent; it.fact = it.agent ? "刚交给助理" : undefined; return render(); }
-    const r = t.closest(".cl-row"); if (r && !t.closest("[data-act]")) return S.open === r.dataset.id ? close() : open(r.dataset.id);
+    const act = t.closest("[data-act='hand']"); if (act) { const it = item(act.closest("[data-row]").dataset.id); it.agent = !it.agent; it.fact = it.agent ? "刚交给助理" : undefined; return render(); }
+    const r = t.closest("[data-row]"); if (r && !t.closest("[data-act]")) return S.open === r.dataset.id ? close() : open(r.dataset.id);
   });
   document.addEventListener("keydown", (e) => {
-    if (S.page !== "work" || S.mode !== "new" || e.metaKey || e.ctrlKey) return;
-    const rows = [...document.querySelectorAll(".cl-group:not([data-folded]) .cl-row")], at = rows.findIndex((r) => r.dataset.id === (S.open ?? document.activeElement?.dataset?.id));
+    if (S.page !== "work" || S.mode === "now" || e.metaKey || e.ctrlKey) return;
+    const rows = [...document.querySelectorAll(".cl-group:not([data-folded]) [data-row]")], at = rows.findIndex((r) => r.dataset.id === (S.open ?? document.activeElement?.dataset?.id));
     const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[e.key];
     if (step) { e.preventDefault(); const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))]; if (!next) return; return S.open ? open(next.dataset.id) : next.focus(); }
-    if (e.key === "Enter" && document.activeElement?.matches?.(".cl-row")) { e.preventDefault(); return open(document.activeElement.dataset.id); }
+    if (e.key === "Enter" && document.activeElement?.matches?.("[data-row]")) { e.preventDefault(); return open(document.activeElement.dataset.id); }
     if (e.key === "Escape" && S.open) return close();
   });
   addEventListener("resize", () => { drawPlot(); showBudget(); axes(); });

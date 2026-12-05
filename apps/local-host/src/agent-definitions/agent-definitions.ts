@@ -44,7 +44,7 @@ CREATE TABLE prompt_uses (
 );
 CREATE INDEX prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema };
 
-export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid", conflict: "conflict" });
+export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid" });
 
 /** A running signed package's role in one installation, with the signed default its material is read by. */
 export interface SignedRoleView {
@@ -253,16 +253,14 @@ export class AgentDefinitions {
     }));
   }
 
-  /** Save the person's version. `expected` is the revision they edited (null when they edited the default). */
-  save(key: string, body: string, expected: number | null, actorId: string, locale?: string): AgentPromptView {
+  /** Save the person's version: the last save wins, as on any one-person machine (no revision check). */
+  save(key: string, body: string, actorId: string, locale?: string): AgentPromptView {
     const { owner, prompt } = this.registered(key);
     if (isProtectedPrompt(prompt)) {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写", { key });
     }
     if (typeof body !== "string" || !body.trim()) throw agentDefinitionsErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”");
     if (body.length > AGENT_PROMPT_MAX_CHARS) throw agentDefinitionsErrors.invalid(`Prompt 最长 ${AGENT_PROMPT_MAX_CHARS} 字`);
-    const current = this.override(key);
-    if ((current?.revision ?? null) !== expected) throw agentDefinitionsErrors.conflict("这段 Prompt 已在别处修改，请刷新后再改");
     const revision = this.nextRevision(key);
     const at = this.now().toISOString();
     this.transaction(() => {
@@ -274,14 +272,13 @@ export class AgentDefinitions {
   }
 
   /** Back to the shipped default. The person's versions stay in the history. */
-  reset(key: string, expected: number | null, actorId: string, locale?: string): AgentPromptView {
+  reset(key: string, actorId: string, locale?: string): AgentPromptView {
     const { owner, prompt } = this.registered(key);
     if (isProtectedPrompt(prompt)) {
       throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写或重置", { key });
     }
     const current = this.override(key);
     if (!current) return this.view(owner, prompt, locale);
-    if (current.revision !== expected) throw agentDefinitionsErrors.conflict("这段 Prompt 已在别处修改，请刷新后再改");
     const revision = this.nextRevision(key);
     this.transaction(() => {
       this.db.prepare("DELETE FROM prompt_overrides WHERE key = ?").run(key);

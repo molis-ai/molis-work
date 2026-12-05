@@ -94,12 +94,9 @@ test("ONB-22/23/28, PWA-36, PF-A15, VUX-54/55/56, ONB-48: settings, whole-prompt
   const promptDetail = await b.web.get<{ prompt: { key: string; body: string; user: { revision: number } | null } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`);
   const saved = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
     body: "直接用纯文字回答即可",
-    expected_revision: promptDetail.prompt.user ? promptDetail.prompt.user.revision : null,
   });
   assert.deepEqual([saved.prompt.effective, saved.prompt.body], ["user", "直接用纯文字回答即可"], "a prompt without its JSON format is saved as written");
-  const resetRes = await b.web.post<{ prompt: { effective: string; body: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
-    expected_revision: saved.prompt.user.revision,
-  });
+  const resetRes = await b.web.post<{ prompt: { effective: string; body: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {});
   assert.deepEqual([resetRes.prompt.effective, resetRes.prompt.body], ["default", promptDetail.prompt.body]);
 
   // VUX-55 / ONB-48: settings page mounts Scheme A Help, expanded button shows --nav-active wash, Esc closes and returns focus without losing input.

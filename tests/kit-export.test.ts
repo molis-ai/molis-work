@@ -44,6 +44,8 @@ test("CPK-06: prompt edits go out to a file and back row by row; a file on anoth
   const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(stale.rows[0]!.default_version!, "改过的正文") });
   assert.equal(fresh.rows[0]!.status, "applicable");
   assert.ok(fresh.rows[0]!.diff.rows.length > 0);
+  // No clock on a preview: the person's newer preview takes the place of the earlier one, so only one is held each.
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("agent_definitions.overrides_preview_unknown"));
   const done = await h.invoke<{ applied: Array<{ key: string; revision: number }> }>(promptOverrideActions.confirm, { preview_id: fresh.preview_id, row_ids: [fresh.rows[0]!.row_id] });
   assert.deepEqual(done.applied.map(row => row.key), [`${prompt.ref.owner_id}/${prompt.ref.prompt_id}`]);
   const out = await h.invoke<PromptOverridesFile>(promptOverrideActions.export, {});

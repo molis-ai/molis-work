@@ -33,15 +33,14 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
         if (prompt.override_policy === "protected") throw agentDefinitionsErrors.not_found("没有登记这段 Prompt");
         return { status: 200, body: { prompt: displayAgentPrompt(prompt, promptWords()) } };
       }
-      const expected = body.expected_revision === null || body.expected_revision === undefined ? null : Number(body.expected_revision);
       if (method === "POST" && path === "/prompt") {
         if (definitions.prompt(key, locale).override_policy === "protected") {
           throw agentDefinitionErrors.prompt_override_protected("这段 Prompt 受安全策略保护，不能改写", { key });
         }
-        return { status: 200, body: { prompt: displayAgentPrompt(definitions.save(key, String(body.body ?? ""), expected, WEB_ACTOR, locale), promptWords()) } };
+        return { status: 200, body: { prompt: displayAgentPrompt(definitions.save(key, String(body.body ?? ""), WEB_ACTOR, locale), promptWords()) } };
       }
       if (method === "POST" && path === "/prompt/reset") {
-        return { status: 200, body: { prompt: displayAgentPrompt(definitions.reset(key, expected, WEB_ACTOR, locale), promptWords()) } };
+        return { status: 200, body: { prompt: displayAgentPrompt(definitions.reset(key, WEB_ACTOR, locale), promptWords()) } };
       }
       return null;
     },

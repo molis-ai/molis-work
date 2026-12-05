@@ -86,7 +86,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       trigger.disabled = false;
     }
   };
-  const resetOf = (prompt, error) => (trigger) => write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), { expected_revision: prompt.user ? prompt.user.revision : null }, error, () => {
+  const resetOf = (prompt, error) => (trigger) => write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
     open = null; paint(prompt.key); toast(say("workbench.settings-prompts.restored-default-toast"));
   });
   const editor = (prompt) => {
@@ -111,7 +111,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     save.addEventListener("click", () => {
       // Clearing a prompt is not a way back to the default: that is 恢复默认, so the empty text says so where it is.
       if (!area.value.trim()) { error.textContent = say("workbench.settings-prompts.prompt-cannot-be-empty-use-restore-default-go"); error.hidden = false; area.focus(); return; }
-      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: area.value, expected_revision: prompt.user ? prompt.user.revision : null }, error, () => {
+      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: area.value }, error, () => {
         open = null; paint(prompt.key); toast(say("workbench.settings-prompts.saved-takes-effect-next-turn"));
       });
     });

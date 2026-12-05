@@ -40,7 +40,6 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
   const render = (data: PromptRecordResponse): void => {
     if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
     const { prompt } = data;
-    const expectedRevision = prompt.user ? prompt.user.revision : null;
     const form = el("div", "kit-prompt-form");
     form.dataset.kitPromptKey = prompt.key;
     const text = el("textarea", "mw-textarea");
@@ -80,11 +79,11 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
         errorEl.hidden = false;
         return;
       }
-      void runAction(saveBtn, () => request("/prompt?key=" + encodeURIComponent(prompt.key), { body: text.value, expected_revision: expectedRevision }),
+      void runAction(saveBtn, () => request("/prompt?key=" + encodeURIComponent(prompt.key), { body: text.value }),
         "workbench.settings-prompts.saved-takes-effect-next-turn");
     });
     resetBtn.addEventListener("click", () => {
-      void runAction(resetBtn, () => request("/prompt/reset?key=" + encodeURIComponent(prompt.key), { expected_revision: expectedRevision }),
+      void runAction(resetBtn, () => request("/prompt/reset?key=" + encodeURIComponent(prompt.key), {}),
         "workbench.settings-prompts.restored-default-toast");
     });
     container.replaceChildren(form);

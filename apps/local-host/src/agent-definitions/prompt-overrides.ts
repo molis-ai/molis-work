@@ -9,8 +9,7 @@ import type { AgentDefinitions } from "./agent-definitions.js";
 
 type Status = "applicable" | "base_mismatch" | "prompt_missing" | "same";
 interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; base_version: number; default_version: number | null; status: Status; diff: DiffView }
-interface Held { actor_id: string; project_id: string | null; expires: number; rows: Map<string, { key: string; body: string; base_version: number; revision: number | null; status: Status }> }
-const PREVIEW_TTL_MS = 30 * 60 * 1000;
+interface Held { actor_id: string; project_id: string | null; rows: Map<string, { key: string; body: string; base_version: number; status: Status }> }
 const FORMAT_VERSION = 1;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const file = { type: "object", required: ["format", "format_version", "exported_at", "overrides"], properties: {
@@ -46,7 +45,10 @@ export const promptOverrideActions = {
     { preview_id: string; row_ids: string[] }, { applied: Array<{ key: string; revision: number }>; skipped: Array<{ row_id: string; reason: string }> }>,
 };
 
-/** The three actions over one register; previews are held in memory, for the person and project that made them, used once. */
+/**
+ * The three actions over one register. Previews are held in memory for the person and project that made them, used once, with no clock:
+ * a newer preview by the same person in the same project takes the place of the earlier one, so what is held never grows past one each.
+ */
 export function promptOverrideHandlers(definitions: () => AgentDefinitions, now = () => Date.now()): ActionHandlerBinding[] {
   const held = new Map<string, Held>();
   const side = (key: string, version: number) => ({ workspace_id: "prompts", workspace_name: "提示词", path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: version });
@@ -58,7 +60,6 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
           .map(view => ({ owner_id: view.owner_id, prompt_id: view.prompt_id, title: view.title.slice(0, 200), base_version: view.user!.base_version, body: view.body })) };
     }),
     bindActionHandler(promptOverrideActions.preview, (input, caller) => {
-      for (const [key, value] of held) if (value.expires < now()) held.delete(key);
       const register = definitions(), rows: PreviewRow[] = [], kept: Held["rows"] = new Map();
       for (const override of input.file.overrides) {
         const key = `${override.owner_id}/${override.prompt_id}`, row_id = randomUUID();
@@ -75,17 +76,18 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
         rows.push({ row_id, owner_id: override.owner_id, prompt_id: override.prompt_id, title: (view?.title ?? override.title).slice(0, 200), base_version: override.base_version,
           default_version: view?.default_version ?? null, status,
           diff: compareChange(null, { before: side(key, view?.default_version ?? override.base_version), after: side(key, override.base_version) }, { before: view?.body ?? "", after: override.body, created: !view }) });
-        kept.set(row_id, { key, body: override.body, base_version: override.base_version, revision: view?.user?.revision ?? null, status });
+        kept.set(row_id, { key, body: override.body, base_version: override.base_version, status });
       }
-      const preview_id = randomUUID();
-      held.set(preview_id, { actor_id: caller.actor_id, project_id: caller.project_id ?? null, expires: now() + PREVIEW_TTL_MS, rows: kept });
+      const preview_id = randomUUID(), project_id = caller.project_id ?? null;
+      for (const [earlier, value] of held) if (value.actor_id === caller.actor_id && value.project_id === project_id) held.delete(earlier);
+      held.set(preview_id, { actor_id: caller.actor_id, project_id, rows: kept });
       return { preview_id, rows };
     }),
     bindActionHandler(promptOverrideActions.confirm, async (input, caller) => {
       if (!caller.user_action) throw new ActionError("actions.forbidden", "导回提示词改写只接受本人在界面上的操作");
       const preview = held.get(input.preview_id);
-      if (!preview || preview.expires < now() || preview.actor_id !== caller.actor_id || preview.project_id !== (caller.project_id ?? null))
-        throw agentDefinitionErrors.overrides_preview_unknown("这次导回预览不存在、已过期、用过了，或不是你在这个项目里做的，请重新预览");
+      if (!preview || preview.actor_id !== caller.actor_id || preview.project_id !== (caller.project_id ?? null))
+        throw agentDefinitionErrors.overrides_preview_unknown("这次导回预览不存在、用过了、已换成你更新的一次预览，或不是你在这个项目里做的，请重新预览");
       const picked = input.row_ids.map(row_id => ({ row_id, row: preview.rows.get(row_id) }));
       const refused = picked.find(({ row }) => row?.status !== "applicable");
       if (refused) throw agentDefinitionErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id: refused.row_id, status: refused.row?.status ?? "unknown" });
@@ -111,7 +113,7 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
       const applied: Array<{ key: string; revision: number }> = [];
       const skipped: Array<{ row_id: string; reason: string }> = [];
       for (const { row_id, row } of picked) {
-        // The default may have moved, or the prompt been edited elsewhere, since the preview: that row is not applied.
+        // The default may have moved since the preview: that row is not applied. An edit made since is replaced, as a save on the 「提示词」 page would.
         try {
           const current = register.prompt(row!.key);
           if (current.override_policy === "protected") {
@@ -121,7 +123,7 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
             skipped.push({ row_id, reason: "base_mismatch" });
             continue;
           }
-          applied.push({ key: row!.key, revision: register.save(row!.key, row!.body, row!.revision, caller.actor_id).user!.revision });
+          applied.push({ key: row!.key, revision: register.save(row!.key, row!.body, caller.actor_id).user!.revision });
         } catch (error) {
           if (error instanceof ActionError && error.code === "agent_definitions.prompt_override_protected") throw error;
           skipped.push({ row_id, reason: error instanceof ActionError ? error.code : "failed" });

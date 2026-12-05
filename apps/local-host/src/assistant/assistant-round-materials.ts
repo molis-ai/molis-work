@@ -87,13 +87,13 @@ async function readWorkItemContextMaterial(
     if (!item) return null;
     const contents = await actions.invoke(
       { capability_id: mainlineItemActions.contents.capability_id, version: mainlineItemActions.contents.version, provider_id: MAINLINE_PROVIDER_ID },
-      { item_id: item.item_id },
+      { item_id: item.item_id, page_size: 20 },
     ).catch(() => null) as MainlineContentsResult | null;
     const lines = [
       `本轮对话所属事项：${item.name ? `「${cutHead(item.name, 120)}」` : `${item.source?.kind ?? "work_item"}:${item.source?.id ?? item.item_id}`}（id: ${item.item_id}）。`,
     ];
     if (contents) {
-      const held = contents.held.slice(0, 20).map(ref => `- ${ref.kind}:${ref.id}`);
+      const held = contents.held.map(ref => `- ${ref.kind}:${ref.id}`);
       const related = contents.related.flatMap(group => group.subjects.slice(0, 10).map(ref => `- ${ref.kind}:${ref.id}`));
       if (held.length) lines.push("事项内已放进的对象：", ...held);
       if (related.length) lines.push("来源关联的对象：", ...related);

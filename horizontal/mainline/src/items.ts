@@ -170,19 +170,20 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
 
 /** `mainline.items.contents@1`: what was put in, and the source's own relation asked once as the caller. */
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
-  const [item, held] = await withStore(caller, ports, store => [store.item(request.item_id), store.item(request.item_id) ? store.held(request.item_id) : []] as const);
-  if (!item) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
+  const [item, page] = withStore(caller, ports, store => {
+    const item = store.item(request.item_id);
+    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
       key: "workbench.mainline.error.item-missing",
     });
-  }
+    return [item, store.heldPage(item.item_id, request)] as const;
+  });
   const related: MainlineContentsResult["related"] = [], issues: MainlineIssue[] = [];
-  const part = item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
+  const part = request.cursor == null && item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
   if (part) {
     try { related.push({ source: part, subjects: ((await client.invoke({ ...caller, query_only: true }, part, { subject: item.source }) as WorkItemRelatedResult).subjects) }); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source: part, title: part.capability_id, code: codeOf(error) }); }
   }
-  return { held, related, issues };
+  return { ...page, related, issues };
 }
 
 // ---- writing -----------------------------------------------------------------------------------------------------------------------
@@ -303,7 +304,7 @@ export async function holdsCreate(caller: ActionExecutionContext, client: Action
 
 /**
  * Everything that would refuse putting `subject` into `item`, read without writing: that the caller sees it, may arrange, and that
- * the item is there with room. `mainline.place` runs it before the task's owner changes anything, so a placement the item would
+ * the destination item belongs to this mainline. `mainline.place` runs it before the task's owner changes anything, so a placement the item would
  * refuse never leaves the task moved on its owner's side (B36F-06).
  */
 export async function checkItemPlacement(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,

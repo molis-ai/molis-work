@@ -105,7 +105,7 @@ async function assistantFixture(t: TestContext) {
           if (!entry || entry.project_id !== projectId) {
             throw new ActionError("mainline.not_found", "事项不存在");
           }
-          return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), related: [], issues: [] };
+          return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), next_cursor: null, related: [], issues: [] };
         }
         if (ref === "objects.open") {
           const subj = (input as { subject?: { kind: string; id: string } })?.subject;

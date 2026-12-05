@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_LIMITS, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest,
   type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { homeTransaction, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
+import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's own store (specs/work-mainline/contract-design.md §6): each person's work items in each project, how they are
 // arranged and what each holds. Only names of light items, references and the arrangement are kept (MLN-12): never an object's title,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS mainline_arrangements (owner_actor_id TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
+CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
 `,
   // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
   forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
@@ -40,6 +42,9 @@ interface Arrangement {
 const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
 const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
 const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
+const HELD_SELECT = "SELECT added_at, subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?";
+const HELD_ORDER = ["added_at", "subject_kind", "subject_id"];
+const heldSubject = (row: Record<string, SQLOutputValue>): ActionSubject => ({ kind: String(row.subject_kind), id: String(row.subject_id) });
 
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
   const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
@@ -104,8 +109,12 @@ export class MainlineStore {
   /** The objects an item holds, in the order they went in. */
   held(itemId: string): ActionSubject[] {
     if (!this.item(itemId)) throw missing();
-    return (this.db.prepare("SELECT subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? ORDER BY added_at, subject_kind, subject_id")
-      .all(this.actorId, this.projectId, itemId) as Array<{ subject_kind: string; subject_id: string }>).map(row => ({ kind: row.subject_kind, id: row.subject_id }));
+    return this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(heldSubject);
+  }
+
+  heldPage(itemId: string, request: PageRequest) {
+    const page = readSqliteKeysetPage(this.db, request, HELD_SELECT, [this.actorId, this.projectId, itemId], HELD_ORDER);
+    return { held: page.items.map(heldSubject), next_cursor: page.next_cursor };
   }
 
   /** The items an object is in. */
@@ -273,19 +282,16 @@ export class MainlineStore {
     homeTransaction(this.db, () => this.insertHold(itemId, subject));
   }
 
-  /** Throws what putting `subject` into `itemId` would throw, without writing; true when it is already there. */
-  checkHold(itemId: string, subject: ActionSubject): boolean {
+  /** Validate the destination before either the mainline or the task owner writes. */
+  checkHold(itemId: string, subject: ActionSubject): void {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能装进事项");
     if (!this.item(itemId)) throw missing();
-    if (this.holding(subject).includes(itemId)) return true;
-    const count = (this.db.prepare("SELECT COUNT(*) AS n FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").get(this.actorId, this.projectId, itemId) as { n: number }).n;
-    if (count >= MAINLINE_LIMITS.held) throw mainlineErrors.limit(`一件事项最多装 ${MAINLINE_LIMITS.held} 个对象`);
-    return false;
   }
 
   private insertHold(itemId: string, subject: ActionSubject): void {
-    if (this.checkHold(itemId, subject)) return;
-    this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)")
+    this.checkHold(itemId, subject);
+    this.db.prepare(`INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (owner_actor_id, project_id, item_id, subject_kind, subject_id) DO NOTHING`)
       .run(this.actorId, this.projectId, itemId, subject.kind, subject.id, this.now());
   }
 

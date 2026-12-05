@@ -1,4 +1,5 @@
 import { inputSchemaFor } from "../platform/action-input.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
   type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
   type WorkEventWindow } from "../platform/actions.js";
@@ -161,8 +162,6 @@ export const mainlineErrors = defineErrorCodes("mainline", {
   owner_answer_invalid: "upstream",
   /** A conversion's object is already another work item (「这个对象已经是另一件事项」); the current mainline comes with the refusal. */
   conflict: "conflict",
-  /** More than a mainline may hold (names, groups, open items, what one item holds). */
-  limit: "too_large",
   /** No such work item on this person's mainline in this project. */
   item_missing: "not_found",
   /** The caller cannot read the object it would hold or make into an item. */
@@ -210,7 +209,6 @@ export interface MainlineCounts {
   items: Record<string, { waiting: number; running: number }>;
   groups: Record<string, { waiting: number; running: number }>;
 }
-export const MAINLINE_LIMITS = { held: 500 } as const;
 
 export interface MainlineReadRequest { counts?: boolean }
 export interface MainlineReadResult { mainline: Mainline; sources: MainlineItemSource[]; counts?: MainlineCounts }
@@ -241,9 +239,9 @@ export type MainlineGroupEditRequest =
   | { op: "delete"; group_id: string }
   | { op: "move"; group_id: string; index: number };
 export interface MainlineSwitchRequest { item_id: string | null }
-export interface MainlineContentsRequest { item_id: string }
-/** 「这件事的东西」: what was put in, and what the source's own relation names; references only. */
-export interface MainlineContentsResult { held: ActionSubject[]; related: Array<{ source: Required<ActionReference>; subjects: ActionSubject[] }>; issues: MainlineIssue[] }
+export interface MainlineContentsRequest extends PageRequest { item_id: string }
+/** A page of held references in insertion order. The first page also reports the source's own related objects and any issues. */
+export interface MainlineContentsResult { held: ActionSubject[]; next_cursor: string | null; related: Array<{ source: Required<ActionReference>; subjects: ActionSubject[] }>; issues: MainlineIssue[] }
 
 /** The relation 「装进事项」 the mainline service keeps, declared with placement's relation shape. */
 export const MAINLINE_HOLDS_RELATION = "holds";
@@ -427,10 +425,10 @@ export const mainlineItemActions = {
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
   contents: { capability_id: "mainline.items.contents", version: 1, operation: "query", action: { ...reads,
     title: "这件事的东西", description: "读取一件事项装进的对象，和来源插件说与它相关的对象；只给引用，标题与形态由组合服务取。只读。",
-    input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA }, required: ["item_id"] } as const),
-    output_schema: { type: "object", properties: { held: { type: "array", maxItems: MAINLINE_LIMITS.held, items: ACTION_SUBJECT_SCHEMA },
+    input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...PAGE_REQUEST_PROPERTIES }, required: ["item_id"] } as const),
+    output_schema: { type: "object", properties: { held: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA,
       related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"] } },
-      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
+      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "next_cursor", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "装在哪些事项里", description: "查询指定对象当前装在本人的哪些主线事项中，只读、无副作用；不修改对象或主线。对象不存在或未装入任何事项时返回空列表。", target: { kind: WORK_ITEM_KIND, noun: "事项" } }),

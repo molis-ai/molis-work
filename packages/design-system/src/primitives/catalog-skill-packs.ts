@@ -5,7 +5,7 @@
 // product page that draws them (the 08 batch's settings section and install review). Every control is an existing one; these
 // rules only place them. The status tones follow the README's table: auto and manual only are both settings in use (idle /
 // ready), off is paused (quiet / paused), unavailable with something to do in place is hold / unavailable, and unavailable with
-// only uninstall or reinstall left is blocked / blocked, told apart by its words as well.
+// missing files are blocked / blocked, told apart by its words as well.
 import { escapeHtml, icon, renderButton, renderEmpty, renderRadioGroup, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCollapsible, renderToggleGroup } from "./navigation.js";
 import { section, specimen } from "./catalog-parts.js";
@@ -129,8 +129,8 @@ interface Unavailable {
   readonly why: string;
   /** The one thing that can be done about it, if any. */
   readonly fix?: string;
-  /** Only uninstall or reinstall is left: blocked, and the three-way choice cannot be changed. */
-  readonly onlyRemove?: boolean;
+  /** The files need repair before the setting can change. */
+  readonly needsRepair?: boolean;
   /** The plugin is off: the setting cannot be changed until it is on again. */
   readonly locked?: boolean;
 }
@@ -169,7 +169,7 @@ function skills(say: Say): { readonly weekly: Skill; readonly minutes: Skill; re
       unavailable: { word: say("workbench.settings-skills.unavailable-for-now"), why: say("workbench.catalog-skill-packs.no-calendar-connection-so-it-can-t-be"), fix: say("workbench.settings-skills.connect") },
       when: say("workbench.catalog-skill-packs.when-a-meeting-needs-a-time-everyone-is"), tools: ["calendar.free_busy"], files: [], used: say("workbench.catalog-skill-packs.last-used-last-week-assistant") },
     contract: { id: "contract", name: say("workbench.catalog-skill-packs.review-contract-clauses"), what: say("workbench.catalog-skill-packs.marks-the-risky-clauses-of-a-contract-one"), pack: say("workbench.catalog-skill-packs.legal-review"), mode: "auto",
-      unavailable: { word: say("workbench.settings-skills.retracted"), why: say("workbench.catalog-skill-packs.publisher-revoked-it-can-only-be-uninstalled"), fix: say("workbench.catalog-skill-packs.uninstall"), onlyRemove: true },
+      unavailable: { word: say("workbench.catalog-skill-packs.broken"), why: say("workbench.settings-skills.its-text-or-files-are-missing"), fix: say("workbench.settings-skills.reinstall"), needsRepair: true },
       when: say("workbench.catalog-skill-packs.when-a-contract-arrives-to-be-signed"), tools: ["files.read"], files: [{ path: "reference/clauses.md", role: say("workbench.catalog-skill-packs.reference"), size: "18 KB" }], used: say("workbench.catalog-skill-packs.never-used") },
   };
 }
@@ -181,7 +181,7 @@ const ring = (mode: Mode): { tone: MwStatusTone; state: StateRingState } => mode
 function statusOf(say: Say, skill: Skill): string {
   const u = skill.unavailable;
   // A narrow list can cut the mark's word; its whole word is on hover.
-  if (u) return renderStatusMark({ label: u.word, tone: u.onlyRemove ? "blocked" : "hold", state: u.onlyRemove ? "blocked" : "unavailable", labelAttrs: { title: u.word } });
+  if (u) return renderStatusMark({ label: u.word, tone: u.needsRepair ? "blocked" : "hold", state: u.needsRepair ? "blocked" : "unavailable", labelAttrs: { title: u.word } });
   return renderStatusMark({ label: say(MODE_WORD[skill.mode]), ...ring(skill.mode), labelAttrs: { title: say(MODE_WORD[skill.mode]) } });
 }
 
@@ -197,7 +197,7 @@ export function alertWithActions(options: { tone: "danger" | "success" | "warnin
   return `<div class="mw-alert mw-alert--${options.tone}" data-slot="alert" role="${role}"><strong>${escapeHtml(options.title)}</strong><p>${escapeHtml(options.body)}</p>${problems}<div class="mw-alert__actions">${options.actions}</div></div>`;
 }
 
-/** 1 · The three-way choice; disabled while the plugin is off, revoked or broken. */
+/** 1 · The three-way choice; disabled while the plugin is off or its files are missing. */
 function choice(say: Say, skill: Skill, disabled = false): string {
   return renderToggleGroup({
     label: say("workbench.catalog-skill-packs.how-to-use-name", { name: skill.name }),
@@ -214,20 +214,18 @@ function saveFailed(say: Say, skill: Skill): string {
 function choiceRow(say: Say, skill: Skill, options: { locked?: Unavailable; failed?: boolean } = {}): string {
   const locked = options.locked;
   const under = `${choice(say, skill, Boolean(locked))}${options.failed ? saveFailed(say, skill) : ""}`;
-  const why = locked ? statusLine(renderStatusMark({ label: locked.word, tone: locked.onlyRemove ? "blocked" : "hold", state: locked.onlyRemove ? "blocked" : "unavailable" }), locked.why, locked.fix) : "";
+  const why = locked ? statusLine(renderStatusMark({ label: locked.word, tone: locked.needsRepair ? "blocked" : "hold", state: locked.needsRepair ? "blocked" : "unavailable" }), locked.why, locked.fix) : "";
   return `<li class="mw-item mw-item--stack"${locked ? " data-off" : ""}>${mark("book")}<span><strong>${escapeHtml(skill.name)}</strong><small>${escapeHtml(skill.what)}</small>${why}</span><div class="mw-item__under">${under}</div></li>`;
 }
 
 export function itemChoiceSection(say: Say): string {
   const { weekly, minutes, invoice } = skills(say);
   const plugin: Unavailable = { word: say("workbench.settings-skills.unavailable-for-now"), why: say("workbench.catalog-skill-packs.plugin-legal-review-is-turned-off-so-it"), fix: say("workbench.home-plugin-page.enable-plugin"), locked: true };
-  const revoked: Unavailable = { word: say("workbench.settings-skills.retracted"), why: say("workbench.catalog-skill-packs.publisher-revoked-it-can-only-be-uninstalled"), fix: say("workbench.catalog-skill-packs.uninstall"), onlyRemove: true };
-  const broken: Unavailable = { word: say("workbench.catalog-skill-packs.broken"), why: say("workbench.settings-skills.its-text-or-files-are-missing"), fix: say("workbench.settings-skills.reinstall"), onlyRemove: true };
+  const broken: Unavailable = { word: say("workbench.catalog-skill-packs.broken"), why: say("workbench.settings-skills.its-text-or-files-are-missing"), fix: say("workbench.settings-skills.reinstall"), needsRepair: true };
   return section("item-choice", say("workbench.catalog-skill-packs.item-row-choice"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-skill-packs.enabling-right-after-install-three-settings-each-off"), `<ul class="mw-items">${choiceRow(say, { ...weekly, mode: "off" })}${choiceRow(say, minutes)}${choiceRow(say, invoice)}</ul>`)}
     ${specimen(say("workbench.catalog-skill-packs.unavailable-the-three-settings-grey-out-the-status"), `<ul class="mw-items">${
       choiceRow(say, { ...invoice, name: say("workbench.catalog-skill-packs.review-contract-clauses"), what: say("workbench.catalog-skill-packs.marks-the-risky-clauses-of-a-contract-one"), mode: "auto" }, { locked: plugin })}${
-      choiceRow(say, { ...invoice, name: say("workbench.catalog-skill-packs.compare-contract-versions"), what: say("workbench.catalog-skill-packs.marks-which-clauses-changed-between-two-versions"), mode: "manual" }, { locked: revoked })}${
       choiceRow(say, { ...invoice, name: say("workbench.catalog-skill-packs.make-a-quote"), what: say("workbench.catalog-skill-packs.makes-a-quote-pdf-from-a-template") }, { locked: broken })}</ul>`)}
     ${specimen(say("workbench.catalog-skill-packs.not-saved-said-in-place-the-setting-unchanged"), `<ul class="mw-items">${choiceRow(say, weekly, { failed: true })}</ul>`)}
   </div>`);
@@ -266,7 +264,7 @@ function pick(say: Say, skill: Skill, key: string, current: boolean): string {
 /** 3 · Everything about one entry; the choice is the three radios, each with what it means. */
 function detail(say: Say, skill: Skill, key: string, shown: boolean): string {
   const u = skill.unavailable;
-  const disabled = Boolean(u?.onlyRemove || u?.locked);
+  const disabled = Boolean(u?.needsRepair || u?.locked);
   const radios = renderRadioGroup({ legend: say("workbench.catalog-skill-packs.how-to-use"), name: `${key}-mode`, items: (["off", "auto", "manual"] as const).map((mode) => ({ value: mode, label: say(MODE_SAYS[mode]), checked: skill.mode === mode })) });
   const why = u ? statusLine(statusOf(say, skill), u.why, u.fix) : "";
   return `<section class="mw-list-detail__detail" data-list-panel="${key}" aria-labelledby="${key}-title"${shown ? "" : " hidden"}${disabled ? " data-off" : ""}>
@@ -313,6 +311,6 @@ export function statusLinkSection(say: Say): string {
     ${specimen(say("workbench.catalog-skill-packs.in-use-and-not"), `${mode("auto")}${mode("manual")}${mode("off")}`)}
     ${specimen(say("workbench.catalog-skill-packs.unavailable-fixable-in-place"), `${hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.no-calendar-connection-so-it-can-t-be"), say("workbench.settings-skills.connect"))}${hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.missing-name", { name: say("workbench.catalog-skill-packs.the-plugin-scheduling") }), say("workbench.catalog-skill-packs.add-it"))}${
       hold(say("workbench.settings-skills.unavailable-for-now"), say("workbench.catalog-skill-packs.plugin-legal-review-is-turned-off-so-it"), say("workbench.home-plugin-page.enable-plugin"))}${hold(say("workbench.settings-skills.local-agents-only"), say("workbench.catalog-skill-packs.only-local-agents-can-use-it-why", { why: say("workbench.catalog-skill-packs.it-runs-commands-on-this-computer") }))}`)}
-    ${specimen(say("workbench.catalog-skill-packs.only-uninstall-or-reinstall-left"), `${blocked(say("workbench.settings-skills.retracted"), say("workbench.catalog-skill-packs.publisher-revoked-it-can-only-be-uninstalled"), say("workbench.catalog-skill-packs.uninstall"))}${blocked(say("workbench.catalog-skill-packs.broken"), say("workbench.settings-skills.its-text-or-files-are-missing"), say("workbench.settings-skills.reinstall"))}`)}
+    ${specimen(say("workbench.settings-skills.its-text-or-files-are-missing"), blocked(say("workbench.catalog-skill-packs.broken"), say("workbench.settings-skills.its-text-or-files-are-missing"), say("workbench.settings-skills.reinstall")))}
   </div>`);
 }

@@ -29,7 +29,6 @@ export interface View {
   workshop?: Workshop;
 }
 
-const TRUST: Record<string, string> = { host: "workbench.settings-skills.included-with-the-app", pinned: "workbench.settings-skills.trusted-publisher", home_local: "workbench.kit.this-computer" };
 const KIND_COUNT: Record<KitKind, [string, string]> = {
   role: ["workbench.kit.one-role", "workbench.kit.role-count"], prompt: ["workbench.kit.one-prompt", "workbench.kit.prompt-count"], skill: ["workbench.kit.one-skill", "workbench.kit.skill-count"], mcp: ["workbench.kit.one-mcp", "workbench.kit.mcp-count"], tool: ["workbench.kit.one-tool", "workbench.kit.tool-count"],
 };
@@ -54,7 +53,7 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
     const kinds = KINDS.filter(kind => (view.kind === "all" || view.kind === kind) && countOf(kit, pack, kind) > 0);
     return renderIconCounts(kinds.map(kind => { const n = countOf(kit, pack, kind); return { glyph: KIND_GLYPH[kind], value: String(n), name: countName(kind, n) }; }));
   }
-  const sourceLine = (pack: KitPack) => [pack.version?.label, pack.source?.publisher_label, pack.source ? readText(TRUST[pack.source.trust] || "workbench.settings-skills.trusted-publisher") : readText(pack.kind === "builtin" ? "workbench.kit.builtin" : "workbench.kit.authored-roles")]
+  const sourceLine = (pack: KitPack) => [pack.version?.label, pack.source?.publisher_label, pack.kind === "plugin" ? undefined : readText(pack.kind === "builtin" ? "workbench.kit.builtin" : "workbench.kit.authored-roles")]
     .filter(Boolean).join(" · ");
 
   function packRow(pack: KitPack): string {

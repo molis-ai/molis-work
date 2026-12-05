@@ -89,7 +89,7 @@ export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string;
   version: string;
-  /** The key the kept package is signed with: this Home's own for `home_local`, the third party's for `pinned`. */
+  /** The signing key named by the retained package export. */
   publisher_key_id: string;
   filename: string;
   media_type: "application/json";

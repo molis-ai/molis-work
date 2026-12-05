@@ -21,7 +21,6 @@ export const skillChoiceRow = (entry: Pick<SkillCatalogEntry, "ref" | "name" | "
 /** Why a Skill the person named cannot be read now, each in words that say what they can do about it. */
 const NAMED_SKILL_REFUSED: Record<SkillReadRefusal, string> = {
   plugin_disabled: "它所在的插件已停用，到设置里启用后再用",
-  publisher_revoked: "发布者已撤回它",
   resource_invalid: "它的正文或文件缺失，要重新安装",
   requires_unmet: "它需要的能力现在没有",
   connection_missing: "它需要的服务还没连接，先去连接",

@@ -9,7 +9,6 @@ import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.j
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
-import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -71,7 +70,6 @@ export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "
  */
 export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
-  const context = { localKey: localPublisherKeyId(home), locale: caller.locale };
   // A sandbox package's earlier releases are still kept as they were signed, so a header can say which version it last upgraded from
   // (§4.2, 9-10); the install record keeps only the current version. One directory read per plugin and publisher, not per installation.
   const store = new PluginPackageStore(home), retained = new Map<string, ReturnType<PluginPackageStore["retainedVersions"]>>();
@@ -93,17 +91,17 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   const live = installations.map(row => {
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
     const upgraded = lastUpgrade(record);
-    return { source: kitPluginSource(record, manifest, context, name), description: (summary ?? "").slice(0, 2000),
+    return { source: kitPluginSource(record, manifest, name), description: (summary ?? "").slice(0, 2000),
       status: record.state === "running" ? "enabled" as const : "disabled" as const,
       ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),
       ...(upgraded ? { upgraded } : {}) };
   });
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))
-    .map(record => ({ source: kitPluginSource(record, undefined, context), description: "", status: "uninstalled" as const }));
+    .map(record => ({ source: kitPluginSource(record, undefined), description: "", status: "uninstalled" as const }));
   // The Skill packs that come with the system have no installation; each is a pack of its own, always there (batch 41).
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
     const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id, version } = pack.manifest;
-    return { source: { kind: "plugin" as const, plugin_id, title: name, version, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work", trust: "host" as const },
+    return { source: { kind: "plugin" as const, plugin_id, title: name, version, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work" },
       description: (summary ?? "").slice(0, 2000), status: "enabled" as const };
   });
   return { entries: [], packs: [...live, ...gone, ...system] };

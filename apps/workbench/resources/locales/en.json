@@ -2353,7 +2353,6 @@
     "workbench.settings-skills.local-agents-only": "Local agents only",
     "workbench.settings-skills.no-included-files": "No included files",
     "workbench.settings-skills.reinstall": "Reinstall",
-    "workbench.settings-skills.retracted": "Retracted",
     "workbench.settings-skills.start-of-the-text": "Start of the text",
     "workbench.settings-skills.unavailable-for-now": "Unavailable for now",
     "workbench.settings-skills.when-to-use": "When to use",
@@ -4068,7 +4067,6 @@
         "other": "{n} kits have tools"
       }
     },
-    "workbench.kit.this-computer": "This computer",
     "workbench.kit.title": "AI kits",
     "workbench.kit.tool-count": {
       "plural_arg": "n",
@@ -6882,7 +6880,6 @@
     "workbench.settings-skills.for": "For",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "Copies the folder as it is now; later edits to the original folder won’t affect the imported Skill. First import trusts “This computer” and can be revoked in plugin settings.",
     "workbench.settings-skills.included-files": "Included files",
-    "workbench.settings-skills.included-with-the-app": "Included with the app",
     "workbench.settings-skills.last-used": "Last used",
     "workbench.settings-skills.later": "Later",
     "workbench.settings-skills.let-ai-choose-when-it-applies": "Let AI choose when it applies",
@@ -6902,13 +6899,10 @@
     "workbench.settings-skills.the-plugin-is-disabled-your-settings-will-apply": "The plugin is disabled. Your settings will apply when it is enabled again.",
     "workbench.settings-skills.the-skill-or-its-files-are-missing-reinstall": "The skill or its files are missing. Reinstall the package.",
     "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the": "The skill version or setting changed. Refresh the list.",
-    "workbench.settings-skills.this-computer": "This computer",
     "workbench.settings-skills.this-skill-requires-a-local-agent": "This Skill requires an external AI tool on your computer",
     "workbench.settings-skills.this-skill-was-removed-refresh-the-list": "This skill was removed. Refresh the list.",
     "workbench.settings-skills.tools-declared-not-granted": "Tools (declared, not granted)",
-    "workbench.settings-skills.trusted-publisher": "Trusted publisher",
     "workbench.settings-skills.unavailable": "Unavailable",
-    "workbench.settings-skills.uninstall-package": "Uninstall package",
     "workbench.settings-skills.usage": "Usage",
     "workbench.settings-skills.use-only-when-you-name-it": "Use only when you name it",
     "workbench.settings-skills.when-not-to-use": "When not to use",

@@ -68,7 +68,7 @@ test("S-kit-catalog 4 CPK-12: a plugin's entry claiming the system or Molis Work
 
 test("S-kit-catalog 5: a plugin cannot report a Skill, a tool or a pack header; the tool stays the Agent Host's one", { timeout: 120_000 }, async t => {
   const tool = { ...prompt("run-command"), kind: "tool", ref: { tool: "run-command" }, tool: { origin: "runtime", writes: true } };
-  const { h, installId } = await withPluginReporter(t, () => ({ entries: [tool], packs: [{ source: { kind: "plugin", plugin_id: CONTENT_PLUGIN_ID, title: "x", version: "1", install_id: installId, publisher_label: "x", trust: "pinned" }, description: "", status: "enabled" }] }));
+  const { h, installId } = await withPluginReporter(t, () => ({ entries: [tool], packs: [{ source: { kind: "plugin", plugin_id: CONTENT_PLUGIN_ID, title: "x", version: "1", install_id: installId, publisher_label: "x" }, description: "", status: "enabled" }] }));
   const kit = await h.kit();
   assert.deepEqual(fakeEntries(kit), []);
   assert.ok(fakeIssues(kit).length >= 1);
@@ -102,7 +102,7 @@ test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pa
 });
 
 // The gatherer alone, over a directory of named system providers, so each one may be made to overstep (§4.11 #7).
-const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", version: "1.0.0", install_id: "i1", publisher_label: "One", trust: "pinned" } as const;
+const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", version: "1.0.0", install_id: "i1", publisher_label: "One" } as const;
 const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, version: 1, provider: { provider_id, title: provider_id, kind: "system" },
   action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE }, availability: { available: true } }) as never;
 async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {

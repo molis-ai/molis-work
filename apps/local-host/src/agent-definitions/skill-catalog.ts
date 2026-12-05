@@ -24,6 +24,8 @@ export interface CatalogSkill {
   display?: SkillDisplayWords;
   body: string;
   pack: SkillCatalogEntry["pack"];
+  /** This installation provides a retained content package for export. */
+  exportable?: boolean;
   availability: SkillAvailability;
   /** A pack that comes with the system says how its Skills start; every other Skill is `off` until the person enables it. */
   default_state?: "auto" | "manual";
@@ -165,17 +167,20 @@ export class SkillCatalog {
   }
 
   list(caller: ActionCallContext, input: SkillCatalogListRequest): Promise<{ skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] }> {
-    return this.withSnapshot(caller, (skills, settings, scenes) => {
-      const latest = this.ports.definitions.skills.latestUses(scopeOf(caller)), counted = this.ports.definitions.skills.usesByCaller(scopeOf(caller));
-      const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(settingKey(skill.ref.install_id, skill.ref.skill_id))))
-        .map(row => {
-          const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseVersionKey(row.ref));
-          return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
-        })
-        .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
-      const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
-      return caller.audience === "user" && !caller.skill_round ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
-    });
+    return this.withSnapshot(caller, (skills, settings, scenes) => this.listFrom(caller, input, skills, settings, scenes));
+  }
+
+  private listFrom(caller: ActionCallContext, input: SkillCatalogListRequest, skills: readonly CatalogSkill[],
+    settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
+    const latest = this.ports.definitions.skills.latestUses(scopeOf(caller)), counted = this.ports.definitions.skills.usesByCaller(scopeOf(caller));
+    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(settingKey(skill.ref.install_id, skill.ref.skill_id))))
+      .map(row => {
+        const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseVersionKey(row.ref));
+        return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
+      })
+      .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
+    const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
+    return caller.audience === "user" && !caller.skill_round ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
 
   private refusal(skill: CatalogSkill | undefined, ref: SkillRef, caller: ActionCallContext, setting: SkillSetting | undefined): SkillReadRefusal | undefined {
@@ -248,7 +253,11 @@ export class SkillCatalog {
    * `skills.catalog.list@1` gives it, in its installation's pack, with the uses on record. Who it comes from is the install record's.
    */
   async kitReport(caller: ActionCallContext): Promise<KitReport> {
-    const { skills, scenes } = await this.list(caller, {}), counts = this.ports.definitions.skills.useCounts();
+    const { skills, scenes, exportable } = await this.withSnapshot(caller, (items, settings, scenes) => ({
+      ...this.listFrom(caller, {}, items, settings, scenes),
+      exportable: new Set(items.filter(item => item.exportable).map(item => item.ref.install_id)),
+    }));
+    const counts = this.ports.definitions.skills.useCounts();
     const locale = caller.locale ?? DEFAULT_WEB_LOCALE;
     const assistantLabel = readWorkbenchText("workbench.skill-catalog.assistant", locale);
     const versionLabel = (version: number) => readWorkbenchText("workbench.skill-catalog.version-label", locale, textArgs({ version }));
@@ -265,9 +274,9 @@ export class SkillCatalog {
         where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).slice(0, KIT_LIMITS.where).map(forWhom), availability: skill.availability.available
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
-        export: skill.pack.trust === "host" ? "reference" as const : "package" as const, skill,
+        export: exportable.has(skill.ref.install_id) ? "package" as const : "reference" as const, skill,
         source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, version: skill.pack.version, install_id: skill.ref.install_id,
-          publisher_label: skill.pack.publisher_label, trust: skill.pack.trust }, pack: `plugin:${skill.ref.install_id}` };
+          publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` };
     }), scenes: active };
   }
 

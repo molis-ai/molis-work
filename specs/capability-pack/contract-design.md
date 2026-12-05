@@ -481,7 +481,7 @@ export type KitEntryKey = string;
 
 /** Where an entry comes from. Never a credential, an endpoint with a secret or a raw local path. */
 export type KitSource =
-  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string; trust: SkillPackTrust }
+  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string }
   | { kind: "system"; module: string; title: string }
   | { kind: "runtime"; package: string; version: string }          // the Agent runtime's own tools
   | { kind: "character"; role: PersonalCharacterRef | ProjectCharacterMemberRef; title: string; revision: number }   // batch 36's refs
@@ -766,7 +766,7 @@ export interface KitPackFile {
 export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string; version: string;
-  /** The key the kept package is signed with: this Home's own for `home_local`, the third party's for `pinned`. */
+  /** Key identifier in the retained package export. */
   publisher_key_id: string;
   filename: string;
   media_type: "application/json";
@@ -776,9 +776,7 @@ export interface PluginPackageExport {
 ```
 
 - **只导内容包**（`kind: "content"`）：导出的就是 `SandboxPackageStore` 里安装时留存、验过签的 bundle JSON，原文本，**不重新签名**。
-  - 本机做的、本机导入的，本来就是这个 Home 的发布身份签的（`home_local`）；
-  - 第三方的带原签名（`pinned`）；
-  - 所以「第三方不被换成本机签名」由「从不重签」保证（CPK-06）。
+  导出保留原包字节，由安装服务给出包头与可导出状态（CPK-06）。
 - **页面入口**：能力包页的 `POST /api/kit/package-export`（项目里是 `/projects/<id>/api/kit/…`，见第 10 节）。
   - 宿主受保护入口，只认本人，拒插件页面（`pluginPageRequest`）；能力包页的其余动作同在 `/api/kit/` 下。
   - 「导出这个包」在页面里把动作的回答放进能力包文件再存盘；不另开下载路由。

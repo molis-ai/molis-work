@@ -62,21 +62,18 @@ export const SKILL_SCOPES = ["project", "home"] as const;
 export type SkillScope = (typeof SKILL_SCOPES)[number];
 
 /**
- * Why a Skill cannot be used now (§8). Each names one thing the person can do. `off` is a state, not one of these. Under the first
- * three the state cannot be changed (`skills.settings_locked`); under the rest it can. `not_applicable` is shown only to the person
- * listing every Skill, never to the Agent it does not apply to.
+ * Why a Skill cannot be used now (§8). Its setting can still be changed unless its reason is in
+ * `SKILL_SETTINGS_LOCKED_REASONS`. Only the person listing all Skills sees `not_applicable`.
  */
-export const SKILL_UNAVAILABLE_REASONS = ["plugin_disabled", "publisher_revoked", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable"] as const;
+export const SKILL_UNAVAILABLE_REASONS = ["plugin_disabled", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable"] as const;
 export type SkillUnavailableReason = (typeof SKILL_UNAVAILABLE_REASONS)[number];
 /** The reasons under which `skills.settings.set` refuses to change a state (the three states grey out in the interface). */
-export const SKILL_SETTINGS_LOCKED_REASONS = ["plugin_disabled", "publisher_revoked", "resource_invalid"] as const satisfies readonly SkillUnavailableReason[];
+export const SKILL_SETTINGS_LOCKED_REASONS = ["plugin_disabled", "resource_invalid"] as const satisfies readonly SkillUnavailableReason[];
 
 /**
- * Why one reference was not read. Besides the reasons a Skill is unavailable: `not_current` — the installation, its generation, the
- * package version, the signature or the Skill's version is no longer the current one (uninstalled, upgraded, reinstalled); `off` —
- * not enabled in this scope; `not_named` — not in this round's frozen list of Skills the person named, and either `manual` or the
- * person asked for this round without automatic Skills; `over_limit` — the round already read `SKILL_ROUND_AUTO_LIMIT` other `auto`
- * Skills of its own choice. Never answered by reading another version instead.
+ * A reference missing from the current catalog returns `not_current`. A disabled setting returns `off`.
+ * A manual Skill or a round with automatic Skills turned off needs a frozen selection from the person (`not_named`).
+ * A round that already used its automatic picks returns `over_limit`.
  */
 export const SKILL_READ_REFUSALS = [...SKILL_UNAVAILABLE_REASONS, "not_current", "off", "not_named", "over_limit"] as const;
 export type SkillReadRefusal = (typeof SKILL_READ_REFUSALS)[number];
@@ -119,8 +116,7 @@ export interface SkillResourceSummary {
 }
 
 /**
- * How the package's install is vouched for, as the catalog shows it: the Host's build, a pinned publisher, or this Home's own publisher
- * identity (the Plugin Builder's, which signs imports too). The last two are one install trust tier; the catalog tells them apart.
+ * The catalog still carries install provenance for identifying this Home's authored Skills in the workshop.
  */
 export type SkillPackTrust = "host" | "pinned" | "home_local";
 

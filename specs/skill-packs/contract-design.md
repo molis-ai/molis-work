@@ -42,7 +42,7 @@
 ## 1. 原则
 
 - **一个事实一个主人。** Skill 的正文与声明归提供它的插件；Skill 目录和启用状态归宿主的 Agent 定义登记（第 7、8 节）；安装、信任、停用、卸载归 Plugin Runtime。导入来源的原文件归用户本机，导入只做固定拷贝。
-- **插件同等待遇。** 以下几种技能包用同一份声明、同一个校验函数、同一条安装路径：随系统带的、Plugin Builder 生成的、从别处导入的、第三方签名的。只有安装信任按签名区分，宿主不按插件名或「官方」开分支。
+- **插件同等待遇。** 随发布带上的包、创作台生成的包和外部包共用安装预览与确认。能力包目录按安装记录显示发布者名称，按实际包类型提供导出。决定 70 要求安装身份最终只取插件 UUID，第 113 批剩余依赖见第 3 节。
 - **哪些文件归 C 轨**（统筹 2026-11-04 定）：`apps/local-host/src/agent-definitions/`、`apps/local-host/src/agent-host-composition.ts`、`apps/local-host/src/plugin-instructions.ts`，以及 `packages/contracts/src/services/agent-host*.ts`。目录、设置和用量的实现都在这几处。
 - **Skill 不授予权限。** 声明里的 `tools` 只是说明，用工具仍要当前的动作授权；写操作仍进审查队列。
 - **可信身份不从输入读。** 调用方、项目、安装、发布者从调用上下文和安装记录来。「本轮由用户点名」也一样：从这一轮冻结的选择来，不从模型的输入读（第 7 节）。
@@ -88,26 +88,20 @@
 | `methods` | 技能，见第 4 节；只有声明的插件至少要有一项（第 20 批加入套组的键以后，改成「`methods` 或套组至少一项」） |
 | `requires` | 依赖的动作：必要的不满足就不能启用，可选的不满足只降级，安装预览列出现在满不满足（第 5 节）；只有声明的插件不要求列进 `capabilities.consumes`（第 08 批主会话 2026-11-06 定） |
 | `upgrade_compatibility` | 与其他插件一样 |
-| `ui.locales` | 同一签名包的语言文件。名称与摘要引用自己的词；技能显示词按主人、技能 id 和声明字段读取，缺词用原文 |
+| `ui.locales` | 同一包中的语言文件。名称与摘要引用自己的词；技能显示词按主人、技能 id 和声明字段读取，缺词用原文 |
 | `runtime: { scope: "home" }` | 这里只表示范围：装给个人空间，所有项目和个人助理都能用。没有进程可起，所以不受 PG-011 对 Home 代码来源的限制；没写就装进项目 |
 
 **不允许**：`actions`、`action_scenes`、`routes`、`ui.views`、`ui.page_routes`、`ports`、`events`、`databases`、`owner_files`、`background`、`connections`、`connection_services`、`integrations`、`source_presentations`、`notifications`、`attention`、`local_tools`、`model_configuration`、`image_generation`、`process_items`、`always_on`、`agent`。`agent` 是插件自己的 Agent 用的，只有声明的插件没有 Agent。场景套组要不要带角色说明，由第 20 批第 2 项定；要带时，在白名单里加一个只收文字的键，不放开 `agent`。
 
 **校验**：只有一个函数，即 SDK 的 `inspectContentPlugin(manifest)`。它在 `parsePluginManifest` 里调用，所以 CLI、Plugin Runtime、安装预览、Plugin Builder 用的是同一份。第 20 批加套组的键时，只改这份白名单和对应的检查函数。
 
-**装配**：Plugin Runtime 把它当作「已声明、不启动」。安装、启用、停用、卸载、发布者撤销的状态与记录，和其他插件完全一样；但它不起进程、不开沙箱实例、不挂路由，也不进 MCP 工具表。装配检查只做一件事：声明的正文和资源都在、摘要相符，否则不启用，并写明原因。
+**装配**：Plugin Runtime 把它当作「已声明、不启动」。安装、启用、停用、卸载的状态与记录，和其他插件完全一样；但它不起进程、不开沙箱实例、不挂路由，也不进 MCP 工具表。装配检查只做一件事：声明的正文和资源都在、摘要相符，否则不启用，并写明原因。
 
 **方法怎样登记**：今天方法跟着运行的定义登记（第 2 节）。只有声明的插件没有定义可起，所以改成：安装记录启用时，宿主从保存的已验证包里读出正文，登记进 Agent 定义登记；停用就撤下。这条路对所有插件都成立，不是给内容插件开的分支：别的插件的方法正文本来也随包发布。
 
-**只有一种来路：签名的内容包**。新的包种类「内容包」：`payload.files` 正好是 `manifest.json`，加上声明里列出的正文与资源，不多不少；没有 `plugin.mjs`、`contract.json`、`interface.json`、`prompts.json`。安装服务按 `kind` 分派到沙箱包或内容包的解析，签名验证（`verifyPluginPackageSignature`）是同一个。包从哪里来，只影响签名是谁的：
+内容包的 `payload.files` 包含 `manifest.json` 和已声明的正文与资源。安装服务按 `kind` 解析代码包或内容包，首次安装由本人确认。能力包显示安装记录上的发布者名称。
 
-| 包从哪里来 | 签名 | 信任 |
-| --- | --- | --- |
-| 随安装包带上（官方技能包如 BL-165，第 20 批的官方套组） | Molis Work 的官方发布者密钥；密钥和签包步骤并进第 26 批的签名问题 | 和第三方一样：首次照常预览、本人确认，安装包里不预先固定 Molis 发布者（统筹 2026-11-04 定） |
-| 第三方文件 | 第三方发布者 | 固定的发布者是 `pinned` |
-| 本机导入（第 6 节）；第 20 批的个人场景包与 AI 生成的方案同此 | 这个 Home 现有的发布身份（`apps/local-host/src/installed-plugin-publisher.ts`，Plugin Builder 发布用的同一个），不另造钥匙 | 与 Plugin Builder 发布的插件同一档；首次照常预览、本人确认，不另开 `unsigned` 一档（统筹 2026-11-04 定） |
-
-不走内置插件的 `registration`：那条路给的是 `HOST_BUILD_TRUST`，安装记录自动跟着构建升级，不经确认，也不能拒绝升级（第 2 节），与 ONB-53、ONB-55 冲突。
+第 113 批过渡期间，`PluginInstallService` 和留存包读取器仍调用 `verifyPluginPackageSignature`。本机导入仍使用 Home 的签名动作。分区库归属和安装恢复改为 UUID 身份后，这些入口才能一起去掉签名。发布者固定和撤销已经退役。
 
 随安装包带上的包装上之前处在「随包带上、还没装」这个状态：不在 Skill 目录里，不登记方法，没有设置，只出现在挑选处和助理的推荐里（第 9 节）。它们要有一份只读清单，给挑选处和助理推荐读：`plugins.bundled.list@1`，只给本人，主人是插件安装服务。它只列包的身份、名称、说明与签名，不安装，也不登记方法。这是读，不是第二条安装路径：装仍然走 `plugins.install.preview`（第 5 节）。
 
@@ -198,6 +192,8 @@ interface SkillResourceDeclaration {
 
 ### 4.3 版本
 
+此处记录现行 `SkillRef` 合同。决定 70 的目标是插件来源只含 `kind` 与 `plugin_id`，引用只保留技能与安装标识。合同定义、轮次、助手和工作台读取方需同时切换。
+
 - 包用 SemVer，`version` 写在 Manifest 里；每个 Skill 有自己的整数 `version`。本机导入按同一来源在 Home 已留存、验签通过的发行包分配下一包版本，跨项目与卸载重导也不复用旧号；各 Skill 与该来源已留存的最高 Skill 版本比较内容，保持不变或递增。目标安装的升级兼容仍按目标当前版本声明，不另建版本登记。
 - 升级时按 `skill_id` 对比：正文或任一资源的摘要变了，而 `version` 没有增加，就拒绝。`version` 只许增加。
 - 精确引用是 `SkillRef`。它在 `SignedAgentReference` 的基础上加 `version`，再配 `SignedAgentInstallation`（安装、世代、项目）：
@@ -272,7 +268,7 @@ interface SkillInstallPreview {
 **规则**：
 
 - 「给谁用」（spec §9，2026-11-08 用户定）：SKILL.md 写了 `applies_to` 的照它的；没写的由本人在确认里选，预览只按来源预选（编程工具的技能目录 `coding`，别的 `both`），预选本身不进包。缺、多、重复或改了作者取值的选择以 `import_applies_to_invalid` 拒绝。
-- 确认全程携带原调用的取消与授权控制；签名身份写入、固定发布者、留包及安装提交前重新检查，异步等待读取后取消或撤权不得继续写。使用同一安装服务的提交边界，不另开导入安装路径。可信控制继续经 project/Home 安装初始化、生命周期和 Supervisor 传到 Runtime 的安装锁内及版本／running 写入前；取消只恢复原安装，不记新的 crashed 或失败业务记录。若执行器已经启动且合同兑现成功，最终检查取消时须先撤销该次激活授权，再等待该实例的停止清理；清理失败仍返回原取消错误，不记 crashed。升级须先清理候选实例，再恢复原版本，不能让旧版启动覆盖尚未释放的候选会话（SKC-10）。控制为进程内可选回调，不进动作输入、Manifest 或存储，普通启动调用不受影响。
+- 确认全程携带原调用的取消与授权控制；签名身份写入、留包及安装提交前重新检查，异步等待读取后取消或撤权不得继续写。使用同一安装服务的提交边界，不另开导入安装路径。可信控制继续经 project/Home 安装初始化、生命周期和 Supervisor 传到 Runtime 的安装锁内及版本／running 写入前；取消只恢复原安装，不记新的 crashed 或失败业务记录。若执行器已经启动且合同兑现成功，最终检查取消时须先撤销该次激活授权，再等待该实例的停止清理；清理失败仍返回原取消错误，不记 crashed。升级须先清理候选实例，再恢复原版本，不能让旧版启动覆盖尚未释放的候选会话（SKC-10）。控制为进程内可选回调，不进动作输入、Manifest 或存储，普通启动调用不受影响。
 - 导入的是确认那一刻的固定拷贝，原目录之后的变化不影响已装的包。「重新导入」就是再走一次预览，按 4.3 自动加版本并列出差异；用户在宿主里改过的设置不被覆盖。
 - `native-only` 的 Skill 可以导入，但在内置引擎里显示「不可用」并写原因；只有本地 Agent 能用它。
 - 来源读取遵守 Character 导入已有的路径和大小限制，不读来源目录之外的文件。
@@ -309,13 +305,12 @@ CREATE TABLE skill_settings (
 );
 ```
 
-**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual", expected_revision }`，冲突时拒绝；改成 `off` 就删行。启用行的修订号由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号，旧窗口不能覆盖新设置；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`publisher_revoked`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
+**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual", expected_revision }`，冲突时拒绝；改成 `off` 就删行。启用行的修订号由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号，旧窗口不能覆盖新设置；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
 
 **保留规则（SKP-10）**：
 
 - 插件停用再启用、升级：不动行。
 - 卸载：删掉这个安装的行。再装就重新从 `off` 开始，因为卸载就是「不再用」。
-- 发布者被撤销：行留着，Skill 不可用；之后只能卸载。
 
 **「本轮由用户点名」怎么认**：一轮开始时，宿主把用户这一轮点名的 Skill（`/`、选择器、前门）冻结进这一轮的选择，形状是 `SkillRef` 的列表。`manual` 的 Skill 只在这份冻结名单里才能读，模型的输入写什么都不算。读取动作只看调用上下文里的这份名单（第 8 节）。
 
@@ -355,7 +350,6 @@ interface SkillCatalogEntry {
 | 码 | 意思 | 界面给的事 |
 | --- | --- | --- |
 | `plugin_disabled` | 包所在的插件停用了 | 去启用插件 |
-| `publisher_revoked` | 发布者已撤销 | 只能卸载 |
 | `resource_invalid` | 正文或资源缺失、摘要不符 | 重新安装或重新导入 |
 | `requires_unmet` | 必要依赖不满足（`detail` 写哪一项） | 去添加那个插件 |
 | `connection_missing` | 正文用到的连接器类别在本范围没有连接（`detail` 写类别） | 去连接 |
@@ -370,7 +364,7 @@ interface SkillCatalogEntry {
 - **范围**：六个动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带就是个人空间。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
 - **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 在 `off`（没有行）时是 0。
-- **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`publisher_revoked`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。
+- **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。
 - **导入的预览输出**：`{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`，候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`；候选数上限取 `CHARACTER_IMPORT_LIMITS.skills`（200），一次确认至多 `SKILL_LIMITS.skillsPerPackage`（128）个。
 - **都不等模型**，不声明 `scheduling: "concurrent"`。
 
@@ -392,7 +386,6 @@ interface SkillCatalogEntry {
 | 装上未启用（`off`） | user 看得到，标「没启用」 | 不用 | — | 无行 | 留 |
 | 启用（`auto`、`manual`） | 看得到 | 按状态用 | 按冻结的用 | 有行 | 留 |
 | 插件停用 | user 看得到，`plugin_disabled` | 不用 | 下一次读正文或资源时被拒 | 留 | 留 |
-| 发布者撤销 | user 看得到，`publisher_revoked` | 不用 | 下一次读被拒 | 留 | 留 |
 | 卸载 | 不再列 | 不用 | 下一次读被拒 | 删 | 留 |
 
 卸载只删插件内容和它的设置，不删业务数据。技能包本来也写不了业务数据（SKP-12）。
@@ -406,7 +399,7 @@ interface SkillCatalogEntry {
 | 安装与导入的确认 | 只看不选：`scope`、包版本、签名者；每项 `SkillInstallPreview`（升级时 `change`、`state`）；坏包时逐条 `problems` | `mw-item` 加展开；「会执行」「仅手动会保留」用 `mw-badge` |
 | 确认后的启用步骤 | 每项 `state`，三档默认关；每项一次 `skills.settings.set@1`；「以后再说」不调动作 | 现有分段选择 |
 | 目录左边的列表行 | `name`、`pack.title`、`state`、`availability` | `mw-item`；状态用 `renderStatusMark` |
-| 目录右边的详情 | `description`、`when_to_use`、`when_not_to_use`、`applies_to`、`tools`、`resources`、`runs_scripts`、`connector_categories`、`last_used`、`pack`（版本、`publisher_label`、`trust`、`scope`）、`excerpt` | `renderPreviewCard`；窄屏用 `renderSheet` |
+| 目录右边的详情 | `description`、`when_to_use`、`when_not_to_use`、`applies_to`、`tools`、`resources`、`runs_scripts`、`connector_categories`、`last_used`、`pack`（版本、`publisher_label`、`scope`）、`excerpt` | `renderPreviewCard`；窄屏用 `renderSheet` |
 | 目录筛选 | 在用＝`state ≠ off` 且可用；没启用＝`off` 且可用；用不了＝不可用 | 由界面按目录项算，合同不另加字段 |
 | 不可用 | 第 8 节的原因码；`plugin_disabled` 时显示「设置保留为」当前 `state` | 文案在原型 README 的表里 |
 | 导入的候选 | 第 6 节的候选列表 | 同安装确认；`native-only` 写原因 |
@@ -441,7 +434,7 @@ interface SkillCatalogEntry {
 ## 13. 统筹裁定（2026-11-04，见 #1794 上的统筹评论）
 
 1. **官方技能包和官方套组怎么交**：不走内置 `registration`，做成随安装包带上的签名「只有声明的插件」，走同一条预览、确认安装的路，并有「随包带上、还没装」这个状态（第 3、9 节）。安装包里不预先固定 Molis 发布者，首次照常预览、本人确认。发布者密钥和签包步骤并进第 26 批的签名问题。与 #1793 第 20 批第 2 项的裁定一致。
-2. **信任档**：外部 Skills 导入、个人场景包、AI 生成的方案，都用这个 Home 现有的发布身份签名，与 Plugin Builder 同一档；首次照常预览、本人确认，不另造钥匙，也不另开 `unsigned` 一档。
+2. **本机导入**。原裁定采用 Home 发布者身份。决定 70 已取消发布者分级。当前导入服务仍给内容包签名，随安装账本与分区库改用 UUID 一并收尾。
 3. **沙箱 app 包的三键方法写法**：并进完整的 Skill 声明，单开 C-3，跑 `pnpm studio:replay`，按 02③ 的分界处理已有数据。（2026-11-07 已实现，不加兼容；02③ 已于 11-07 重建，用户 2026-11-08 定旧写法的包不兼容、不迁移，明确失败、重新打包签名；沙箱包方法 `tools` 为空维持 S-105 现状，用户 2026-11-07 定不放宽。均见 [spec](spec.md) §9。）
 4. **Character 快照里的 Skills**：改成引用目录里的 `SkillRef`。这是 Characters 的合同，记为 BL-957，不在本批做。
 
@@ -460,7 +453,7 @@ interface SkillCatalogEntry {
 | SKC-05 | 装上、导入、打开看都是 `off`，安装与导入的确认都不启用任何一项；启用后默认 `auto`，目录回显启用的时间、操作者和范围；`manual` 在停用再启用、升级之后不变；卸载后再装从 `off` 开始 | SKP-10 |
 | SKC-06 | `manual` 的 Skill 只在本轮冻结的点名名单里能读，模型在输入里写精确引用也读不到 | SKP-10 |
 | SKC-07 | 助理与 Coding 从同一个 `skills.catalog.list@1` 拿到同一份 `SkillRef` 和正文；只有内容的插件，助理也看得见 | SKP-02、SKP-04、G1 |
-| SKC-08 | `skills.body.read@1` 在插件停用、发布者撤销、卸载、世代变化后被拒，不换成别的版本；正在跑的一轮在下一次读时停住 | SKP-06、SKP-07 |
+| SKC-08 | `skills.body.read@1` 在插件停用、卸载、世代变化后被拒，不换成别的版本；正在跑的一轮在下一次读时停住 | SKP-06、SKP-07 |
 | SKC-09 | 资源只能按声明的路径读，摘要不符时被拒；目录项不带正文 | SKP-05 |
 | SKC-10 | 从一个真实的本机 Skills 目录导入，得到一个本机签名的只有声明的插件，走同一个安装确认；原目录之后的改动不影响已装的版本；再导入一次就是升级；跨项目不同内容／选择、卸载后重导不冲突；异步读取期间取消或撤权后不签名、不固定、不留包、不安装 | G2、SKP-04 |
 | SKC-11 | 代码里没有只给技能包用的注册表或安装入口；Coding 的 `agent.skills.discover.v1`、`agent.skills.install.v1` 与 `molis-coding-method` 已删 | SKP-04 |

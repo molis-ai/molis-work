@@ -65,6 +65,11 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBo
     if (places.size) scheduled = requestAnimationFrame(frame);
   };
   scope.own(() => { cancelAnimationFrame(scheduled); intersection?.disconnect(); resize?.disconnect(); });
+  // Back in view, every framed place is reported afresh: the shell forgot them while the frame was hidden and mounts only what is reported now.
+  if (intersection) scope.whenVisible(() => {
+    for (const place of places.values()) place.last = "";
+    if (places.size && !scheduled) scheduled = requestAnimationFrame(frame);
+  });
   return {
     track(id: number, element: HTMLElement) {
       places.set(id, { element, last: "" });

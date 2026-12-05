@@ -203,7 +203,9 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     run();
   };
   const run = () => { if (!scheduled && areas.size && scope.visible) scheduled = view.requestAnimationFrame(tick); };
-  scope.whenVisible(() => { run(); return () => { view.cancelAnimationFrame(scheduled); scheduled = 0; for (const entry of areas) unmount(entry); }; });
+  // A hidden frame forgets which places were in view: shown again, an area mounts once its page reports the place afresh
+  // (`childPlaces`), not from where it was before and then once more when that report arrives.
+  scope.whenVisible(() => { run(); return () => { view.cancelAnimationFrame(scheduled); scheduled = 0; for (const entry of areas) unmount(entry); areas.clear(); }; });
   scope.own(() => { view.cancelAnimationFrame(scheduled); for (const entry of areas) unmount(entry); areas.clear(); });
   /** Whether the control lies wholly inside every scrolling part of the area (a list row half scrolled out does not act). */
   const controlInView = (surface: HTMLElement, control: Element) => {

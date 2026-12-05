@@ -2,7 +2,7 @@
   "source": "auth/contracts/unified-account",
   "sourceDirectory": "contracts/unified-account",
   "version": "2.0.0",
-  "sourceBaseCommit": "2477f6fcb4b58bcce0b0c0ee23d6714c29ef6d6c",
+  "sourceBaseCommit": "9762b882fd42697c19097e6c821d3f6162a1864d",
   "sourceIncludesUncommittedContract": false,
   "sha256": {
     "schemas.json": "54f7059e95dec596d0631a01e7237e533f7545ef3ef38c01dd14d17469a89cdc",

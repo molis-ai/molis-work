@@ -84,7 +84,7 @@ export function renderDatasetWorkbench(_model: DatasetUiModel): string {
       </div>
       <div class="dataset-workspace">
         <p class="dataset-note" data-dataset-note role="status" aria-live="polite" hidden></p>
-        <div class="dataset-identity">
+        <div class="dataset-identity" data-dataset-kept data-draft-kept>
           <label class="dataset-field">${uiText("dataset.field.title")}<input class="mw-input" data-dataset-title autocomplete="off"></label>
           <label class="dataset-field">${uiText("dataset.field.description")}<input class="mw-input" data-dataset-description autocomplete="off" placeholder="${uiText("dataset.field.optional")}"></label>
         </div>
@@ -92,7 +92,7 @@ export function renderDatasetWorkbench(_model: DatasetUiModel): string {
           <label class="mw-input-group dataset-filter">${icon("search")}<input class="mw-input" type="search" data-dataset-filter autocomplete="off" placeholder="${uiText("dataset.filter.placeholder")}" aria-label="${uiText("dataset.filter.placeholder")}"></label>
         </div>
         <p class="dataset-note" data-dataset-publication-note hidden></p>
-        <div class="dataset-table-wrap">
+        <div class="dataset-table-wrap" data-dataset-kept data-draft-kept>
           <div class="dataset-starter" data-dataset-table-empty hidden>
             <div class="dataset-ghost" aria-hidden="true">
               <div class="dataset-ghost-head"><span></span><span></span><span></span></div>

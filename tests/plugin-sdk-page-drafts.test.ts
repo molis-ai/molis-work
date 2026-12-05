@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -501,4 +501,35 @@ test("DraftStore: a key whose base is unknown is still handed over as a swap, wh
   assert.equal(swaps.length, 1);
   assert.equal(JSON.parse(storage.saved.get("k")!), "d");
   assert.equal(sidebar.state, "ready");
+});
+
+// Decision 93: a page that saves its own fields after a pause marks them kept, so before a reload it saves at once and the page waits for it.
+test("saveOnDraftFlush saves at once when the platform flushes, hands that save to waitUntil settled either way, and stops with its signal", async () => {
+  const page = new EventTarget(), stop = new AbortController();
+  let saves = 0, outcome: "ok" | "fail" | "none" = "ok";
+  saveOnDraftFlush(page, () => {
+    saves += 1;
+    return outcome === "none" ? null : outcome === "ok" ? Promise.resolve("saved") : Promise.reject(new Error("refused"));
+  }, stop.signal);
+  const flush = () => {
+    const handed: Promise<unknown>[] = [];
+    page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (promise: Promise<unknown>) => { handed.push(promise); } } }));
+    return handed;
+  };
+  const saved = flush();
+  assert.equal(saves, 1, "saved during the dispatch, not after a pause");
+  assert.equal(saved.length, 1);
+  assert.equal(await saved[0], undefined);
+  outcome = "fail";
+  const failed = flush();
+  assert.equal(failed.length, 1);
+  assert.equal(await failed[0], undefined, "a failed save is not an error of the flush: its fields' mark shows it");
+  outcome = "none";
+  assert.equal(flush().length, 0, "nothing to save hands nothing");
+  outcome = "fail";
+  page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: null }));
+  assert.equal(saves, 4, "a flush with no waitUntil still saves");
+  stop.abort();
+  assert.equal(flush().length, 0);
+  assert.equal(saves, 4, "the page's lifetime ended: no more saves");
 });

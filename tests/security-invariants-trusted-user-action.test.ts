@@ -134,7 +134,7 @@ function routeProbe() {
     publisher: { publisher_id: "example", signature: "r7-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Run its own action" },
       { permission: "actions:delegate", reason: "Call a target as the person" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);

@@ -5,7 +5,6 @@ export function pluginCallbackContext<C extends ActionCallContext>(caller: C, fi
   // `principal` is copied like every other nested control: a plugin that writes into its view never reaches the Host's caller (W1-e).
   const view = dropIssuedIdentity({ ...caller, permissions: [...caller.permissions],
     ...(caller.principal ? { principal: { ...caller.principal } } : {}),
-    ...(caller.allowed_capability_ids ? { allowed_capability_ids: [...caller.allowed_capability_ids] } : {}),
     ...(caller.page_context ? { page_context: { ...caller.page_context } } : {}),
     ...(caller.user_action ? { user_action: { ...caller.user_action } } : {}),
     ...(caller.scene_binding ? { scene_binding: { ...caller.scene_binding } } : {}),

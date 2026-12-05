@@ -25,7 +25,7 @@ const manifest = (binding?: "per_record"): PluginManifest => ({
   plugin_uuid: SERVICES_PLUGIN_ID, version: "1.0.0", name: "Code package connections probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-connections" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: ["storage:private", "connections:use"].map(permission => ({ permission, reason: "probe" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "github", service_id: "github", reason: "probe", ...(binding ? { binding } : {}) }] },
 });
 

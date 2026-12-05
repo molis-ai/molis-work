@@ -40,7 +40,11 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     const retainedContext = inherited ? { ...context, signal: undefined, assert_authority_current: inherited.assertCurrent,
       validate_authority: () => inherited() } : context;
     // `audience` changes only how a target is seen (visibility and availability); the authority checks stay with the original caller.
-    const viewed = audience ? { ...retainedContext, audience } : retainedContext;
+    // A plugin calling as itself (`pluginPrincipalCall`) reaches each target as a new call of its own (batch 113 P 0a), pinned to that target
+    // alone, as its direct call is; the call's own pin names the action it was made for, not the targets. The Host's permission service
+    // still decides each, here and before every effect. Every other caller keeps its call's pin.
+    const viewed = audience ? { ...retainedContext, audience }
+      : pluginPrincipalCall(context) ? { ...retainedContext, allowed_actions: Object.freeze(references.map(ownProvider)) } : retainedContext;
     const snapshots = references.map(source => captureActionRegistration(registry, resolve, ownProvider(source), viewed, required));
     const check = () => {
         if (inherited) requireSynchronous(inherited.assertCurrent(), "最终后台授权检查必须同步完成");
@@ -83,9 +87,20 @@ export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: 
     if (homePage.kind === "home-page-preview" && d.operation !== "query") return false;
   }
   return (!c.query_only || (d.operation === "query" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
-    && actionReachesAudience(d.action, c.audience) && d.action.permissions.every(p => c.permissions.includes(p))
-    && (!c.allowed_capability_ids || c.allowed_capability_ids.includes(d.capability_id))
+    && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
     && (!c.allowed_actions || allowedAction(c.allowed_actions, d, provider));
+}
+
+/**
+ * Whether a plugin is calling as itself (batch 113 P 0a): the plugin audience with the plugin as principal, not on a generated home page. Whether it may call an action is
+ * then the Host's one permission service's answer (`ActionService`'s `pluginPermits`, asked by the registration's availability on admission
+ * and before every effect), not the permission strings it holds; a plugin sees what is offered to plugins. Every other caller is still
+ * judged by the strings it holds, until its own source is moved to the service: the person's and a generated home page's in P3a, the
+ * Agent's in P3f, an outside MCP client's in P3c. This is the one place the two are told apart.
+ */
+export function pluginPrincipalCall(c: ActionCallContext): boolean {
+  // A generated home page's list is what the person approved on that page version, never a pin a target may replace, whoever it names.
+  return c.audience === "plugin" && c.principal?.kind === "plugin" && !c.home_page;
 }
 
 type AllowedIndexState = { first: string; provider: string; index: Map<string, { any: boolean; providers: Set<string> }> | undefined };

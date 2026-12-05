@@ -9,10 +9,10 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard,
+  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { FEED_ACTION_PERMISSIONS, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
@@ -313,6 +313,9 @@ esac
     seedDemoBoard(database);
     const store = new LocalProjectDatabase(database), host = new MolisWorkLocalHost({ homeDirectory: hostHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
+      // The person turned Feed on in the project, as its plugin switch records it (batch 113 P3): reading the library sends out, so it passes
+      // only on the stored allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+      await recordInstallConsent(host.permissions!.service, feedManifest, DEMO_PROJECT_ID, { principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID });
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;
       const owner: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };

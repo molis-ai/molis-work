@@ -35,7 +35,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: declare ? [{ permission: "plugins:read", reason: "Read installations in this project" }] : [],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
       async start(value) { context = value; return { kind: "app", actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
     };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);

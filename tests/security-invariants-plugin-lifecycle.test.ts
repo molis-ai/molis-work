@@ -8,6 +8,8 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } f
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { caller, installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
@@ -25,11 +27,26 @@ const upgrade = (declare = true) => (files: PackageFiles, manifest: PluginManife
   files[PLUGIN_PACKAGE_FILES.entry] = V2;
   if (declare) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
 };
-/** The package that does not ask for its private storage, so its code has none to read or write. */
-const withoutStorage = (_files: PackageFiles, manifest: PluginManifest) => {
-  manifest.permissions = manifest.permissions.filter(item => item.permission !== "storage:private");
-  manifest.actions = manifest.actions!.map(entry => ({ ...entry, action: { ...entry.action, permissions: [] } })) as typeof manifest.actions;
+/**
+ * The newer package that also asks to send requests through the person's bound accounts (`connections:use`): a service used only on the
+ * person's stored allow in the permission service (batch 113 P3; read and local-write services follow the space's default, so an extra one of
+ * those would prove nothing).
+ */
+const ACCOUNT_USE = "connections:use";
+const upgradeAskingForAccountUse = (files: PackageFiles, manifest: PluginManifest) => {
+  upgrade()(files, manifest);
+  manifest.permissions = [...manifest.permissions, { permission: ACCOUNT_USE, reason: "Send through your account" }];
+  // Declaring account use names the accounts it uses, as any package that asks for it does.
+  manifest.connections = { slots: [{ slot_id: "account", service_id: "figma", reason: "Send through your account" }] };
 };
+/** Whether the permission service holds the person's lasting allow of `permission` for the package's plugin in the demo project. */
+async function storedAllow(h: Host, permission: string): Promise<boolean> {
+  const service = h.host.permissions?.service;
+  assert.ok(service, "the Host's permission service");
+  const item = capability.service(permission);
+  const rows = await service.listGrants({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: DEMO_PROJECT_ID }), subjectKey: pluginSubjectKey(PACKAGE_PLUGIN_ID), capabilityPrefix: item }, { page_size: 10 });
+  return rows.items.some(row => row.capability === item && row.effect === "allow");
+}
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
 type Host = Awaited<ReturnType<typeof installedPackageHost>>;
@@ -62,29 +79,32 @@ test("BL623-01 S-84 a newer package of an installed plugin and publisher is its 
 test("BL623-01 S-84 a newer package that asks for more than the installed one gets it from the person's confirmation of the preview, and not before", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, withoutStorage));
-    await assert.rejects(add(h, "one"), error => error instanceof Error, "the installed version does not ask for its private storage, so its code has none to read or write");
-    await h.install(signedPackage(publisher, upgrade(), { version: "1.1.0" }));
+    await h.install(signedPackage(publisher));
+    assert.equal(await storedAllow(h, ACCOUNT_USE), false, "the installed version does not ask to use the person's accounts, so nothing allows it");
+    await h.install(signedPackage(publisher, upgradeAskingForAccountUse, { version: "1.1.0" }));
+    assert.equal(await storedAllow(h, ACCOUNT_USE), true, "the person's confirmation of the newer package is their lasting allow of what it adds");
     await add(h, "two");
-    assert.deepEqual(await notes(h), ["v2:two"], "the new version, which asks for its private storage, runs with what the person agreed to");
+    assert.deepEqual(await notes(h), ["v2:two"], "the new version runs");
   } finally { await h.close(); }
 });
 
 // X-2a ⑤: a package's own effect list and the approval kept beside it are gone; what guards a newer package's extra permission is the
 // install confirm chain alone (the person's consent, the preview the Host holds for them, the person's own entry). Until that chain is walked
-// the running installation keeps the abilities it was installed with, and the management "upgrade" only replays what is registered.
+// the permission service holds no allow of what the newer package adds, and the management "upgrade" only replays what is registered.
+// The extra permission is one used only on a stored allow (`connections:use`, batch 113 P3): user 12-05 chose to test the refusal that remains.
 test("S-84 X-2a a newer package asking for one more permission adds nothing while it is refused at the confirmation without consent, held only as a preview, or confirmed from an entry that is not the person's own, nor through the management upgrade, which replays only the registered definition; the person's confirmation adds it", mac, async () => {
   const h = await installedPackageHost(), publisher = newPublisher();
   try {
-    await h.install(signedPackage(publisher, withoutStorage));
+    await h.install(signedPackage(publisher));
+    await add(h, "one");
     const installed = await only(h), before = await h.data(installed.install_id);
     const unchanged = async (what: string) => {
-      await assert.rejects(add(h, what), error => error instanceof Error, `${what}: the running installation still has no private storage to write to`);
+      assert.equal(await storedAllow(h, ACCOUNT_USE), false, `${what}: the permission service holds no allow of the extra permission`);
       assert.deepEqual(await h.data(installed.install_id), before, `${what}: no record is written`);
       const now = await only(h);
       assert.deepEqual([now.version, now.state, now.install_id], ["1.0.0", "running", installed.install_id], `${what}: the installation is the one installed`);
     };
-    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: signedPackage(publisher, upgrade(), { version: "1.1.0" }) }) as { preview_id: string }).preview_id;
+    const preview = async () => (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: signedPackage(publisher, upgradeAskingForAccountUse, { version: "1.1.0" }) }) as { preview_id: string }).preview_id;
     const confirm = { capability_id: pluginInstallActions.confirm.capability_id, version: 1 };
     // (a) the person's confirmation without consent
     const declined = await preview();
@@ -108,8 +128,9 @@ test("S-84 X-2a a newer package asking for one more permission adds nothing whil
     await unchanged("management upgrade");
     // The person's own confirmation of the held preview, with consent, is what adds it.
     await h.client.invoke(h.person, confirm, { preview_id: held, consent: true });
+    assert.equal(await storedAllow(h, ACCOUNT_USE), true, "the person's confirmation stores the allow");
     await add(h, "two");
-    assert.deepEqual(await notes(h), ["v2:two"]);
+    assert.deepEqual(await notes(h), ["one", "v2:two"]);
     assert.equal((await only(h)).version, "1.1.0");
   } finally { await h.close(); }
 });

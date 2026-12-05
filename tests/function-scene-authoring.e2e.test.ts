@@ -71,7 +71,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
   const plugin = definePlugin({ manifest: { plugin_uuid: "1c817dea-b85d-44d3-a5fb-14e09fffd8fc", version: "1.0.0", name: "笔记审核",
     kind: "app", publisher: { publisher_id: "example", signature: "review-scenes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原笔记审核" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write], action_scenes: [scene, nextVersion, other] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write], action_scenes: [scene, nextVersion, other] },
     async start() { return { kind: "app", actions: [{ ...read, handle: () => note() }, { ...write, handle: (_caller, value) => {
       store.db.prepare("UPDATE fixture_review_notes SET state = ? WHERE id = 'note-1'").run((value as { state: string }).state); return note();
     } }], action_scenes: [handler(scene), handler(nextVersion), handler(other)] }; } });
@@ -359,7 +359,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, enab
     const twin = definePlugin({ manifest: { plugin_uuid: "6f0e1d2c-3b4a-4596-8a7b-c8d9e0f1a2b3", version: "1.0.0", name: "团队审核",
       kind: "app", publisher: { publisher_id: "example", signature: "review-scenes-twin" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原笔记审核" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
       async start() { return { kind: "app", actions: [], action_scenes: [{ ...scene, bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
     admitted.add(twin);
     const twinInstall = runtime.install({ definition: twin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;

@@ -23,7 +23,7 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
   const home = await mkdtemp(join(tmpdir(), "schedule-actions-"));
   let withCatalog = withMolisWorkProjectCatalog;
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
-  const watcher = callerPlugin("reminderwatcher", "project");
+  const watcher = callerPlugin("reminderwatcher");
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: policy, pluginFixtures: { project: [watcher.definition] } });
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   withCatalog = host.configurePersonalPlanning(home, access.withCatalog);

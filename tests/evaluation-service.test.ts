@@ -25,6 +25,7 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 installHostUiText();
 
@@ -98,6 +99,8 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: permitsInOneSpace,
   });
   const obsBound = layer.actions(() => {
     if (!shellPass) throw new Error("shell door closed");

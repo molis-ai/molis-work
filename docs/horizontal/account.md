@@ -1,6 +1,6 @@
 # 中央账号服务
 
-状态：安装登录与 Home 已统一 V2；最新主线集成与 PR 检查见 [2026-11-10 回归记录](../../specs/unified-account/v2-regression-20261110.md)（首轮记录见 [2026-11-09 回归记录](../../specs/unified-account/v2-regression-20261109.md)）。2026-11-09 追加删除无消费者的 V1 服务凭据合同，修改后完整回归已执行 1,879 文件，复验后 1,874 通过、5 个已知基线失败保留，详见同一回归记录；历史 WORK-01 至 WORK-09 验证不代表本轮已经完成。统一账号的业务合同与实际验收状态由 Auth 仓库 `docs/unified-account/`、`contracts/unified-account/` 持有；Work 使用固定字节快照，不另定义账号、租户、订阅和权益事实。未上线，本轮不实现旧体系兼容，不操作真实存量或外部服务。
+状态：Work 与 Club 使用 Auth 统一后的 `/api/v1`。账号契约包版本为 `2.0.0`。个人资料、当前会话与登录方式取自同一次 `GET /api/v1/users/me`，同步身份也使用该路径。旧登录材料不迁移，切换后需重新登录。
 
 ## 边界与入口
 
@@ -8,7 +8,7 @@
 
 Host 为每个拥有者实例装配一份适配器。挂载 `GET /api/account/session`、`POST /api/account/activity` 和 `POST /api/account/logout`，分别使用产品合同的安全会话视图、显式活动和退出协议；需要本机 Host、控制 Token 与同源 Origin。写请求另经现有一次性写键边界，退出保留中央 Idempotency-Key。GET 未带 Origin 时可使用同源 Referer，显式错误 Origin 不回退。无账号配置时安全返回 ANONYMOUS，不妨碍本地功能；错误配置只影响账号入口。未知账号路径、方法、参数及正文拒绝，不落入项目路由。Host 结束前取消在途账号请求，单独关闭借用该 Host 的 Web 监听器不改变账号。
 
-Web 共用请求助手通过显式 `control: true` 为账号 GET 添加页面拥有的控制 Token，仍拒绝跨来源请求和调用方伪造控制头。其他普通 GET 行为不变。认证协议留在窄入口；资料更新及登录方式读取由唯一 `system.account` 提供方登记为用户动作，固定 HTTP 映射调用同一动作目录。租户和商业管理已复用该动作目录接入；`centralAccountOperationForProduct` 提供同源合同映射，不增设任意代理。
+Web 共用请求助手通过显式 `control: true` 为账号 GET 添加页面拥有的控制 Token，仍拒绝跨来源请求和调用方伪造控制头。其他普通 GET 行为不变。认证协议留在窄入口；资料更新及登录方式读取由唯一 `system.account` 提供方登记为用户动作，固定 HTTP 映射调用同一动作目录。租户管理和平台审计已复用该动作目录接入；`centralAccountOperationForProduct` 提供同源合同映射，不增设任意代理。
 
 ## 环境配置
 
@@ -32,22 +32,19 @@ Work 在数字回环入口接收已登记的 `/account/callback`。开发 Auth �
 
 入口页和工作台的账号按钮使用同一弹窗，支持邮箱注册/验证、密码登录、+86 验证码、重发和找回密码。浏览器只调用固定的 `/api/account/auth/transactions` 及其查询/submit/resend/cancel 路由、`/api/account/password/reset`；写请求仍需一次性键、控制头及同源来源。中央 secret 不写浏览器存储。Google/GitHub 使用 Auth mock 授权页和精确 `/account/callback` 回跳，原页面只轮询状态，不接收 Token；桌面复用系统浏览器端口。
 
-WORK-05 提供昵称、PNG 头像上传/移除、登录方式列表、绑定/换绑/解绑和设置或修改密码。敏感操作可选择任一可用登录方式再次验证，新方式还需独立验证。操作证明固定到原登录、目标和期限，仅保留在 Host 内存；取消、退出、重启及到期后不能继续操作。页面使用中央版本与幂等键，冲突不覆盖、身份冲突不合并、最后一种可用方式不能解绑。改密保留当前登录，撤销其他产品和设备的登录。租户与订阅席位页面已由 WORK-06/07 实现，自助创建受中央策略控制，不赠送付费权益；支付和业务共享不在本次范围。
+WORK-05 提供昵称、PNG 头像上传/移除、登录方式列表、绑定/换绑/解绑和设置或修改密码。敏感操作可选择任一可用登录方式再次验证，新方式还需独立验证。操作证明固定到原登录、目标和期限，仅保留在 Host 内存；取消、退出、重启及到期后不能继续操作。页面使用中央版本与幂等键，冲突不覆盖、身份冲突不合并、最后一种可用方式不能解绑。改密保留当前登录，撤销其他产品和设备的登录。租户页面调用 Auth v1，自助创建受中央策略控制，不赠送付费权益；支付和业务共享不在本次范围。
 
 旧认证协议、托管确认页、凭据与 Cookie 不读取、不转换。本次没有旧密码、身份映射或双栈回退要求，也不操作真实 Home。
 
 验证与验收见 [统一账号规范](../../specs/unified-account/spec.md)，包边界与回归命令见 [account README](../../horizontal/account/README.md)。
 
-WORK-08：`account.features.list@1` 与 `account.entitlements.check@1` 是中央只读动作；后者虽为 HTTP POST，不要求中央写操作幂等键。权益展示复用 `scripts/account-billing.test.mjs`，不缓存离线授权。
+订阅与席位由 Billing 管理。Work 只打开当前已校验的 Auth 来源下的 `/console`，不携带凭据、用户或租户参数。浏览器需要自己的登录会话。用 `scripts/account-tenants.test.mjs` 检查跳转，用 `tests/security-invariants-account-host.test.ts` 验证退役路径不再转发。
 
+安装联合验收入口是 `scripts/account-installation.test.mjs`，使用真实 Auth/Host、合成数据与临时 Home/D1，验证 A/B/A、原生附着、旧 Cookie 拒绝、同一 Auth v1 会话与重启后数据归属。安全拒绝另见 `tests/security-invariants-account-host.test.ts`。Club 不在本次两个仓库的检出和验证范围。
 
-安装联合验收入口是 `scripts/account-installation.test.mjs`，使用真实 Auth/Host、合成数据与临时 Home/D1，验证 A/B/A、原生附着、旧 Cookie 拒绝、同一 V2 会话与重启后数据归属。安全拒绝另见 `tests/security-invariants-account-host.test.ts`。Club 不在本次两个仓库的检出和验证范围。
+合同由 Auth 的 `contracts/unified-account/sync-products.mjs` 同步。对照 `provenance.json` 的提交和摘要验证来源。
 
-
-Auth 的现行管理说明及本轮记录在 `docs/unified-account/integration-guide.md`、`v2-consolidation.md`。AUTH-12 的矩阵和摘要只作历史交付证据；本轮准确基线、专项与全量结果由上述规范中的 V2U 章节记录，不沿用旧候选的通过结论。
-
-
-2026-11-08 统一：Personal 安装入口拥有同一 V2 会话；Home 借用会话并固定原租约。候选登录验证、浏览器附着、页面准备及原生票据边界见 [统一账号规范](../../specs/unified-account/spec.md) 的 V2U 章节。旧 WORK-09 双栈切换材料只保留为历史，当前不做 D-09/存量回退。
+Personal 安装入口拥有同一 Auth v1 会话；Home 借用会话并固定原租约。候选登录验证、浏览器附着、页面准备及原生票据边界见 [统一账号规范](../../specs/unified-account/spec.md) 的 V2U 章节。旧 WORK-09 双栈切换材料只保留为历史，当前不做 D-09/存量回退。
 
 ## 登录一致性 P1
 

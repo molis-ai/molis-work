@@ -9,6 +9,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { runsOutsideSupervisors, type BesideSet } from "./outside-supervisors.js";
 
 /*
  * A plugin's call reaches the action gateway only with a caller the Host issued its session. A test that calls an action the way a
@@ -51,13 +52,12 @@ export function registerProbe(registry: ActionRegistryPort, scope: CallerScope) 
 export type CallerProbe = ReturnType<typeof registerProbe>;
 
 /**
- * A plugin fixture that consumes the probe and `consumes`. `permissions` maps each permission its Manifest declares to whether the fixture's
+ * A plugin fixture that calls the probe. `permissions` maps each permission its Manifest declares to whether the fixture's
  * installation starts holding it (`held`): a product install holds every declared permission, and a fixture that leaves one out checks what
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
-export function callerPlugin(name: string, scope: CallerScope, permissions: Readonly<Record<string, boolean>> = {}, consumes: readonly string[] = [],
+export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
   agent?: Pick<PluginDefinition, "agent_prompts" | "agent_skills"> & { block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
-  const { peek, note } = probeActions(scope);
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
@@ -65,7 +65,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
-    capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block } : {}) },
     ...(agent?.agent_prompts ? { agent_prompts: agent.agent_prompts } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
   async start(context) { contexts.push(context); return { kind: "app" }; } };
@@ -98,7 +98,8 @@ export async function startProjectPlugins(host: { inspectActions(caller: ActionC
  * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does.
  */
 export async function startPlugin(host: { actionRegistry(reference: LocalHostProjectReference): ActionRegistryPort; actionClient(reference: LocalHostProjectReference): ActionClient;
-  syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
+  syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined;
+  runsPluginsBeside?(partitionId: string, plugins: BesideSet): () => void }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
   plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string } = {}) {
   const executor = new PluginHostExecutor({ project_id: reference.project_id, actor_id: options.actorId ?? LOCAL_PERSON_ACTOR_ID, ui: new UiHost(),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },
@@ -110,6 +111,7 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
   const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS });
+  runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
   new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));

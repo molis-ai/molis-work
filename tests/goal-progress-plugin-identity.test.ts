@@ -51,7 +51,7 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
 });
 
 test("a plugin reaches an action as the plugin audience, so an action not offered to plugins stays out of its reach", async t => {
-  const plugin = callerPlugin("typedport", "project");
+  const plugin = callerPlugin("typedport");
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin.definition] } } });
   const { host } = home, { reference, project_id } = await home.createProject("Typed port");
   await host.withProject(reference, () => undefined);

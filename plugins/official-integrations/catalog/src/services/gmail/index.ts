@@ -38,7 +38,6 @@ export const gmailIntegrationManifest = {
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },

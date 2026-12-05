@@ -11,7 +11,7 @@ export function eventCrashDefinition(id: string, handler?: (context: PluginEvent
   const publishes = id === EVENT_SOURCE ? [{ event_type_id: EVENT_TYPE, type_version: 1 }] : [];
   return { manifest: { plugin_uuid: id, version: '1.0.0', name: id, kind: 'app',
     publisher: { publisher_id: 'fixture', signature: id }, entrypoints: [{ deployment: 'local', entrypoint: './event.mjs' }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [id + '.main'], views: [{ view_id: 'main', slot: 'stage', title: 'Main' }] },
     events: { publishes, subscribes: id === EVENT_SUBSCRIBER ? [{ event_type_id: EVENT_TYPE, type_version: 1, from_plugin_ids: [EVENT_SOURCE] }] : [] } },
     event_types: publishes.map(type => ({ ...type, validate: payload => payload })),

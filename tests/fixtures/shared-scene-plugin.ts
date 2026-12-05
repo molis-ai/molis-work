@@ -154,12 +154,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     ],
     capabilities: {
       provides: [],
-      consumes: [
-        agent.createSession.capability_id,
-        agent.startRun.capability_id,
-        memoryLearningActions.enqueue.capability_id,
-        memoryLearningActions.form.capability_id,
-      ],
     },
     artifacts: { produces: [], consumes: [] },
     ports: { inputs: [], outputs: [] },

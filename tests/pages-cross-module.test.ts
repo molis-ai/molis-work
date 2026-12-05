@@ -60,7 +60,9 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; }, true);
   const { item, entry } = await material(f);
   const input = { request_id: "inbox-request-1", entry_ids: [entry.entry_id], title: "Research", instructions: "Keep boundaries" };
-  await assert.rejects(f.client.invoke({ ...f.caller, allowed_capability_ids: [inboxActions.generatePages.capability_id] }, inboxActions.generatePages, input), { code: "actions.forbidden" });
+  const generator = (await f.bound.discover()).find(view => view.capability_id === inboxActions.generatePages.capability_id)!;
+  await assert.rejects(f.client.invoke({ ...f.caller, allowed_actions: [{ capability_id: generator.capability_id, version: generator.version, provider_id: generator.provider.provider_id }] },
+    inboxActions.generatePages, input), { code: "actions.forbidden" });
   assert.equal(calls, 0);
   const provider = (await f.bound.discover()).find(view => view.capability_id === pagesActions.generate.capability_id)!.provider;
   assert.equal(provider.provider_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");

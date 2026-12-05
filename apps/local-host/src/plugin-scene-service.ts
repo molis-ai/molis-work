@@ -34,7 +34,7 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
   const holding = () => {
     ports.assertActive(); context.requireGrant(PLUGIN_SCENES_PERMISSION);
     const current = ports.record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(PLUGIN_SCENES_PERMISSION)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
     }
   };

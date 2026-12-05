@@ -59,7 +59,7 @@ function executorPlugin() {
   };
   const definition = definePlugin({ manifest: { plugin_uuid: EXECUTOR_ID, version: "1.0.0", name: "执行方样例",
     kind: "app", publisher: { publisher_id: "example", signature: "executor" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: USE, reason: "接手助理交来的工作" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [{ permission: USE, reason: "接手助理交来的工作" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: definitions },
     async start() { return { kind: "app", actions: definitions.map(entry => ({ ...entry,
       handle: (context: ActionExecutionContext, input: unknown) => handle(roleOfCapability(PREFIX, entry.capability_id), context, input as Record<string, unknown>) })) }; } });

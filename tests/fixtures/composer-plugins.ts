@@ -14,10 +14,10 @@ import { testPluginUuid } from "./plugin-uuids.js";
  *   `mountScript` is the page's browser code, run in the Workbench document the way a plugin's client pack runs.
  */
 
-const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = [], consumes: string[] = []): PluginManifest => ({
+const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = []): PluginManifest => ({
   plugin_uuid: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: `composer-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });
 
 export const NOTE_KIND = "composernotes.note";
@@ -73,7 +73,7 @@ export function composerMountPlugin(reader: ActionDefinition) {
       input_schema: { type: "object", additionalProperties: true, required: ["text", "materials", "controls", "request_id"], properties: {
         text: { type: "string" }, materials: { type: "array" }, controls: { type: "object" }, request_id: { type: "string" }, delivery: { type: "string" } } } },
   };
-  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }], [reader.capability_id]),
+  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }]),
     async start(context) {
       return { kind: "app", actions: [{ ...submit, async handle(caller, input) {
         const submission = input as MountSubmission;

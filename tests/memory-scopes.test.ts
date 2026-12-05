@@ -130,7 +130,7 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
 
 test("only owner-bound learning commands are offered to plugins; personal preference reads are listed as unavailable", { timeout: 60_000 }, async t => {
   // A plugin that declares and holds every memory permission, started by the Host: the call context it presents carries the caller the Host issued it.
-  const tables = callerPlugin("memorytables", "project", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
+  const tables = callerPlugin("memorytables", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [tables.definition] } });
   const project = await f.project("Memory plugin actions"), host = f.host, reference = project.reference, client = host.actionClient(reference);
   const plugin: ActionCallContext = await projectPluginCaller(host, reference, tables, [...MEMORY_PERMISSIONS]);

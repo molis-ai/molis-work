@@ -7,7 +7,6 @@ import { SCHEDULE_BRIEF_ROLE, SCHEDULE_READER_ROLE } from "./roles.js";
  * specs/proactive-assistant/schedule-task-reads.md §3.2, §3.6). Schedule stores no kind and no grant: it reads the platform's one
  * list when it needs to know, and takes grants away when a task ends. It never sets one; only the person does, in the platform's area.
  */
-export const SCHEDULE_TASK_GRANT_ACTIONS = [agentTaskGrantActions.list, agentTaskGrantActions.clear] as const;
 
 /** One category a task holds, by the provider and group that owns it, without the provider's words. */
 export interface ScheduleTaskReadGroup {

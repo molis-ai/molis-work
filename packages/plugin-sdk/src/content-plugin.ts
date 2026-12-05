@@ -18,7 +18,7 @@ const CONTENT_UI_KEYS = new Set(["contributions", "locales"]);
 /** Lists every Manifest has that must stay empty here: nothing to start, grant, provide, consume, produce or place. */
 const EMPTY_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["entrypoints", []], ["permissions", []],
-  ["capabilities", ["provides", "consumes"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
+  ["capabilities", ["provides"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
 ];
 
 /**

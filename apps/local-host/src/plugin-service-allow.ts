@@ -4,6 +4,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { spaceOf } from "./personal-space.js";
 
 /**
  * The platform services a plugin uses only on the person's stored allow (`service:<permission>`, recorded by the install sheet's agreement,
@@ -32,7 +33,8 @@ export interface StoredServiceAllows {
   close(): void;
 }
 
-const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+// The space the call works in, as the Host's service answers ask it (`servicePermission`): the personal owner is the personal space.
+const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: spaceOf(projectId) } : { kind: "home" };
 const allowKey = (scopeKey: PermissionScopeKey, subjectKey: string, capabilityName: string) => JSON.stringify([scopeKey, subjectKey, capabilityName]);
 
 export function createStoredServiceAllows(service: UnifiedPermissionService): StoredServiceAllows {

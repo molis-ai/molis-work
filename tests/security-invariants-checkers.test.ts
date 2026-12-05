@@ -26,7 +26,7 @@ test("S-42 only the person saves a checker: a model's tool, an MCP client, a wor
   catalog.close();
   const workspace = { workspace_id: "app", canonical_path: await realpath(home), realpath_verified: true, display_name: "app" };
   // A plugin that holds the settings permission, started by the Host: its call carries the caller the Host issued (S-15).
-  const plugin = callerPlugin("checkers", "project", { "projects:settings": true });
+  const plugin = callerPlugin("checkers", { "projects:settings": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace],
     pluginFixtures: { project: [plugin.definition] } });
   try {

@@ -60,7 +60,6 @@ test("W5-01-CODING-09 Audit #10 Coding declares the artifact-document role and S
   // The definition lives in Coding (`@molis-ai/molis-work-plugin-coding/contract`, PG-111) and tags the artifact-document role; Shelf discovers it via `actions:invoke` (`services.actions.dependencies`, Audit #10).
   assert.ok(codingManifest.actions?.some(row => Object.is(row, codingResultDocument)), "Coding's Manifest declares the contract's definition");
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(shelfManifest)));
-  assert.deepEqual(manifest.capabilities.consumes, []);
   assert.ok(manifest.permissions.some(row => row.permission === "actions:invoke"), "Shelf declares actions:invoke for role discovery");
   for (const permission of codingResultDocument.action.permissions) {
     assert.ok(manifest.permissions.some(row => row.permission === permission), `Shelf's Manifest declares ${permission}`);

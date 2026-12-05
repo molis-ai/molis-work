@@ -15,7 +15,7 @@ test("ASC-08 ASC-14 ASC-22: local setup shows the fixed plan, protects input and
   const browser = await openGoalBrowser(t, "empty", undefined, null); if (!browser) return;
   const { localHost, homeDirectory, origin, command, sessionId, evaluate, navigate, waitFor, click } = browser; assert.ok(localHost);
   const caller: ActionCallContext = { actor_id: "local-form-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+    permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
   await writeFile(join(homeDirectory, "local-form.mjs"), "if(process.env.SERVICE_KEY!=='fixture-local-page-secret')process.exit(1);\n" + MCP_FIXTURE);
   const input = { display_name: "本地笔记工具", source: { kind: "executable", executable: realpathSync(process.execPath) },
     args: ["local-form.mjs"], cwd: realpathSync(homeDirectory), environment_names: ["SERVICE_KEY"] };
@@ -59,7 +59,7 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
   useLocalCli(t, homeDirectory, "pwsh", `while(fs.existsSync(${JSON.stringify(hold)}))await new Promise(resolve=>setTimeout(resolve,20));if(fs.existsSync(${JSON.stringify(broken)}))process.exit(1);if(!fs.existsSync(path.join(${JSON.stringify(modules)},'Microsoft.Graph.Authentication')))process.exit(3);process.stdout.write('2.41.2');`);
   const actions = localHost.homeActionClient();
   const caller: ActionCallContext = { actor_id: "cli-form-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+    permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
   const prepare = (input: { service_id: string; display_name: string }) => actions.invoke(caller, connectorCliActions.prepare, input) as Promise<{ url: string; authorization_id: string }>;
   const prepared = await prepare(vercel.input), graph = await prepare({ service_id: "outlook", display_name: "Outlook" });
   const state = () => actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id }) as Promise<{ status: string; connection_id: string }>;

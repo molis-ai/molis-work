@@ -22,7 +22,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const plugin = definePlugin({ manifest: { plugin_uuid: "0e200ea6-9e96-4597-8dfe-06c27e6e9648", version: "1.0.0", name: "校验笔记插件", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
     async start() { return { kind: "app", actions: [read, write].map(def => ({ ...def, handle: () => "原笔记" })) }; } });
   // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, {}, { project: [plugin] }); if (!b) return;

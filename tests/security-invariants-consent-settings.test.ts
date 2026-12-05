@@ -56,7 +56,7 @@ function consentProbe() {
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
     publisher: { publisher_id: "example", signature: "consent-entry-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
-    capabilities: { provides: [], consumes: Object.values(pluginConsentActions).map(item => item.capability_id) },
+    capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: run }],
   }, async start(context) { return { kind: "app", routes: [bindPluginActionRoute(context, action, request => request.body as Directive, "run")],
@@ -107,7 +107,7 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   const reader: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent reader", kind: "app",
     publisher: { publisher_id: "example", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
   }, async start() { return { kind: "app", views: [] }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });

@@ -2,6 +2,7 @@ import { ActionError, type ActionCallContext, type ActionClient, type ActionRefe
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleActionOwner } from "@molis-ai/molis-work-service-scheduler";
+import { hostServiceEffect } from "./plugin-service-permissions.js";
 
 export interface PluginSchedulerPorts {
   readonly client: ActionClient;
@@ -44,7 +45,8 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
     }
     for (const permission of permissions) {
       context.requireGrant(permission);
-      if (!record.grants.includes(permission)) throw new ActionError("actions.forbidden", "调度任务的授权已经撤销");
+      // A platform service is the permission service's to answer, live, in `requireGrant`; a string the plugin names itself is its installation's grants, read again here.
+      if (hostServiceEffect(permission) === undefined && !record.grants.includes(permission)) throw new ActionError("actions.forbidden", "调度任务的授权已经撤销");
     }
   };
   const definitionFor = (reference: ActionReference) => {

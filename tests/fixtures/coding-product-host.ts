@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordShippedEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";
@@ -34,6 +34,9 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
   for (const row of [project, other]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id: "coding", actor_id: "web-user" });
+  // The person turned these plugins on (Coding and the Git it brings), as the product's own entries record it (决定 70 行为即授权; batch 113
+  // P3): their agreement to the services those plugins use only on a stored allow.
+  for (const row of [project, other]) await recordShippedEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));
   catalog.close();
   const requests: CodingProviderRequest[] = [];
   // Every Provider request, including Knowledge and invalid JSON; kept in memory, never printed as diagnostics.

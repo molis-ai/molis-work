@@ -339,7 +339,9 @@ test("B38 P1-E2/P1-E4/P2-5: missing apply receipt converges to detached instead 
   const offlineUndo = await clientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
   assert.equal(offlineUndo.undo.steps[0]?.state, "pending_verification");
 
-  await platform.runtime.start(shelfInstall.install_id);
+  // The owner returns the way the Host brings it back: its supervisor enables it again. A plugin its supervisor revoked is no enabled plugin
+  // of the Home, so the permission service serves it nothing and a bare Runtime start of it fails (batch 113 P3, C-09).
+  await platform.supervisor.enable(shelfManifest.plugin_uuid);
   const resumedUndo = await clientA.invoke(blueprintActions.revert, { adoption_id: crashedAdoptionId, request_id: "undo-crashed" });
   assert.deepEqual(resumedUndo.undo.steps[0], { part_id: "wheel", state: "detached" });
 

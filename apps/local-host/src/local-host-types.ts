@@ -1,6 +1,6 @@
 import type { HostCapabilityInvocation, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, CallContext, CallDescription, CallObservation, CallOutcome, SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
-import type { ActionAvailability, ActionCallContext, ActionClient, ActionProvider, ActionReference, ActionSceneClient, ActionSceneDefinition, ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionCallContext, ActionClient, ActionDefinition, ActionProvider, ActionReference, ActionSceneClient, ActionSceneDefinition, ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Host composition can project a subset of its directory without changing the caller's authority. */
 export interface HostActionClient extends ActionClient {
@@ -69,6 +69,11 @@ export interface LocalHostOptions<Runtime> {
   reservedSystemScenes?: Iterable<{ readonly scene_id: string; readonly version: number }>;
   sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
   actionAvailability?: ActionAvailabilityPolicy;
+  /**
+   * Whether a plugin calling as itself may use another provider's action: the Host's permission service (`actionPermission`), asked on
+   * admission and before each effect. Absent, every such call is refused (batch 113 P 0a).
+   */
+  pluginPermits?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
   admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
   /** A provider was registered or withdrawn, with the project it was bound to; on registration, also the consumption scenes it registered. Observers must not throw. */

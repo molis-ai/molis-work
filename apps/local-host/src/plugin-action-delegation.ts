@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
@@ -18,9 +18,9 @@ export const declaresActionDelegation = (manifest: PluginManifest): boolean => m
  * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action.
  *
  * An original caller that is itself another plugin (audience `plugin`, its own grants) is not widened to the workflow audience (user decision
- * 2026-10-26, option A): the nested call stays that plugin's own call, with its audience, grants, installation identity and the list of actions
- * its Manifest lets it reach, so it passes exactly the checks the plugin would pass calling the target itself. The plugin that delegates adds
- * nothing to it (its own grants do not count) and takes nothing from it.
+ * 2026-10-26, option A): the nested call stays that plugin's own call, with its audience, grants and installation identity, and is decided by
+ * the Host's permission service as that plugin's new call of the target (batch 113 P 0a), so it passes exactly the checks the plugin would
+ * pass calling the target itself. The plugin that delegates adds nothing to it (its own grants do not count) and takes nothing from it.
  */
 export function pluginActionDirectory(context: PluginStartContext, manifest: PluginManifest,
   options: { client: ActionClient; project_id?: string; assertActive(): void }): PluginActionDirectory {
@@ -39,9 +39,14 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     // travel to the nested caller. A person's, agent's, MCP client's or workflow's call is reached as workflow and carries no plugin identity.
     // A plugin's own call (audience `plugin`) keeps its audience and its installation and Host caller: the Host checks them as it checks them
     // for that plugin's direct call, so the nested call can reach what that plugin could reach and nothing the delegating plugin can.
-    const { plugin_install_id, host_plugin, ...rawInherited } = original;
-    const inherited = stripPluginDelegatedFields(rawInherited);
     const plugin = original.audience === "plugin";
+    // A plugin's own call names the one action it pinned (the delegating plugin's); the nested call is a new call of that plugin's, decided
+    // as its direct call is: by the permission service on the target found here (batch 113 P 0a), not by the outer call's pin.
+    const { plugin_install_id, host_plugin, ...rawInherited } = original;
+    const { allowed_actions: _outerPin, ...unpinned } = rawInherited;
+    // A generated home page's list is what it was approved for, not a pin: it stays.
+    const own = pluginPrincipalCall(original);
+    const inherited = stripPluginDelegatedFields(own ? unpinned : rawInherited);
     const source = () => { grant(); assertCapturedPluginActionCurrent(scope, context); };
     const check = async () => { source(); await original.beforeEffect(); source(); };
     // The call's own signal (its caller's and its activation's, C-09), so a stop or a revoked grant ends the nested call too.
@@ -53,13 +58,13 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const delegating = AsyncLocalStorage.snapshot();
     const fence = { beforeEffect: async () => { await check(); if (control) await delegating(() => control.beforeEffect()); },
       assert_authority_current: () => { source(); requireSynchronous(control?.assert_authority_current ? delegating(() => control.assert_authority_current!()) : undefined); } };
-    const own: ActionCallContext = { ...inherited, validate_authority: async target => { await original.validate_authority?.(target); source(); },
+    const checks: ActionCallContext = { ...inherited, validate_authority: async target => { await original.validate_authority?.(target); source(); },
       assert_authority_current: original.assert_authority_current };
     const caller: ActionCallContext = { ...inherited, ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
       delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
-      ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(own, fence),
+      ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(checks, fence),
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
-    return { caller, check, source, audience: plugin ? undefined : { audience: "workflow" as const } };
+    return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };
   };
   return {
     discover: async () => {
@@ -77,14 +82,15 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       return view;
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
-      const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, check, source, audience } = delegate(scope, control);
+      const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, check, source, retain } = delegate(scope, control);
       await check();
       const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, caller, ref) };
       await check();
       // The guard admits the target as the nested call sees it, the audience it is called under: workflow, not narrowed to the original
-      // caller's own audience (user decision 2026-10-20); a plugin's own call keeps the plugin audience it is called under (2026-10-26). A target
-      // reloaded or made unavailable during the call still keeps its result from the plugin.
-      const retained = original.retainAuthority!([pinned], audience);
+      // caller's own audience (user decision 2026-10-20); a plugin's own call keeps the plugin audience it is called under (2026-10-26) and is
+      // a new call of that plugin's to this target (113 P 0a). A target reloaded or made unavailable during the call still keeps its
+      // result from the plugin.
+      const retained = original.retainAuthority!([pinned], retain);
       await retained(); source();
       const result = await options.client.invoke(caller, pinned, input);
       await retained(); await check(); retained.assertCurrent(); source();

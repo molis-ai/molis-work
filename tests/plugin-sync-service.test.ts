@@ -8,7 +8,7 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 const manifest: PluginManifest = {
   plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', version: '1', name: 'Sync', kind: 'app',
   publisher: { publisher_id: 'example', signature: 'example' },
-  entrypoints: [], permissions: [], capabilities: {provides: [], consumes: []},
+  entrypoints: [], permissions: [], capabilities: {provides: []},
   artifacts: {produces: [], consumes: []}, ui: {contributions: []},
   sync: {protocol_version: 1, collections: [{id: 'records', title: 'Records', schema_version: 1, requires: [], aggregates:[{kind:'record',table:'records',columns:['id','project_id','body'],children:[]}]}]},
 };

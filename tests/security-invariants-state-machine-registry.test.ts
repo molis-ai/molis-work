@@ -35,7 +35,7 @@ function manifestOf(pluginId: string, machines?: readonly unknown[], version = "
     plugin_uuid: pluginId, name: pluginId, version, kind: "app",
     publisher: { publisher_id: "state-registry", signature: "state-registry-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(machines ? { state_machines: machines as PluginManifest["state_machines"] } : {}),
   };

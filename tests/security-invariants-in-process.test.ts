@@ -16,7 +16,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86", signature = "inproc-label"): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
     publisher: { publisher_id: "inproc", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
 /** A definition whose code runs in the Host's process (`execution` left at its default), counting how often that code was started. */
 function inProcessDefinition(value = manifest(), starts: string[] = []): PluginDefinition {

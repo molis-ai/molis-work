@@ -5,5 +5,6 @@ export { projectApprovalReplica } from "./replication.js";
 export { projectReviewPresentation, reviewRequirementCoverage } from "./coverage.js";
 export { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, readApprovalOutcome, type ApprovalOutcome } from "./outcomes.js";
 export { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
-export type { PermissionHost } from "./permission-evaluate.js";
+export { THIS_COMPUTER_SERVICES, type PermissionHost } from "./permission-evaluate.js";
 export { createPermissionService, type PermissionDatabase, type PermissionServiceOptions } from "./permission-service.js";
+export { memoryPermissionDatabase } from "./permission-memory.js";

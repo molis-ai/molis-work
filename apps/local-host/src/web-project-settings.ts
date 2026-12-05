@@ -59,9 +59,12 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
     return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listProjects().map(settingsProject));
   }
 
-  /** `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. */
+  /**
+   * `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. `demoConsent`
+   * records the person's press here as their agreement to the plugins the demo turned on (user 12-05 popup 「算作允许」).
+   */
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, demoSamples?: () => Promise<void>): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, demoSamples?: () => Promise<void>, demoConsent?: (projectId: string, enabled: readonly string[]) => Promise<void>): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
       sendJson(response, 200, { projects: await personProjects(homeDirectory) });
@@ -110,6 +113,10 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
         const result = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => action === "create"
           ? catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })
           : catalog.resetDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
+        if (demoConsent) {
+          const projectId = result.project.project_id;
+          await demoConsent(projectId, await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjectPlugins(projectId)));
+        }
         let warning: string | undefined;
         try { await demoSamples?.(); }
         catch (error) {

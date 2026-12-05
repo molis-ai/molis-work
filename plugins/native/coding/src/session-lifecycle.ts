@@ -52,7 +52,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     return expected;
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.
-    if (error instanceof ActionError && ["actions.cancelled", "actions.forbidden", "plugin.grant_denied"].includes(error.code)) throw error;
+    if (error instanceof ActionError && ["actions.cancelled", "actions.forbidden", "actions.plugin_permission"].includes(error.code)) throw error;
     const business = execution.sessions.get(projectId, record.session_id).archived;
     const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(() => null) : null;
     if (session && (sdk === null || business !== (sdk.state === "archived"))) {

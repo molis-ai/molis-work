@@ -43,15 +43,12 @@ interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+/** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
+const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
 const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
-/**
- * What an install's agreement records (`local:files` / `local:network`, and a platform service used only on a stored allow, `service:*`) is
- * kept off by an explicit deny when the person turns it off or revokes it, so installing the same plugin again never turns it back on.
- */
-const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith("service:");
 /** The runtime's own identity holds no lasting grant (C-11): its key is one string for every call it makes. */
 const SYSTEM_SUBJECT = subjectKeyOf({ kind: "system" });
 
@@ -297,8 +294,10 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       }
       write(db => {
         const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning off what an install agreed to is kept as an explicit deny, so a reinstall never turns it back on by itself.
-        if (keptOff(input.capability)) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+        // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
+        // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
+        // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
+        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         else if (slot?.allow) remove(db, slot.allow);
       });
     },

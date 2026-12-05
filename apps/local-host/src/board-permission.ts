@@ -1,6 +1,6 @@
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability, permissionSubjectOf, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { spaceOf } from "./personal-space.js";
 
 /** Whose conversation is calling (its session owner, from the runtime's own index) and whose board it reaches. */
 export interface BoardPermissionAsk {
@@ -12,8 +12,6 @@ export interface BoardPermissionAsk {
 /** The capability a conversation board is read or written under. */
 const BOARD_CAPABILITY = capability.tool("conversation-board");
 
-/** The Assistant's personal work is owned by `home`; as a space it is the personal space, so the personal-space switch governs it (C-11). */
-const spaceOf = (projectId: string) => projectId === ASSISTANT_PERSONAL_OWNER ? PERSONAL_SPACE_PROJECT_ID : projectId;
 
 /**
  * The runtime's board rule, answered by the Host's one permission service and nothing else. The caller is the model working in a

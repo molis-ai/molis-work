@@ -18,7 +18,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): PluginManifest => ({
   plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", version: "1.0.0", name: "Scope fixture", kind: "app",
   publisher: { publisher_id: "someone", signature: "scope-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(runtime === undefined ? {} : { runtime }), ...extra,
 } as PluginManifest);
 const definition = (value: PluginManifest): PluginDefinition =>

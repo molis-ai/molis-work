@@ -10,6 +10,9 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, DEMO_CORE_ARTIFACT_ID, LocalProjectDatabase, openProjectVersionStores, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PROJECT_PLUGIN_ID, feedManifest, feedSourceActions, feedQueryActions, type FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderFeedWorkbenchFragment } from "./workbench-renderer-fixture.js";
 import { openFixtureBoard } from "./fixtures/demo-seed.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
@@ -18,9 +21,15 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 const DEMO_GITHUB_SOURCE_ID = "demo-github", DEMO_GMAIL_SOURCE_ID = "demo-gmail";
 
 async function startDemoRuntime(databasePath: string, projectId: string, homeDirectory?: string, explicit = false, operation?: (host: MolisWorkLocalHost, ref: ReturnType<typeof molisWorkHostProjectReference>) => Promise<void>): Promise<void> {
+  // The person made the sample project at their settings entry, whose press records their allow of the plugins it turns on (batch 113 P3,
+  // user 12-05 popup 「算作允许」); these tests make it through the catalog, so they record that press here. Read before the Host holds the Home.
+  const enabled = homeDirectory ? await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjectPlugins(projectId)) : [];
   const host = new MolisWorkLocalHost({ homeDirectory, completeText: null });
   try {
-    if (homeDirectory) host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
+    if (homeDirectory) {
+      host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
+      await host.recordPersonEnabledConsent(projectId, enabled);
+    }
     const ref = molisWorkHostProjectReference({ projectId, databasePath });
     if (explicit) await host.actionClient(ref).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "workflow", principal: { kind: "workflow", workflow_id: LOCAL_PERSON_ACTOR_ID },
       permissions: feedManifest.permissions.map(item => item.permission) }, { ...feedManifest.demo_seed!, provider_id: feedManifest.plugin_uuid }, {});
@@ -257,6 +266,41 @@ test("creating the demo project seeds every built-in plugin surface", async () =
   });
 });
 
+test("batch 113 P3 (user 12-05 popup 「算作允许」): the person's press that makes the sample project is their lasting allow of what its plugins hold, and their own off stays off when they rebuild it", { timeout: 120_000 }, async () => {
+  await withDirectory("molis-demo-consent-", async directory => {
+    const home = join(directory, "home"), token = "demo-consent-control-token-0123456789";
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+    const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
+    try {
+      await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address(); assert.ok(address && typeof address === "object");
+      const origin = `http://127.0.0.1:${address.port}`;
+      const demo = async (action: "create" | "reset") => {
+        const response = await fetch(origin + "/api/settings/demo", { method: "POST", headers: { origin, "content-type": "application/json",
+          "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ action, user_confirmed: true }) });
+        assert.equal(response.status, 200, await response.clone().text());
+        return (await response.json() as { project: { project_id: string } }).project.project_id;
+      };
+      const service = host.permissions?.service; assert.ok(service, "the Host's permission service");
+      // Feed's account check (`connections:use`) is used only on a stored allow (batch 113 P3): the sample project turns Feed on.
+      const accountUse = capability.service("connections:use");
+      const held = async (projectId: string) => (await service.listGrants({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }),
+        subjectKey: pluginSubjectKey(feedManifest.plugin_uuid), capabilityPrefix: accountUse }, { page_size: 10 })).items.find(row => row.capability === accountUse)?.effect;
+      assert.equal(await held(DEMO_PROJECT_ID), undefined, "nothing is allowed before the person makes the sample project");
+      const projectId = await demo("create");
+      assert.equal(await held(projectId), "allow", "the person's press is their lasting allow, as if they had turned Feed on themselves");
+      await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+        { scope: { kind: "partition", partitionId: projectId }, subjectKey: pluginSubjectKey(feedManifest.plugin_uuid), capability: accountUse, enabled: false });
+      assert.equal(await held(projectId), "deny");
+      assert.equal(await demo("reset"), projectId);
+      assert.equal(await held(projectId), "deny", "rebuilding the sample project does not turn back on what the person turned off (C-09)");
+    } finally {
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      await host.close();
+    }
+  });
+});
 
 test("D0041 D0078: restarting a demo never resurrects a deleted sample or re-enables a paused one", async () => {
   await withDirectory("molis-demo-seed-lifecycle-", async directory => {

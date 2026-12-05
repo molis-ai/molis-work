@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -168,7 +168,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "b62121c2-ed1c-4493-9736-77c7e03c8269", version: "1.0.0", name: "新插件事项",
     kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "newcomer:read", reason: "读取这份原始材料" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    permissions: [{ permission: "newcomer:read", reason: "读取这份原始材料" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "newcomer-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "原始插件标题", content: "来自插件 owner 的真实正文" });
     } }] }; } });
@@ -249,7 +249,7 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
   const plugin = definePlugin({ manifest: { plugin_uuid: "05042993-288f-480f-911c-51a18bacde1e", version: "1.0.0", name: "仅消费场景",
     kind: "app", publisher: { publisher_id: "example", signature: "scene-only" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "原消费场景授权" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
     async start() { return { kind: "app", action_scenes: [{ ...scene,
       targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
   // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
@@ -330,6 +330,9 @@ test("the Workbench's own call context, built from the permissions Feed declares
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   try {
+    // The person turned Feed on in the project, as its plugin switch records it (batch 113 P3): Feed sends out, which passes only on the stored
+    // allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+    await recordInstallConsent(host.permissions!.service, feedManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
     // The Feed route is bound with what Feed's own actions declare (apps/local-host/src/web-request.ts): promotion adds nothing to it from outside.
     const declared = [...new Set(feedManifest.actions!.flatMap(definition => definition.action.permissions))];
     const person = await localWebActionContext(host, reference, declared);
@@ -547,7 +550,7 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "c6327578-2ba9-4e06-83be-881b3638a26b", version: "1.0.0", name: "路由上限",
     kind: "app", publisher: { publisher_id: "example", signature: "example-capped" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "capped:read", reason: "读取" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    permissions: [{ permission: "capped:read", reason: "读取" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "capped-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "t", content: "正文" });
     } }] }; } });
@@ -562,7 +565,7 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
   assert.equal(reads, 1);
 });
 
-test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and internal declared read-only authority", { timeout: 60_000 }, async t => {
+test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external single entry, and reach other providers' reads only through the permission service", { timeout: 60_000 }, async t => {
   const ownerId = "305550c7-ced5-4a3e-9253-b4d7688b2226", sourceId = "4de6113c-081b-4ebc-abd7-c538d80dc970";
   const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, version: 1, operation,
     action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "workflow"],
@@ -579,7 +582,7 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   const manifest = (plugin_id: string, actions: ActionDefinition[]): PluginManifest => ({ plugin_uuid: plugin_id, name: plugin_id, version: "1.0.0", kind: "app" as const,
     publisher: { publisher_id: "example", signature: "stage-authority" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
     permissions: ["stage-source:read", "actions:delegate"].map(permission => ({ permission, reason: "Read declared source" })), actions,
-    capabilities: { provides: [], consumes: [source.capability_id, write.capability_id, metered.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const ownerManifest = manifest(ownerId, [entry]);
   ownerManifest.ui = { contributions: [`${ownerId}.main`], views: [{ view_id: "main", slot: "stage", title: "Stage", stage_data: { action: entry.capability_id } }] };
   let hold: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
@@ -610,7 +613,7 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   assert.equal(sourceCallers[0]!.read_only_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
   const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
-  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
+  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current };
   const other = await project("Other metadata target");
   for (const [provider_id, reference, scope, capability_id] of [["unknown-shared-permission", one.reference, "home", "stage-unknown.host"], ["system.functions", other.reference, "project", "stage-other-project.host"]] as const) {
     const definition = { ...query(capability_id), action: { ...query(capability_id).action, scope, permissions: ["functions:invoke"] } };
@@ -631,30 +634,26 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
     { capability_id: "stage-other-project.host", version: 1, provider_id: "system.functions" }]) assert.throws(() => stageCaller.assert_authority_current!(ref), { code: "actions.forbidden" });
   assert.throws(() => stageCaller.assert_authority_current!(hostTarget, ["functions:invoke"]), { code: "actions.forbidden" });
   await assert.rejects(host.actionClient(one.reference).invoke(stageCaller, hostTarget, { function_key: "absent", input: "" }), { code: "actions.forbidden" });
-  // RAC-2505: read-only subject readers enter stage-read authority only while the owner both declares and holds `actions:delegate`.
+  // RAC-2505, 113 P 0b PW-6: a read-only subject reader is reached like any other provider's read: the Host's one permission service lets the
+  // owner through in its space, asked afresh each time (no grant snapshot of the stage's own). `actions:delegate` no longer decides; the person's
+  // deny in the permission service withdraws it from a context already built (C-09), and from one built after.
   const subjectRef = stageCaller.allowed_actions!.find(ref => ref.capability_id === subjectReader.capability_id);
-  assert.ok(subjectRef, "owner declaring and holding actions:delegate reaches read-only subject readers whose permissions it holds");
-  let delegateAllowed = true;
-  const revocableDelegate = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
-    stage_read: { ...stageRead, capturePermission: permission => {
-      if (permission === "actions:delegate") return () => { if (!delegateAllowed) throw new ActionError("actions.forbidden", "revoked"); };
-      return stageRead.capturePermission(permission);
-    } },
-  }, entry);
-  revocableDelegate.assert_authority_current!(subjectRef);
-  delegateAllowed = false;
-  assert.throws(() => revocableDelegate.assert_authority_current!(subjectRef), { code: "actions.forbidden" });
+  assert.ok(subjectRef, "the owner reaches a read-only subject reader in its space");
+  const service = host.permissions!.service, me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: one.reference.project_id };
+  const revocableRead = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry);
+  revocableRead.assert_authority_current!(subjectRef);
+  const denied = await service.recordGrant(me, { scope: { kind: "partition", partitionId: one.reference.project_id }, subjectKey: `plugin:${ownerId}`,
+    capability: `action:${subjectReader.capability_id}`, origin: "explicit_grant", effect: "deny" });
+  assert.throws(() => revocableRead.assert_authority_current!(subjectRef), { code: "actions.forbidden" });
+  const refusedByService = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry);
+  assert.equal(refusedByService.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), false, "an owner the permission service refuses does not reach the reader");
+  await service.revoke(me, denied.grantId);
+  assert.equal((await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry)).allowed_actions!
+    .some(ref => ref.capability_id === subjectReader.capability_id), true, "the person's revoke of the deny restores the default in the space");
   const noDelegateDeclared = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
     stage_read: { ...stageRead, manifest: { ...ownerManifest, permissions: ownerManifest.permissions.filter(item => item.permission !== "actions:delegate") } },
   }, entry);
-  assert.equal(noDelegateDeclared.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), false, "owner without actions:delegate excludes unrelated subject readers");
-  const noDelegateGrant = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
-    stage_read: { ...stageRead, capturePermission: permission => {
-      if (permission === "actions:delegate") throw new ActionError("actions.forbidden", "ungranted");
-      return stageRead.capturePermission(permission);
-    } },
-  }, entry);
-  assert.equal(noDelegateGrant.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), false, "owner with ungranted actions:delegate excludes unrelated subject readers");
+  assert.equal(noDelegateDeclared.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), true, "flip (113 P 0b): an owner without actions:delegate still reaches the reader");
   const bind = () => bindLocalWebAction(host, one.reference, entry, { stage_read: stageRead });
   const bound = bind(), visible = await bound.discover();
   assert.deepEqual(visible.map(view => view.capability_id), [entry.capability_id]);
@@ -665,8 +664,12 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   await assert.rejects(bound.invoke(source, {}), { code: "actions.forbidden" });
   await assert.rejects(bound.invoke({ ...entry, provider_id: "wrong-provider" }, {}), { code: "actions.forbidden" });
   assert.deepEqual(counts, before, "non-entry requests never dispatch a handler");
-  await assert.rejects(bound.invoke(entry, { mode: "undeclared" }), { code: "actions.forbidden" }); assert.equal(counts.other, 0);
-  for (const mode of ["write", "metered", "metadata-query"]) await assert.rejects(bound.invoke(entry, { mode }), { code: "actions.forbidden" });
+  // Flip (113 P 0b PW-6): a read the owner's Manifest never listed is the owner's own in-space read, which the permission service lets through.
+  assert.deepEqual(await bound.invoke(entry, { mode: "undeclared" }), { value: "declared source" }); assert.equal(counts.other, 1);
+  for (const mode of ["write", "metered"]) await assert.rejects(bound.invoke(entry, { mode }), { code: "actions.forbidden" });
+  // The Host metadata target stays refused before its handler runs (the probe handler fails the test if it does); since 113 P 0b the refusal is
+  // that the stage's query finds no such dependency.
+  await assert.rejects(bound.invoke(entry, { mode: "metadata-query" }), { code: "actions.dependency_missing" });
   await assert.rejects(bound.invoke(entry, { mode: "metadata-directory" }), { code: "actions.dependency_missing" }, "the original delegated executable directory cannot see the metadata-only target");
   assert.equal(counts.write, 0); assert.equal(counts.metered, 0);
   // The original person's snapshot still decides which precise child references may enter it.

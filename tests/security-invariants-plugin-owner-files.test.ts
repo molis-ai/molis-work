@@ -214,7 +214,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       { permission: homeDb.read_permission, reason: "read" },
       { permission: homeDb.write_permission, reason: "write" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     runtime: { scope: "home" },
@@ -440,7 +440,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       { permission: "owner-files:read", reason: "read" },
       { permission: "owner-files:write", reason: "write" },
     ],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     runtime: { scope: "home" },
     owner_files: { store_name: "files", entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };

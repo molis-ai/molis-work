@@ -6,7 +6,7 @@ import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementAction
 import { openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connectors:account:read"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connectors:account:read", "connections:use"] };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "x-oauth-scopes": "read:user, notifications" } });
 type Status = {
   configuration: { state: string; enabled: boolean };
@@ -89,7 +89,7 @@ test("ASC-10 ASC-13: configuration, live checks, caller permission and actual re
   assert.equal(checked.last_call, undefined); assert.equal(businessReads, 0);
   const limited = await read(home.host, row.connection_id, { ...caller, permissions: ["connectors:management:read"] });
   assert.equal(limited.connectivity.state, "connected"); assert.equal(limited.authorization.work.state, "blocked");
-  assert.deepEqual(limited.authorization.work.missing_permissions, ["connectors:records:read"]); assert.equal(limited.capabilities.entries[0]!.available, false);
+  assert.deepEqual(limited.authorization.work.missing_permissions, ["connectors:records:read", "connections:use"]); assert.equal(limited.capabilities.entries[0]!.available, false);
   const disabledAction = await read(home.host, row.connection_id, { ...caller, allowed_actions: [{ ...connectorManagementActions.list, provider_id: "system.connectors" }] });
   assert.equal(disabledAction.authorization.work.state, "blocked"); assert.equal(disabledAction.capabilities.entries[0]!.available, false);
   await home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", version: 1, provider_id: "system.connectors" }, { connection_id: row.connection_id });

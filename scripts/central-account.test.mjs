@@ -22,7 +22,7 @@ const port = probe.address().port;
 await new Promise(resolve => probe.close(resolve));
 const authOrigin = 'http://127.0.0.1:8787', productOrigin = `http://127.0.0.1:${port}`;
 const config = parseAccountEnvironment({ environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin,
-  clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', policyProfile: 'unified-account-v2',
+  clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app',
   redirectAllowlist: [productOrigin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' });
 const proxy = await getRustProxy({ AUTH_ORIGIN: authOrigin, UNIFIED_ACCOUNT_CONFIG: JSON.stringify({ environmentId: 'unified-local', kind: 'LOCAL', authOrigin, deliveryMode: 'MOCK', providerMode: 'MOCK' }) });
 process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
@@ -66,7 +66,7 @@ try {
   const clubConfig = parseAccountEnvironment({ ...config, productOrigin: clubOrigin, redirectAllowlist: [clubOrigin + '/account/callback'],
     clientId: 'molis-club-unified-local', applicationId: 'molis-club-unified-local-app' });
   const clubTokens = await phoneLogin(clubConfig);
-  const clubRead = () => proxy.fetch(new Request(authOrigin + '/api/v2/users/me', { headers: { Authorization: `Bearer ${clubTokens.accessToken}`, Origin: clubOrigin } }));
+  const clubRead = () => proxy.fetch(new Request(authOrigin + '/api/v1/users/me', { headers: { Authorization: `Bearer ${clubTokens.accessToken}`, Origin: clubOrigin } }));
   async function startHost() {
     host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     server = createDesktopWebCore({ ptyClientFilePath: () => join(home, 'unused-asset.js') })({ homeDirectory: home, localHost: host,
@@ -115,7 +115,7 @@ try {
   assert.equal((await clubRead()).status, 401);
   const third = await phoneLogin(config);
   await manager.completeLogin(manager.beginLogin(control), third, control);
-  const revoked = await proxy.fetch(new Request(authOrigin + '/api/v2/sessions/current/logout', { method: 'POST',
+  const revoked = await proxy.fetch(new Request(authOrigin + '/api/v1/sessions/current/logout', { method: 'POST',
     headers: { Authorization: `Bearer ${third.accessToken}`, Origin: productOrigin, 'Content-Type': 'application/json', 'Idempotency-Key': secret() }, body: '{}' }));
   assert.equal(revoked.status, 200);
   assert.equal((await manager.readSession(control)).state, 'EXPIRED', 'central revocation is rechecked before safe authenticated view');

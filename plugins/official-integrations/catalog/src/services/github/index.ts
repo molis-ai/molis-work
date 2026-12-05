@@ -31,7 +31,6 @@ export const githubIntegrationManifest = {
   ],
   capabilities: {
     provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
-    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },

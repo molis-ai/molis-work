@@ -20,7 +20,7 @@ function futurePlugin(): PluginRegistration {
     manifest: { plugin_uuid: id, version: '1.0.0', name: 'Future', kind: 'native',
       publisher: { publisher_id: 'fixture', signature: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [contribution], views: [{ view_id: 'panel', slot: 'stage', title: 'Future', contribution_id: contribution }] } },
     workbench: { order: 0, contributions: [{ descriptor: { contribution_id: contribution, kind: 'primary-page', label: 'Future', slots: [],
       surfaces: [{ surface_id: 'panel', target_slot_id: 'workbench.main', format: 'declarative-html' }] },

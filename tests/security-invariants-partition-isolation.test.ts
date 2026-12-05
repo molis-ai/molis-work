@@ -166,7 +166,7 @@ function partitionNotes(): PluginDefinition {
       publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
     async start() { return { kind: "app" }; },
   } as PluginDefinition;
 }
@@ -895,7 +895,7 @@ function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): Plugi
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
       actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${SIGNED}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
       ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}) },
@@ -1142,7 +1142,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
         { permission: "pitems:read", reason: "read" },
         { permission: "pitems:write", reason: "write" },
       ],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [writeItem], databases: { project: projDecl },
     },
     async start(context) {
@@ -1201,7 +1201,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
           { permission: "notes:read", reason: "read" },
           { permission: "notes:write", reason: "write" },
         ],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [read, write],
         settings_entries: {
           entries: [{ key, title: { key: `${pluginId.split(".").pop()}.settings.title` }, layers: ["project"], schema: { type: "string" } }],
@@ -1460,7 +1460,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     plugin_uuid: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
     publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     databases: { partition: thirdPartyDecl }, overview_projection: { kinds: ["task"] },
   };
   const thirdInstallId = installIdentity(thirdPartyManifest);

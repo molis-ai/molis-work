@@ -335,7 +335,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
       publisher: { publisher_id: "test", signature: "sig" },
       entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
       permissions: [],
-      capabilities: { provides: [], consumes: [] },
+      capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       integrations: [{ integration_id: source, kind: "document_import", service_id: source, document_source: source }],

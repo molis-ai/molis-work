@@ -39,3 +39,6 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
 export function hostServiceEffect(permission: string): HostServiceEffect | undefined {
   return Object.hasOwn(HOST_SERVICE_EFFECTS, permission) ? HOST_SERVICE_EFFECTS[permission] : undefined;
 }
+
+/** Whether a service's effect passes only on what the plugin holds (running a command or a local tool, sending out), never on the scope's default. */
+export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "exec" | "external_send" => effect === "exec" || effect === "external_send";

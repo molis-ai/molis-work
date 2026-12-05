@@ -20,14 +20,13 @@ const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
 /** Disconnecting removes an account's credentials: only the person at this computer does that. */
 const LOCAL: readonly ActionAudience[] = ["user"];
 /**
- * A source is pulled on the clock as Feed, with the account the person bound to it (`runtime-wake.ts`): another plugin that changed a source's
- * scope or schedule would pull with that account. So source management is never offered to a plugin calling as itself (`plugin: false`); the
- * person on Feed's page, the Assistant and MCP keep it. Transitional until P3 settles who a borrowed binding is checked against.
+ * A source is pulled on the clock as Feed, with the account the person bound to it (`runtime-wake.ts`). Each action declares the pulls it
+ * makes or changes (`runtime-actions.ts`), and another plugin reaches it only while it holds those itself (batch 113 P3, the Host's held rule).
  */
 function define<Input, Output>(suffix: string, version: number, title: string, description: string, effect: EffectClass, input: ActionSchema, output: ActionSchema,
   audiences: readonly ActionAudience[] = SHARED, permissions: readonly string[] = ["feed:read", "feed:write"], scheduling?: "concurrent", execution?: ActionDefinition["action"]["execution"]): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(`feed.sources.${suffix}`, effect, { title, description, ...(execution ? { execution } : {}),
-    audiences, plugin: false, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output, ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) }, version);
+    audiences, permissions, subject_kinds: ["source"], input_schema: input, output_schema: output, ...((scheduling ?? (suffix === "sync" ? "concurrent" : undefined)) ? { scheduling: scheduling ?? "concurrent" } : {}) }, version);
 }
 
 export type FeedSourceRegistration = Record<string, unknown> & { kind: string };

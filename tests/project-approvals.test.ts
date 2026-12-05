@@ -409,6 +409,25 @@ test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同
   assert.deepEqual(service.check(send), { verdict: "allow", grantId, via: "persistent_grant" });
 });
 
+test("113 P3 C-08 C-09 权限服务：平台服务的执行与外发只认插件持有的（声明 + 安装同意），不走同域默认、不弹卡；读与本机写按同域默认；停用或收回即拒", (t) => {
+  const { open, hold, enable } = permissionLibrary(t), service = open();
+  const use = (permission: string, effect: EffectClass) => service.check(ask(p1, plugin, capability.service(permission), effect));
+  assert.deepEqual(use("artifact:read", "read"), { verdict: "allow", via: "scope_default" });
+  assert.deepEqual(use("model:invoke", "local_write"), { verdict: "allow", via: "scope_default" });
+  const notHeld = { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.service_not_held" };
+  assert.deepEqual(use("terminal:run", "exec"), notHeld, "没持有的执行不放行，也不弹卡");
+  assert.deepEqual(use("sources:pull_public_feed", "external_send"), notHeld, "没持有的外发不放行，也不弹卡");
+  hold(plugin, ["terminal:run", "sources:pull_public_feed"]);
+  assert.deepEqual(use("terminal:run", "exec"), { verdict: "allow", via: "install_grant" });
+  assert.deepEqual(use("sources:pull_public_feed", "external_send"), { verdict: "allow", via: "install_grant" });
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "只放行持有的那一项");
+  enable(plugin, false);
+  assert.equal(use("terminal:run", "exec").verdict, "deny", "停用后即拒（C-09）");
+  enable(plugin, true);
+  hold(plugin, ["terminal:run"]);
+  assert.deepEqual(use("sources:pull_public_feed", "external_send"), notHeld, "收回后即拒（C-09）");
+});
+
 test("权限服务 C-05：本人与确认只认签名调用方，请求里自称本人、插件转交或场景代跑都不算", async (t) => {
   const { open, rows } = permissionLibrary(t), service = open();
   const purge = (caller: PermissionCaller) => ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive", { caller });

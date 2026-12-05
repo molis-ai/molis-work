@@ -307,7 +307,7 @@ test("the model is for an action: not for start(), not for a handler of another 
     } finally { item.store.close(); }
   }));
 
-test("the Runtime asks the call itself and not only the kernel: a handler reached with a caller that does not hold model:invoke is refused, and one whose beforeEffect refuses never reaches the model",
+test("113 P3 the Runtime asks the call itself and not only the kernel: one whose beforeEffect refuses never reaches the model, while a caller that does not hold model:invoke reaches it on the action's declaration and the installation's grant",
   { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), registered: ActionProviderRegistration[] = [];
@@ -318,11 +318,13 @@ test("the Runtime asks the call itself and not only the kernel: a handler reache
         ?? assert.fail("the Runtime registered the plugin's action");
       const context = (extra: Partial<ActionExecutionContext>): ActionExecutionContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [MODEL_INVOKE], beforeEffect: async () => {}, ...extra });
-      await assert.rejects(Promise.resolve(handler.handle(context({ permissions: [] }), {})), { code: "actions.forbidden" });
       await assert.rejects(Promise.resolve(handler.handle(context({ beforeEffect: async () => { throw new Error("这次调用已经结束"); } }), {})), /这次调用已经结束/);
-      assert.equal(model.calls.length, 0, "neither reached the model");
+      assert.equal(model.calls.length, 0, "it did not reach the model");
       assert.deepEqual(JSON.parse(await handler.handle(context({}), {}) as string), { text: "摘要结果" });
       assert.equal(model.calls.length, 1);
+      // Billed row 13: the gateway asks people, Agents and clients for what the action declares; the service asks the caller nothing more.
+      assert.deepEqual(JSON.parse(await handler.handle(context({ permissions: [] }), {}) as string), { text: "摘要结果" });
+      assert.equal(model.calls.length, 2);
     } finally { item.store.close(); }
   }));
 

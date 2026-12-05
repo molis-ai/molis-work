@@ -72,7 +72,9 @@ export interface PluginModelGate extends PluginInstance {
  * call passes these gates before the port is asked: the code is inside an action of this installation, that action declares
  * `model:invoke` and is concurrent, the instance is running with the grant, the call's `beforeEffect()` agrees, the prompt is
  * the plugin's own instruction, the limits hold. After the model answered the same authority is asked again, and only then is
- * the answer handed over.
+ * the answer handed over. Who called the action is not asked for `model:invoke` here (batch 113 P3, row 13): the action declares it,
+ * so the gateway shows the cost and asks a person, Agent or client for it, and another plugin of the space reaches it on the
+ * space's default like any action.
  */
 export function createPluginModelClient(manifest: PluginManifest, port: PluginModelPort, gate: PluginModelGate): PluginModelClient {
   const authority = async (caller: { beforeEffect(): Promise<void> }) => {
@@ -109,7 +111,6 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const { definition, caller } = scope;
       if (!definition.action.permissions.includes(MODEL_INVOKE)) throw pluginModelErrors.model_permission_undeclared(`动作 ${definition.capability_id} 没有声明 ${MODEL_INVOKE}`);
       if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`动作 ${definition.capability_id} 要等模型，必须声明 scheduling: "concurrent"`);
-      if (!caller.permissions.includes(MODEL_INVOKE)) throw new ActionError("actions.forbidden", "这次调用没有模型调用权限");
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
       const checked = checkRequest(manifest.plugin_uuid, prompt, request);
@@ -118,7 +119,6 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         if (activeCaller === caller) signal.throwIfAborted();
         else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }
         gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-        if (!activeCaller.permissions.includes(MODEL_INVOKE)) throw new ActionError("actions.forbidden", "这次调用没有模型调用权限");
         requireSynchronous(activeCaller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
       };
       const validateCall = () => {

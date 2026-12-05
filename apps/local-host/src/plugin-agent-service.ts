@@ -24,7 +24,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
     async run(given) {
       const input = structuredClone(given), scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || scope.caller.project_id !== caller.project_id || pluginInvocationReadOnly(scope)
-        || "scene" in scope || "job" in scope && !scope.caller.permissions.includes(permission) || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
+        || "scene" in scope || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Agent 必须由本插件声明权限的并行动作或后台作业启动");
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);

@@ -124,6 +124,7 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
   - Host 不提供原子方法时，需要原子更新的插件必须明确拒绝，不能用先读后写冒充。
   - 路由器自己的拒绝答平台的码和动作层已有的句子（W3-02-C）：没有路由要的权限 `actions.forbidden`（403），本项目没有启用该插件 `actions.plugin_disabled`（403），插件未运行 `actions.plugin_unavailable`（503），声明了路由却没有处理器 `actions.execution_failed`（500，插件自身的错）；响应体是 `{ error, code }`。状态由 SDK 的 `actionErrorResponse` 按 kind 给，路由器不写状态数字。
   - 内部 route 可携带可信 `execution`（signal/beforeEffect）保留原调用控制；HTTP 适配器不得从参数或 JSON body 构造它，actor 名称不授予内部调用权。
+  - 在途调用跟着激活走（C-09，第 113 批 N 线）：动作处理器与可写的场景回调拿到的 `signal` 同时跟着调用方和这次激活（`action-scope.ts` 的 `beginPluginActivation`/`pluginCallCaller`）。激活被撤（停用、卸载、Home 或项目关闭、启动失败收回）时，它在途的调用立即以 `actions.plugin_unavailable` 中止；本人撤掉插件的某项授权时，宿主（`apps/local-host/src/permission-host.ts` 订阅 `onRevoked`）调 `abortPluginActivationCalls`，该插件所有激活在途的调用以 `plugin.grant_denied` 中止，实例照常运行，之后的调用按当时的授权重核。中止之后的写入照旧由写前核对拒绝。只读场景回调（目录遍历每个场景一次）只带调用方的信号。回归见 `tests/security-invariants-plugin-callback-context.test.ts`。
   - 事件发布检查项目和当前安装，发布 client 绑定 activation，旧 client 在重启后仍失效。订阅游标绑定 install_id 与安装世代，重装不能继承旧订阅的进度；未绑定身份的旧游标只保留为历史，新订阅从当前日志尾开始。
   - 事件处理器收到自己的安装身份、signal 和 beforeEffect；异步等待后先检查再产生副作用。先持久写 delivering，确认时复查实例/版本/订阅；中断后的未知处理隔离，不自动重放，尚未派出的启动失败可以恢复。关闭数据库前 await events.close()。
   - 隔离事件由 Host 管理入口读取和明确 retry/skip，插件 clients 没有恢复方法。确认绑定所见事件、游标 revision、安装世代和代码版本；只推进当前事件，决定与 actor/依据历史同事务保存，重装和过期确认拒绝。恢复不授予权限，实际重试仍走原订阅检查。

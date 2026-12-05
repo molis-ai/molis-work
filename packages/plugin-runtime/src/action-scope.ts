@@ -104,8 +104,57 @@ export function pluginActivationOpen(activation: PluginInstance): boolean {
   return !ended.has(activation);
 }
 
+/**
+ * What an activation's calls follow besides their caller's own signal (C-09): ended with the activation, so a handler still waiting when the
+ * plugin is switched off, uninstalled or its Home or project closes hears it at once and its later writes are refused; and swapped for a
+ * fresh one when a grant of the plugin is revoked (`abortPluginActivationCalls`), so the calls then under way end and the instance's next
+ * calls are checked against its grants anew. Kept per activation object, and by plugin for the revocation.
+ */
+const activationCalls = new WeakMap<object, AbortController>();
+const activationPlugins = new WeakMap<object, string>();
+const openActivations = new Map<string, Set<PluginInstance>>();
+
+/** Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. */
+export function beginPluginActivation(activation: PluginInstance, pluginId: string): void {
+  activationCalls.set(activation, new AbortController());
+  activationPlugins.set(activation, pluginId);
+  const open = openActivations.get(pluginId);
+  if (open) open.add(activation); else openActivations.set(pluginId, new Set([activation]));
+}
+
+/** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */
 export function endPluginActivation(activation: PluginInstance): void {
   ended.add(activation);
+  const pluginId = activationPlugins.get(activation), open = pluginId === undefined ? undefined : openActivations.get(pluginId);
+  if (open?.delete(activation) && open.size === 0) openActivations.delete(pluginId!);
+  const calls = activationCalls.get(activation);
+  activationCalls.delete(activation);
+  // A listener that throws is reported by the event target itself and does not stop the abort or the end.
+  calls?.abort(new ActionError("actions.plugin_unavailable", "插件实例已停止"));
+}
+
+/**
+ * A grant of the plugin `pluginId` was revoked (C-09): every call its activations have under way ends with `reason`; the activations keep
+ * running, and a call begun after this is checked against the grants as they now are.
+ */
+export function abortPluginActivationCalls(pluginId: string, reason: unknown): void {
+  for (const activation of [...openActivations.get(pluginId) ?? []]) {
+    const calls = activationCalls.get(activation);
+    activationCalls.set(activation, new AbortController());
+    calls?.abort(reason);
+  }
+}
+
+/** The signal a call of `activation` runs with: its caller's, and the activation's own (`beginPluginActivation`). */
+export function pluginCallSignal(activation: PluginInstance | undefined, signal: AbortSignal | undefined): AbortSignal | undefined {
+  const own = activation ? activationCalls.get(activation)?.signal : undefined;
+  return own && signal ? AbortSignal.any([signal, own]) : own ?? signal;
+}
+
+/** The caller a call of `activation` runs as: the same one with `pluginCallSignal` for its signal, and the very same object when that is unchanged. */
+export function pluginCallCaller<C extends { readonly signal?: AbortSignal }>(activation: PluginInstance | undefined, caller: C): C {
+  const signal = pluginCallSignal(activation, caller.signal);
+  return signal === caller.signal ? caller : { ...caller, signal };
 }
 
 /** Text reads follow the innermost plugin call; an ended call still marks the boundary of an inherited page language. */

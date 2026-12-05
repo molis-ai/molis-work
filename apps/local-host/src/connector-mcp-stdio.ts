@@ -7,6 +7,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
+import { forgetMcpProcessGroup, rememberMcpProcessGroup } from "./connector-mcp-process-groups.js";
 
 const GRACE_MS = 2_000;
 
@@ -36,7 +37,8 @@ function signal(child: ChildProcess, pid: number, name: NodeJS.Signals): void {
  * shell), except that the inherited `PATH` keeps only absolute entries, a declared variable on C-06's block list is refused before
  * anything starts (every stdio MCP server, the person's own and the declared ones, starts here), and on POSIX it runs as a process group
  * of its own and closing ends the whole group: a launcher (`npx`, `uvx`) and the server it started end together, not only the direct child (C-09). Closing ends stdin first, then sends SIGTERM and, if any of the group is left, SIGKILL,
- * 2 seconds apart. The program's stderr is a stream from the start, so a caller can drain it before connecting.
+ * 2 seconds apart. Given the Home, the group is written in the Home's ledger while it runs, so the next Host ends it if this one crashes
+ * before closing it (`endLeftoverMcpProcessGroups`). The program's stderr is a stream from the start, so a caller can drain it before connecting.
  */
 export class McpProcessGroupTransport implements Transport {
   onclose?: () => void;
@@ -52,7 +54,8 @@ export class McpProcessGroupTransport implements Transport {
   private started?: ChildProcess;
   private readonly buffer = new ReadBuffer();
 
-  constructor(private readonly parameters: StdioServerParameters) {}
+  /** `home`: the Home whose ledger records the group while it runs (POSIX). */
+  constructor(private readonly parameters: StdioServerParameters, private readonly home?: string) {}
 
   /** The direct child's pid (the group's id on POSIX), once started. */
   get pid(): number | null { return this.started?.pid ?? null; }
@@ -70,7 +73,11 @@ export class McpProcessGroupTransport implements Transport {
         reject(error);
         this.onerror?.(error);
       });
-      child.on("spawn", () => resolve());
+      child.on("spawn", () => {
+        if (groups && this.home && child.pid !== undefined)
+          rememberMcpProcessGroup(this.home, { pid: child.pid, command: this.parameters.command, args: [...this.parameters.args ?? []] });
+        resolve();
+      });
       child.on("close", () => {
         if (this.child === child) this.child = undefined;
         this.onclose?.();
@@ -108,6 +115,11 @@ export class McpProcessGroupTransport implements Transport {
     this.buffer.clear();
     const pid = child?.pid;
     if (!child || pid === undefined) return;
+    try { await this.end(child, pid); }
+    finally { if (groups && this.home) forgetMcpProcessGroup(this.home, pid); }
+  }
+
+  private async end(child: ChildProcess, pid: number): Promise<void> {
     const gone = () => child.exitCode !== null || child.signalCode !== null;
     const exited = gone() ? Promise.resolve() : new Promise<void>(resolve => child.once("exit", () => resolve()));
     const settle = () => Promise.race([exited, pause()]);

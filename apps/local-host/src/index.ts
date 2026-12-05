@@ -206,6 +206,7 @@ export { createPeriodicTasks } from "./periodic-tasks.js";
 
 export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
+export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry } from "./builtin-integrations.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";

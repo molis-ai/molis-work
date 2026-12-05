@@ -1,7 +1,7 @@
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActionAvailability, pluginReadOnlyCallback } from "./action-availability.js";
-import { currentPluginInvocation, pluginActionBeforeEffect, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
+import { currentPluginInvocation, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginCallbackContext, withoutIssuedIdentity } from "./callback-context.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -39,8 +39,10 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
       // The Plugin's services ask which action is running; the Host answers, the Plugin does not say. The call's own `beforeEffect`
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).
-      return { ...h, handle: (context, input) => {
+      return { ...h, handle: (called, input) => {
         const begun = reservePluginInvocationPlace();
+        // The handler, its writes and the calls it makes follow the activation as well as the caller (C-09): stopped or a grant revoked, they end.
+        const context = pluginCallCaller(instance, called);
         const checked = { passed: false }, source = entrySource(context, definition, providerId);
         const run = () => {
           const provideSubjectState = context.provideSubjectState ? (current: Parameters<NonNullable<ActionExecutionContext["provideSubjectState"]>>[0]) => {

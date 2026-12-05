@@ -10,6 +10,7 @@ import { observeConnectorCall } from "./connector-call-observation.js";
 import { rememberConnectorCheck } from "./connector-observations.js";
 import { withConnectorProtocols } from "./connector-protocol-store.js";
 import { captureMcpOperationSource, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
+import { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
 
 /** A tool as the server listed it the last time the person looked; no credentials. */
 export interface ConnectorMcpTool { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: unknown }
@@ -55,6 +56,8 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
   /** The Home's permission service: a grant the person revokes closes the open MCP sessions it covered at once (C-09); the next call opens anew. */
   permissions?: Pick<UnifiedPermissionService, "onRevoked">; withdraw?: typeof withdrawMcpSessions }) {
   const call = options.call ?? callMcpConnectionTool, read = options.read ?? readMcpConnectionResource, withdrawSessions = options.withdraw ?? withdrawMcpSessions;
+  // Local MCP programs an earlier Host of this Home left running when it crashed end now, before this Host starts any (C-09).
+  void endLeftoverMcpProcessGroups(options.homeDirectory);
   const stopRevocations = options.permissions?.onRevoked(event => { void closeRevokedMcpSessions(options.homeDirectory, event, withdrawSessions); });
   const seenFile = path.join(options.homeDirectory, CONNECTOR_MCP_SEEN_PATH);
   const versions = createMcpVersionBook(path.join(options.homeDirectory, VERSIONS_PATH));

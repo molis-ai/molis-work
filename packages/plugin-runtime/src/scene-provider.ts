@@ -1,16 +1,19 @@
 import {
   ActionError, type ActionAvailability, type ActionCallContext, type ActionSceneDefinition, type ActionSceneExecutionContext, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginSceneBeforeEffect, runInPluginScene, type PluginInstance } from "./action-scope.js";
+import { pluginCallCaller, pluginSceneBeforeEffect, runInPluginScene, type PluginInstance } from "./action-scope.js";
 import { pluginCallbackContext } from "./callback-context.js";
 
 /** Every plugin scene callback has its own declared purpose; only the Kernel supplies its execution control. */
 export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: ActionSceneHandlerBinding, instance: PluginInstance,
   grantAvailability: (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) => (context: ActionCallContext) => ActionAvailability,
 ): ActionSceneHandlerBinding {
-  const within = <C extends ActionCallContext, T>(caller: C, read_only: boolean, handle: (copy: C) => T): T => {
+  const within = <C extends ActionCallContext, T>(called: C, read_only: boolean, handle: (copy: C) => T): T => {
     // A callback that may write is handed a `beforeEffect` that notes it returned; the platform services a scene writes through ask for it.
     const effect = read_only ? undefined : { passed: false };
+    // One that may write also follows the activation (C-09): stopped or a grant revoked, it ends. A read-only one (a directory pass runs
+    // one per scene) keeps only its caller's signal, and writes nothing either way.
+    const caller = read_only ? called : pluginCallCaller(instance, called);
     return runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller, ...(effect ? { effect } : {}) },
       () => {
         const copy = pluginCallbackContext(caller, effect ? view => {

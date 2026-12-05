@@ -75,6 +75,8 @@ interface McpRequestOptions {
   signal?: AbortSignal;
   beforeDispatch?(): void | Promise<void>;
   assertCurrent?(): void;
+  /** The pooled connection was retired: even its own event stream is refused (`McpOperationControl.retired`). */
+  retired?(): void;
   onBusinessDispatch?: () => void;
   dispatch?: McpDispatch;
   /** Who the call is made for: a connection's server session or child is shared only by calls of the same project and principal. Absent: the person, outside any project. */
@@ -169,16 +171,31 @@ function publicMcpTarget(url: URL): void {
 const NO_OPERATION: McpRequestOptions = Object.freeze({});
 const noOperation = () => NO_OPERATION;
 
+/** The event stream a client opens with GET for the server's own messages (Streamable HTTP and the old SSE transport alike). */
+function isEventStreamRequest(method: string, headers: Headers): boolean {
+  return method.toUpperCase() === "GET" && /\btext\/event-stream\b/iu.test(headers.get("accept") ?? "");
+}
+
 /**
  * The transport may retry an authenticated POST. Keep effect tracking at the actual transport boundary. `operation` is the call using
  * the connection now (a pooled connection's changes from one call to the next); a request belongs to the one it started under, and
  * every check after a wait also asks that it still is: a withdrawal swaps in a control that refuses, and a later call brings its own.
+ * The event stream is the connection's own, not an operation's: it opens and reopens between operations and across them, so it is
+ * checked only against what the connection stands on (the connection still active, the pooled connection not retired), carries no
+ * operation's signal or effect check, and is closed by the transport itself when the connection closes.
  */
 function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean): typeof fetch {
   return async (input, init) => {
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const mergedHeaders = new Headers(input instanceof Request ? input.headers : undefined);
+    if (init?.headers) new Headers(init.headers).forEach((value, key) => mergedHeaders.set(key, value));
     const control = operation();
-    const { signal, beforeDispatch, dispatch } = control;
-    const current = () => {
+    const own = isEventStreamRequest(method, mergedHeaders);
+    const { signal, beforeDispatch, dispatch }: McpRequestOptions = own ? {} : control;
+    const current = own ? () => {
+      checkActive();
+      operation().retired?.();
+    } : () => {
       checkActive();
       if (operation() !== control) throw new Error("MCP operation ended");
     };
@@ -191,15 +208,19 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
     await beforeDispatch?.();
     current();
     init?.signal?.throwIfAborted();
-    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    const mergedHeaders = new Headers(input instanceof Request ? input.headers : undefined);
-    if (init?.headers) new Headers(init.headers).forEach((value, key) => mergedHeaders.set(key, value));
     if (dispatch && method === "POST" && typeof init?.body === "string" && /^application\/json(?:\s*;|$)/iu.test(mergedHeaders.get("content-type") ?? "")) {
       const id = businessMcpRequestId(JSON.parse(init.body));
       if (id !== undefined) dispatch.send(id);
     }
     if (permittedLocal) {
-      const response = await fetch(input, { ...init, redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT), ...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]) });
+      // The server has REQUEST_TIMEOUT to answer, as on the public path; what it streams after that is the caller's (a request's own
+      // timeout, or for the event stream, as long as the server keeps it open).
+      const answered = new AbortController();
+      const deadline = setTimeout(() => answered.abort(new DOMException("The MCP server did not answer in time", "TimeoutError")), REQUEST_TIMEOUT);
+      let response: Response;
+      try {
+        response = await fetch(input, { ...init, redirect: "error", signal: AbortSignal.any([answered.signal, ...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]) });
+      } finally { clearTimeout(deadline); }
       current();
       return response;
     }
@@ -230,9 +251,10 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
 
 /**
  * Starts a declared local stdio MCP server as a child process of its own: its driver builds the launch (pinned package, only the
- * variables it needs, an empty working directory of its own). Closing the connection ends the child and removes that directory.
+ * variables it needs, an empty working directory of its own). Closing the connection ends the child and removes that directory; the Home's
+ * ledger records the child while it runs.
  */
-async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
+async function openStdioMcpChild(home: string, launch: LocalMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
   use: McpRequestOptions & { checkActive?: () => void }): Promise<OpenedMcpConnection> {
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const close = async () => {
@@ -242,7 +264,7 @@ async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: Connect
   const abort = () => { void client.close().catch(() => {}); };
   try {
     const parameters: StdioServerParameters = { command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" };
-    const transport = stdioTransport ? stdioTransport(parameters) : new McpProcessGroupTransport(parameters);
+    const transport = stdioTransport ? stdioTransport(parameters) : new McpProcessGroupTransport(parameters, home);
     watchMcpStdioDispatch(transport, watch);
     // A child that lives on would block once its stderr pipe fills; its diagnostics may hold credentials, so they are read and dropped.
     (transport as { stderr?: { on?(event: "data", listener: () => void): unknown } | null }).stderr?.on?.("data", () => undefined);
@@ -262,9 +284,9 @@ async function openStdioMcpChild(launch: LocalMcpLaunch, stdioTransport: Connect
 }
 
 /** One use of a declared local stdio server: the child is started for it and ended after it, however it ends. */
-async function runStdioMcpChild<T>(launch: LocalMcpLaunch, use: Pick<ConnectorMcpHostOptions, "stdioTransport"> & McpRequestOptions & { checkActive?: () => void },
+async function runStdioMcpChild<T>(home: string, launch: LocalMcpLaunch, use: Pick<ConnectorMcpHostOptions, "stdioTransport"> & McpRequestOptions & { checkActive?: () => void },
   run: (client: Client) => Promise<T>): Promise<{ result: T }> {
-  const opened = await openStdioMcpChild(launch, use.stdioTransport, () => ({ assertCurrent: use.checkActive, dispatch: use.dispatch }), use);
+  const opened = await openStdioMcpChild(home, launch, use.stdioTransport, () => ({ assertCurrent: use.checkActive, dispatch: use.dispatch }), use);
   const abort = () => { void opened.client.close().catch(() => {}); }; // Aborting closes the connection.
   use.signal?.addEventListener("abort", abort, { once: true });
   try {
@@ -334,7 +356,7 @@ function keepsConnection(error: unknown): boolean {
 export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   if ((options.testServers || options.stdioTransport || options.idleRelease) && process.env.NODE_ENV !== "test") throw new Error("MCP test endpoints require NODE_ENV=test");
   const now = options.now ?? Date.now;
-  const pool = createMcpConnectionPool({ idleRelease: options.idleRelease });
+  const pool = createMcpConnectionPool({ idleRelease: options.idleRelease, now });
   const queues = new Map<string, Promise<unknown>>();
   const serialized = async <T>(home: string, id: string, operation: () => Promise<T>): Promise<T> => {
     const key = JSON.stringify([connectorHomeKey(home), id]);
@@ -471,7 +493,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
       if (!authority.server.launch) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 没有声明启动方式");
       if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
-      return runStdioMcpChild(authority.server.launch({ client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") }),
+      return runStdioMcpChild(home, authority.server.launch({ client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") }),
         { ...control, stdioTransport: options.stdioTransport, checkActive: session.checkActive }, run);
     }
     const authorizationUrl = await refreshRemote(config, session, state);
@@ -501,7 +523,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   async function openPooled(home: string, config: StoredMcpConfiguration, authority: McpOperationAuthority, binding: McpConnectionBinding): Promise<OpenedMcpConnection> {
     const signal = binding.control.signal;
     if (config.transport === "stdio") {
-      const client = await openLocalMcpClient(config, localMcpConnectionState(home, config).environment, () => binding.control, signal);
+      const client = await openLocalMcpClient(home, config, localMcpConnectionState(home, config).environment, () => binding.control, signal);
       return { client, close: () => client.close(), pushChannel: () => 0 };
     }
     const session = provider(home, config, authority, undefined, () => binding.control);
@@ -512,7 +534,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       if (!authority.server.launch) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 没有声明启动方式");
       if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
       const launch = authority.server.launch({ client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") });
-      return openStdioMcpChild(launch, options.stdioTransport, () => ({ assertCurrent: session.checkActive, dispatch: binding.control.dispatch }), { ...binding.control, checkActive: session.checkActive });
+      return openStdioMcpChild(home, launch, options.stdioTransport, () => ({ assertCurrent: session.checkActive, dispatch: binding.control.dispatch }), { ...binding.control, checkActive: session.checkActive });
     }
     if (await refreshRemote(config, session)) throw reauthorize();
     const opened = await openRemote(config, authority, session, signal, () => binding.control);

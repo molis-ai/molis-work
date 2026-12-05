@@ -1,11 +1,15 @@
-import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
 import type {
   ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration, ActionSceneBinding, ActionSceneDefinition,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { ownersOf } from "./fixtures/isolated-host.js";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
@@ -105,4 +109,82 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     assert.notEqual(emptyView.allowed_actions, empty, name);
     assert.equal(emptyView.allowed_actions, emptyView.allowed_actions, name);
   }
+});
+
+/**
+ * A running plugin whose one action waits until `release()` or until its signal ends it, and reports the signal it was handed. `call()`
+ * goes through the handler the Runtime registered, as the action gateway does; `handler()` is the one registered last.
+ */
+async function waitingPlugin(t: TestContext, pluginUuid: string) {
+  const registrations: ActionProviderRegistration[] = [], waiting: { signal: AbortSignal | undefined; release(): void }[] = [];
+  const definition: PluginDefinition = {
+    manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Waiting", kind: "app",
+      publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] }, actions: [action] },
+    start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
+      const signal = view.signal;
+      waiting.push({ signal, release: () => resolve(true) });
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }) }] }),
+  };
+  const runtime = new PluginRuntime(undefined, undefined, {
+    owners: ownersOf([definition]), actions: { project_id: "sample", registry: {
+      registerProvider(registration) {
+        registrations.push(registration);
+        return () => { registrations.splice(registrations.indexOf(registration), 1); };
+      },
+    } },
+  });
+  const install = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install;
+  t.after(async () => { await runtime.stop(install.install_id); });
+  assert.equal((await runtime.start(install.install_id)).install.state, "running");
+  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "sample", permissions: [], beforeEffect: async () => undefined };
+  const handler = () => registrations.at(-1)!.handlers[0]!;
+  /** Starts a call and returns it once its handler waits, with what it was handed. */
+  const call = async (through = handler()) => {
+    const index = waiting.length, result = Promise.resolve(through.handle(caller, {}));
+    result.catch(() => undefined);
+    while (waiting.length === index) await new Promise(resolve => setImmediate(resolve));
+    return { result, ...waiting[index]! };
+  };
+  return { runtime, install_id: install.install_id, handler, call };
+}
+
+test("113 N C-09 S-18 switching a plugin off ends the calls it has under way at once; switched on again, its new calls run", async t => {
+  const plugin = await waitingPlugin(t, "4f0c2a8e-6b1d-4e57-9a3c-2d8e1f7b6a01");
+  const stopped = plugin.handler(), pending = await plugin.call();
+  assert.equal(pending.signal?.aborted, false, "a running activation's call is not ended");
+  await plugin.runtime.stop(plugin.install_id);
+  assert.equal(pending.signal?.aborted, true, "the handler hears the stop while it still waits");
+  await assert.rejects(pending.result, { code: "actions.plugin_unavailable" });
+  assert.equal((await plugin.runtime.start(plugin.install_id)).install.state, "running");
+  assert.notEqual(plugin.handler(), stopped, "a new activation registers its own handlers");
+  const fresh = await plugin.call();
+  assert.equal(fresh.signal?.aborted, false, "the new activation's call does not inherit the stopped one's end");
+  fresh.release();
+  assert.equal(await fresh.result, true);
+});
+
+test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way with plugin.grant_denied; the plugin keeps running and its next call runs", async t => {
+  const pluginUuid = "4f0c2a8e-6b1d-4e57-9a3c-2d8e1f7b6a02", other = await waitingPlugin(t, "4f0c2a8e-6b1d-4e57-9a3c-2d8e1f7b6a03");
+  const plugin = await waitingPlugin(t, pluginUuid);
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-callback-revoke-")));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [{ project_id: "sample", store: {} as never }] }, homePlugins: () => undefined }));
+  t.after(close);
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+  const { grantId } = await service.recordGrant(me, { scope: { kind: "partition", partitionId: "sample" }, subjectKey: `plugin:${pluginUuid}`,
+    capability: "action:callbackcontext.read", origin: "explicit_grant" });
+  const pending = await plugin.call(), bystander = await other.call();
+  await service.revoke(me, grantId);
+  assert.equal(pending.signal?.aborted, true, "the handler hears the revocation while it still waits");
+  await assert.rejects(pending.result, { code: "plugin.grant_denied" });
+  assert.equal(bystander.signal?.aborted, false, "another plugin's call is not ended");
+  assert.equal(plugin.runtime.get(plugin.install_id).state, "running", "the plugin itself keeps running");
+  const next = await plugin.call();
+  assert.equal(next.signal?.aborted, false, "a call begun after the revocation is not ended by it");
+  next.release(); bystander.release();
+  assert.equal(await next.result, true);
+  assert.equal(await bystander.result, true);
 });

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { McpProcessGroupTransport, callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { McpProcessGroupTransport, MolisWorkLocalHost, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
@@ -266,7 +268,8 @@ const STARTUP_CODE_VARIABLES = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DY
   // may not declare one.
   "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH",
   "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY",
-  "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
+  "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV", "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE",
+  "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
 // A runtime family's other names (search paths and settings: JAVA_HOME, NODE_PATH, NPM_CONFIG_REGISTRY…) are not on C-06's list, but a
 // declaration is refused them by family, new names included (the person chose to keep the whole family refused, 2026-12-03). One or more per family.
 const RUNTIME_FAMILY_SETTINGS = ["CLASSPATH", "JAVA_HOME", "JDK_HOME", "PYTHONIOENCODING", "PERL5LIB", "RUBY_YJIT_ENABLE", "NODE_PATH",
@@ -303,25 +306,77 @@ test("C-06 S-36 the official stdio start refuses a name on C-06's list by that n
   });
 });
 
+// A Host that crashes cannot close the local MCP programs it started; each one's process group is written in the Home's ledger while it
+// runs, and the next Host of the Home ends the groups still there (C-09). A group is ended only when its leader is still the program
+// that was started: a pid now leading another program, or a process that does not lead its own group, is left alone.
+test("C-09 local MCP process groups a crashed Host left running end when the Home's next Host starts; a reused id is left alone", { skip: process.platform === "win32" }, async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-mcp-groups-")), ledger = join(home, "connectors", "mcp-process-groups.json");
+  const strays: number[] = [];
+  t.after(() => { for (const pid of strays) try { process.kill(-pid, "SIGKILL"); } catch { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } } rmSync(home, { recursive: true, force: true }); });
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+  const until = async (done: () => boolean, what: string) => {
+    for (const deadline = Date.now() + 10_000; !done(); await delay(50)) if (Date.now() > deadline) assert.fail(what);
+  };
+  const rows = () => existsSync(ledger) ? JSON.parse(readFileSync(ledger, "utf8")) as { pid: number }[] : [];
+  // A Home an earlier Host already ran in.
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+
+  // A program that starts a helper of its own, as `npx` does; the Host then "crashes" (the transport is never closed).
+  const helperFile = join(home, "helper-pid"), idle = "setInterval(() => {}, 1000)";
+  const args = ["-e", `const {spawn}=require("node:child_process");const h=spawn(process.execPath,["-e",${JSON.stringify(idle)}],{stdio:"ignore"});require("node:fs").writeFileSync(${JSON.stringify(helperFile)},String(h.pid));${idle}`];
+  const crashed = new McpProcessGroupTransport({ command: process.execPath, args, env: {}, cwd: home }, home);
+  crashed.onerror = () => undefined;
+  await crashed.start();
+  const leader = crashed.pid as number;
+  strays.push(leader);
+  await until(() => existsSync(helperFile), "the program started its helper");
+  const helper = Number(readFileSync(helperFile, "utf8"));
+  assert.deepEqual(rows().map(row => row.pid), [leader], "the running group is in the Home's ledger");
+
+  const next = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try { await until(() => !alive(leader) && !alive(helper), "the next Host ended the program and its helper"); }
+  finally { await next.close(); }
+  assert.deepEqual(rows(), [], "the rows were taken");
+
+  // An id that now belongs to another program, and a process that does not lead its own group, are not ended.
+  const other = spawn(process.execPath, ["-e", idle], { detached: true, stdio: "ignore" }), member = spawn(process.execPath, ["-e", idle], { stdio: "ignore" });
+  strays.push(other.pid as number, member.pid as number);
+  writeFileSync(ledger, JSON.stringify([{ pid: other.pid, command: "/opt/other/bin/mcp-server", args: ["serve"] }, { pid: member.pid, command: process.execPath, args: ["-e", idle] }]));
+  await endLeftoverMcpProcessGroups(home);
+  assert.ok(alive(other.pid as number), "a group led by another program is left alone");
+  assert.ok(alive(member.pid as number), "a process that does not lead its own group is left alone");
+  assert.deepEqual(rows(), []);
+
+  // A program the Host closes leaves no row behind.
+  const closed = new McpProcessGroupTransport({ command: process.execPath, args: ["-e", idle], env: {}, cwd: home }, home);
+  closed.onerror = () => undefined;
+  await closed.start();
+  assert.deepEqual(rows().map(row => row.pid), [closed.pid]);
+  await closed.close();
+  assert.deepEqual(rows(), []);
+});
+
 // What a started program inherits. A program whose command and arguments the platform fixes (a language server, the npm that installs
-// one, the browser, `open`) loses only the Host's own MOLIS_WORK_* settings and the *_SECRET values it holds; one whose command or added
-// variables a caller decides also loses C-06's launch group and relative PATH entries, and keeps the redirect group, the person's own.
-test("C-06 S-36 an inherited environment loses the Host's own settings and secrets; a caller-decided launch also loses the launch group and relative PATH entries, and keeps the redirect group", () => {
+// one, the browser, `open`) loses only the Host's own MOLIS_WORK_* settings, the *_SECRET values it holds and the provider keys it reads
+// itself; one whose command or added variables a caller decides also loses C-06's launch group and relative PATH entries, and keeps the
+// redirect group (the person's home and configuration directories among it), the person's own.
+test("C-06 S-36 an inherited environment loses the Host's own settings, secrets and provider keys; a caller-decided launch also loses the launch group and relative PATH entries, and keeps the redirect group", () => {
   const grouped = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === null);
   assert.deepEqual(grouped, [], "every name on the list is in a group");
   const launch = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "launch");
   const redirect = STARTUP_CODE_VARIABLES.filter(name => startupCodeGroup(name) === "redirect");
-  assert.ok(launch.includes("NODE_OPTIONS") && redirect.includes("NPM_CONFIG_USERCONFIG") && redirect.includes("GIT_CONFIG_GLOBAL"));
-  const source: Record<string, string> = { HOME: "/person", PATH: "/usr/bin:bin:./tools:/opt/person/bin", MOLIS_WORK_HOME: "/home", molis_work_port: "1",
-    GITHUB_SECRET: "s", api_secret: "s" };
+  assert.ok(launch.includes("NODE_OPTIONS") && redirect.includes("NPM_CONFIG_USERCONFIG") && redirect.includes("GIT_CONFIG_GLOBAL") && redirect.includes("HOME")
+    && redirect.includes("XDG_CONFIG_HOME"));
+  const hostOnly = ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret", "MINIMAX_API_KEY", "TYPESAFE_API_KEY", "typesafe_api_key"];
+  const source: Record<string, string> = { PATH: "/usr/bin:bin:./tools:/opt/person/bin", ...Object.fromEntries(hostOnly.map(name => [name, "s"])) };
   for (const name of STARTUP_CODE_VARIABLES) source[name] = `value-of-${name}`;
   source.npm_config_userconfig = "/person/.npmrc";
   const fixed = hostChildEnvironment(source);
-  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret"]) assert.equal(fixed[name], undefined, name);
-  for (const name of [...STARTUP_CODE_VARIABLES, "HOME", "PATH", "npm_config_userconfig"]) assert.equal(fixed[name], source[name], name);
+  for (const name of hostOnly) assert.equal(fixed[name], undefined, name);
+  for (const name of [...STARTUP_CODE_VARIABLES, "PATH", "npm_config_userconfig"]) assert.equal(fixed[name], source[name], name);
   const decided = inheritableEnvironment(source, { delimiter: ":" });
-  for (const name of ["MOLIS_WORK_HOME", "molis_work_port", "GITHUB_SECRET", "api_secret", ...launch]) assert.equal(decided[name], undefined, name);
-  for (const name of [...redirect, "HOME", "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
+  for (const name of [...hostOnly, ...launch]) assert.equal(decided[name], undefined, name);
+  for (const name of [...redirect, "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
   assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
 });
 

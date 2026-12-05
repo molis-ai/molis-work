@@ -1,12 +1,14 @@
-import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { lstatSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { capability, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
-import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { isPathInsideRoot, LocalSqliteStorage, onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldPermissions } from "./plugin-callers.js";
+import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
@@ -54,7 +56,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * A process that runs no supervisors (the CLI, a forwarding entry) finds no plugin enabled and refuses every plugin: that is intended, and
  * there is no fallback to another process's state or to stored records.
  */
-export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
+export function hostPermissionAnswers(enabled: HostEnabledPlugins, home?: string): PermissionHost {
   const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
   const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
   return {
@@ -72,8 +74,13 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
         const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
         return manifest !== undefined && grants !== undefined && heldPermissions(manifest, grants).includes(permission);
       }),
-    pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined =>
-      request.resourcePath === undefined || isPlainRealPath(request.resourcePath) ? undefined : "C-03",
+    pathFloor(request: PermissionCheckRequest): PermissionDenyFloor | undefined {
+      const path = request.resourcePath;
+      if (path === undefined) return;
+      const read = request.effect === "read";
+      if (!isPlainRealPath(path, read)) return "C-03";
+      if (read && !inRegisteredReadDirectory(home, request, path)) return "C-03";
+    },
   };
 }
 
@@ -81,16 +88,35 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
  * Whether `path` is already the real path it names: absolute, no NUL, no `.` or `..` segment, and no link anywhere along it (the nearest
  * part that exists resolves to itself). A path to a file not yet written is judged by the folder it would be written in.
  */
-function isPlainRealPath(path: string): boolean {
+function isPlainRealPath(path: string, checkDanglingLinks: boolean): boolean {
   if (!path || path.includes("\0") || !isAbsolute(path) || resolve(path) !== path) return false;
   for (let current = path; ; current = dirname(current)) {
     try {
+      // A read through a dangling link must not fall back to the link's parent as though the name were absent.
+      if (checkDanglingLinks && lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
       return realpathSync.native(current) === current;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
       if ((code !== "ENOENT" && code !== "ENOTDIR") || dirname(current) === current) return false;
     }
   }
+}
+
+/** C-03: read the target partition's current directory memberships from their owner, including its resolved default output. */
+function inRegisteredReadDirectory(home: string | undefined, request: PermissionCheckRequest, path: string): boolean {
+  if (!home || request.scope.kind !== "partition") return false;
+  const projectsDirectory = join(home, "projects");
+  let storage: LocalSqliteStorage | undefined;
+  try {
+    storage = new LocalSqliteStorage(join(projectsDirectory, "catalog.db"), { readonly: true });
+    const projects = new ProjectsModule({ db: storage.db, projects_directory: projectsDirectory,
+      outputs_directory: join(realpathSync.native(home), "outputs"), plugins: BUILTIN_PLUGIN_REGISTRY });
+    const { directories } = projects.query.projectDirectories(request.scope.partitionId);
+    return directories.some(folder => folder.realpath_verified && folder.state !== "missing"
+      && (!request.capability.startsWith("dir:") || request.capability === capability.dirRead(folder.workspace_id) || request.capability === capability.dirWrite(folder.workspace_id))
+      && isPlainRealPath(folder.canonical_path, true) && isPathInsideRoot(folder.canonical_path, path));
+  } catch { return false; }
+  finally { storage?.close(); }
 }
 
 /**
@@ -107,7 +133,7 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
   let stop: (() => void) | undefined;
   const service = createPermissionService({
     database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: hostPermissionAnswers(enabled),
+    host: hostPermissionAnswers(enabled, home),
     invalidations: stale => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });
       return stop;

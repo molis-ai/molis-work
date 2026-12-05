@@ -18,7 +18,6 @@ import { approvedHomePageActions, issueHomePageCaller } from "./plugin-callers.j
 import { activeLocale } from "./web-locale.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 
-const HOME_PAGE_IDLE_MS = 30 * 60_000;
 const HOME_PAGE_SESSION_LIMIT = 128;
 
 export const HOME_PAGE_SESSION_HEADER = "x-molis-home-page";
@@ -32,7 +31,6 @@ interface HomePageSession {
   readonly requests: Set<AbortController>;
   readonly sessionCurrent: () => void;
   readonly withdraw: () => void;
-  expiresAt: number;
   revoked: boolean;
 }
 
@@ -46,24 +44,15 @@ const boundRequests = new WeakMap<IncomingMessage, BoundHomePageRequest>();
 
 const sessionInvalid = (message = "生成首页会话已失效或无权访问") => homeErrors.session_invalid(message);
 
-function sessionLapsed(session: HomePageSession): boolean {
-  return session.requests.size === 0 && session.expiresAt < Date.now();
-}
-
 /**
  * Manages Host-issued opaque `page_session_id` records for live adopted generated home pages (`home-page`) and read-only
  * draft previews (`home-page-preview`). Every action call resolves its subject exclusively from this registry — never from
  * request body fields (S-home-page-authority). Switching, restoring, selecting basic, closing, or deleting the project revokes
  * active sessions immediately and aborts every in-flight call so `beforeEffect()` rejects before writing (S-home-page-approval).
+ * C-09: live and preview calls also recheck the WebSession that issued the page before dispatch and at the effect.
  */
 export class HomePageSessionRegistry {
   private readonly sessions = new Map<string, HomePageSession>();
-
-  private expire(): void {
-    for (const [id, session] of this.sessions) {
-      if (sessionLapsed(session)) this.close(id);
-    }
-  }
 
   private openSession(
     kind: HomePageSubject["kind"],
@@ -72,7 +61,11 @@ export class HomePageSessionRegistry {
     version: HomePageVersion,
     approvedActions: readonly ExactActionReference[],
   ): { page_session_id: string; subject: HomePageSubject } {
-    this.expire();
+    const sessionCurrent = captureWebSessionAuthority();
+    sessionCurrent();
+    for (const [id, session] of this.sessions) {
+      try { session.sessionCurrent(); } catch { this.close(id); }
+    }
     if (this.sessions.size >= HOME_PAGE_SESSION_LIMIT) {
       throw new ActionError("actions.unavailable", "打开的生成首页会话过多，请关闭不用的标签页");
     }
@@ -83,7 +76,6 @@ export class HomePageSessionRegistry {
       page_id: version.page_id,
       version: version.version,
     });
-    const sessionCurrent = captureWebSessionAuthority();
     const record: HomePageSession & { withdraw: () => void } = {
       id,
       subject,
@@ -93,7 +85,6 @@ export class HomePageSessionRegistry {
       requests: new Set(),
       sessionCurrent,
       withdraw: () => {},
-      expiresAt: Date.now() + HOME_PAGE_IDLE_MS,
       revoked: false,
     };
     this.sessions.set(id, record);
@@ -170,10 +161,6 @@ export class HomePageSessionRegistry {
     const id = typeof raw === "string" ? raw : undefined;
     const session = id ? this.sessions.get(id) : undefined;
     if (!session || session.revoked) throw sessionInvalid();
-    if (sessionLapsed(session)) {
-      this.close(session.id);
-      throw sessionInvalid("生成首页长时间未操作，会话已过期，请刷新页面");
-    }
     const expectedPath = `/projects/${encodeURIComponent(session.subject.project_id)}/api/home-pages/actions`;
     if (request.method !== "POST" || url.pathname !== expectedPath) {
       throw sessionInvalid("生成首页只能经页面动作网关调用本项目已获准的动作");
@@ -187,12 +174,11 @@ export class HomePageSessionRegistry {
       session.sessionCurrent();
     };
     check();
-    session.expiresAt = Date.now() + HOME_PAGE_IDLE_MS;
     session.requests.add(controller);
     boundRequests.set(request, { session, controller, check });
     const release = () => {
       controller.abort(new ActionError("actions.cancelled", "生成首页请求已结束"));
-      if (session.requests.delete(controller)) session.expiresAt = Date.now() + HOME_PAGE_IDLE_MS;
+      session.requests.delete(controller);
       boundRequests.delete(request);
     };
     response?.once("finish", release);
@@ -214,10 +200,6 @@ export class HomePageSessionRegistry {
   }): Promise<unknown> {
     const session = this.sessions.get(options.pageSessionId);
     if (!session || session.revoked) throw sessionInvalid();
-    if (sessionLapsed(session)) {
-      this.close(session.id);
-      throw sessionInvalid("生成首页长时间未操作，会话已过期，请刷新页面");
-    }
     if (session.subject.project_id !== options.projectId) {
       throw sessionInvalid("生成首页会话不属于当前项目");
     }
@@ -235,12 +217,11 @@ export class HomePageSessionRegistry {
       session.sessionCurrent();
     };
     session.requests.add(controller);
-    session.expiresAt = Date.now() + HOME_PAGE_IDLE_MS;
     try {
       return await this.executeBound(session, controller, check, options.body, options.client, options.permissions);
     } finally {
       options.signal?.removeEventListener("abort", abortFromCaller);
-      if (session.requests.delete(controller)) session.expiresAt = Date.now() + HOME_PAGE_IDLE_MS;
+      session.requests.delete(controller);
     }
   }
 

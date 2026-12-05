@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import {
   ActionError,
   LOCAL_PERSON_ACTOR_ID,
@@ -88,6 +91,49 @@ function sampleDraft(title: string, extraCss = "", actions: ExactActionReference
     ],
   };
 }
+
+test("S-home-page-authority S-web-sessions live and preview actions survive page idle and refuse the next call on logout or WebSession expiry", async t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const lifetime = 2 * 60 * 60_000;
+  const sessions = new WebSessions("generated-home-test", () => Date.now(), lifetime);
+  const pages = new HomePageSessionRegistry(), projectId = "home-session-project";
+  t.after(() => { pages.clearProject(projectId); sessions.close(); });
+  const version: HomePageVersion = { page_id: "home", version: 1, title: "Home", entry: "index.html", files: [],
+    actions: [QUERY_ACTION], author: "person", created_at: new Date().toISOString() };
+  const actions = new ActionService();
+  actions.registerProvider({ provider: { provider_id: QUERY_ACTION.provider_id, kind: "system", title: "Directories" },
+    definitions: [projectDirectoryActions.get], handlers: [{ ...projectDirectoryActions.get, handle: () => assert.fail("a probe or a withdrawn call reached the handler") }] });
+  const body = { mode: "availability", reference: QUERY_ACTION };
+  for (const end of ["logout", "expiry"]) {
+    const document = new IncomingMessage(new Socket()), response = new ServerResponse(document);
+    document.method = "GET"; document.url = "/"; document.headers.host = "127.0.0.1";
+    sessions.bind(document, "workbench", response);
+    const [live, preview] = withWebSessionRequest(document, () => [
+      pages.openLive(projectId, LOCAL_PERSON_ACTOR_ID, version, [QUERY_ACTION]).page_session_id,
+      pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version).page_session_id,
+    ] as const);
+    const url = new URL(`/projects/${projectId}/api/home-pages/actions`, "http://127.0.0.1");
+    const request = new IncomingMessage(new Socket());
+    request.method = "POST"; request.url = url.pathname;
+    request.headers = { host: "127.0.0.1", cookie: String(response.getHeader("set-cookie")).split(";")[0]!,
+      "x-molis-work-page-session": sessions.pageToken(document), [HOME_PAGE_SESSION_HEADER]: live };
+    sessions.bind(request, "workbench");
+    t.mock.timers.tick(45 * 60_000);
+    const release = pages.bind(request, url);
+    assert.deepEqual(await pages.invokeBoundRequest(request, projectId, body, actions, []), { available: true });
+    const readPreview = () => pages.invokeBySessionId({ pageSessionId: preview, projectId, body, client: actions, permissions: [] });
+    assert.deepEqual(await readPreview(), { available: true });
+
+    // The request has passed its first check and yielded at action discovery. End its WebSession before dispatch.
+    const pending = pages.invokeBoundRequest(request, projectId, { reference: QUERY_ACTION, input: {} }, actions, []);
+    if (end === "logout") sessions.revoke(document); else t.mock.timers.tick(lifetime);
+    await assert.rejects(pending, { code: "actions.forbidden" });
+    assert.throws(() => pages.bind(request, url), { code: "actions.forbidden" });
+    await assert.rejects(pages.invokeBoundRequest(request, projectId, body, actions, []), { code: "actions.forbidden" });
+    await assert.rejects(readPreview(), { code: "actions.forbidden" });
+    release?.();
+  }
+});
 
 test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, blueprint content adoption, diff, adopt, idempotency, restore, basic switch, design check, retention & project cleanup", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t);

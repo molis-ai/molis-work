@@ -12,7 +12,8 @@ ${cliText("workbench.cli.install-help")}`);
 
 function printServiceHelp(): void {
   printCliLine(`molis-work service status [--home PATH] [--json]
-molis-work service <install|start|stop|restart|remove> [--home PATH] [--confirm] [--json]
+molis-work service <start|stop|restart> [--home PATH] [--json]
+molis-work service <install|remove> [--home PATH] [--confirm] [--json]
 
 ${cliText("workbench.cli.service-help")}`);
 }
@@ -92,10 +93,12 @@ export async function runLocalServiceCli(args: string[]): Promise<number> {
     throw new Error(cliText("workbench.cli.unknown-op", { group: "service", operation: String(args[1] ?? "") }));
   }
   const plan = await manager.prepare(action);
-  if (!args.includes("--confirm")) {
+  const installationChange = action === "install" || action === "remove";
+  const blocked = plan.status === "conflict" || plan.status === "unsupported";
+  if (installationChange ? !args.includes("--confirm") : blocked) {
     if (args.includes("--json")) printCliJson(plan);
     else printServicePlan(plan);
-    return plan.status === "conflict" || plan.status === "unsupported" ? 1 : 0;
+    return blocked ? 1 : 0;
   }
   const result = await manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
   if (args.includes("--json")) printCliJson(result);

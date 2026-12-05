@@ -526,14 +526,13 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
   const rules = model.out_rules.filter((rule) => rule.source_id === source.source_id);
   const rows = rules.length
     ? rules.map((rule) => {
-      const judgmentName = rule.judgment ? uiText.text("feed.ui.judgment-bound") : null;
-      const filter = [
+      const parts = [
         rule.contains ? uiText.text("feed.ui.contains-contains", { contains: rule.contains }) : uiText.text("feed.ui.all-new-messages-source"),
-        judgmentName ?? "",
         uiText.text(rule.admission === "inbox" ? "feed.ui.automatically-add-matches-inbox-review-cases-labeled" : "feed.ui.suggest-only"),
         rule.source_kind ? uiText.text("feed.ui.source-type-kind", { kind: rule.source_kind }) : "",
-      ].filter(Boolean).join(" · ");
-      return `<article class="feed-capture-rule" data-feed-out-rule-row="${p.escape(rule.rule_id)}"><div class="feed-capture-rule-copy"><strong>${p.escape(rule.name)}</strong><p>${p.escape(filter)}</p><small data-feed-rule-binding-status>${rule.enabled ? uiText(rule.judgment ? "feed.ui.enabled-checking-judgment-capability" : "feed.ui.enabled") : uiText("feed.ui.disabled")}</small></div><div class="feed-capture-rule-actions">${rule.judgment ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-out-rule-rechoose="${p.escape(rule.rule_id)}" hidden>${uiText("feed.ui.rechoose-rule")}</button>` : ""}<button class="mw-btn mw-btn--ghost" type="button" data-feed-out-rule-toggle="${p.escape(rule.rule_id)}" data-enabled="${rule.enabled ? "true" : "false"}">${rule.enabled ? uiText("feed.ui.disable") : uiText("feed.ui.active")}</button><button class="mw-btn mw-btn--danger-outline" type="button" data-feed-out-rule-delete="${p.escape(rule.rule_id)}">${uiText("feed.ui.delete")}</button></div>${rule.judgment ? renderRuleRechoose(rule.rule_id, p) : ""}</article>`;
+      ].filter(Boolean);
+      const filterHtml = `${p.escape(parts[0]!)}${rule.judgment ? `<span data-feed-rule-judgment-part> · ${uiText("feed.ui.judgment-bound")}</span>` : ""}${parts.slice(1).map((part) => ` · ${p.escape(part)}`).join("")}`;
+      return `<article class="feed-capture-rule" data-feed-out-rule-row="${p.escape(rule.rule_id)}"><div class="feed-capture-rule-copy"><strong>${p.escape(rule.name)}</strong><p>${filterHtml}</p><div class="feed-capture-rule-status" data-feed-rule-status-wrap><span class="feed-capture-rule-status-icon" data-feed-rule-attention-icon aria-hidden="true" hidden>${p.icon("alert")}</span><small data-feed-rule-binding-status>${rule.enabled ? uiText(rule.judgment ? "feed.ui.enabled-checking-judgment-capability" : "feed.ui.enabled") : uiText("feed.ui.disabled")}</small></div></div><div class="feed-capture-rule-actions">${rule.judgment ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-out-rule-rechoose="${p.escape(rule.rule_id)}" hidden>${uiText("feed.ui.rechoose-rule")}</button>` : ""}<button class="mw-btn mw-btn--ghost" type="button" data-feed-out-rule-toggle="${p.escape(rule.rule_id)}" data-enabled="${rule.enabled ? "true" : "false"}">${rule.enabled ? uiText("feed.ui.disable") : uiText("feed.ui.active")}</button><button class="mw-btn mw-btn--danger-outline" type="button" data-feed-out-rule-delete="${p.escape(rule.rule_id)}">${uiText("feed.ui.delete")}</button></div>${rule.judgment ? renderRuleRechoose(rule.rule_id, p) : ""}</article>`;
     }).join("")
     : `<p class="feed-source-empty">${uiText("feed.ui.no-capture-rules-yet-add-one-below-right")}</p>`;
   const form = `<section class="feed-rule-composer" data-feed-rule-composer>

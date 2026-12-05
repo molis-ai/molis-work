@@ -39,7 +39,7 @@
     "feed.rule-authoring.matches": "一致",
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "プレビューできるメッセージがまだありません。先にソースを取得してからもう一度お試しください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
-    "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。もう一度設定してください。",
+    "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
     "feed.rule-authoring.judgment-unavailable": "現在は使えません",
     "feed.rule-authoring.preview-latest-count-count": {
       "plural_arg": "count",
@@ -236,7 +236,7 @@
     "feed.ui.interval-minutes": "間隔（分）",
     "feed.ui.item-has-no-attached-materials-its-body-source": "このメッセージには追加の添付資料がありません。処理時には本文とソース情報が自動で含まれます。",
     "feed.ui.judgment": "判定ルール",
-    "feed.ui.judgment-bound": "判定ルール連携済み",
+    "feed.ui.judgment-bound": "判定ルールを使用",
     "feed.ui.kept-feed-only": "Feedのみに保持",
     "feed.ui.keyword": "キーワード",
     "feed.ui.kind": "種類",

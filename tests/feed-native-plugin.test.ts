@@ -27,11 +27,11 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { pageText } from "./fixtures/page-text.js";
 
-function drawFeed(host: UiHost, request: Parameters<UiHost["render"]>[0]): string {
+function drawFeed(host: UiHost, request: Parameters<UiHost["render"]>[0], locale: "zh" | "en" | "ja" = "zh"): string {
   installHostUiText();
   const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
-  return runWithLocale("zh", () => runWithRegisteredText(words, () => host.render(request)));
+  return runWithLocale(locale, () => runWithRegisteredText(words, () => host.render(request)));
 }
 
 const primitives: FeedUiModel["primitives"] = {
@@ -362,6 +362,60 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);
   assert.match(panel, /data-feed-rule-preview-run/);
+});
+
+test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
+  const host = new UiHost();
+  host.register(feedUiContribution);
+  const rules: FeedUiModel["out_rules"] = [
+    {
+      rule_id: "rule-judgment",
+      name: "需要判断的规则",
+      enabled: true,
+      contains: "",
+      source_id: "source-a",
+      source_kind: null,
+      admission: "inbox",
+      judgment: { capability_id: "functions.rule.deleted_one", version: 1, provider_id: "system.functions" },
+    },
+    {
+      rule_id: "rule-keyword",
+      name: "关键词规则",
+      enabled: true,
+      contains: "release",
+      source_id: "source-a",
+      source_kind: null,
+      admission: "suggest",
+      judgment: null,
+    },
+  ];
+  for (const [locale, words] of [
+    ["zh", { bound: "使用判断规则", rechoose: "重新选规则", use: "改用这条", empty: "还没有能用的判断规则" }],
+    ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule", empty: "No judgment rule is available yet" }],
+    ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う", empty: "使える判定ルールがまだありません" }],
+  ] as const) {
+    const html = taskConfigPanel(drawFeed(host, {
+      contribution_id: FEED_UI_CONTRIBUTION_ID,
+      surface: "workbench",
+      model: model({ sources: [source()], out_rules: rules }),
+    }, locale), "source-a");
+    const judgmentRow = html.match(/<article[^>]*data-feed-out-rule-row="rule-judgment"[\s\S]*?<\/article>/)?.[0] ?? "";
+    const keywordRow = html.match(/<article[^>]*data-feed-out-rule-row="rule-keyword"[\s\S]*?<\/article>/)?.[0] ?? "";
+    assert.ok(judgmentRow, `${locale}: judgment row rendered`);
+    assert.ok(keywordRow, `${locale}: keyword row rendered`);
+    assert.match(judgmentRow, /data-feed-rule-judgment-part/);
+    assert.ok(judgmentRow.includes(words.bound), `${locale}: plain judgment label`);
+    assert.match(judgmentRow, /data-feed-rule-status-wrap/);
+    assert.match(judgmentRow, /data-feed-rule-attention-icon[^>]*hidden/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose="rule-judgment"[^>]*hidden/);
+    assert.ok(judgmentRow.includes(words.rechoose), `${locale}: rechoose button`);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-form[^>]*hidden/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-select/);
+    assert.match(judgmentRow, /data-feed-out-rule-rechoose-save="rule-judgment"/);
+    assert.ok(judgmentRow.includes(words.use), `${locale}: save replacement button`);
+    assert.ok(judgmentRow.includes(words.empty), `${locale}: empty replacement note`);
+    assert.doesNotMatch(keywordRow, /data-feed-out-rule-rechoose|data-feed-rule-judgment-part/);
+  }
 });
 
 test("the reader has no promotion button where promotion cannot run, and the other entries stay", () => {

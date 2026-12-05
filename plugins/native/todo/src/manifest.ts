@@ -1,9 +1,10 @@
 import { todoSync } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
-import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
+import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS, todoActions } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
+import { todoSearchSource } from "./search.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 import { todoAgentManifest, todoSkills } from "./roles.js";
 import { TODO_DATABASE } from "./database.js";
@@ -35,7 +36,9 @@ export const todoManifest: PluginManifest = {
     actions: ["todo.items.list", "todo.items.get", "todo.item.subject.read", "todo.search.entries", "todo.reminders.due", "todo.events"] }],
   // Each partition's own library (specs/unified-partition-plugins §4.2); its open todos are the overview's tasks, their reminders ring from there.
   databases: { partition: TODO_DATABASE },
-  overview_projection: { kinds: ["task"] },
+  overview_projection: { kinds: ["task"], refresh: { revalidate_on_visible: true } },
+  search: { sources: [todoSearchSource] },
+  mainline: { events_action: todoActions.workEvents.capability_id, refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
   // Fixed paths before `/items/:id`, and each mapped to the action of the same name in ./plugin.ts.
   routes: [
     { route_id: "todo.list", method: "GET", path: "/items" },
@@ -74,7 +77,7 @@ export const todoManifest: PluginManifest = {
     },
     contributions: [TODO_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "todo", slot: "navigator", title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
+      { view_id: "todo", slot: "navigator", refresh: { interval_ms: 4_000, revalidate_on_visible: true }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
     ],
   },
 };

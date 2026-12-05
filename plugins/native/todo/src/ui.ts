@@ -100,6 +100,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
         <p data-todo-empty-text></p>
       </div>
       <div class="todo-rows" data-todo-rows role="list"></div>
+      <button class="mw-btn mw-btn--ghost" type="button" data-todo-more hidden>${uiText("todo.action.load-more")}</button>
       <div class="todo-review" data-todo-review hidden></div>
       <div class="todo-batch" data-todo-batch hidden role="toolbar" aria-label="${uiText("todo.batch.label")}">
         <strong data-todo-batch-count></strong>
@@ -176,6 +177,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
             <details class="todo-hist" data-todo-history-fold>
               <summary>${icon("chevron-right")}${uiText("todo.section.history")}<span data-todo-history-summary></span></summary>
               <ol class="todo-history" data-todo-history></ol>
+              <button class="mw-btn mw-btn--ghost" type="button" data-todo-history-more hidden>${uiText("todo.action.load-more")}</button>
             </details>
           </div>
           <aside class="todo-rail" aria-label="${uiText("todo.rail.label")}">

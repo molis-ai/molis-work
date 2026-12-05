@@ -1,3 +1,5 @@
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { readTodoPages } from "./request.js";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
@@ -6,7 +8,7 @@ import { installWorks, renderHistory, renderLinks, renderSources, renderWorks } 
 import { installPops } from "./detail-pops.js";
 import { arrive, fitArea, fromLocalInput, make, toLocalInput } from "./dom.js";
 import { undoOf } from "./page.js";
-import type { DetailPayload, ItemPayload, ListPayload, TodoPage } from "./types.js";
+import type { DetailPayload, ItemPayload, TodoRow, TodoPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -59,16 +61,6 @@ function paintOtherEdits(page: TodoPage): void {
     const html = lines.map((text) => renderNote({ text })).join("");
     if (box.innerHTML !== html) box.innerHTML = html;
   }
-}
-
-async function readDetail(page: TodoPage, id: string) {
-  const { state } = page;
-  const ticket = ++state.detailTicket;
-  const [payload, pool] = await Promise.all([
-    page.request<DetailPayload>("GET", `/items/${encodeURIComponent(id)}`),
-    page.request<ListPayload>("GET", "/items?view=all").catch(() => ({ items: [] as ListPayload["items"] })),
-  ]);
-  return { ticket, payload, pool };
 }
 
 /** The open todo: its editor with saving, sources, works, links and history. */
@@ -142,36 +134,85 @@ export function installDetail(page: TodoPage): void {
     paintOtherEdits(page);
     if (switching) state.works = [];
     renderWorks(page);
-    void page.loadWorks(item);
     page.detailHint("");
     page.paintSave();
     el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach((row) => row.classList.toggle("is-selected", row.dataset.todoRow === item.id));
   };
 
-  const adoptDetail = ({ payload, pool }: Awaited<ReturnType<typeof readDetail>>) => {
-    state.history = payload.history || [];
-    state.backlinks = payload.backlinks || [];
-    state.linkPool = pool.items || [];
+  let opening = 0, historyDepth = 0;
+  const detailPath = (id: string) => `/items/${encodeURIComponent(id)}`;
+  const readItem = (id: string, signal?: AbortSignal) => {
+    const size = id === state.selected?.id && historyDepth ? `?page_size=${historyDepth}` : "";
+    return page.request<DetailPayload>("GET", detailPath(id) + size, undefined, signal);
+  };
+  const adoptDetail = (payload: DetailPayload) => {
+    if (state.selected?.id !== payload.item.id) historyDepth = 0;
+    state.history = payload.history;
+    state.backlinks = payload.backlinks;
     return payload.item;
   };
+  const readForOpen = async (id: string) => {
+    const ticket = ++state.detailTicket;
+    opening = ticket;
+    try {
+      const [payload, pool] = await Promise.all([readItem(id), readTodoPages<TodoRow>(page.request, "/items?view=all").catch(() => undefined)]);
+      if (ticket !== state.detailTicket) return;
+      if (pool) state.linkPool = pool;
+      return payload;
+    } finally { if (opening === ticket) opening = 0; }
+  };
   page.openDetail = async (id, keepEdits) => {
-    const detail = await readDetail(page, id);
-    if (detail.ticket !== state.detailTicket) return;
-    const item = adoptDetail(detail);
+    const payload = await readForOpen(id);
+    if (!payload) return;
     if (state.selected && (state.dirtyKeys.size || state.saving)) {
-      if (keepEdits && state.selected.id === id) state.selected = item;
+      if (keepEdits && state.selected.id === id) state.selected = adoptDetail(payload);
       page.paintSave();
       return;
     }
-    fillEditor(item);
+    fillEditor(adoptDetail(payload));
+    await page.loadWorks(payload.item);
   };
   page.reloadDetail = async (id) => {
     const selected = state.selected, draft = state.dirtyKeys;
     if (selected?.id !== id) return false;
-    const detail = await readDetail(page, id);
-    if (detail.ticket !== state.detailTicket || state.selected !== selected || state.dirtyKeys !== draft || state.saving) return false;
-    fillEditor(adoptDetail(detail));
+    const payload = await readForOpen(id);
+    if (!payload || state.selected !== selected || state.dirtyKeys !== draft || state.saving) return false;
+    fillEditor(adoptDetail(payload));
+    await page.loadWorks(payload.item);
     return true;
+  };
+  page.moreHistory = async () => {
+    const selected = state.selected, cursor = state.history.next_cursor, ticket = state.detailTicket;
+    if (!selected || cursor === null) return;
+    const payload = await page.request<DetailPayload>("GET", detailPath(selected.id) + "?" + new URLSearchParams({ cursor }));
+    if (ticket !== state.detailTicket || state.selected?.id !== selected.id || state.history.next_cursor !== cursor) return;
+    state.history = { ...payload.history, items: [...state.history.items, ...payload.history.items] };
+    historyDepth = state.history.items.length;
+    renderHistory(page);
+  };
+  page.refreshDetail = async (signal) => {
+    const selected = state.selected, ticket = state.detailTicket;
+    if (!selected || opening || signal.aborted) return;
+    const current = () => !signal.aborted && ticket === state.detailTicket && state.selected === selected;
+    let payload: DetailPayload;
+    try { payload = await readItem(selected.id, signal); }
+    catch (error) {
+      if (!current()) return;
+      if (statusOf(error) !== 404 && statusOf(error) !== 403) throw error;
+      if (state.dirtyKeys.size || state.saving) page.detailHint((error as Error).message, true);
+      else hideDetail();
+      return;
+    }
+    if (!current()) return;
+    if (state.dirtyKeys.size || state.saving) {
+      if (payload.item.revision !== selected.revision) page.detailHint(uiText.text("todo.note.changed-elsewhere"));
+    } else if (payload.item.revision !== selected.revision || payload.item.reminder_acknowledged_at !== selected.reminder_acknowledged_at) {
+      fillEditor(adoptDetail(payload));
+    } else {
+      state.backlinks = payload.backlinks;
+      renderLinks(page, selected);
+    }
+    await page.loadWorks(payload.item, signal);
   };
 
   page.flush = async () => {
@@ -195,7 +236,7 @@ export function installDetail(page: TodoPage): void {
         // Carries what the title and notes were typed against: what another writer changed since is merged in by line,
         // not overwritten and not refused (roadmap item 75).
         const payload = await page.post(target, "", { ...patch, read_revision: read.revision, read_title: read.title, read_notes: read.notes });
-        const detail = await page.request<DetailPayload>("GET", `/items/${encodeURIComponent(target.id)}`);
+        const detail = await readItem(target.id);
         if (!state.selected || state.selected.id !== target.id) return;
         const item = payload.item;
         state.selected = item;
@@ -220,7 +261,7 @@ export function installDetail(page: TodoPage): void {
         state.read = next;
         el.heading.textContent = item.title;
         paintOtherEdits(page);
-        state.history = detail.history || [];
+        state.history = detail.history;
         state.backlinks = detail.backlinks || [];
         renderHistory(page);
         page.paintDraft();
@@ -247,15 +288,19 @@ export function installDetail(page: TodoPage): void {
   page.queueSave = queueSave;
   page.paintOtherEdits = () => paintOtherEdits(page);
 
-  page.closeDetail = async () => {
+  const hideDetail = () => {
     state.detailTicket++;
-    await page.flush();
     state.selected = null;
     page.closePop();
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     el.rowsEl.querySelectorAll(".is-selected").forEach((row) => row.classList.remove("is-selected"));
     page.publishContext();
+  };
+  page.closeDetail = async () => {
+    const ticket = ++state.detailTicket;
+    await page.flush();
+    if (ticket === state.detailTicket) hideDetail();
   };
   page.setStatus = async (id, status) => {
     const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });

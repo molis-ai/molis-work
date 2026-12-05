@@ -1,33 +1,51 @@
 import type { TodoChange, TodoItem, TodoLink } from "./contract.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { itemWritten, type RecordChange } from "./refresh.js";
+import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
+import { cursorKey, finishPage, pageSize } from "./pagination.js";
+import { viewCounts, viewPage, type ListView, type ViewItem } from "./views.js";
 import { todoErrors } from "./error.js";
 import { writeTodoOverview, removeTodoOverview } from "./overview.js";
-import { changeFromRow, changeRows, conflict, fromRow, itemRows, toRow, type ItemRow } from "./store-support.js";
+import { changeFromRow, conflict, fromRow, itemRows, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
 import type { TodoAccess, TodoSql } from "./store-types.js";
 
 /** The todo store's connection and plumbing: reading, and the three statements every write is made of. */
 export abstract class TodoStoreBase {
   /** `atomically` runs a write that takes several statements as one: a transaction of its own, or nothing more inside one. */
   constructor(protected readonly db: TodoSql, protected readonly atomically: <T>(run: () => T) => T = run => run(),
-    protected readonly release: () => void = () => {}, protected readonly now: () => Date = () => new Date()) {}
+    protected readonly release: () => void = () => {}, protected readonly now: () => Date = () => new Date(),
+    protected readonly recordChange?: RecordChange) {}
 
   close(): void {
     this.release();
   }
 
-  /** Every todo here (the library is this partition's); views and search filter from here. */
+  /** The complete partition collection for consumers that need it, including the organizer and shared search index. */
   list(_access: TodoAccess): TodoItem[] {
-    return this.rows(false);
+    return itemRows(this.db.all("SELECT * FROM todo_items ORDER BY created_at")).map(fromRow);
   }
 
-  pendingReminders(_access: TodoAccess): TodoItem[] {
-    return this.rows(true);
-  }
-
-  private rows(remindersOnly: boolean): TodoItem[] {
-    const reminders = remindersOnly
-      ? "WHERE remind_at IS NOT NULL AND reminder_acknowledged_at IS NULL AND archived_at IS NULL AND status IN ('open','doing','waiting')"
-      : "";
-    return itemRows(this.db.all(`SELECT * FROM todo_items ${reminders} ORDER BY created_at`, [])).map(fromRow);
+  /** Counts need the whole view index. Read bodies only for the returned ids, and searchable text only for a text search. */
+  listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest) {
+    const words = query.trim().toLocaleLowerCase();
+    const rows = this.db.all(`SELECT id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at
+      ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as unknown as Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json" | "title" | "notes" | "sources_json">[];
+    const candidates: ViewItem[] = [];
+    for (const row of rows) {
+      const waiting: TodoItem["waiting"] = row.waiting_json ? JSON.parse(row.waiting_json) : null;
+      if (words) {
+        const sources: TodoItem["sources"] = JSON.parse(row.sources_json);
+        if (![row.title, row.notes, waiting?.who ?? "", waiting?.what ?? "", ...sources.map(source => source.title)]
+          .some(value => value.toLocaleLowerCase().includes(words))) continue;
+      }
+      candidates.push({ id: row.id, status: row.status as TodoItem["status"], important: row.important === 1, waiting,
+        due_date: row.due_date, planned_date: row.planned_date, archived_at: row.archived_at, completed_at: row.completed_at,
+        updated_at: row.updated_at, created_at: row.created_at });
+    }
+    const ids = viewPage(candidates, view, day, request);
+    const items = itemRows(this.db.all(`SELECT todo_items.* FROM json_each(?) AS picked
+      JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids.items)])).map(fromRow);
+    return { ...ids, items, counts: viewCounts(candidates, day) };
   }
 
   get(id: string, _access: TodoAccess): TodoItem {
@@ -43,16 +61,40 @@ export abstract class TodoStoreBase {
   }
 
   /** Other todos whose links point at this one, so the relation reads from both ends. */
-  backlinks(id: string, access: TodoAccess): { item: TodoItem; link: TodoLink }[] {
-    return this.list(access).flatMap(item => item.links
+  backlinks(id: string, _access: TodoAccess): { item: TodoItem; link: TodoLink }[] {
+    const rows = this.db.all(`SELECT * FROM todo_items WHERE EXISTS (SELECT 1 FROM json_each(links_json) AS link
+      WHERE link.value ->> '$.kind' = 'todo' AND link.value ->> '$.subject.id' = ?) ORDER BY created_at, id`, [id]);
+    return itemRows(rows).map(fromRow).flatMap(item => item.links
       .filter(link => link.kind === "todo" && link.subject.id === id)
       .map(link => ({ item, link })));
   }
 
-  history(id: string, access: TodoAccess): TodoChange[] {
+  history(id: string, access: TodoAccess, request: PageRequest = {}): Page<TodoChange> {
     this.get(id, access);
-    const rows = changeRows(this.db.all("SELECT * FROM todo_changes WHERE item_id = ? ORDER BY revision_after DESC, at DESC, rowid DESC LIMIT 100", [id]));
-    return rows.map(changeFromRow);
+    const cursor = cursorKey(request, 3), size = pageSize(request);
+    const rows = this.db.all(`SELECT *, rowid AS position FROM todo_changes WHERE item_id = ?
+      ${cursor ? "AND (revision_after, at, rowid) < (?, ?, ?)" : ""}
+      ORDER BY revision_after DESC, at DESC, rowid DESC LIMIT ?`,
+    [id, ...(cursor ? [Number(cursor[0]), cursor[1]!, Number(cursor[2])] : []), size + 1]) as unknown as (ChangeRow & { position: number })[];
+    const total = Number(this.db.get("SELECT count(*) AS total FROM todo_changes WHERE item_id = ?", [id])!.total);
+    return { ...finishPage(rows, size, row => [String(row.revision_after), row.at, String(row.position)], changeFromRow), total };
+  }
+
+  batchChanged(id: string): void {
+    this.recordChange?.({ kind: TODO_BATCH_SUBJECT_KIND, id }, ["self"]);
+  }
+
+  /** A deleted or restored adoption changes its candidate, even in a batch the receiving page cannot currently see. */
+  protected adoptedItemChanged(id: string): void {
+    if (!this.recordChange) return;
+    const batches = this.db.all(`SELECT batch_id FROM todo_batches WHERE EXISTS (
+      SELECT 1 FROM json_each(body_json, '$.candidates') AS candidate
+      WHERE candidate.value ->> '$.decision.action' = 'added' AND candidate.value ->> '$.decision.item_id' = ?)`, [id]);
+    for (const row of batches) this.batchChanged(String(row.batch_id));
+  }
+
+  protected itemChanged(before: TodoItem | null, after: TodoItem | null): void {
+    if (this.recordChange) itemWritten(this.recordChange, before, after);
   }
 
   /** Run several store operations as one transaction (organizing applies a person's choices this way). */
@@ -75,6 +117,7 @@ export abstract class TodoStoreBase {
       waiting_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at, other_title, notes_marks_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(item));
     writeTodoOverview(this.db, item);
+    this.itemChanged(null, item);
   }
 
   protected write(current: TodoItem, next: TodoItem): void {
@@ -84,11 +127,14 @@ export abstract class TodoStoreBase {
       completed_at = ?, created_at = ?, updated_at = ?, revision = ?, reminder_acknowledged_at = ?, other_title = ?, notes_marks_json = ? WHERE id = ? AND revision = ?`, [...values, current.id, current.revision]);
     if (result.changes !== 1) throw conflict();
     writeTodoOverview(this.db, next);
+    this.itemChanged(current, next);
   }
 
   /** A todo deleted here: its overview row goes with it. */
-  protected overviewGone(id: string): void {
-    removeTodoOverview(this.db, id);
+  protected overviewGone(item: TodoItem): void {
+    removeTodoOverview(this.db, item.id);
+    this.itemChanged(item, null);
+    this.adoptedItemChanged(item.id);
   }
 
   protected record(change: Omit<TodoChange, "reverted_by">): void {

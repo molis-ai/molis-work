@@ -1,5 +1,6 @@
 import type { TodoBatch } from "../contract.js";
 import { arrive, make } from "./dom.js";
+import { readTodoPages } from "./request.js";
 import { renderBatchSection } from "./review-cards.js";
 import type { TodoPage } from "./types.js";
 
@@ -23,15 +24,16 @@ export function installReview(page: TodoPage): void {
       state.focusBatch = "";
     }
   };
-  page.loadBatches = async () => {
+  page.loadBatches = async (signal) => {
     const seq = ++state.batchSeq;
-    const payload = await page.request<{ batches?: TodoBatch[] }>("GET", "/organize");
-    if (seq !== state.batchSeq) return;
-    state.batches = payload.batches || [];
+    const batches = await readTodoPages<TodoBatch>(page.request, "/organize", signal);
+    if (seq !== state.batchSeq || signal?.aborted) return;
+    const redraw = !signal || state.focusBatch || JSON.stringify(batches) !== JSON.stringify(state.batches);
+    state.batches = batches;
     const waiting = state.batches.reduce((sum, batch) => sum + batch.candidates.filter((candidate) => !candidate.decision).length, 0);
     el.reviewToggle.hidden = !state.batches.length && state.view !== "review";
     el.reviewToggle.textContent = (el.reviewToggle.dataset.todoViewLabel ?? "") + (waiting ? ` ${waiting}` : "");
-    if (state.view === "review") page.renderReview();
+    if (state.view === "review" && redraw) page.renderReview();
   };
 }
 

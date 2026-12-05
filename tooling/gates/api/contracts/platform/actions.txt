@@ -597,6 +597,7 @@ export interface ActionMetadata {
     readonly external?: true;
     readonly draft?: true;
     readonly plugin?: false;
+    readonly space?: "personal";
     readonly scheduling?: "concurrent";
     readonly authorship?: "session";
     readonly execution?: ActionExecutionPolicy;

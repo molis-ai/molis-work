@@ -23,6 +23,18 @@ const TEXT_LIMIT = 4096, ARGS_LIMIT = 32, SUBJECT_LIMIT = 200;
 /** The runtime id a terminal running a program the plugin chose is recorded and bound under. */
 const COMMAND_RUNTIME = "command";
 
+/** Each Home's running activations, by plugin: what ends a plugin's terminals in one project when it is taken out of that project (S-103). */
+const activations = new Map<string, Set<{ readonly pluginId: string; endIn(projectId: string): void }>>();
+
+/**
+ * A plugin taken out of a project ends the terminals it opened there; its terminals in other projects keep running. A project instance is
+ * stopped with its partition anyway; a Home instance keeps running, so this is the only end its terminals in that project get. The records
+ * stay, as a stop leaves them: put back, the same key starts the recorded program again.
+ */
+export function endPluginTerminalsInProject(home: string, pluginId: string, projectId: string): void {
+  for (const activation of activations.get(resolve(home)) ?? []) if (activation.pluginId === pluginId) activation.endIn(projectId);
+}
+
 /** The same PTY host that serves page attachments; a second process is never created here. `webUrl` is the server's own origin. */
 export function bindPluginTerminalHost(home: string, host: MolisWorkPtyHost, options: { webUrl: () => string }): () => void {
   const key = resolve(home);
@@ -52,7 +64,13 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
   // starts, whether or not this platform reaches a Home.
   if (options.execution === "sandbox") refuseTerminalDeclaration(manifest);
   if (home === undefined) return undefined;
-  const panels = new Map<string, MolisWorkPtyHost>();
+  const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly project_id: string | null }>();
+  const activation = { pluginId: manifest.plugin_uuid, endIn(projectId: string) {
+    for (const [id, panel] of panels) if (panel.project_id === projectId) { panels.delete(id); panel.host.kill(id); }
+  } };
+  const homeKey = resolve(home);
+  const live = activations.get(homeKey) ?? new Set();
+  activations.set(homeKey, live.add(activation));
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */
   const invocation = (change: boolean) => {
     const scope = currentPluginInvocation();
@@ -95,7 +113,7 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env: terminalEnvironment({ home, record, webUrl: webUrl() }) });
         return true;
       }));
-      panels.set(panelId, host);
+      panels.set(panelId, { host, project_id: owner.project_id });
       return { panelId, started };
     },
     async list(input) {
@@ -127,7 +145,12 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       panels.delete(panelId);
     },
   });
-  return { client, live: () => [...panels].some(([id, host]) => host.alive(id)), dispose() { for (const [id, host] of panels) host.kill(id); panels.clear(); } };
+  return { client, live: () => [...panels].some(([id, panel]) => panel.host.alive(id)), dispose() {
+    live.delete(activation);
+    if (!live.size && activations.get(homeKey) === live) activations.delete(homeKey);
+    for (const [id, panel] of panels) panel.host.kill(id);
+    panels.clear();
+  } };
 }
 
 /** The panel id: derived from whose terminal it is and its key, so one plugin's key never names another's terminal. */
@@ -191,7 +214,6 @@ function terminalLaunch(program: TerminalProgram, existing: PluginTerminalPanelR
 /** The platform's variables for a terminal: the runtime in it reaches this Home's MCP as this terminal's work context. */
 function terminalEnvironment(input: { home: string; record: PluginTerminalPanelRecord; webUrl: string }): Record<string, string> {
   const { record } = input;
-  const focusId = record.subject;
   return {
     MOLIS_WORK_HOME: resolve(input.home),
     MOLIS_WORK_MCP_AUDIENCE: "runtime",
@@ -199,7 +221,6 @@ function terminalEnvironment(input: { home: string; record: PluginTerminalPanelR
     MOLIS_WORK_WORK_CONTEXT_ID: record.panel_id,
     MOLIS_WORK_WORK_CONTEXT_STABLE: "true",
     MOLIS_WORK_PANEL_ID: record.panel_id,
-    ...(focusId === null ? {} : { MOLIS_WORK_FOCUS_ID: focusId }),
     MOLIS_WORK_WEB_URL: input.webUrl,
     TERM: "xterm-256color",
     COLORTERM: "truecolor",

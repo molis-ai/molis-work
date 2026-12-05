@@ -411,14 +411,12 @@ test("PTY environment keeps Molis Work identity and drops host Node/editor flags
     const env = buildPtyEnvironment({
       NODE_OPTIONS: "--still-blocked",
       NODE_PATH: "/tmp/overlay-blocked",
-      MOLIS_WORK_FOCUS_ID: "LEAF-1",
       MOLIS_WORK_PANEL_ID: "panel-1",
     });
     assert.equal(env.NODE_OPTIONS, undefined);
     assert.equal(env.NODE_PATH, undefined);
     assert.equal(env.CURSOR_TRACE_ID, undefined);
     assert.equal(env.__CFBundleIdentifier, undefined);
-    assert.equal(env.MOLIS_WORK_FOCUS_ID, "LEAF-1");
     assert.equal(env.MOLIS_WORK_PANEL_ID, "panel-1");
     assert.equal(env.TERM, "xterm-256color");
     assert.match(env.PATH ?? "", /\/bin/);

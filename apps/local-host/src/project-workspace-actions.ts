@@ -14,6 +14,7 @@ import { checkWorkspaceFile } from "./workspace-files.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
+import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { hostErrors } from "./host-errors.js";
 import { hostLog } from "./host-log.js";
 
@@ -114,7 +115,8 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
 
 /**
  * What follows a partition's members changing, wherever the write was made (the membership actions, a signed package installed with its
- * `enable_with` companions): each member that moved tells the partition assembly.
+ * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
+ * ends them), and each member that moved tells the partition assembly.
  * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and signed packages (members that are no
  * built-in plugin), which only its installed plugins re-read.
  */
@@ -127,6 +129,7 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
     const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
     if (entry) builtins = true; else packages = true;
     const pluginId = entry?.manifest.plugin_uuid ?? key;
+    if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
   return { builtins, packages };

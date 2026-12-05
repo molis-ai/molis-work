@@ -155,10 +155,8 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
       try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
-    bindActionHandler(goalsActions.resumeSummary, input => goalsResumeSummary(
+    bindActionHandler(goalsActions.resumeSummary, () => goalsResumeSummary(
       events.listGoals({ project_id: projectId, limit: 100 }).goals,
-      input.focus,
-      goalId => events.readDirectoryItem(projectId, goalId),
       goalId => {
         try {
           const state = events.readState(projectId, goalId);

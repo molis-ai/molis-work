@@ -227,7 +227,7 @@ export interface UnifiedPluginManifestSkeleton {
 
 在 **Plugin Studio（特化 Coding Agent）** 中，平台解耦与 Manifest 适配规范以结构化可配段 `platformIntegration` 暴露在 **Advanced Settings**（默认开启、允许用户逐项开关或改写、序列化注入 Builder System Prompt，纯软指引绝不阻断试装与安装）：
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、工作终端、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
+- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
 - **`refreshDiscipline`**：引导 Agent 明确声明插件自身的 `refresh` 策略、实现统一 `refresh` 动作与前端 `onRefresh`，并以精准作用域 `invalidate(target)` 驱动局部更新，杜绝手写固定 `setInterval` 轮询或 `location.reload()`。
 - **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
 

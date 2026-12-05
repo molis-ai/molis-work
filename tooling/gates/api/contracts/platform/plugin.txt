@@ -6528,9 +6528,7 @@ export interface ResumeSummary {
     };
 }
 
-export interface ResumeSummaryInput {
-    focus?: ActionSubject;
-}
+export type ResumeSummaryInput = Record<string, never>;
 
 export interface RetainedActionAuthority {
     (): Promise<void>;

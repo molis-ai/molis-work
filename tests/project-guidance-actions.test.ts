@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions as g } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
@@ -92,7 +91,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("Web settings and Work prompt consume the same guidance and obey live read/write policy", async () => {
+test("Web settings guidance obeys live read/write policy", async () => {
   const home = await mkdtemp(join(tmpdir(), "project-guidance-http-"));
   const project = await withCatalog({ homeDirectory: home }, async c => {
     const created = await c.createProject({ display_name: "Guidance HTTP", actor_id: "user" });
@@ -120,13 +119,6 @@ test("Web settings and Work prompt consume the same guidance and obey live read/
     const added = await response.json() as { entry: { guidance_id: string; created_by: string }; project_guidance: unknown };
     assert.equal(added.entry.created_by, "web-user");
     assert.deepEqual(await (await request("/api/project-guidance")).json(), added.project_guidance);
-    const goal_id = "GUIDANCE-WEB";
-    const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:write"] }));
-    await bound.invoke(goalsActions.create, { goal_id, title: "使用项目说明", idempotency_key: "create" });
-    const promptPath = `/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/${goal_id}/prompt`;
-    const prompt = await request(promptPath, {});
-    assert.equal(prompt.status, 200, await prompt.clone().text());
-    assert.match((await prompt.json() as { prompt: string }).prompt, /所有导出必须由用户发起/);
     const editPath = `/api/project-guidance/${added.entry.guidance_id}`;
     denied.add(g.update.capability_id);
     const update = { ...input, action: "deactivate", idempotency_key: "off" };
@@ -134,7 +126,7 @@ test("Web settings and Work prompt consume the same guidance and obey live read/
     assert.deepEqual(await (await request("/api/project-guidance")).json(), added.project_guidance);
     denied.clear();
     assert.equal((await request(editPath, update)).status, 200);
-    assert.doesNotMatch((await (await request(promptPath, {})).json() as { prompt: string }).prompt, /所有导出必须由用户发起/);
+    assert.notDeepEqual(await (await request("/api/project-guidance")).json(), added.project_guidance, "the deactivated entry is read as changed at once");
     denied.add(g.read.capability_id);
     assert.equal((await request("/api/project-guidance")).status, 403);
     assert.equal((await request("/settings/guidance")).status, 403);
@@ -144,8 +136,6 @@ test("Web settings and Work prompt consume the same guidance and obey live read/
     assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.match(receipt.project_guidance_error, /说明停用/);
     assert.equal(await host.withProject(ref, runtime => createProjectGuidance({ db: runtime.store.db, journal: new LocalSqliteJournal(runtime.store.db),
       requestHash: () => "" }).read(project.project_id).entries[0]?.content), "保留恢复记录。");
-    const deniedPrompt = await request(promptPath, {});
-    assert.ok(deniedPrompt.status >= 400); assert.match(await deniedPrompt.text(), /说明停用/);
     const badEncoding = await request("/api/project-guidance/%E0%A4%A", update);
     assert.equal(badEncoding.status, 400);
     assert.equal((await badEncoding.json() as { code?: string }).code, "actions.input_invalid");

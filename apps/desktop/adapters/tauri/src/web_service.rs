@@ -546,7 +546,6 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
         return Command::new(&cli)
             .args(["service", "restart", "--home"])
             .arg(home)
-            .arg("--confirm")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -1240,7 +1239,7 @@ mod embedded_runtime_version_tests {
         assert_eq!(
             fs::read_to_string(&receipt).unwrap().trim(),
             format!(
-                "service status --home {} --json\nservice install --home {} --confirm --json\nservice restart --home {} --confirm",
+                "service status --home {} --json\nservice install --home {} --confirm --json\nservice restart --home {}",
                 PathBuf::from(&home).display(),
                 PathBuf::from(&home).display(),
                 PathBuf::from(&home).display(),

@@ -233,7 +233,7 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   const observe = (request: IncomingMessage) => { if (request.method === "POST" && request.url === "/api/ui/locale") writes += 1; };
   b.server.on("request", observe);
   t.after(() => { b.server.off("request", observe); });
-  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2F__ui%2Fcatalog%3Flang%3Dzh" }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent("/__ui/catalog?chapter=all&lang=zh")}` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=en]') && document.querySelector('[data-look-fade-to]')");
   assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
   await evaluate("document.querySelector('[data-look-fade-to]').click(); document.querySelector('[data-catalog-media-zoom]').click()");

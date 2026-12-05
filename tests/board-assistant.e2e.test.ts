@@ -17,7 +17,7 @@ test("VUX-39 QEA-183 the board's Assistant section drives the shipped island thr
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#assistant` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#assistant` }, sessionId));
   await evaluate("document.querySelector('#assistant').scrollIntoView()");
   const frame = "document.querySelector('[data-asst-frame]')";
   const inFrame = <T>(body: string) => evaluate<T>(`(async () => { const d = ${frame}.contentDocument, w = d.defaultView; ${body} })()`);
@@ -251,7 +251,7 @@ test("VUX-39 the board's Assistant frame loads without taking the board's focus 
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all` }, sessionId));
   await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#assistant'))", 20_000);
   // The end of the section above, so the lazy frame starts loading just below what is read.
   await evaluate("(() => { const above = document.querySelector('#assistant').previousElementSibling; above.scrollIntoView({ block: 'end', behavior: 'instant' }); })()");
@@ -272,7 +272,7 @@ test("VUX-39 QEA-173 the board's Assistant shows delegated sub-tasks, the bell's
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#assistant` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#assistant` }, sessionId));
   await evaluate("document.querySelector('#assistant').scrollIntoView()");
   const frame = "document.querySelector('[data-asst-frame]')";
   const inFrame = <T>(body: string) => evaluate<T>(`(async () => { const d = ${frame}.contentDocument, w = d.defaultView; ${body} })()`);

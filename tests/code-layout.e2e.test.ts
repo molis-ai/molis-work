@@ -31,7 +31,7 @@ const assertGeometry = (facts: Geometry, source: string) => {
 test("VUX-33: layout blocks preserve complete text, cross-line token kinds, native selection and geometry", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   await evaluate(BOOT);
   for (const [source, parentFont] of [[SOURCE, "monospace"], ['const tail = "' + "x".repeat(9_000) + '";', "monospace"],
@@ -47,7 +47,7 @@ test("VUX-33: layout blocks preserve complete text, cross-line token kinds, nati
 test("VUX-33: a small block grows past layout boundaries without replacing its selected prefix", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   await evaluate(BOOT);
   const prefix = "/* stable prefix */\nconst stable = 1;\n";
@@ -89,7 +89,7 @@ test("VUX-33: a small block grows past layout boundaries without replacing its s
 test("VUX-33: a long physical line remains readable while its colouring advances over several frames", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   await evaluate(BOOT);
   const source = 'const value = compute(1, "text"); '.repeat(4_000);
@@ -113,7 +113,7 @@ test("VUX-33: a long physical line remains readable while its colouring advances
 test("VUX-33: a large block put in before it is on the page reads whole and is coloured once it is laid out", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.readyState === 'complete'");
   await evaluate(BOOT);
   // RAC-2077 (T-281): its colouring waits for its first layout instead of being dropped because it was not on the page yet.

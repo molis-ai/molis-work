@@ -5,8 +5,8 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 // specs/visual-ui-experience, consumers the review of 2026-10-20 found unconnected: a Home plugin's own page carries the
-// overflow fade's sensor (VUX-27); a strip a page draws after load is found without a click; the workspace and terminal tab
-// strips are marked; and Pages' code block copy answers through the one copy feedback (VUX-19).
+// overflow fade's sensor (VUX-27); a strip a page draws after load is found without a click; the workspace's container tab
+// strip is marked; and Pages' code block copy answers through the one copy feedback (VUX-19).
 
 // Todo's page is in the project's workbench since batch 108 (Todo is a partition plugin; its standalone Home page is gone).
 test("VUX-27: a plugin's page fades its strip, and a strip drawn after load is found on its own", { timeout: 90_000 }, async (t) => {
@@ -31,15 +31,12 @@ test("VUX-27: a plugin's page fades its strip, and a strip drawn after load is f
   await waitFor("document.querySelector('#late').dataset.more === undefined", 5_000);
 });
 
-test("VUX-27: the workspace's container tabs and the terminal's tab list are marked for the fade", { timeout: 90_000 }, async (t) => {
+test("VUX-27: the workspace's container tabs are marked for the fade", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.querySelector('[data-container-tabs]')", 20_000);
   assert.equal(await evaluate("document.querySelector('[data-container-tabs]').hasAttribute('data-overflow-fade')"), true);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=work` }, sessionId));
-  await waitFor("document.querySelector('[data-tui-tabs]')", 20_000);
-  assert.equal(await evaluate("document.querySelector('[data-tui-tabs]').hasAttribute('data-overflow-fade')"), true);
 });
 
 test("VUX-19: Pages' code block copy says done only when the clipboard took it, and says so when it did not", { timeout: 120_000 }, async (t) => {

@@ -614,7 +614,6 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
       molisWorkSessionId: null,
       nativeRuntimeSessionId: null,
       hostWorkContextId: 'notify-session',
-      focus: null,
       panelId: null,
       projectSuggestionClues: [],
     }, undefined, origin);

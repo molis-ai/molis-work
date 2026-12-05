@@ -10,8 +10,8 @@ import { belongsToMemorySession } from "./classification.js";
 import { learnedInSession, memorySources, type MemorySourceSession } from "./session-links.js";
 
 /** Workload limits do not promise a bounded filesystem directory enumeration. */
-export interface MemoryPageLimits { defaultLimit: number; maxLimit: number; scanLimit: number }
-const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, maxLimit: 100, scanLimit: 200 };
+export interface MemoryPageLimits { defaultLimit: number; scanLimit: number }
+const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, scanLimit: 200 };
 interface PagePorts { backend: MemoryBackendPort; ledger: MemoryLedgerPort; scopes: MemoryScopeCommands; isForgotten: MemoryService["isForgotten"]; now(): Date; limits?: Partial<MemoryPageLimits>;
   sourceSession?: MemorySourceSession }
 interface Continuation { version: 1; binding: string; index: number; cursor?: string }
@@ -21,9 +21,8 @@ export class MemoryManagementPages {
   private readonly limits: MemoryPageLimits;
   constructor(private readonly ports: PagePorts) {
     this.limits = { ...DEFAULT_PAGE_LIMITS, ...ports.limits };
-    if (Object.values(this.limits).some(value => !Number.isSafeInteger(value) || value < 1)
-      || this.limits.maxLimit > 100 || this.limits.defaultLimit > this.limits.maxLimit)
-      throw memoryErrors.invalid("管理页限额必须为正整数，页大小不超过 100");
+    if (Object.values(this.limits).some(value => !Number.isSafeInteger(value) || value < 1))
+      throw memoryErrors.invalid("管理页大小必须为正整数");
   }
   /** Changes in a bound page are selected by current canonical identities, not historical ledger text. */
   async changes(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -74,8 +73,8 @@ export class MemoryManagementPages {
     if (characterId !== undefined && (scope !== "character" || !characterId || characterId.length > 200))
       throw memoryErrors.invalid("角色筛选需要明确角色范围");
     const limit = request.limit ?? this.limits.defaultLimit;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > this.limits.maxLimit) throw memoryErrors.invalid("管理页大小超出限额");
-    if (request.query !== undefined && (typeof request.query !== "string" || request.query.length > 400)) throw memoryErrors.invalid("搜索内容超出限额");
+    if (!Number.isSafeInteger(limit) || limit < 1) throw memoryErrors.invalid("页大小必须为正整数");
+    if (request.query !== undefined && typeof request.query !== "string") throw memoryErrors.invalid("搜索内容必须是文字");
     const query = request.query?.trim().toLowerCase() ?? "";
     const filter = pageFilter(request.filter);
     const targets = () => {
@@ -137,8 +136,8 @@ function pageFilter(input: MemoryPageRequest["filter"] = {}): NonNullable<Memory
   for (const key of ["scenes", "kinds", "lifecycles", "states", "sources"] as const) {
     const values = input[key];
     if (values !== undefined) {
-      if (!Array.isArray(values) || values.length > 20 || values.some(value => typeof value !== "string" || !value || value.length > 200))
-        throw memoryErrors.invalid("管理筛选超出限额");
+      if (!Array.isArray(values) || values.some(value => typeof value !== "string" || !value))
+        throw memoryErrors.invalid("管理筛选需要非空文字");
       Object.assign(out, { [key]: [...new Set(values)].sort() });
     }
   }
@@ -151,7 +150,7 @@ function pageFilter(input: MemoryPageRequest["filter"] = {}): NonNullable<Memory
 
 function pagePosition(value: string | undefined, binding: string, scopes: number): Continuation {
   if (value === undefined) return { version: 1, binding, index: 0 };
-  if (typeof value !== "string" || value.length > 65536) throw memoryErrors.invalid("分页游标超出限额");
+  if (typeof value !== "string") throw memoryErrors.invalid("分页游标无效");
   let parsed: unknown;
   try { parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")); } catch { throw memoryErrors.invalid("分页游标无效"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw memoryErrors.invalid("分页游标无效");
@@ -162,7 +161,5 @@ function pagePosition(value: string | undefined, binding: string, scopes: number
 }
 
 function pageCursor(value: Continuation): string {
-  const cursor = Buffer.from(JSON.stringify(value)).toString("base64url");
-  if (cursor.length > 65536) throw memoryErrors.limit("管理范围的分页标识超出限额");
-  return cursor;
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
 }

@@ -31,7 +31,7 @@ export interface MemoryPageRequest {
 export interface MemoryPageResponse extends Omit<AgentMemoryPage, "items"> { items: MemoryManagementItem[] }
 
 const text = { type: "string" };
-const identifiers = { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 } };
+const identifiers = { type: "array", items: { type: "string", minLength: 1, maxLength: 200 } };
 const counted = { type: "integer", minimum: 0 }, measured = { anyOf: [counted, { const: "unknown" }] };
 const cost = { type: "object", properties: { directory_entries: measured, directory_enumerations: measured,
   directory_traversal: { enum: ["full", "bounded", "unknown"] }, metadata_reads: measured, body_reads: counted },
@@ -39,10 +39,10 @@ const cost = { type: "object", properties: { directory_entries: measured, direct
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
   extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
 const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } };
-const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "disabled"] } },
+const filterProperties = { states: { type: "array", items: { enum: ["active", "disabled"] } },
   expired: { type: "boolean" }, unclassified: { type: "boolean" } };
-const continuationProperties = { query: { type: "string", maxLength: 400 }, limit: { type: "integer", minimum: 1, maximum: 100 },
-  cursor: { type: "string", minLength: 1, maxLength: 65536 } };
+const continuationProperties = { query: { type: "string" }, limit: { type: "integer", minimum: 1 },
+  cursor: { type: "string", minLength: 1 } };
 const pageProperties = { cursor: text, exhausted: { type: "boolean" }, stopped: { enum: ["end", "limit", "scan-limit", "unknown"] },
   total: { anyOf: [{ type: "object", properties: { kind: { const: "exact" }, value: { type: "integer", minimum: 0 } }, required: ["kind", "value"] },
     { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"] }] }, scanned: counted, cost };
@@ -55,12 +55,12 @@ export function memoryPageAction(item: { properties: Record<string, unknown>; re
     title: "分批查看记忆", description: "按当前管理权限分批查看记忆及真实分类、状态和期限；未查完不推算总数。",
     input_schema: { type: "object", properties: {
       ...ownerProperties,
-      filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", maxItems: 6, items: kinds }, lifecycles: identifiers,
-        ...filterProperties, sources: { type: "array", maxItems: 6, items: { enum: [...sources] } } } },
+      filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", items: kinds }, lifecycles: identifiers,
+        ...filterProperties, sources: { type: "array", items: { enum: [...sources] } } } },
       ...continuationProperties,
     } },
     output_schema: { type: "object", properties: {
-      items: { type: "array", maxItems: 100, items: { type: "object", properties: { ...item.properties, owner: { type: "string", minLength: 1 }, kind: kinds,
+      items: { type: "array", items: { type: "object", properties: { ...item.properties, owner: { type: "string", minLength: 1 }, kind: kinds,
         classification: { anyOf: [{ type: "null" }, classification] }, expired: { type: "boolean" } },
         required: [...item.required, "owner", "classification", "expired"] } },
       ...pageProperties,

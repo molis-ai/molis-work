@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ActionError, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog } from "@molis-ai/molis-work-service-knowledge";
 import { clearKnowledgeProject, openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
@@ -50,7 +49,10 @@ test("PMAT-06 subjectContext pages from the offset it is given and says where th
   const second = subjectContext(base, { offset: 32_000 });
   assert.deepEqual([second.content.length, second.truncated, second.offset, second.length, second.content.endsWith("b".repeat(10))], [8_010, false, 32_000, 40_010, true]);
   assert.equal(subjectContext(base, { offset: 999_999 }).content, "", "past the end is an empty page, never someone else's text");
-  assert.ok(KNOWLEDGE_TEXT_MAX_CHARS >= 32_000);
+  const long = "原".repeat(400_001) + "末尾";
+  f.pages.set("p1", { id: "p1", title: "长资料", body: long, version: 3 });
+  const tail = await f.knowledge.read(f.access(person("a")), { subject: { kind: "page", id: "p1" }, offset: 400_001 });
+  assert.deepEqual([tail.text, tail.remaining, tail.owner_truncated], ["末尾", 0, false]);
 });
 
 test("PMAT-11 a round gets at most its fill of original text; the rest is left with how much remains, and another round starts fresh", async t => {

@@ -50,9 +50,9 @@ export function toEntryMeta(record: Pick<MemoryMetaRecord, "kind" | "source" | "
   const time = (iso: string | null | undefined) => { const at = iso ? Date.parse(iso) : NaN; return Number.isFinite(at) ? at : undefined; };
   const applies = record.applies ?? {};
   const when = {
-    ...(applies.plugin_ids?.length ? { plugins: applies.plugin_ids.slice(0, 20) } : {}),
-    ...(applies.object_kinds?.length ? { object_kinds: applies.object_kinds.slice(0, 20) } : {}),
-    ...(applies.objects?.length ? { objects: applies.objects.slice(0, 20).map(obj => ({ plugin_id: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}),
+    ...(applies.plugin_ids?.length ? { plugins: applies.plugin_ids } : {}),
+    ...(applies.object_kinds?.length ? { object_kinds: applies.object_kinds } : {}),
+    ...(applies.objects?.length ? { objects: applies.objects.map(obj => ({ plugin_id: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}),
     ...(applies.task ? { task: applies.task.slice(0, 200) } : {}),
     ...(time(applies.from) !== undefined ? { from_ms: time(applies.from)! } : {}),
     ...(time(applies.until) !== undefined ? { until_ms: time(applies.until)! } : {}),

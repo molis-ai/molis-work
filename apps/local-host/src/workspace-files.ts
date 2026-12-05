@@ -5,7 +5,6 @@ import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules
 import { parseFilePath, WORKSPACE_BYTES_LIMIT, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 const TEXT_LIMIT = 256 * 1024;
-const DIRECTORY_LIMIT = 1000;
 
 /** A file's content as a reference's `read_revision`: the sha256 of its bytes, the same as `knowledge.read`'s revision. */
 export function fingerprintWorkspaceFile(content: Uint8Array): string {
@@ -85,9 +84,7 @@ export async function readWorkspaceFile(
       if (!(await fs.lstat(target)).isDirectory()) return { outcome: "unsupported" };
       const entries: Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number][] = [];
       const directory = await fs.opendir(target);
-      let truncated = false;
       for await (const entry of directory) {
-        if (entries.length === DIRECTORY_LIMIT) { truncated = true; break; }
         // Refuse names the public segment contract cannot address.
         try { parseFilePath([...segments, entry.name]); } catch { continue; }
         entries.push({ name: entry.name, path: [...segments, entry.name],
@@ -95,7 +92,7 @@ export async function readWorkspaceFile(
       }
       if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target))) return { outcome: "denied" };
       entries.sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
-      return { outcome: "directory", entries, truncated };
+      return { outcome: "directory", entries, truncated: false };
     }
     const file = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {

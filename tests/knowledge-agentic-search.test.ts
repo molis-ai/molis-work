@@ -110,6 +110,18 @@ test("PMAT-29 grep without a scope looks through the project's catalog; it can g
   assert.deepEqual([kept.found.map(item => item.subject.id), kept.unread.map(item => item.subject.id)], [["g2"], []]);
 });
 
+test("SLIM-20-L1h all 45 named or catalog materials can be found across source pages", async t => {
+  const f = await fixture(t);
+  const subjects = Array.from({ length: 45 }, (_, index) => ({ kind: "page", id: "extra-" + index }));
+  for (const subject of subjects) f.pages.set(subject.id, { id: subject.id, title: subject.id, body: "FindTheLastPiece", version: 1 });
+  await f.indexAll();
+  const ids = subjects.map(subject => subject.id).sort();
+  for (const selection of [subjects, undefined]) {
+    const found = await f.knowledge.grep(f.access(agent()), { subjects: selection, pattern: "FindTheLastPiece", output: "subjects", limit: 45 });
+    assert.deepEqual(found.found.map(item => item.subject.id).sort(), ids);
+  }
+});
+
 test("PMAT-31 a subject project knowledge does not have is refused as not a piece here, saying to copy the subject as given; a known piece keeps its owner's reason", async t => {
   const f = await fixture(t);
   f.pages.set("p1", { id: "p1", title: "试用手册", body: MANUAL, version: 2 });

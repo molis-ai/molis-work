@@ -1,6 +1,6 @@
 import { retainActionAuthority, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, projectDirectoryErrors, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { KNOWLEDGE_GLOB_MAX_FILES, KNOWLEDGE_GLOB_MAX_FOLDERS, KNOWLEDGE_PROVIDER_ID, type KnowledgeGlobRequest, type KnowledgeGlobResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, type KnowledgeGlobRequest, type KnowledgeGlobResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   parseWorkspaceFileSubjectId,
   resolveWorkspaceFileSubject,
@@ -14,7 +14,6 @@ import { knowledgeErrors, reasonText } from "./errors.js";
 import { pathPattern } from "./glob.js";
 import type { KnowledgeAccess } from "./index.js";
 
-const DEFAULT_GLOB_LIMIT = 100;
 const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 type Origin = { capability_id: string; version: number };
 
@@ -29,21 +28,19 @@ const NOT_TEXT: Record<Exclude<WorkspaceFileResult["outcome"], "text" | "directo
  */
 export class KnowledgeWorkspace {
   /** Files whose path matches the pattern, walking only folders that could hold a match; bounded in files and folders listed. */
-  async glob(access: KnowledgeAccess, input: KnowledgeGlobRequest, origin: Origin, cap = KNOWLEDGE_GLOB_MAX_FILES): Promise<KnowledgeGlobResponse> {
+  async glob(access: KnowledgeAccess, input: KnowledgeGlobRequest, origin: Origin): Promise<KnowledgeGlobResponse> {
     const pattern = pathPattern(input.pattern);
     if (!pattern) throw knowledgeErrors.invalid("路径模式要相对于工作目录，不能以 / 开头或含 ..");
-    const limit = Math.min(cap, Math.max(1, input.limit ?? DEFAULT_GLOB_LIMIT));
+    const limit = input.limit ?? Infinity;
     const { invoke, folders } = await this.reader(access, origin, input.workspace_id);
     const result: KnowledgeGlobResponse = { files: [], more: false, unread: [] };
-    let listed = 0;
     for (const folder of folders) {
       const queue: string[][] = pattern.starts.map(start => [...start]);
       while (queue.length) {
         (access.workspace ?? access.caller).signal?.throwIfAborted();
         access.caller.signal?.throwIfAborted();
         const path = queue.shift()!;
-        if (listed >= KNOWLEDGE_GLOB_MAX_FOLDERS || result.files.length >= limit) { result.more = true; break; }
-        listed += 1;
+        if (result.files.length >= limit) { result.more = true; break; }
         const read = await invoke({ workspace_id: folder.workspace_id, path, kind: "directory" }).catch((error: unknown) => {
           (access.workspace ?? access.caller).signal?.throwIfAborted();
           access.caller.signal?.throwIfAborted();

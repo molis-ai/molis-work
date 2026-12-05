@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest, knowledgeCatalogMaterial, withKnowledgeTools } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -173,10 +173,10 @@ test("PMAT-06 PMAT-09 read returns the owner's original text of one section, wit
   assert.equal(section.remaining, 0);
   const part = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, anchor: "h2", offset: 3, max_chars: 200 });
   assert.equal(part.start, section.start + 3);
-  const long = "长".repeat(KNOWLEDGE_READ_MAX_CHARS + 500);
+  const long = "长".repeat(18_000 + 500);
   f.pages.set("p1", { id: "p1", title: "长文", body: long, version: 5 });
-  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: KNOWLEDGE_READ_MAX_CHARS });
-  assert.deepEqual([first.text.length, first.remaining], [KNOWLEDGE_READ_MAX_CHARS, 500], "a long piece says how much is left instead of cutting silently");
+  const first = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, max_chars: 18_000 });
+  assert.deepEqual([first.text.length, first.remaining], [18_000, 500], "a long piece says how much is left instead of cutting silently");
 });
 
 test("PMAT-06 an anchor the current text does not have is refused with its revision", async t => {

@@ -1394,6 +1394,16 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call
 // it with, after the usable ones; calling it anyway is refused with that same reason.
+test("SLIM-20-L1g find-capabilities returns all matching providers and the end of their descriptions", async () => {
+  const description = "description ".repeat(70) + "END";
+  const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + index,
+    provider: { provider_id: "provider-" + index, kind: "plugin", title: "Notes" }, action: { ...write.action, description }, availability: { available: true } }));
+  const { executors } = prologueActionGateway({ client: { discover: async () => views }, operate: true } as never);
+  const answer = JSON.parse(String(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never)));
+  assert.deepEqual(answer.capabilities.map((row: { capability_id: string }) => row.capability_id), views.map(view => view.capability_id));
+  assert.ok(answer.capabilities.every((row: { description: string }) => row.description === description));
+});
+
 test("a capability that cannot run now is found with its owner's reason, after the usable ones, and calling it is refused", async () => {
   const usable = { capability_id: "fixture.notes.write", version: 1, operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as ActionView;

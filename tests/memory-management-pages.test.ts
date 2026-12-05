@@ -19,6 +19,17 @@ async function pages(service: MemoryService, request: MemoryPageRequest) {
   return result;
 }
 
+test("SLIM-20-L1 a caller reads 105 saved memories using its requested page size", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] });
+  await f.open();
+  const expected = Array.from({ length: 105 }, (_, i) => "memory " + i + " " + "words ".repeat(100));
+  for (const [i, text] of expected.entries()) {
+    await f.raw().write({ scope: "personal", owner: person.actor_id, operation_id: "long-" + i, text, origin: "person", meta });
+  }
+  const result = await pages(new MemoryService({ ledger: f.ledger(), backend: f.raw() }), { scope: "personal", limit: 105 });
+  assert.deepEqual(result.flatMap(page => page.items.map(item => item.text)).sort(), expected.sort());
+});
+
 test("formal management uses bounded SDK pages, resumes after reopen and never calls full list", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"] }); await f.open();
   for (let index = 0; index < 5; index++) await f.raw().write({ scope: "personal", owner: person.actor_id,

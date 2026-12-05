@@ -90,7 +90,7 @@
 | #2621 | T · `t-line/113-t-seg-1204` | `cef8d83f0a` | 统筹看过：只改测试与 test-kit，都是变严 | 47465249479 在跑（刚开始） | 绿了入队 |
 | #2617 | U · `claude/113-u-batch-2` | `58913dd468` | 界面与代码评审都过；适配 #2620 的改法（`appearanceSyncRevision(home)`）统筹已认可 | **没有**：旧头 `914d86ebdc` 那轮绿过，入队后被合并队列退回；新头没跑过 | **现在与 main 文本冲突（DIRTY）**：先 merge main 解冲突，再起一轮完整测试，绿了入队 |
 | #2613 | P · `p/113-permission-wiring` | `480f989b1e` | 最终复看「可以入队」；正文还欠 A–E 五处补写（`1204/p-2613-closing-fixlist-1204.md`） | 47456572821 红：`tests/plugin-registry-generation.test.ts`「RAC-576 W5-02-REG-05 …」（actual 1 expected 0），其余 59 片没跑到 | 与 main 冲突（DIRTY）。P 线在修 RAC-576，**写时没收到 P 的回报，远端头没变，本机可能有没推的修改**（工作树在上一台机器）。修完 → merge main → 整轮 → 入队。之后是 P3（`1204/p-line-service-capability-kind-proposal-1204.md`，裁定在 closing-fixlist 第三节） |
-| #2517 | X · `x/113-t-work-terminal` | `9a3e3c1560`（X 在 03:00Z 前后推的 WIP，统筹没看过；评审看的是 `b36f665cbe`） | 评审与复看过（`1204/x-2517-review-1204.md`） | 47454276993 红：`tests/goals-dialogs.e2e.test.ts`「D0209 the trash dialog settles focus after the board refresh…」（等 `window.boardCursorArrived` 超时），其余 55 片没跑到 | 与 main 冲突（DIRTY）。X 报 D0209 已修（新头 `9a3e3c1560`）：是本 PR 带来的产品问题（垃圾桶对话框的焦点退路落在被隐藏的按钮上），改了 `dialogs.ts`、`event-document.ts` 的退路，断言没放宽；本机 14 个 goals e2e 绿。**待复看一处**：`tests/goals-refresh.e2e.test.ts` QEA-113 删了末尾三行（回工作视图后整读、旧文档被换掉），X 说入口删后没有这条路径了——统筹有条件认可：正文要写明被删入口的文件:行，并证明页面里没有不经整页导航就把藏着的文档窗格再露出来的路径，否则三行留着。下一步：merge main → 复看这处增量 → 整轮 → 入队 |
+| #2517 | X · `x/113-t-work-terminal` | `9a3e3c1560`（X 在 03:00Z 前后推的 WIP，统筹没看过；评审看的是 `b36f665cbe`） | 评审与复看过（`1204/x-2517-review-1204.md`） | 47454276993 红：`tests/goals-dialogs.e2e.test.ts`「D0209 the trash dialog settles focus after the board refresh…」（等 `window.boardCursorArrived` 超时），其余 55 片没跑到 | 与 main 冲突（DIRTY）。X 报 D0209 已修（新头 `9a3e3c1560`）：是本 PR 带来的产品问题（垃圾桶对话框的焦点退路落在被隐藏的按钮上），改了 `dialogs.ts`、`event-document.ts` 的退路，断言没放宽；本机 14 个 goals e2e 绿。**待复看一处**：`tests/goals-refresh.e2e.test.ts` QEA-113 删了末尾三行（回工作视图后整读、旧文档被换掉），X 说入口删后没有这条路径了——统筹有条件认可：正文要写明被删入口的文件:行，并证明页面里没有不经整页导航就把藏着的文档窗格再露出来的路径，否则三行留着。**X 停下前回报：证据没查完，页内仍有 4 处让 `[data-document-pane]` 重新显示的代码（列在 X 的交接里）——按上面的条件，没逐处排除前这三行要恢复并改走那些路径。** 下一步：merge main → 复看这处增量 → 整轮 → 入队 |
 | #2614 | S · `s-line/plugin-library-by-uuid` | `72ec128cc0` | 安全评审「改完再入队」，清单 `1204/s-2614-fixlist-1204.md` | 旧头 47444947659 红两处；新头没跑 | 接手代理已合 main（解了 #2620 的冲突）、修了两处红、做了 0-A ①②（**没跑过测试**）。没做：0-A ③ 两条新用例、S-64/S-91 行、正文的拒↔收表等、UPP-34 断言。详见 `1204/s-line-takeover-2614-1204.md`。要统筹看两处：外观文件不再逐级查符号链接只做 stat；②里多加的一条兜底（拿不到本安装 Manifest 时，只有同 UUID 没有别的发布者还装着或留着数据才删文件夹） |
 | #2604 | S · `s-line/item20-step1-attention`（草稿） | `f726db4596` | 安全评审有清单 `1204/s-2604-fixlist-1204.md` | 无 | 没人动，与 main 冲突 |
 | #2622 | B1 · `claude/b1-coding-library`（草稿） | `47c87906de` | 未评审 | 无 | Coding 搬库 + 事件按分区投递；依赖 #2614 |
@@ -104,7 +104,7 @@
 
 统筹没有动它们的工作树，只把内容推到了远端：
 
-- `x/113-x3-packages`（头 `0275f8c9a3`）已推并开草稿 PR **#2627**（外装包带角色材料、BL-626、BL-code-package-terminal、本机访问的安装同意、安装单逐个列地址）。
+- `x/113-x3-packages` 已推并开草稿 PR **#2627**；X 线随后回报已停，**现头 `972f55b7c3`**（已合 main、health 过，信任文案那 4 个文件已提交进分支，下面第一条快照作废），交接在 #2627、#2517 正文与 `1204/handoff-X-1204.md`（外装包带角色材料、BL-626、BL-code-package-terminal、本机访问的安装同意、安装单逐个列地址）。
 - 三条快照分支，各含一个「未提交改动」的快照提交，第一父提交是当时的头。取回：`git diff <头> origin/<快照分支> | git apply`。
   - `wip/113-x3-packages-uncommitted-1204`（基 `0275f8c9a3`）：安装单信任文案，4 个文件，方案 `1204/x-trust-copy-plan-1204.md`。
   - `wip/113-x-2517-d0209-uncommitted-1204`（基 `b36f665cbe`）：#2517 查 D0209 的半成品，8 个文件（Goals 对话框与几条 e2e）。写完快照后 X 线会话在本机把它提交了（本机 `x/113-t-work-terminal` 比远端多 1 个提交），随后已推到远端（头 `9a3e3c1560`），**以 #2517 远端头为准，这条快照只作备份。**

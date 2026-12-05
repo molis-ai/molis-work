@@ -13,7 +13,7 @@ import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 // area while the list scrolls, and is in flow one side at a time; the settings shell gives its scrolling area's height.
 // MOLIS_WORK_BOARD_SHOTS=1 also writes shots (both themes) into the ignored review folder.
 
-const SECTIONS = ["now-block", "item-group", "cell-grid", "detail-trail", "icon-counts", "state-rows", "usage-figure", "sticky-detail"];
+const SECTIONS = ["icon-counts", "now-block", "item-group", "cell-grid", "detail-trail", "state-rows", "sticky-detail", "usage-figure"];
 const WIDTHS = [1440, 1024, 390] as const;
 const SCOPE = SECTIONS.map((id) => `#${id}`).join(", ");
 
@@ -50,7 +50,7 @@ test("09 AI kits: the board's eight new parts, named, in both languages, inside 
   for (const lang of ["zh", "en"] as const) for (const width of WIDTHS) {
     await open(lang, width);
     const seen = await evaluate<{ sections: string[]; words: string; unnamed: number; pageScroll: number; spills: string[]; wrapped: string[]; counts: boolean }>(SEEN);
-    assert.deepEqual(seen.sections, SECTIONS, "every new part has its section, in order");
+    assert.deepEqual(seen.sections, SECTIONS, "the eight sections follow the icons, lists, and display chapters in reading order");
     if (lang === "en") assert.equal(seen.words.match(/[㐀-鿿]+/g)?.join(" ") ?? "", "", "no Chinese is left in English");
     assert.equal(seen.unnamed, 0, "every button, group, menu and trail has a name");
     assert.equal(seen.pageScroll, 0, `${lang} ${width}px: the page does not scroll sideways`);

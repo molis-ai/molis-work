@@ -1,9 +1,12 @@
 export const CAPABILITIES_STYLES = `
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
   .functions-system-editor { position: relative; height: 100%; min-height: 0; overflow: hidden; background: var(--paper); }
-  /* In the workbench's settings these two fill the stage and scroll inside, unlike the centred settings documents. */
-  :is(.capabilities-page, .settings-stage) .settings-content > :is(.functions-system-editor, .capability-library)[data-settings-panel] { max-width: none; height: 100%; margin: 0; overflow: hidden; }
-  :is(.capabilities-page, .settings-stage) .settings-content > .capability-library[data-settings-panel] { display: flex; }
+  /* These two fill the column and scroll inside, unlike the centred settings documents, under their breadcrumb (能力包 › 全部能力).
+     What holds them is the page's content on their own page, and the one panel the workbench's stage wraps breadcrumb and page in. */
+  :is(.settings-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]):has(> :is(.functions-system-editor, .capability-library)) { display: flex; flex-direction: column; min-height: 0; }
+  :is(.settings-page, .settings-stage) .settings-content > [data-settings-panel]:has(> :is(.functions-system-editor, .capability-library)) { width: 100%; max-width: none; height: 100%; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.functions-system-editor, .capability-library) { max-width: none; flex: 1; height: auto; min-height: 0; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > .settings-breadcrumb:has(+ :is(.functions-system-editor, .capability-library)) { margin: 0; padding: 16px 32px 0; }
   .functions-system-editor .functions-stage-chrome { container-type: inline-size; }
   .functions-system-editor .functions-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* On a narrow list the title keeps one line: Help keeps its icon and its name for screen readers, and the create button its natural width. */
@@ -19,8 +22,8 @@ export const CAPABILITIES_STYLES = `
   .functions-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .functions-system-editor .mw-empty { padding: 32px; }
   .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-  :is(.capabilities-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+  :is(.settings-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
@@ -68,10 +71,8 @@ export const CAPABILITIES_STYLES = `
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
   .capability-history article header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
   .capability-history :is(p, time) { color: var(--muted); font-size: 12px; }
-  :is(.capabilities-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  :is(.settings-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .mcp-access { margin-bottom: 32px; }
-  [data-mcp-settings] .settings-heading a { color: var(--ink-soft); text-underline-offset: 3px; }
-  [data-mcp-settings] .settings-heading a:hover { color: var(--ink); }
   .mcp-access-search { margin: 0; }
   .mcp-access [hidden] { display: none !important; }
   .mcp-access-row .mw-object-row__state { max-width: 45%; white-space: normal; overflow-wrap: anywhere; }
@@ -80,16 +81,10 @@ export const CAPABILITIES_STYLES = `
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
   .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
-    :is(.capabilities-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
+    :is(.settings-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }
 
     .functions-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
-    .capabilities-page .settings-shell { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto minmax(0, 1fr) !important; }
-    .capabilities-page .settings-navigation { display: block !important; padding: 4px 12px !important; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-    .capabilities-page .settings-navigation > :is(.settings-nav-back, .settings-project-identity) { display: none; }
-    .capabilities-page .settings-nav-body { display: flex; width: max-content; gap: 4px; }
-    .capabilities-page .settings-nav-body a { min-height: 44px; padding: 8px 12px; font-size: 13px; display: flex; }
-    .capabilities-page .settings-nav-body svg { display: none; }
     .capability-heading { padding: 24px 16px 16px; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
@@ -98,7 +93,6 @@ export const CAPABILITIES_STYLES = `
     .capability-index { border: 0; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
-    .capabilities-page .project-preferences-chrome > a { width: 44px; height: 44px; }
     .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }
     .capability-detail { padding: 24px 16px; }
     .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }

@@ -194,7 +194,7 @@ test("project directories are project settings: they refuse folders of other pro
     assert.equal((await call("/api/project-settings/runtime", "POST", { runtime_id: 5 })).status, 400);
     assert.deepEqual([(await picked({ runtime_id: null })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
-    const library = await (await fetch(`${origin}/capabilities/library?project=${encodeURIComponent(project.project_id)}`)).text();
+    const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
     for (const title of ["项目目录", "添加输入目录", "移除输入目录", "设置输出目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

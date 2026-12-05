@@ -33,8 +33,6 @@ export function isCatalogIndexPath(pathname: string): boolean {
     || pathname === "/__ui/catalog/navigation"
     || pathname === "/settings"
     || pathname.startsWith("/settings/")
-    || pathname === "/capabilities"
-    || pathname.startsWith("/capabilities/")
     || pathname.startsWith("/desktop/")
   );
 }
@@ -90,7 +88,7 @@ export function redirectFunctionsPage(method: string | undefined, response: Serv
   if (method === "GET" && resolved.kind !== "project_not_found"
     && (resolved.kind === "board" ? resolved.pathname === "/" : url.pathname === "/")
     && (url.searchParams.get("openPlugin") === "functions" || url.searchParams.get("panePlugin") === "functions")) {
-    const next = new URL("/capabilities/rules", url.origin);
+    const next = new URL("/settings/judgment-rules", url.origin);
     if (resolved.kind === "board" && resolved.options.project) next.searchParams.set("project", resolved.options.project.project_id);
     const rule = url.searchParams.get("openItem") ?? url.searchParams.get("paneItem");
     if (rule) next.searchParams.set("rule", rule);

@@ -1151,6 +1151,14 @@
   .plugin-trust-settings .plugin-trust-rows > li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; overflow-wrap: anywhere; }
   .plugin-trust-settings .plugin-trust-rows > li > :first-child { font-weight: 500; }
   .plugin-trust-settings .plugin-trust-rows > li > :is(.mw-btn, .mw-switch) { align-self: flex-start; margin-top: 4px; }
+  .plugin-trust-settings :is(.plugin-trust-services, .plugin-trust-origins) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .plugin-trust-settings .plugin-trust-services { gap: 8px; }
+  .plugin-trust-settings .plugin-trust-services > li { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+  .plugin-trust-settings .plugin-trust-service-name { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+  .plugin-trust-settings .plugin-trust-origins { gap: 4px; }
+  .plugin-trust-settings .plugin-trust-origins > li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; }
+  .plugin-trust-settings .plugin-trust-origins code { min-width: 0; font: 12px/18px var(--font-mono, monospace); color: var(--ink); overflow-wrap: anywhere; word-break: break-all; }
+  .plugin-trust-settings .plugin-trust-origin-new { font-size: 12px; line-height: 18px; color: var(--muted); }
   .plugin-trust-settings .plugin-trust-bundled { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .plugin-trust-settings .plugin-trust-bundled > :is(h3, p) { flex: 0 0 100%; margin: 0; }
   .plugin-trust-settings .plugin-trust-bundled > h3 { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }
@@ -3380,6 +3388,7 @@
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content { box-shadow: none; }
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.settings-document, .appearance-document) { background: transparent; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.project-settings-page, .settings-document, .guidance-document, [data-settings-panel], [data-settings-loading]) { display: block; width: 100%; max-width: 760px; height: auto; min-height: 0; overflow: visible; margin-inline: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+  :is(body.project-preferences-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]) > .settings-breadcrumb { flex: none; margin: 0 0 16px; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > p.mw-loading[data-settings-loading] { opacity: 0; animation: mw-loading-in var(--dur-hover) var(--ease-quint) var(--dur-move) both; }
   :root:not([data-craft-still]) :is(body.project-preferences-page, .settings-stage) .settings-content > [data-settings-panel] { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
   html[data-resolved-theme="dark"] :is(.project-preferences-page, .settings-stage) :is(.settings-section:not(.mw-settings-section), .guidance-settings-list, .guidance-advanced-list, .diagnostics-summary, .launcher-section) { box-shadow: inset 0 1px 0 var(--edge-highlight); }
@@ -6124,7 +6133,8 @@
   .functions-section-heading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .functions-editor-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding: 16px 24px; background: var(--paper); }
   .functions-feedback { min-width: 0; display: grid; gap: 4px; }
-  .functions-save-status { font-size: 12px; color: var(--muted); }
+  .functions-save-status { justify-self: start; font-size: 12px; color: var(--muted); }
+  .functions-save-status.mw-status { color: var(--status-tone); }
   /* A deleted rule's undo sits above the list; empty, the live region stays in the tree and takes no room. */
   .functions-undo:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .functions-undo { margin: 0 0 12px; }
@@ -6284,12 +6294,21 @@
     .functions-option-key[open] { grid-column: 1 / -1; grid-row: 2; padding: 0; }
   }
 
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
   .functions-system-editor { position: relative; height: 100%; min-height: 0; overflow: hidden; background: var(--paper); }
-  /* In the workbench's settings these two fill the stage and scroll inside, unlike the centred settings documents. */
-  :is(.capabilities-page, .settings-stage) .settings-content > :is(.functions-system-editor, .capability-library)[data-settings-panel] { max-width: none; height: 100%; margin: 0; overflow: hidden; }
-  :is(.capabilities-page, .settings-stage) .settings-content > .capability-library[data-settings-panel] { display: flex; }
-  .functions-system-editor .functions-stage-chrome h1 { flex: 1; margin: 0; font-size: 15px; font-weight: 500; }
+  /* These two fill the column and scroll inside, unlike the centred settings documents, under their breadcrumb (能力包 › 全部能力).
+     What holds them is the page's content on their own page, and the one panel the workbench's stage wraps breadcrumb and page in. */
+  :is(.settings-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]):has(> :is(.functions-system-editor, .capability-library)) { display: flex; flex-direction: column; min-height: 0; }
+  :is(.settings-page, .settings-stage) .settings-content > [data-settings-panel]:has(> :is(.functions-system-editor, .capability-library)) { width: 100%; max-width: none; height: 100%; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.functions-system-editor, .capability-library) { max-width: none; flex: 1; height: auto; min-height: 0; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > .settings-breadcrumb:has(+ :is(.functions-system-editor, .capability-library)) { margin: 0; padding: 16px 32px 0; }
+  .functions-system-editor .functions-stage-chrome { container-type: inline-size; }
+  .functions-system-editor .functions-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* On a narrow list the title keeps one line: Help keeps its icon and its name for screen readers, and the create button its natural width. */
+  @container (max-width: 420px) {
+    .functions-system-editor .functions-stage-chrome .tree-create { flex: none; }
+    .functions-system-editor .functions-stage-chrome .mw-settings-help-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .functions-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .functions-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
   .functions-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
@@ -6298,8 +6317,8 @@
   .functions-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .functions-system-editor .mw-empty { padding: 32px; }
   .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-  :is(.capabilities-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+  :is(.settings-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
@@ -6347,10 +6366,8 @@
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
   .capability-history article header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
   .capability-history :is(p, time) { color: var(--muted); font-size: 12px; }
-  :is(.capabilities-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  :is(.settings-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .mcp-access { margin-bottom: 32px; }
-  [data-mcp-settings] .settings-heading a { color: var(--ink-soft); text-underline-offset: 3px; }
-  [data-mcp-settings] .settings-heading a:hover { color: var(--ink); }
   .mcp-access-search { margin: 0; }
   .mcp-access [hidden] { display: none !important; }
   .mcp-access-row .mw-object-row__state { max-width: 45%; white-space: normal; overflow-wrap: anywhere; }
@@ -6359,16 +6376,10 @@
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
   .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
-    :is(.capabilities-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
+    :is(.settings-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }
 
     .functions-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
-    .capabilities-page .settings-shell { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto minmax(0, 1fr) !important; }
-    .capabilities-page .settings-navigation { display: block !important; padding: 4px 12px !important; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-    .capabilities-page .settings-navigation > :is(.settings-nav-back, .settings-project-identity) { display: none; }
-    .capabilities-page .settings-nav-body { display: flex; width: max-content; gap: 4px; }
-    .capabilities-page .settings-nav-body a { min-height: 44px; padding: 8px 12px; font-size: 13px; display: flex; }
-    .capabilities-page .settings-nav-body svg { display: none; }
     .capability-heading { padding: 24px 16px 16px; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
@@ -6377,7 +6388,6 @@
     .capability-index { border: 0; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
-    .capabilities-page .project-preferences-chrome > a { width: 44px; height: 44px; }
     .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }
     .capability-detail { padding: 24px 16px; }
     .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }

@@ -137,10 +137,8 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   assert.match(rulesHtml, /data-help-topic="settings-authorizations"/u, "project settings rules redirects to authorizations with help");
   const guidanceEmbedHtml = await (await fetch(`${origin}/projects/${encodeURIComponent(projectId)}/settings/guidance?embed=1`)).text();
   assert.match(guidanceEmbedHtml, /data-help-topic="settings-guidance"/u, "embedded project settings guidance mounts guidance help");
-  const connectionsHtml = await (await fetch(`${origin}/capabilities/connections`)).text();
-  assert.match(connectionsHtml, /data-help-topic="settings-connectors"/u, "capabilities/connections maps to connectors help");
-  const accessHtml = await (await fetch(`${origin}/capabilities/access`)).text();
-  assert.match(accessHtml, /data-help-topic="settings-mcp"/u, "capabilities/access maps to mcp help");
+  const connectionsHtml = await (await fetch(`${origin}/settings/connections`)).text();
+  assert.match(connectionsHtml, /data-help-topic="settings-connectors"/u, "settings/connections maps to connectors help");
 
   // VUX-54 / VUX-55 / VUX-56: catalog specimens prove pre-action facts stay visible when closed, skipped tip persists across reload, failure recovers on retry, side-pane transfer renders lists+collapsible, and 390px has no overflow.
   await navigate(() => command("Page.navigate", { url: origin + "/__ui/catalog#on-demand-help" }, sessionId));
@@ -201,9 +199,9 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   await waitFor("!document.querySelector('.mw-help-card')");
 
-  // P1-2 & P1-4: /capabilities/rules and /capabilities/history each expose their own specialized Help topic and omit broken side-pane transfer on standalone pages.
+  // P1-2 & P1-4: /settings/judgment-rules and /settings/history each expose their own specialized Help topic and omit broken side-pane transfer on standalone pages.
   const rulesHelp = '[data-mw-help-trigger][data-help-topic="settings-judgment-rules"]';
-  await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules" }, sessionId));
   await waitFor(`!!document.querySelector('${rulesHelp}')`);
   await click(rulesHelp);
   await waitFor("/判断规则/u.test(document.querySelector('.mw-help-card__title')?.textContent || '')");
@@ -213,7 +211,7 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
     "P1-4: side-pane transfer button matches whether the shell actually offers the help side tab",
   );
   const historyHelp = '[data-mw-help-trigger][data-help-topic="settings-call-history"]';
-  await navigate(() => command("Page.navigate", { url: origin + "/capabilities/history" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/history" }, sessionId));
   await waitFor(`!!document.querySelector('${historyHelp}')`);
   await click(historyHelp);
   await waitFor("/调用记录/u.test(document.querySelector('.mw-help-card__title')?.textContent || '')");

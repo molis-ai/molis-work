@@ -276,7 +276,7 @@ test("UIV-21: settings over the pages hands the bar back to the Assistant and re
   await browser.waitFor(`(() => { const name = ${CHIP}; return Boolean(name) && name.scrollWidth <= name.clientWidth; })()`);
   assert.equal(await browser.evaluate(`${CHIP}.textContent`), "设置");
 
-  await browser.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=access]').click()");
+  await browser.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=runtimes]').click()");
   // POLISH-30: before a client is chosen 对外接入 draws no empty card; the last row of its one card says what to do next (the
   // sentence the empty card used to carry), and that sentence still starts on a line of its own under the row's name.
   const STEP = "[data-work-surface=settings] [data-mcp-access-step] > .mw-setting-row__copy";

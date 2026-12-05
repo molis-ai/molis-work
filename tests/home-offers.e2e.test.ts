@@ -75,7 +75,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
       return service.update(created.id, { instructions: "保留原条件", scene_id: "home.dock", subject_kinds: ["inbox_entry"],
         criteria: [{ key: "yes", description: "需要核查" }, { key: "no", description: "稍后核查" }], scene_map: { yes: choiceKey, no: choiceKey } });
     });
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`document.querySelector('[data-map-key="yes"]')?.value === '${choiceKey}'`);
     assert.ok(await evaluate(`Array.from(document.querySelector('[data-map-key="yes"]').options).some(option => option.value === '${choiceKey}' && option.textContent === '标记待核查')`));
     await click('[data-functions-step="fn"]');

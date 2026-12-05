@@ -192,11 +192,11 @@ function pluginSurface(href: string, pluginId: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-/** The Host's own settings (`/settings/…`, a project's `/projects/<id>/settings/…`, `/capabilities/…`). */
+/** The Host's own settings (`/settings/…`, a project's `/projects/<id>/settings/…`). */
 function hostSettings(href: string): boolean {
   const pathname = safeLocalPathname(href);
   if (!pathname) return false;
-  return /^\/(?:settings|capabilities)(?:\/|$)/u.test(pathname) || /^\/projects\/[^/]+\/settings(?:\/|$)/u.test(pathname);
+  return /^\/settings(?:\/|$)/u.test(pathname) || /^\/projects\/[^/]+\/settings(?:\/|$)/u.test(pathname);
 }
 
 /** Packs from the headers and the two system packs; entries into their packs; each pack's tools and state (§4.4, §4.6). */

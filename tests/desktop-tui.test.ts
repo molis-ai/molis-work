@@ -626,7 +626,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const projectMenu = browser.slice(browser.indexOf('<div class="titlebar-end">')).match(/<details[^>]*data-project-menu>[\s\S]*?<\/details>/)?.[0] ?? "";
     // The menu is the project and the person; the discussion is a side tab, opened from its glyph in the titlebar.
     assert.doesNotMatch(projectMenu, /data-side-toggle/);
-    assert.match(projectMenu, /navigator-project-manage[\s\S]*data-personal-menu[\s\S]*class="personal-account"[\s\S]*href="\/capabilities\/library[^"]*"[^>]*data-capabilities-open[\s\S]*data-plugin-id="settings"/);
+    assert.match(projectMenu, /navigator-project-manage[\s\S]*data-personal-menu[\s\S]*class="personal-account"[\s\S]*href="\/settings\/library[^"]*"[^>]*data-capabilities-open[\s\S]*data-plugin-id="settings"/);
     const railItems = pluginStrip?.slice(pluginStrip.indexOf('<div class="plugin-rail-items"'), pluginStrip.indexOf("data-rail-tools-toggle") + "data-rail-tools-toggle".length) ?? "";
     assert.match(railItems, /^<div class="plugin-rail-items"[^>]*><button[^>]*data-plugin-id="home"/);
     // The backbone sits under the first purpose heading, 推进 (plugin-e2e-review §3.1).
@@ -760,8 +760,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /<button class="immersive-plugin-link account-global-item" type="button" data-unified-account-link aria-label="Molis 账号" title="Molis 账号">/);
     // 能力 is part of settings (specs/artifact-positioning S6b): its entry opens the settings at the library, not a framed page.
     assert.doesNotMatch(desktop, /data-capabilities-frame|data-work-surface="capabilities"/);
-    assert.match(desktop, /href="\/capabilities\/library(?:\?[^"]*)?"[^>]*data-capabilities-open/);
-    assert.match(desktop, /data-settings-section="library"/);
+    assert.match(desktop, /href="\/settings\/library(?:\?[^"]*)?"[^>]*data-capabilities-open/);
+    assert.match(desktop, /data-settings-section="kit"/, "全部能力 opens under 能力包");
     assert.doesNotMatch(desktop, /data-settings-link/);
     assert.match(desktop, /class="personal-account-avatar"/);
     assert.match(desktop, /data-directory-panel="settings"/);

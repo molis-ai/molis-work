@@ -1,6 +1,6 @@
 import { cliEntryProbe, REACHED_THE_PLATFORM } from "./fixtures/cli-entry-probe.js";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 // UPG1-13, UPG1-15 (the `bootstrapSpace` half): every entry that takes the Home's lock, and what each does with an older store
 // (specs/upgrade-continuity/upgrade-chain-design.md §4.3). The refusals themselves are in tests/security-invariants-home-upgrade.test.ts.
@@ -290,7 +290,7 @@ test("UPG1-15: an account Home is compared before it is upgraded", async t => {
 
 test("UPG1-15: signing in to an account whose Home is older opens it upgraded", { timeout: 60_000 }, async t => {
   const f = upgradeTestHome(t);
-  let remote='';const peer=v2AccountPeer(),upstream=peer.server;
+  let remote='';const peer=accountPeer(),upstream=peer.server;
   const listen = (server: Server) => new Promise<string>(resolve => { server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)); });
   remote = await listen(upstream);
   t.after(() => closeServer(upstream));

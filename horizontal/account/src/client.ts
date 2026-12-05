@@ -66,10 +66,11 @@ class CentralAccountService implements AccountService {
 
   async invoke(operationId: string, input: AccountOperationInput, control: AccountCallControl): Promise<AccountEnvelope> {
     const credential = await this.credential(control);
-    if (operationId === "listLoginMethods") {
+    if (operationId === "listLoginMethods" || operationId === "getCurrentSession") {
       // Auth owns both profile and presentation policy; this action only projects its snapshot.
       const result = await this.execute("getMe", input, control, credential);
       if (!isRecord(result.data) || !isRecord(result.data.user)) throw accountErrors.upstream_invalid("Invalid account profile");
+      if (operationId === "getCurrentSession") return { ...result, data: result.data.session };
       return { ...result, data: { loginMethods: result.data.loginMethods, version: result.data.user.version } };
     }
     return this.execute(operationId, input, control, credential);
@@ -116,7 +117,7 @@ class CentralAccountService implements AccountService {
     if (isRecord(user) && (user.issuer !== this.config.authOrigin || (credential && user.userId !== credential.userId))) throw accountErrors.forbidden("Account user does not match the current session");
     if (typeof data.browserStartUrl === "string") {
       const url = new URL(data.browserStartUrl);
-      if (url.origin !== this.config.authOrigin || !/^\/api\/v2\/auth\/external\/(google|github)\/browser-start$/u.test(url.pathname)
+      if (url.origin !== this.config.authOrigin || !/^\/api\/v1\/auth\/external\/(google|github)\/browser-start$/u.test(url.pathname)
         || url.username || url.password || url.hash) throw accountErrors.upstream_invalid("Account provider start URL is not trusted");
     }
   }
@@ -124,7 +125,6 @@ class CentralAccountService implements AccountService {
   async readSession(control: AccountCallControl): Promise<AccountView> {
     const credential = await this.credential(control);
     if (!credential) { await this.recheck(null, control); return { state: "ANONYMOUS" }; }
-    await this.execute("getCurrentSession", {}, control, credential);
     const result = await this.execute("getMe", {}, control, credential);
     if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid account profile");
     const view = { state: "AUTHENTICATED", user: result.data.user, session: result.data.session, capabilities: result.data.platformCapabilities };

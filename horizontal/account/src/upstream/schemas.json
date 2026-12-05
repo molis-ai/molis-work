@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://contracts.molis.invalid/unified-account/1/schemas.json",
+  "$id": "https://contracts.molis.invalid/unified-account/2/schemas.json",
   "$defs": {
     "Id": {
       "type": "string",
@@ -23,11 +23,6 @@
     "Version": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 9007199254740991
-    },
-    "PlanVersionNumber": {
-      "type": "integer",
-      "minimum": 1,
       "maximum": 9007199254740991
     },
     "Email": {
@@ -259,9 +254,6 @@
         "TENANT_CREATE",
         "TENANT_READ",
         "TENANT_STATUS",
-        "CATALOG_WRITE",
-        "SUBSCRIPTION_READ",
-        "SUBSCRIPTION_WRITE",
         "AUDIT_READ",
         "APPLICATION_READ",
         "APPLICATION_WRITE",
@@ -4174,6 +4166,9 @@
         "membershipId": {
           "$ref": "#/$defs/Id"
         },
+        "membershipVersion": {
+          "$ref": "#/$defs/Version"
+        },
         "version": {
           "$ref": "#/$defs/Version"
         }
@@ -4184,6 +4179,7 @@
         "status",
         "myRole",
         "membershipId",
+        "membershipVersion",
         "version"
       ],
       "additionalProperties": false
@@ -4209,6 +4205,51 @@
         },
         "version": {
           "$ref": "#/$defs/Version"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "memberCount": {
+          "$ref": "#/$defs/Version"
+        },
+        "ownerDisplayName": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ownerEmail": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 254,
+              "format": "email"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "members": {
+          "$ref": "#/$defs/MembershipPage"
+        },
+        "recentAudit": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AuditEvent"
+          },
+          "minItems": 0,
+          "maxItems": 10
         }
       },
       "required": [
@@ -4352,6 +4393,28 @@
       ],
       "additionalProperties": false
     },
+    "PlatformTenantTransferRequest": {
+      "type": "object",
+      "properties": {
+        "newOwnerUserId": {
+          "$ref": "#/$defs/Id"
+        },
+        "expectedVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "newOwnerUserId",
+        "expectedVersion",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
     "PlatformApplication": {
       "type": "object",
       "properties": {
@@ -4369,6 +4432,9 @@
           ]
         },
         "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "clientCount": {
           "$ref": "#/$defs/Version"
         }
       },
@@ -4409,6 +4475,44 @@
         "nextCursor"
       ],
       "additionalProperties": false
+    },
+    "PlatformEnvironmentList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "environmentId": {
+            "$ref": "#/$defs/Id"
+          },
+          "name": {
+            "$ref": "#/$defs/Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "LOCAL",
+              "TEST",
+              "PRODUCTION"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "DISABLED"
+            ]
+          }
+        },
+        "required": [
+          "environmentId",
+          "name",
+          "kind",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 100
     },
     "ApplicationCreateRequest": {
       "type": "object",
@@ -4499,20 +4603,6 @@
           "minItems": 1,
           "maxItems": 32,
           "uniqueItems": true
-        },
-        "product": {
-          "oneOf": [
-            {
-              "type": "string",
-              "enum": [
-                "WORK",
-                "CLUB"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
@@ -4524,8 +4614,7 @@
         "environmentId",
         "policyVersion",
         "allowedOrigins",
-        "redirectAllowlist",
-        "product"
+        "redirectAllowlist"
       ],
       "additionalProperties": false
     },
@@ -4596,13 +4685,6 @@
           "minItems": 1,
           "maxItems": 32,
           "uniqueItems": true
-        },
-        "product": {
-          "type": "string",
-          "enum": [
-            "WORK",
-            "CLUB"
-          ]
         }
       },
       "required": [
@@ -4692,6 +4774,17 @@
         },
         "version": {
           "$ref": "#/$defs/Version"
+        },
+        "activePermissionCount": {
+          "$ref": "#/$defs/Version"
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlatformPermission"
+          },
+          "minItems": 0,
+          "maxItems": 100
         }
       },
       "required": [
@@ -5140,701 +5233,6 @@
       ],
       "additionalProperties": false
     },
-    "Feature": {
-      "type": "object",
-      "properties": {
-        "featureId": {
-          "$ref": "#/$defs/Id"
-        },
-        "product": {
-          "type": "string",
-          "enum": [
-            "WORK",
-            "CLUB",
-            "SHARED"
-          ]
-        },
-        "name": {
-          "$ref": "#/$defs/DisplayName"
-        }
-      },
-      "required": [
-        "featureId",
-        "product",
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "SeatType": {
-      "type": "object",
-      "properties": {
-        "seatTypeId": {
-          "$ref": "#/$defs/Id"
-        },
-        "name": {
-          "$ref": "#/$defs/DisplayName"
-        },
-        "featureIds": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "minItems": 0,
-          "maxItems": 1000,
-          "uniqueItems": true
-        }
-      },
-      "required": [
-        "seatTypeId",
-        "name",
-        "featureIds"
-      ],
-      "additionalProperties": false
-    },
-    "PlanVersion": {
-      "type": "object",
-      "properties": {
-        "planId": {
-          "$ref": "#/$defs/Id"
-        },
-        "planVersion": {
-          "$ref": "#/$defs/PlanVersionNumber"
-        },
-        "name": {
-          "$ref": "#/$defs/DisplayName"
-        },
-        "personalFeatureIds": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "minItems": 0,
-          "maxItems": 1000,
-          "uniqueItems": true
-        },
-        "seatTypes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SeatType"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        }
-      },
-      "required": [
-        "planId",
-        "planVersion",
-        "name",
-        "personalFeatureIds",
-        "seatTypes"
-      ],
-      "additionalProperties": false
-    },
-    "FeatureCreateRequest": {
-      "type": "object",
-      "properties": {
-        "featureId": {
-          "$ref": "#/$defs/Id"
-        },
-        "product": {
-          "type": "string",
-          "enum": [
-            "WORK",
-            "CLUB",
-            "SHARED"
-          ]
-        },
-        "name": {
-          "$ref": "#/$defs/DisplayName"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "featureId",
-        "product",
-        "name",
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "PlanVersionCreateRequest": {
-      "type": "object",
-      "properties": {
-        "planVersion": {
-          "$ref": "#/$defs/PlanVersionNumber"
-        },
-        "name": {
-          "$ref": "#/$defs/DisplayName"
-        },
-        "personalFeatureIds": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "minItems": 0,
-          "maxItems": 1000,
-          "uniqueItems": true
-        },
-        "seatTypes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SeatType"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "planVersion",
-        "name",
-        "personalFeatureIds",
-        "seatTypes",
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "SubscriptionOwner": {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "USER",
-            "TENANT"
-          ]
-        },
-        "id": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "kind",
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "Subscription": {
-      "type": "object",
-      "properties": {
-        "subscriptionId": {
-          "$ref": "#/$defs/Id"
-        },
-        "owner": {
-          "$ref": "#/$defs/SubscriptionOwner"
-        },
-        "planId": {
-          "$ref": "#/$defs/Id"
-        },
-        "planVersion": {
-          "$ref": "#/$defs/PlanVersionNumber"
-        },
-        "enabled": {
-          "type": "boolean"
-        },
-        "startsAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "endsAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "version": {
-          "$ref": "#/$defs/Version"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "SCHEDULED",
-            "ACTIVE",
-            "EXPIRED",
-            "DISABLED"
-          ]
-        }
-      },
-      "required": [
-        "subscriptionId",
-        "owner",
-        "planId",
-        "planVersion",
-        "enabled",
-        "startsAt",
-        "endsAt",
-        "version",
-        "status"
-      ],
-      "additionalProperties": false
-    },
-    "SeatQuantities": {
-      "type": "object",
-      "propertyNames": {
-        "$ref": "#/$defs/Id"
-      },
-      "additionalProperties": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 1000000
-      },
-      "maxProperties": 100
-    },
-    "SubscriptionCreateRequest": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "planId": {
-              "$ref": "#/$defs/Id"
-            },
-            "planVersion": {
-              "$ref": "#/$defs/PlanVersionNumber"
-            },
-            "startsAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "endsAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "reason": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 500
-            },
-            "owner": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "const": "USER"
-                },
-                "id": {
-                  "$ref": "#/$defs/Id"
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "planId",
-            "planVersion",
-            "startsAt",
-            "endsAt",
-            "reason",
-            "owner"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "planId": {
-              "$ref": "#/$defs/Id"
-            },
-            "planVersion": {
-              "$ref": "#/$defs/PlanVersionNumber"
-            },
-            "startsAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "endsAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "reason": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 500
-            },
-            "owner": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "const": "TENANT"
-                },
-                "id": {
-                  "$ref": "#/$defs/Id"
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ],
-              "additionalProperties": false
-            },
-            "seatQuantities": {
-              "$ref": "#/$defs/SeatQuantities"
-            }
-          },
-          "required": [
-            "planId",
-            "planVersion",
-            "startsAt",
-            "endsAt",
-            "reason",
-            "owner",
-            "seatQuantities"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "SubscriptionUpdateRequest": {
-      "type": "object",
-      "properties": {
-        "plan": {
-          "type": "object",
-          "properties": {
-            "planId": {
-              "$ref": "#/$defs/Id"
-            },
-            "planVersion": {
-              "$ref": "#/$defs/PlanVersionNumber"
-            }
-          },
-          "required": [
-            "planId",
-            "planVersion"
-          ],
-          "additionalProperties": false
-        },
-        "startsAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "endsAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "enabled": {
-          "type": "boolean"
-        },
-        "seatQuantities": {
-          "$ref": "#/$defs/SeatQuantities"
-        },
-        "expectedVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "expectedVersion",
-        "reason"
-      ],
-      "additionalProperties": false,
-      "anyOf": [
-        {
-          "required": [
-            "plan"
-          ]
-        },
-        {
-          "required": [
-            "startsAt"
-          ]
-        },
-        {
-          "required": [
-            "endsAt"
-          ]
-        },
-        {
-          "required": [
-            "enabled"
-          ]
-        },
-        {
-          "required": [
-            "seatQuantities"
-          ]
-        }
-      ]
-    },
-    "SubscriptionRenewRequest": {
-      "type": "object",
-      "properties": {
-        "endsAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "expectedVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "endsAt",
-        "expectedVersion",
-        "reason"
-      ],
-      "additionalProperties": false
-    },
-    "SeatPool": {
-      "type": "object",
-      "properties": {
-        "subscriptionId": {
-          "$ref": "#/$defs/Id"
-        },
-        "tenantId": {
-          "$ref": "#/$defs/Id"
-        },
-        "seatTypeId": {
-          "$ref": "#/$defs/Id"
-        },
-        "quantity": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        },
-        "assignedCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        },
-        "availableCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        },
-        "version": {
-          "$ref": "#/$defs/Version"
-        }
-      },
-      "required": [
-        "subscriptionId",
-        "tenantId",
-        "seatTypeId",
-        "quantity",
-        "assignedCount",
-        "availableCount",
-        "version"
-      ],
-      "additionalProperties": false
-    },
-    "Assignment": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "assignmentId": {
-              "$ref": "#/$defs/Id"
-            },
-            "subscriptionId": {
-              "$ref": "#/$defs/Id"
-            },
-            "seatTypeId": {
-              "$ref": "#/$defs/Id"
-            },
-            "membershipId": {
-              "$ref": "#/$defs/Id"
-            },
-            "userId": {
-              "$ref": "#/$defs/Id"
-            },
-            "assignedAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "version": {
-              "$ref": "#/$defs/Version"
-            },
-            "status": {
-              "const": "ASSIGNED"
-            },
-            "endedAt": {
-              "const": null
-            },
-            "endReason": {
-              "const": null
-            }
-          },
-          "required": [
-            "assignmentId",
-            "subscriptionId",
-            "seatTypeId",
-            "membershipId",
-            "userId",
-            "assignedAt",
-            "version",
-            "status",
-            "endedAt",
-            "endReason"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "assignmentId": {
-              "$ref": "#/$defs/Id"
-            },
-            "subscriptionId": {
-              "$ref": "#/$defs/Id"
-            },
-            "seatTypeId": {
-              "$ref": "#/$defs/Id"
-            },
-            "membershipId": {
-              "$ref": "#/$defs/Id"
-            },
-            "userId": {
-              "$ref": "#/$defs/Id"
-            },
-            "assignedAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "version": {
-              "$ref": "#/$defs/Version"
-            },
-            "status": {
-              "const": "ENDED"
-            },
-            "endedAt": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "endReason": {
-              "type": "string",
-              "enum": [
-                "RELEASED",
-                "REASSIGNED",
-                "MEMBER_LEFT",
-                "MEMBER_REMOVED"
-              ]
-            }
-          },
-          "required": [
-            "assignmentId",
-            "subscriptionId",
-            "seatTypeId",
-            "membershipId",
-            "userId",
-            "assignedAt",
-            "version",
-            "status",
-            "endedAt",
-            "endReason"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "SeatAssignRequest": {
-      "type": "object",
-      "properties": {
-        "subscriptionId": {
-          "$ref": "#/$defs/Id"
-        },
-        "seatTypeId": {
-          "$ref": "#/$defs/Id"
-        },
-        "membershipId": {
-          "$ref": "#/$defs/Id"
-        },
-        "expectedVersion": {
-          "$ref": "#/$defs/Version"
-        }
-      },
-      "required": [
-        "subscriptionId",
-        "seatTypeId",
-        "membershipId",
-        "expectedVersion"
-      ],
-      "additionalProperties": false
-    },
-    "SeatReleaseRequest": {
-      "type": "object",
-      "properties": {
-        "expectedVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "expectedVersion"
-      ],
-      "additionalProperties": false
-    },
-    "SeatReassignRequest": {
-      "type": "object",
-      "properties": {
-        "targetMembershipId": {
-          "$ref": "#/$defs/Id"
-        },
-        "expectedVersion": {
-          "$ref": "#/$defs/Version"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        }
-      },
-      "required": [
-        "targetMembershipId",
-        "expectedVersion"
-      ],
-      "additionalProperties": false
-    },
-    "SeatMutationResult": {
-      "type": "object",
-      "properties": {
-        "assignment": {
-          "$ref": "#/$defs/Assignment"
-        },
-        "pool": {
-          "$ref": "#/$defs/SeatPool"
-        },
-        "entitlementRevision": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "assignment",
-        "pool",
-        "entitlementRevision"
-      ],
-      "additionalProperties": false
-    },
-    "SeatReassignResult": {
-      "type": "object",
-      "properties": {
-        "endedAssignment": {
-          "$ref": "#/$defs/Assignment"
-        },
-        "assignment": {
-          "$ref": "#/$defs/Assignment"
-        },
-        "pool": {
-          "$ref": "#/$defs/SeatPool"
-        },
-        "entitlementRevision": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "endedAssignment",
-        "assignment",
-        "pool",
-        "entitlementRevision"
-      ],
-      "additionalProperties": false
-    },
     "AuditEvent": {
       "type": "object",
       "properties": {
@@ -5843,6 +5241,28 @@
         },
         "actorUserId": {
           "$ref": "#/$defs/Id"
+        },
+        "actorDisplayName": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tenantName": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DisplayName"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "operation": {
           "$ref": "#/$defs/Id"
@@ -5884,47 +5304,81 @@
           ]
         },
         "changes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "field": {
-                "$ref": "#/$defs/Id"
-              },
-              "before": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 0,
-                    "maxLength": 1000
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "$ref": "#/$defs/Id"
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "after": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 0,
-                    "maxLength": 1000
+                  "before": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  {
-                    "type": "null"
+                  "after": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "capability": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "OWNER",
+                      "ADMIN",
+                      "MEMBER",
+                      "SELF"
+                    ]
                   }
-                ]
-              }
+                },
+                "required": [
+                  "field",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 0,
+              "maxItems": 100
             },
-            "required": [
-              "field",
-              "before",
-              "after"
-            ],
-            "additionalProperties": false
-          },
-          "minItems": 0,
-          "maxItems": 100
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Id"
         }
       },
       "required": [
@@ -5936,171 +5390,6 @@
         "occurredAt",
         "result",
         "changes"
-      ],
-      "additionalProperties": false
-    },
-    "EntitlementSource": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "PERSONAL_SUBSCRIPTION"
-            },
-            "subscriptionId": {
-              "$ref": "#/$defs/Id"
-            }
-          },
-          "required": [
-            "kind",
-            "subscriptionId"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "TENANT_SEAT"
-            },
-            "subscriptionId": {
-              "$ref": "#/$defs/Id"
-            },
-            "seatTypeId": {
-              "$ref": "#/$defs/Id"
-            },
-            "assignmentId": {
-              "$ref": "#/$defs/Id"
-            }
-          },
-          "required": [
-            "kind",
-            "subscriptionId",
-            "seatTypeId",
-            "assignmentId"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "EntitlementDecision": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "featureId": {
-              "$ref": "#/$defs/Id"
-            },
-            "allowed": {
-              "const": true
-            },
-            "reason": {
-              "const": "GRANTED"
-            },
-            "validUntil": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "sources": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/EntitlementSource"
-              },
-              "minItems": 1,
-              "maxItems": 1000
-            }
-          },
-          "required": [
-            "featureId",
-            "allowed",
-            "reason",
-            "validUntil",
-            "sources"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "featureId": {
-              "$ref": "#/$defs/Id"
-            },
-            "allowed": {
-              "const": false
-            },
-            "reason": {
-              "const": "FEATURE_NOT_GRANTED"
-            },
-            "validUntil": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "sources": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/EntitlementSource"
-              },
-              "minItems": 0,
-              "maxItems": 0
-            }
-          },
-          "required": [
-            "featureId",
-            "allowed",
-            "reason",
-            "validUntil",
-            "sources"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "EntitlementCheckRequest": {
-      "type": "object",
-      "properties": {
-        "scope": {
-          "$ref": "#/$defs/Scope"
-        },
-        "featureIds": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Id"
-          },
-          "minItems": 1,
-          "maxItems": 100,
-          "uniqueItems": true
-        }
-      },
-      "required": [
-        "scope",
-        "featureIds"
-      ],
-      "additionalProperties": false
-    },
-    "EntitlementCheckResult": {
-      "type": "object",
-      "properties": {
-        "scope": {
-          "$ref": "#/$defs/Scope"
-        },
-        "evaluatedAt": {
-          "$ref": "#/$defs/Timestamp"
-        },
-        "revision": {
-          "$ref": "#/$defs/Id"
-        },
-        "decisions": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/EntitlementDecision"
-          },
-          "minItems": 1,
-          "maxItems": 100
-        }
-      },
-      "required": [
-        "scope",
-        "evaluatedAt",
-        "revision",
-        "decisions"
       ],
       "additionalProperties": false
     },
@@ -6254,186 +5543,6 @@
       ],
       "additionalProperties": false
     },
-    "OwnershipTransferPage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/OwnershipTransfer"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
-    "FeaturePage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Feature"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
-    "PlanVersionPage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PlanVersion"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
-    "SubscriptionPage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Subscription"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
-    "SeatPoolPage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SeatPool"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
-    "AssignmentPage": {
-      "type": "object",
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Assignment"
-          },
-          "minItems": 0,
-          "maxItems": 100
-        },
-        "nextCursor": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
-      "additionalProperties": false
-    },
     "AuditEventPage": {
       "type": "object",
       "properties": {
@@ -6467,18 +5576,6 @@
     "MyTenantsPage": {
       "type": "object",
       "properties": {
-        "personalScope": {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "PERSONAL"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "additionalProperties": false
-        },
         "items": {
           "type": "array",
           "items": {
@@ -6501,7 +5598,86 @@
         }
       },
       "required": [
-        "personalScope",
+        "items",
+        "nextCursor"
+      ],
+      "additionalProperties": false
+    },
+    "OwnershipTransferListItem": {
+      "type": "object",
+      "properties": {
+        "transferId": {
+          "$ref": "#/$defs/Id"
+        },
+        "tenantId": {
+          "$ref": "#/$defs/Id"
+        },
+        "fromMembershipId": {
+          "$ref": "#/$defs/Id"
+        },
+        "toMembershipId": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "ACCEPTED",
+            "CANCELLED",
+            "EXPIRED"
+          ]
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "tenantName": {
+          "$ref": "#/$defs/DisplayName"
+        },
+        "myMembershipId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "transferId",
+        "tenantId",
+        "fromMembershipId",
+        "toMembershipId",
+        "status",
+        "expiresAt",
+        "version",
+        "tenantName",
+        "myMembershipId"
+      ],
+      "additionalProperties": false
+    },
+    "OwnershipTransferPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OwnershipTransferListItem"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
         "items",
         "nextCursor"
       ],
@@ -8309,9 +7485,6 @@
             "clientId": {
               "$ref": "#/$defs/Id"
             },
-            "policyProfile": {
-              "const": "unified-account-v2"
-            },
             "redirectAllowlist": {
               "type": "array",
               "items": {
@@ -8348,7 +7521,6 @@
             "authOrigin",
             "productOrigin",
             "clientId",
-            "policyProfile",
             "redirectAllowlist",
             "environmentKind",
             "deliveryMode",
@@ -8377,9 +7549,6 @@
             "clientId": {
               "$ref": "#/$defs/Id"
             },
-            "policyProfile": {
-              "const": "unified-account-v2"
-            },
             "redirectAllowlist": {
               "type": "array",
               "items": {
@@ -8404,7 +7573,6 @@
             "authOrigin",
             "productOrigin",
             "clientId",
-            "policyProfile",
             "redirectAllowlist",
             "environmentKind",
             "deliveryMode",
@@ -8610,6 +7778,11 @@
                 "FEATURE_UNKNOWN"
               ]
             },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
             "fields": {
               "type": "array",
               "items": {
@@ -8737,7 +7910,6 @@
                 "POLICY_MISMATCH",
                 "TENANT_DISABLED",
                 "REAUTH_REQUIRED",
-                "CLIENT_POLICY_REQUIRES_V2",
                 "TENANT_API_REQUIRED"
               ]
             },
@@ -9219,6 +8391,1551 @@
       ],
       "additionalProperties": false
     },
+    "RolePolicyGrant": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "SELF",
+        "ALL"
+      ]
+    },
+    "RolePolicyScopeId": {
+      "type": "string",
+      "enum": [
+        "team-management",
+        "subscription-management",
+        "molis-work"
+      ]
+    },
+    "RolePolicyGrantRow": {
+      "type": "object",
+      "properties": {
+        "OWNER": {
+          "$ref": "#/$defs/RolePolicyGrant"
+        },
+        "ADMIN": {
+          "$ref": "#/$defs/RolePolicyGrant"
+        },
+        "MEMBER": {
+          "$ref": "#/$defs/RolePolicyGrant"
+        },
+        "SELF": {
+          "$ref": "#/$defs/RolePolicyGrant"
+        }
+      },
+      "required": [
+        "OWNER",
+        "ADMIN",
+        "MEMBER",
+        "SELF"
+      ],
+      "additionalProperties": false
+    },
+    "RolePolicyGrants": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "team.member.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "team.member.invite": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "team.role.change": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "team.owner.transfer": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "team.profile.edit": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "team.audit.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            }
+          },
+          "required": [
+            "team.member.read",
+            "team.member.invite",
+            "team.role.change",
+            "team.owner.transfer",
+            "team.profile.edit",
+            "team.audit.read"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "catalog.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "subscription.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "order.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "order.manage": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "credit.balance.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "credit.ledger.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "seat.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "seat.manage": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            }
+          },
+          "required": [
+            "catalog.read",
+            "subscription.read",
+            "order.read",
+            "order.manage",
+            "credit.balance.read",
+            "credit.ledger.read",
+            "seat.read",
+            "seat.manage"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "work.project.create": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.project.delete": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.plugin.manage": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.approval.decide": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.memory.manage": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.im.read": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.im.post": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.im.share.manage": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.sync.use": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.sync.restore": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.sync.purge": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.ai.invoke": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            },
+            "work.ai.policy": {
+              "$ref": "#/$defs/RolePolicyGrantRow"
+            }
+          },
+          "required": [
+            "work.project.create",
+            "work.project.delete",
+            "work.plugin.manage",
+            "work.approval.decide",
+            "work.memory.manage",
+            "work.im.read",
+            "work.im.post",
+            "work.im.share.manage",
+            "work.sync.use",
+            "work.sync.restore",
+            "work.sync.purge",
+            "work.ai.invoke",
+            "work.ai.policy"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RolePolicyView": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "team-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "team.member.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.member.invite": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.role.change": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.owner.transfer": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.profile.edit": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.audit.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "team.member.read",
+                "team.member.invite",
+                "team.role.change",
+                "team.owner.transfer",
+                "team.profile.edit",
+                "team.audit.read"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "subscription-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 8,
+              "maxItems": 8
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "catalog.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "subscription.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.balance.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.ledger.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "catalog.read",
+                "subscription.read",
+                "order.read",
+                "order.manage",
+                "credit.balance.read",
+                "credit.ledger.read",
+                "seat.read",
+                "seat.manage"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "molis-work"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 13,
+              "maxItems": 13
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "work.project.create": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.project.delete": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.plugin.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.approval.decide": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.memory.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.post": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.share.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.use": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.restore": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.purge": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.invoke": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.policy": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "work.project.create",
+                "work.project.delete",
+                "work.plugin.manage",
+                "work.approval.decide",
+                "work.memory.manage",
+                "work.im.read",
+                "work.im.post",
+                "work.im.share.manage",
+                "work.sync.use",
+                "work.sync.restore",
+                "work.sync.purge",
+                "work.ai.invoke",
+                "work.ai.policy"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PlatformRolePolicyView": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "team-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  },
+                  "guards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner-only",
+                        "no-member-manage",
+                        "no-member-finance",
+                        "no-member-finance-all",
+                        "no-self",
+                        "self-all"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 6
+                  },
+                  "defaults": {
+                    "$ref": "#/$defs/RolePolicyGrantRow"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf",
+                  "guards",
+                  "defaults"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "team.member.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.member.invite": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.role.change": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.owner.transfer": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.profile.edit": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.audit.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "team.member.read",
+                "team.member.invite",
+                "team.role.change",
+                "team.owner.transfer",
+                "team.profile.edit",
+                "team.audit.read"
+              ],
+              "additionalProperties": false
+            },
+            "updatedAt": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updatedBy": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "$ref": "#/$defs/Id"
+                    },
+                    "displayName": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/DisplayName"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "displayName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants",
+            "updatedAt",
+            "updatedBy"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "subscription-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  },
+                  "guards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner-only",
+                        "no-member-manage",
+                        "no-member-finance",
+                        "no-member-finance-all",
+                        "no-self",
+                        "self-all"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 6
+                  },
+                  "defaults": {
+                    "$ref": "#/$defs/RolePolicyGrantRow"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf",
+                  "guards",
+                  "defaults"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 8,
+              "maxItems": 8
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "catalog.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "subscription.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.balance.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.ledger.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "catalog.read",
+                "subscription.read",
+                "order.read",
+                "order.manage",
+                "credit.balance.read",
+                "credit.ledger.read",
+                "seat.read",
+                "seat.manage"
+              ],
+              "additionalProperties": false
+            },
+            "updatedAt": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updatedBy": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "$ref": "#/$defs/Id"
+                    },
+                    "displayName": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/DisplayName"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "displayName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants",
+            "updatedAt",
+            "updatedBy"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "molis-work"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 96
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "team.member.read",
+                      "team.member.invite",
+                      "team.role.change",
+                      "team.owner.transfer",
+                      "team.profile.edit",
+                      "team.audit.read",
+                      "catalog.read",
+                      "subscription.read",
+                      "order.read",
+                      "order.manage",
+                      "credit.balance.read",
+                      "credit.ledger.read",
+                      "seat.read",
+                      "seat.manage",
+                      "work.project.create",
+                      "work.project.delete",
+                      "work.plugin.manage",
+                      "work.approval.decide",
+                      "work.memory.manage",
+                      "work.im.read",
+                      "work.im.post",
+                      "work.im.share.manage",
+                      "work.sync.use",
+                      "work.sync.restore",
+                      "work.sync.purge",
+                      "work.ai.invoke",
+                      "work.ai.policy"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "allowDisabled": {
+                    "type": "boolean"
+                  },
+                  "supportsSelf": {
+                    "type": "boolean"
+                  },
+                  "guards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "owner-only",
+                        "no-member-manage",
+                        "no-member-finance",
+                        "no-member-finance-all",
+                        "no-self",
+                        "self-all"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 6
+                  },
+                  "defaults": {
+                    "$ref": "#/$defs/RolePolicyGrantRow"
+                  }
+                },
+                "required": [
+                  "code",
+                  "name",
+                  "description",
+                  "allowDisabled",
+                  "supportsSelf",
+                  "guards",
+                  "defaults"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 13,
+              "maxItems": 13
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "work.project.create": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.project.delete": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.plugin.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.approval.decide": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.memory.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.post": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.share.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.use": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.restore": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.purge": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.invoke": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.policy": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "work.project.create",
+                "work.project.delete",
+                "work.plugin.manage",
+                "work.approval.decide",
+                "work.memory.manage",
+                "work.im.read",
+                "work.im.post",
+                "work.im.share.manage",
+                "work.sync.use",
+                "work.sync.restore",
+                "work.sync.purge",
+                "work.ai.invoke",
+                "work.ai.policy"
+              ],
+              "additionalProperties": false
+            },
+            "updatedAt": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updatedBy": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "$ref": "#/$defs/Id"
+                    },
+                    "displayName": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/DisplayName"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "displayName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "name",
+            "description",
+            "capabilities",
+            "grants",
+            "updatedAt",
+            "updatedBy"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RolePolicyList": {
+      "type": "object",
+      "properties": {
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RolePolicyView"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "scopes"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformRolePolicyList": {
+      "type": "object",
+      "properties": {
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlatformRolePolicyView"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "scopes"
+      ],
+      "additionalProperties": false
+    },
+    "RolePolicyUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "expectedVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "grants": {
+          "$ref": "#/$defs/RolePolicyGrants"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "expectedVersion",
+        "grants"
+      ],
+      "additionalProperties": false
+    },
+    "InternalRolePolicy": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "team-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "team.member.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.member.invite": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.role.change": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.owner.transfer": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.profile.edit": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "team.audit.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "team.member.read",
+                "team.member.invite",
+                "team.role.change",
+                "team.owner.transfer",
+                "team.profile.edit",
+                "team.audit.read"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "grants"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "subscription-management"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "catalog.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "subscription.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "order.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.balance.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "credit.ledger.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "seat.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "catalog.read",
+                "subscription.read",
+                "order.read",
+                "order.manage",
+                "credit.balance.read",
+                "credit.ledger.read",
+                "seat.read",
+                "seat.manage"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "grants"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scopeId": {
+              "const": "molis-work"
+            },
+            "policyVersion": {
+              "$ref": "#/$defs/Version"
+            },
+            "grants": {
+              "type": "object",
+              "properties": {
+                "work.project.create": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.project.delete": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.plugin.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.approval.decide": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.memory.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.read": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.post": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.im.share.manage": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.use": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.restore": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.sync.purge": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.invoke": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                },
+                "work.ai.policy": {
+                  "$ref": "#/$defs/RolePolicyGrantRow"
+                }
+              },
+              "required": [
+                "work.project.create",
+                "work.project.delete",
+                "work.plugin.manage",
+                "work.approval.decide",
+                "work.memory.manage",
+                "work.im.read",
+                "work.im.post",
+                "work.im.share.manage",
+                "work.sync.use",
+                "work.sync.restore",
+                "work.sync.purge",
+                "work.ai.invoke",
+                "work.ai.policy"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "scopeId",
+            "policyVersion",
+            "grants"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "InternalRolePolicyResponse": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/InternalRolePolicy"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "InternalSubjectAssertion": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "$ref": "#/$defs/Id"
+        },
+        "clientId": {
+          "$ref": "#/$defs/Id"
+        },
+        "clientType": {
+          "type": "string",
+          "enum": [
+            "WEB",
+            "MACOS",
+            "CLI"
+          ]
+        },
+        "applicationId": {
+          "$ref": "#/$defs/Id"
+        },
+        "isConsole": {
+          "type": "boolean"
+        },
+        "product": {
+          "const": "WORK"
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TENANT"
+              ]
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "OWNER",
+            "ADMIN",
+            "MEMBER",
+            "SELF"
+          ]
+        },
+        "rolePolicyVersion": {
+          "$ref": "#/$defs/Version"
+        },
+        "tenantStatus": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "DISABLED"
+          ]
+        }
+      },
+      "required": [
+        "userId",
+        "clientId",
+        "clientType",
+        "applicationId",
+        "isConsole",
+        "product",
+        "owner",
+        "role"
+      ],
+      "additionalProperties": false
+    },
     "ProductLoginResult": {
       "type": "object",
       "properties": {
@@ -9631,6 +10348,22 @@
       ],
       "additionalProperties": false
     },
+    "PlatformEnvironmentListResponse": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/PlatformEnvironmentList"
+        },
+        "requestId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "data",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
     "PlatformApplicationPageResponse": {
       "type": "object",
       "properties": {
@@ -9903,166 +10636,6 @@
       ],
       "additionalProperties": false
     },
-    "PlanVersionPageResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/PlanVersionPage"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "FeaturePageResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/FeaturePage"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "FeatureResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/Feature"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "PlanVersionResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/PlanVersion"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "SubscriptionPageResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/SubscriptionPage"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "SeatPoolPageResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/SeatPoolPage"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "AssignmentPageResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/AssignmentPage"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "SubscriptionResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/Subscription"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "SeatMutationResultResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/SeatMutationResult"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
-    "SeatReassignResultResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "$ref": "#/$defs/SeatReassignResult"
-        },
-        "requestId": {
-          "$ref": "#/$defs/Id"
-        }
-      },
-      "required": [
-        "data",
-        "requestId"
-      ],
-      "additionalProperties": false
-    },
     "AuditEventPageResponse": {
       "type": "object",
       "properties": {
@@ -10079,11 +10652,43 @@
       ],
       "additionalProperties": false
     },
-    "EntitlementCheckResultResponse": {
+    "RolePolicyListResponse": {
       "type": "object",
       "properties": {
         "data": {
-          "$ref": "#/$defs/EntitlementCheckResult"
+          "$ref": "#/$defs/RolePolicyList"
+        },
+        "requestId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "data",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformRolePolicyListResponse": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/PlatformRolePolicyList"
+        },
+        "requestId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "data",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformRolePolicyViewResponse": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/PlatformRolePolicyView"
         },
         "requestId": {
           "$ref": "#/$defs/Id"

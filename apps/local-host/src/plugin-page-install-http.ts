@@ -64,6 +64,9 @@ export interface PageInstallView {
   jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
+   * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
+  origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -138,6 +141,8 @@ export async function pagePackageInstall(
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
+      ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
     };
   }

@@ -8582,6 +8582,13 @@
     "workbench.package-install-card.stays-in-this-project": "只留在这个项目",
     "workbench.package-install-card.online": "联网",
     "workbench.package-install-card.reach-websites": "连外部网站",
+    "workbench.package-install-card.addresses-reached-with-your-account": "会带着你连接的账号访问",
+    "workbench.package-install-card.count-more-addresses": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "另有 {count} 个地址"
+      }
+    },
     "workbench.package-install-card.read-public-pages": "读取任何公开网页",
     "workbench.package-install-card.asks-for-nothing-extra": "不需要额外权限",
     "workbench.package-install-card.use-keys-you-save": "用你存的密钥",
@@ -8656,6 +8663,7 @@
     "workbench.package-install-specimens.plugin-studio": "插件创作台",
     "workbench.package-install-specimens.group-absence-reasons": "归类缺席原因",
     "workbench.package-install-specimens.asks-for-the-most": "要得最多 · 上网、读网页、用密钥",
+    "workbench.package-install-specimens.reaches-sites-and-an-account": "升级 · 连五个网站、带账号访问一个服务",
     "workbench.package-install-specimens.asks-for-nothing": "什么都不要",
     "workbench.package-install-specimens.read-meetings-in-your-calendar": "读你日历里的会议",
     "workbench.package-install-specimens.open-agenda-pages": "打开会议链接里的议程页",

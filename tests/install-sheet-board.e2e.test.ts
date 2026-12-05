@@ -36,8 +36,15 @@ const MEASURE = `(() => {
         problems.push(name.textContent + ' wraps: ' + JSON.stringify(rects.map(rect => [rect.x, rect.y, rect.width, rect.height])));
       if (name.scrollWidth > name.clientWidth + 0.5) problems.push(name.textContent + ' is cut');
     }
-    const tiles = [...card.querySelectorAll('.install-tile')].map(tile => Math.round(box(tile).height));
+    const tiles = [...card.querySelectorAll('.install-tile:not([data-addresses])')].map(tile => Math.round(box(tile).height));
     if (new Set(tiles).size > 1) problems.push('tiles differ in height: ' + tiles.join());
+    // A tile listing exact addresses is its name and note and one line per address, at the height the shell counts for it.
+    for (const tile of card.querySelectorAll('.install-tile[data-addresses]')) {
+      const lines = [...tile.querySelectorAll('.install-tile__addresses > li')], want = (own.width < 480 ? 52 : 56) + 16 * lines.length;
+      if (lines.length !== Number(tile.dataset.addresses)) problems.push('address lines ' + lines.length + ' for ' + tile.dataset.addresses);
+      if (Math.abs(box(tile).height - want) > 0.5) problems.push('address tile is ' + box(tile).height + ', counted ' + want);
+      for (const line of lines) if (box(line).height > 16.5 || box(line).right > box(tile).right + 0.5) problems.push(line.textContent + ' wraps or leaves its tile');
+    }
     const head = card.querySelector('[data-framed-area-head]'), foot = card.querySelector('[data-framed-area-foot]');
     if (!head || !foot) problems.push('no head or foot for the press checks');
     return { stage: card.dataset.stage, width: Math.round(own.width), height: Math.round(own.height), problems,
@@ -71,6 +78,11 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
     const tiles = await evaluate<{ count: number; switches: number; unfocusable: number }>(`(() => { const tiles = [...document.querySelectorAll('#install-sheet .install-tiles .install-tile, #install-sheet .install-sheet__tiles .install-tile')];
       return { count: tiles.length, switches: document.querySelectorAll('#install-sheet .install-tile input, #install-sheet .install-tile [role=switch], #install-sheet .install-tile[data-pick]').length, unfocusable: tiles.filter(tile => tile.tabIndex !== 0).length }; })()`);
     assert.ok(tiles.count >= 6, `${at}: the permission tiles are on the board`);
+    // X-3: the sites a package reaches and the addresses an integration reaches with the person's account are each written out, a long
+    // list folded on its last line with every folded address still in it, the ones an upgrade adds marked new.
+    const listed = await evaluate<{ sites: string[]; account: string[]; folded: string; added: number }>(`(() => { const tile = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses] .install-tile[data-addresses]'), service = tile.nextElementSibling;
+      return { sites: [...tile.querySelectorAll('[data-address] code')].map(code => code.textContent), account: [...service.querySelectorAll('[data-address] code')].map(code => code.textContent), folded: tile.querySelector('[data-address-more]').title, added: tile.closest('[data-install-sheet-specimen]').querySelectorAll('[data-address-new]').length }; })()`);
+    assert.deepEqual(listed, { sites: ["calendar.example.com", "api.calendar.example.com"], account: ["https://mail.example.com", "https://files.example.com"], folded: "uploads.calendar.example.com\nstatus.calendar.example.com\nexample-cdn.net", added: 1 }, `${at}: ${JSON.stringify(listed)}`);
     assert.deepEqual([tiles.switches, tiles.unfocusable], [0, 0], `${at}: ${JSON.stringify(tiles)}`);
     if (shots) {
       // The board scrolls inside its own column, so each figure is brought to the top of a tall window and cut out of what shows.

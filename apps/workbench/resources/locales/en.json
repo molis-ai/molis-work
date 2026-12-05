@@ -9359,6 +9359,14 @@
     "workbench.package-install-card.stays-in-this-project": "Stays in this project",
     "workbench.package-install-card.online": "Online",
     "workbench.package-install-card.reach-websites": "Reach websites",
+    "workbench.package-install-card.addresses-reached-with-your-account": "Reaches with your connected account",
+    "workbench.package-install-card.count-more-addresses": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more address",
+        "other": "{count} more addresses"
+      }
+    },
     "workbench.package-install-card.read-public-pages": "Read any public web page",
     "workbench.package-install-card.asks-for-nothing-extra": "Needs no extra permissions",
     "workbench.package-install-card.use-keys-you-save": "Use keys you save",
@@ -9434,6 +9442,7 @@
     "workbench.package-install-specimens.plugin-studio": "Plugin studio",
     "workbench.package-install-specimens.group-absence-reasons": "Group absence reasons",
     "workbench.package-install-specimens.asks-for-the-most": "Asks for the most · online, web pages, a key",
+    "workbench.package-install-specimens.reaches-sites-and-an-account": "Upgrade · five sites, one service with your account",
     "workbench.package-install-specimens.asks-for-nothing": "Asks for nothing",
     "workbench.package-install-specimens.read-meetings-in-your-calendar": "Reads the meetings in your calendar",
     "workbench.package-install-specimens.open-agenda-pages": "Opens the agenda pages linked from meetings",

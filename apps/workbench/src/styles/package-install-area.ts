@@ -6,6 +6,8 @@
  * means grant, so a tile is read, not pressed), the chip (`install-chip`) and the three steps
  * (`install-steps`). Every part has a fixed height, so the height the shell counts (`packageInstallHeight`) is the height drawn: the
  * sheet stands in one screen and only a package asking for more than the cap makes the middle scroll. Every line is one line, cut short.
+ * A tile that lists exact addresses (`[data-addresses]`: the sites a package reaches, a service it reaches with the person's account) is
+ * its name and note, then one 16px monospaced line per address, at most three, the last folding the rest.
  * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
  * upgrade's three chips take two lines. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
@@ -50,6 +52,13 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile__mark[data-tint=blue]{background:var(--blue-soft);color:var(--blue)}.install-tile__mark[data-tint=green]{background:var(--green-soft);color:var(--green)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=amber]{background:var(--amber-soft);color:var(--amber)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=accent]{background:var(--accent-soft);color:var(--accent-strong)}
+.install-tile[data-addresses]{height:auto;grid-template-rows:36px auto;padding-top:8px;padding-bottom:8px}
+.install-tile__addresses{grid-column:2/-1;display:grid;margin:4px 0 0;padding:0;list-style:none}
+.install-tile__addresses li{display:flex;align-items:center;gap:6px;min-width:0;height:16px;color:var(--ink-soft);font-size:12px;line-height:16px;white-space:nowrap}
+.install-tile__addresses :is(code,span){min-width:0;overflow:hidden;text-overflow:ellipsis}
+.install-tile__addresses code{font-family:var(--font-mono,ui-monospace,monospace);font-size:12px}
+.install-tile__addresses [data-address-more]>span{color:var(--muted)}
+.install-tile__addresses em{flex:none;height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-tile__tag{flex:none;height:16px;padding:0 6px;border-radius:999px;font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-sheet__strip{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
 .install-sheet__strip svg{flex:none;width:14px;height:14px}.install-sheet__strip span{overflow:hidden;text-overflow:ellipsis}
@@ -82,7 +91,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__app{width:36px;height:36px;border-radius:10px}.install-sheet__app svg{width:18px;height:18px}
 .install-sheet__news{margin:0 12px 8px}
 .install-sheet__grid{gap:10px;padding:4px 12px 8px}.install-sheet__grid section,.install-sheet__tiles{gap:6px}
-.install-tile{height:48px}.install-sheet__strip{height:22px}
+.install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{height:22px}
 .install-sheet__foot{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;height:96px;padding:0 12px}
 .install-sheet__sum{text-align:center}
 .install-sheet__foot .install-sheet__acts{display:grid;grid-template-columns:auto minmax(0,1fr)}

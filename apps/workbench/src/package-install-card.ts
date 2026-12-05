@@ -21,6 +21,9 @@ export interface PackageInstallSheet {
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
   local_access?: { files: boolean; network: boolean; reason: string };
+  /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
+   * with the person's connected account, and in an upgrade the ones the installed version lacked (C7). */
+  origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
 }
 
 /**
@@ -44,6 +47,35 @@ export interface PackageInstallView {
   openable?: boolean;
 }
 
+/** One exact address a tile lists, with the reason the package gives for it and whether this version is the first to reach it. */
+export interface PackageInstallAddress { text: string; reason: string; fresh: boolean }
+/**
+ * One tile on the sheet. Every site the package reaches is one tile, "reach websites", listing each exact address (`network:<host>`), and
+ * each service an integration reaches with the person's connected account is one tile listing its addresses (C7), so what is reached is
+ * on the sheet, not only how many. `account` is that service's name.
+ */
+export interface PackageInstallTile { row: PackageInstallPermission; addresses?: PackageInstallAddress[]; account?: string }
+
+/** The sheet's tiles, in the order of its rows: the sites gathered where the first one is asked, then each service's addresses. */
+export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallTile[] {
+  const tiles: PackageInstallTile[] = [];
+  let sites: PackageInstallTile | undefined;
+  for (const row of packageInstallRows(sheet)) {
+    if (!row.permission.startsWith("network:")) { tiles.push({ row }); continue; }
+    const address = { text: row.permission.slice("network:".length), reason: row.reason || row.meaning || "", fresh: row.fresh };
+    if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
+    sites = { row: { ...row, reason: address.reason }, addresses: [address] };
+    tiles.push(sites);
+  }
+  for (const service of sheet.origins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", meaning: null, fresh: false }, account: service.title,
+    addresses: service.origins.map(origin => ({ text: origin, reason: "", fresh: Boolean(service.added?.includes(origin)) })) });
+  return tiles;
+}
+
+/** A tile lists this many addresses; past it, the last line says how many more and holds them all (`title`): folded, never dropped. */
+export const PACKAGE_INSTALL_ADDRESS_LINES = 3;
+const addressLines = (tile: PackageInstallTile) => Math.min(tile.addresses?.length ?? 0, PACKAGE_INSTALL_ADDRESS_LINES);
+
 const PART = "install-sheet__";
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 
@@ -61,6 +93,7 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
     note: t("workbench.package-install-card.uses-key-saved-in-connection-card") };
   if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };
   if (kind === "background") return { icon: "clock", tint: "plain", name: t("workbench.package-install-card.work-in-background"), note: said };
+  if (row.permission === "connections:origins") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.addresses-reached-with-your-account"), note: said };
   if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
   // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
   if (row.permission === "terminal:run") return { icon: "terminal", tint: "amber", name: t("workbench.package-install-card.run-programs-on-your-computer"), note: said };
@@ -73,6 +106,8 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
 }
 
 const TILE = { wide: 52, narrow: 48 }, STRIP = { wide: 28, narrow: 22 };
+/** A tile with addresses: its name and note in a 36px row, then one 16px line per address (styles/package-install-area.ts `[data-addresses]`). */
+const LISTED = { wide: 56, narrow: 52 }, ADDRESS = 16;
 /** The folded line, and the tallest the sheet grows before its middle scrolls. */
 export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 640 } } as const;
 
@@ -88,15 +123,16 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
-  const body = rows(packageInstallRows(sheet).length, sheet.jobs.length ? 1 : 0);
+  const tiles = packageInstallTiles(sheet), strips = sheet.jobs.length ? 1 : 0;
+  const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
+  const body = tiles.length ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + (tiles.length - 1) * gap + strips * (gap + STRIP[size]) : 0;
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
 
-/** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
+/** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
 export function packageInstallSummary(say: Say, view: PackageInstallView): string {
-  const count = packageInstallRows(view.sheet!).length;
+  const count = packageInstallTiles(view.sheet!).length;
   return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
 
@@ -153,17 +189,29 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
-  const tile = (row: PackageInstallPermission) => {
-    const w = words(t, sheet, row), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
-      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${escape(t("workbench.package-install-card.new"))}</em>` : "");
-    const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(w.note)}">${escape(w.note)}</span></span>`;
-    // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
-    return `<li class="install-tile" tabindex="0">${copy}</li>`;
+  const isNew = escape(t("workbench.package-install-card.new"));
+  // Each address on its own line in a monospaced face, the ones this version adds marked new; past the fold the last line counts the rest
+  // and holds them whole (`title`, and the shared tooltip when the tile has focus), so no address is dropped from the sheet.
+  const address = (one: PackageInstallAddress, mark: boolean) => `<li data-address${one.fresh && mark ? " data-address-new" : ""}><code title="${escape(one.reason ? `${one.text}\n${one.reason}` : one.text)}">${escape(one.text)}</code>`
+    + `${one.fresh && mark ? `<em>${isNew}</em>` : ""}</li>`;
+  const addresses = (tile: PackageInstallTile) => {
+    const all = tile.addresses!, mark = tile.account !== undefined || !tile.row.fresh, folded = all.length > PACKAGE_INSTALL_ADDRESS_LINES;
+    const shown = folded ? all.slice(0, PACKAGE_INSTALL_ADDRESS_LINES - 1) : all, rest = all.slice(shown.length);
+    const more = folded ? `<li data-address-more title="${escape(rest.map(one => one.text).join("\n"))}"><span>${escape(t("workbench.package-install-card.count-more-addresses", { count: rest.length }))}</span>`
+      + `${mark && rest.some(one => one.fresh) ? `<em>${isNew}</em>` : ""}</li>` : "";
+    return `<ul class="install-tile__addresses" aria-label="${escape(all.map(one => one.text).join(", "))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
-  const asked = packageInstallRows(sheet);
+  const tile = (entry: PackageInstallTile) => {
+    const row = entry.row, w = words(t, sheet, row), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
+      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "");
+    const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
+    // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
+    return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry) : ""}</li>`;
+  };
+  const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
   const body = `<div class="${PART}grid" data-single>`
-      + (asked.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${asked.map(row => tile(row)).join("")}</ul>`
+      + (asked.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>`
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")

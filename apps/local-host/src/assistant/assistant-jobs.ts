@@ -1,6 +1,6 @@
 import { assistantWords } from "./assistant-saved-text.js";
 import { createHash } from "node:crypto";
-import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -18,10 +18,6 @@ type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
 type Ended = NonNullable<JobStep["job"]["ended"]>;
 const STATE: Record<Ended, AssistantBackgroundJob["state"]> = { done: "completed", failed: "failed", expired: "unknown", unchecked: "unknown" };
 
-/** The value at a dot path (`run.jobId`), or undefined. */
-export function pathValue(value: unknown, path: string): unknown {
-  return path.split(".").reduce<unknown>((node, key) => node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined, value);
-}
 /** An object with one value placed at a dot path. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
   const keys = path.split("."); let node = target;
@@ -59,7 +55,7 @@ export class AssistantJobs {
    * Returns its step, or null when nothing is to be followed (no job, or the work has no graph yet).
    */
   async follow(given: StoredWork, view: ActionView, output: unknown): Promise<{ taskboard_id: string; node_id: string } | null> {
-    const declared = view.action.background_job, jobId = declared ? pathValue(output, declared.id) : undefined;
+    const declared = view.action.background_job, jobId = declared ? actionDotPathValue(output, declared.id) : undefined;
     if (!declared || typeof jobId !== "string" && typeof jobId !== "number") return null;
     // The work as stored now: a new work's graph is opened after its first round's authority captured it.
     const work = whenThere(() => this.ports.store.get(this.ports.actorId, given.work_id));

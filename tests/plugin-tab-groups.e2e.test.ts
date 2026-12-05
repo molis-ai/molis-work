@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 
 /** WCAG contrast of every tab title in a group against the tint it sits on, composited over the desk. */
 const GROUP_CONTRAST = `(() => {
@@ -161,7 +161,7 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
       host.view.readDocument=async(...args)=>{
         const object=args[0]?.object,entry={id:++sequence,object,phase:'start'};
         const initial=object?.surface==='persisted-detail'&&!handoff.initial;
-        const refresh=!object&&!handoff.refreshReleased;
+        const refresh=!object&&handoff.armed&&!handoff.refreshReleased;
         if(initial)handoff.initial={request:entry.id,itemId:object.id};
         if(refresh&&!handoff.refresh)handoff.refresh={request:entry.id};
         if(object?.surface==='persisted-detail'&&!initial&&handoff.refreshReleased&&!handoff.initialReleased&&!handoff.takeover)handoff.takeover={request:entry.id,itemId:object.id};
@@ -188,9 +188,9 @@ test("RAC-2515 FULL16: revision updates and a hidden refresh retain the item tab
   assert.equal(initial.itemId, a.item_id);
   await feed.waitFor("Boolean(t403ReadHandoff.initialSettled)");
   assert.equal(await feed.evaluate("t403ReadHandoff.initial.itemId"), a.item_id, "the held result is the actual initial A detail read");
-  const pages = pluginPagesFor(browser.homeDirectory);
-  const notifyFeed = () => { const live = pages.refreshOwner("04e96c4f-993a-405f-8b01-d65d1b47ef51", projectId!); assert.ok(live); pages.events.invalidate(live.owner); };
-  // Use the existing owning page's real invalidation path while the initial A result is held.
+  const notifyFeed = () => notifyPluginPage(browser, FEED_PLUGIN_ID);
+  // Let bootstrap reads finish. Holding one in an earlier serialized onRefresh would block the peer notice being tested.
+  await feed.evaluate("t403ReadHandoff.armed=true");
   notifyFeed();
   await feed.waitFor("t403ReadTrace.some(entry=>!entry.object && entry.id>t403ReadHandoff.initial.request && entry.phase==='held' && entry.outcome==='ok')");
   await feed.evaluate("t403ReadHandoff.releaseRefresh()");

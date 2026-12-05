@@ -24,7 +24,8 @@ export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionC
     const target = { topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision };
     refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, target, origin, true));
   } else if (action.operation === "command") {
-    const subject = actionResultSubject(definition.action, observation.input, observation.result)?.subject;
+    const subject = definition.action.result_subject
+      ? actionResultSubject(definition.action, observation.input, observation.result)?.subject : undefined;
     refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, {
       topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}),
     }, origin));

@@ -22,7 +22,7 @@ function define(document: ActionSchema, mode: PagesLandingMode, version: number,
   return createActionDefinition<LandingInput, LandingOutput>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
     input_schema: object(mode === "quote" ? { ...input, source } : input), output_schema: object({ document, change_id: id }),
-    result_subject: { id: "document.id", revision: "document.version" },
+    invalidates: ["self", "search"], result_subject: { id: "document.id", revision: "document.version" },
     attach: { attach_id: mode, item_kind: "pages_document", positions, title: "文档", verb, describe, material_field: "text" },
     undo: { capability_id: "pages.revert", version: 1, input: { change_id: "change_id" } } }, version);
 }

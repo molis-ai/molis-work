@@ -4,7 +4,7 @@ import { installDiff } from "./diff.js";
 import { refresh } from "./list.js";
 import { createPage, reading } from "./page.js";
 import { installResults } from "./results.js";
-import { afterDecision, installSource } from "./source.js";
+import { afterDecision, installSource, refreshPrepared } from "./source.js";
 import type { GitBrowser, GitHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -28,6 +28,7 @@ export function gitClient(host: GitHost): GitBrowser | null {
     if (!pending || !lifetime.visible || page.busy || page.resultSelection?.kind === "diff" && page.resultSelection.preparation.phase === "waiting"
       || result.getAttribute("aria-busy") === "true" || refreshButton.disabled && !page.initialRead) return;
     pending = false;
+    if (!page.initialRead && page.lastPrepared) return refreshPrepared(page);
     page.initialRead = false;
     return refresh(page);
   };

@@ -283,6 +283,10 @@ export function mountHome(host: HomeHost) {
   };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
   const stream = subscribeShellEvents({ frame(frame) {
+    if (frame.kind === "directory") {
+      if (inspected && visible() && (frame.partition_id === null || frame.partition_id === host.projectKey)) offers.refresh();
+      return;
+    }
     if (frame.kind === "reset") {
       for (const group of display?.groups ?? []) {
         const plugin = group.owner_plugin_id, partition = plugin && display?.overview_partitions?.[plugin];

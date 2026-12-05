@@ -81,7 +81,10 @@ export function feedClient(host: FeedHost): void {
       if (sequence !== refreshSequence) { await activeRefresh; check(); return; }
       // A notice that reads back what is already drawn (the poll after this page's own save) leaves the page alone:
       // redrawing it would only swap out the controls in use and the result a person was just shown.
-      if (html === drawn && !redraw) { if (reason === "notice") rules.hydrate(true); return; }
+      if (html === drawn && !redraw) {
+        if (reason === "notice") { stage.refreshPendingDetail(); rules.hydrate(true); }
+        return;
+      }
       redraw = false;
       const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
       const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
@@ -163,7 +166,7 @@ export function feedClient(host: FeedHost): void {
     // Opening a view without naming a panel shows its messages, also when it was already selected with a panel open.
     if (panel || intent !== "restore" || page.panel !== "messages") sources.show(page.panel); rules.hydrate();
   };
-  host.onRefresh?.(() => page.refresh("notice"));
+  host.onRefresh?.(() => page.refresh("notice").catch(page.error));
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
     if (!detail) return;

@@ -102,6 +102,13 @@ export class ShellEvents {
   private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
   private seq = 0;
   private scheduled = false;
+  private readonly lifetime = new AbortController();
+
+  close(): void {
+    this.lifetime.abort();
+    this.pending.clear(); this.history.length = 0;
+    this.local.clear(); this.listeners.clear();
+  }
 
   bindSubjectReader(read: CheckSubjects): () => void {
     this.startup = randomUUID();
@@ -113,10 +120,13 @@ export class ShellEvents {
     return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
   }
   listen(listener: Listener): () => void {
+    if (this.lifetime.signal.aborted) return () => {};
     this.local.add(listener);
     return () => { this.local.delete(listener); };
   }
-  subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal): () => void {
+  subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal, end?: () => void): () => void {
+    if (this.lifetime.signal.aborted) { end?.(); return () => {}; }
+    if (end) this.lifetime.signal.addEventListener("abort", end, { once: true });
     const receive = ({ frame, owner, reader }: RetainedFrame) => {
       const current = () => !session?.aborted && (!owner || owner.deref()?.current() === true)
         && (!reader || (session !== undefined && reader.deref() === session));
@@ -131,14 +141,14 @@ export class ShellEvents {
       else for (const entry of this.history) if (entry.frame.seq > seq) receive(entry);
     }
     this.listeners.add(receive);
-    return () => { this.listeners.delete(receive); };
+    return () => { this.listeners.delete(receive); if (end) this.lifetime.signal.removeEventListener("abort", end); };
   }
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);
-    if (!owner.current() || target.topics?.length === 0) return;
+    if (this.lifetime.signal.aborted || !owner.current() || target.topics?.length === 0) return;
     const revision = target.revision;
     if (onlyIfChanged && revision !== undefined) {
       const topics = (target.topics ?? ["self"]).filter(topic => !this.slices.matches(owner, topic, revision));
@@ -201,7 +211,7 @@ export class ShellEvents {
   }
 
   private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal): void {
-    const current = () => (!owner || owner.current()) && !reader?.aborted;
+    const current = () => !this.lifetime.signal.aborted && (!owner || owner.current()) && !reader?.aborted;
     const commit = (first: Word, wholeTopic?: Change) => {
       if (!current()) return;
       const seq = ++this.seq;

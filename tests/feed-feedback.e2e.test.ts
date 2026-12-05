@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
@@ -7,7 +8,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { fromProjectConnection, listListenerRuns } from "@molis-ai/molis-work-plugin-feed/store";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { observePageRefresh, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -23,10 +24,9 @@ async function openFeed(t: TestContext, b: Browser) {
   await pluginFrameInitScript(t, b, `
     window.feedback = { reads: 0, pending: 0, toasts: [] };
     window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) {
-      target[key] = key === "feed" ? host => {${observePageRefresh}
+      target[key] = key === "feed" ? host => {
         const read = host.view.readDocument, toast = host.showToast;
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
-        feedback.refresh = () => window.notifyPageRefresh();
         host.view.readDocument = async (...args) => {
           feedback.reads++; feedback.pending++;
           try { return await read(...args); } finally { feedback.pending--; }
@@ -332,7 +332,7 @@ test("B27-FF04 Feed preserves a filter, source selection, and source draft after
     };
   })()`);
   const count = await child.evaluate<number>("feedback.toasts.length");
-  await child.evaluate("feedback.refresh()");
+  notifyPluginPage(b, FEED_PLUGIN_ID);
   await child.waitFor(`feedback.toasts.length > ${count} && feedback.pending === 0`);
   assert.deepEqual(await state(), original);
   const feedback = await child.evaluate<Array<[string, boolean]>>(`feedback.toasts.slice(${count})`);
@@ -341,7 +341,7 @@ test("B27-FF04 Feed preserves a filter, source selection, and source draft after
   await b.evaluate("window.failFeedList = false");
   const reads = await child.evaluate<number>("feedback.reads");
   sources.register({ kind: "web_query", query: "feedback-list-recovered", name: "Feed refresh recovered" });
-  await child.evaluate("feedback.refresh()");
+  notifyPluginPage(b, FEED_PLUGIN_ID);
   await child.waitFor(`feedback.reads > ${reads} && feedback.pending === 0 && document.querySelector("[data-feed-source-rail]").textContent.includes("Feed refresh recovered")`);
   assert.deepEqual(await state(), original);
   const requests = await b.evaluate<number>("feedListRequests");

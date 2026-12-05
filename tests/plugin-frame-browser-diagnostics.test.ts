@@ -1015,15 +1015,15 @@ test("X1-03 each session shares one channel without publishing its name and stop
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
   const channelNames: string[] = [], locks: string[] = [];
   const followers: Array<{ onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void }> = [];
-  function open(session: string) {
+  function open(session: string, cursor?: string) {
     const win = new EventTarget(), doc = Object.assign(new EventTarget(), { body: { dataset: {} },
-      querySelector: (selector: string) => selector.startsWith("meta") ? { content: "test-proof.account." + session } : undefined });
+      querySelector: (selector: string) => selector.includes("event-cursor") ? { content: cursor } : selector.startsWith("meta") ? { content: "test-proof.account." + session } : undefined });
     class Channel {
       onmessage?: (message: { data: { id: string; frame: ShellEventFrame } }) => void;
       constructor(name: string) { channelNames.push(name); followers.push(this); }
       close() {}
     }
-    const subscribe: (reader: { frame(event: ShellEventFrame): void }) => { close(): void } =
+    const subscribe: (reader: { frame(event: ShellEventFrame): void; visible?(): boolean }, fromRenderedPage?: boolean) => { close(): void } =
       runInNewContext(script + "; Shell.subscribeShellEvents", { document: doc, window: win, AbortController, clearTimeout,
         BroadcastChannel: Channel, navigator: { locks: { async request(key: string) { locks.push(key); } } } });
     return { win, subscribe };
@@ -1040,6 +1040,18 @@ test("X1-03 each session shares one channel without publishing its name and stop
   a.win.dispatchEvent(new Event("pageshow")); send(3);
   one.close(); two.close(); send(4); peer.close();
   assert.deepEqual(seen, [1, 3]);
+  // X1-13: a follower may receive its first live frame after the Host that rendered its DOM has restarted.
+  const follower = open("c".repeat(64), "00000000-0000-4000-8000-000000000001:40");
+  const kinds: string[] = [];
+  const follow = follower.subscribe({ frame: event => kinds.push(event.kind) });
+  followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:1", frame: { kind: "attention", partition_id: null, seq: 1 } } });
+  assert.deepEqual(kinds, ["reset", "attention"]);
+  followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
+    frame: { kind: "invalidate", plugin_uuid: "feed", partition_id: "p", topics: ["self"], seq: 2 } } });
+  const queued: string[] = [];
+  const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
+  assert.deepEqual(queued, ["invalidate"]);
+  hidden.close(); follow.close();
 });
 
 test("X1-12 a change between server rendering and page subscription reaches the mounted owner", async () => {

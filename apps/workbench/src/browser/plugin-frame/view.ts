@@ -228,7 +228,7 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
     const unbind = scope.listen(root, "molis-work:view-refresh", event => handlers.receive((event as CustomEvent<Notice>).detail));
 
     let delivery = Promise.resolve();
-    const stream = subscribeShellEvents({ frame(frame) {
+    const stream = subscribeShellEvents({ visible, frame(frame) {
       if (frame.kind === "directory" && frame.partition_id === permissions.partition_id) {
         void verify().catch((error: { status?: number }) => {
           if (error.status === 403 && scope.alive && !signal.aborted) { revoke(); stop?.(); }

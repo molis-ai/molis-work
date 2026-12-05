@@ -241,7 +241,10 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   document.querySelector(".plugin-rail-items")?.addEventListener("click", () => setTimeout(read, 300));
   // The chooser reads the new project at once, independent of the shared stream.
   const chooser = document.querySelector(".chooser");
+  let selected = chooser?.dataset.selected;
   if (chooser) new MutationObserver(() => {
+    if (selected === chooser.dataset.selected) return;
+    selected = chooser.dataset.selected;
     discardRead(); lineController?.abort(); pendingLine.clear(); dirtyLine.clear(); lastAttention = undefined;
     heard = null; listen();
   }).observe(chooser, { attributes: true, attributeFilter: ["data-selected"] });

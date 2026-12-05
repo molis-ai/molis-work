@@ -1,3 +1,4 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { liftRollbackHold } from "./installer/home-rollback.js";
 import { hostErrors } from "./host-errors.js";
 import { dismissUpgradeNotice, upgradeNoticeFor } from "./home-unavailable-owners.js";
@@ -183,6 +184,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       ...(notice ? { upgrade_notice: notice } : {}),
       plugin_directory: await pagePluginDirectory(localHost.homePlugins),
+      eventCursor: serverOptions.homeDirectory ? pluginPagesFor(serverOptions.homeDirectory).events.cursor : undefined,
     }));
     return true;
   } },

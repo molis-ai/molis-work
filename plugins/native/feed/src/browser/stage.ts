@@ -58,7 +58,7 @@ export function feedStage(page: FeedPage) {
     const row = all(ENTRY).find(row => row.dataset.feedEntryId === id && shown(row));
     if (!row) return;
     if (id !== selected) { page.change(); materialOffset = 0; } selected = id;
-    const check = page.guard(); detailRequest?.abort(); const controller = detailRequest = new AbortController();
+    const check = page.guard(); detailRequest?.abort(); detailRequest = null;
     all(ENTRY).forEach(node => { const active = node === row; node.classList.toggle("is-selected", active); node.classList.toggle("is-open", active); node.setAttribute("aria-selected", String(active)); node.setAttribute("aria-expanded", String(active)); node.tabIndex = active ? 0 : -1; });
     all("[data-feed-entry-detail]").forEach(node => node.hidden = node.dataset.feedEntryDetail !== id); expanded(true);
     const itemId = row.dataset.feedItemId || id, persisted = row.dataset.feedEntryPersisted === "true";
@@ -72,6 +72,7 @@ export function feedStage(page: FeedPage) {
     if (kept?.id === id && slot) slot.scrollTop = kept.top;
     publish(); let detail = q(detailOf(id));
     if ((!detail || carried || kept) && persisted && slot) {
+      const controller = detailRequest = new AbortController();
       if (!carried) placeholder(uiText.text("feed.stage.loading-item"));
       try {
         const html = await host.view.readDocument({ object: { id: itemId, surface: "persisted-detail" }, input: { material_offset: String(materialOffset) }, signal: AbortSignal.any([controller.signal, page.signal()]) }); check();
@@ -81,7 +82,7 @@ export function feedStage(page: FeedPage) {
         replaceDetail(slot, detail, kept?.id === id ? kept : undefined, settle);
         publish();
       } catch (error) { if (error instanceof DOMException && error.name === "AbortError") return; if (selected === id && detailRequest === controller) { try { check(); if (carried) page.error(error); else placeholder(molisWorkRequest.text(error, uiText.text("feed.stage.could-not-load-item")), true); } catch { /* A departed reader keeps no late result. */ } } return; }
-      finally { if (detailRequest === controller && host.scope.alive && host.scope.visible) detailRequest = null; }
+      finally { if (detailRequest === controller) detailRequest = null; }
     }
     check(); if (detail) detail.hidden = false; const empty = q("[data-feed-detail-empty]"); if (empty) empty.hidden = Boolean(detail);
     if (read && persisted && row.dataset.feedEntryRead !== "read" && row.dataset.feedReadPending !== "true") {
@@ -182,5 +183,8 @@ export function feedStage(page: FeedPage) {
     }
     await select(id, true);
   };
-  return { open, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; if (selected) void select(selected, true, kept).catch(page.error); } };
+  const refreshPendingDetail = () => {
+    if (selected && detailRequest && !detailRequest.signal.aborted) void select(selected, true, scroll()).catch(page.error);
+  };
+  return { open, refreshPendingDetail, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; if (selected) void select(selected, true, kept).catch(page.error); } };
 }

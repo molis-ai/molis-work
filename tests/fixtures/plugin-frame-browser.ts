@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { TestContext } from "node:test";
 import type { Server } from "node:http";
 import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
@@ -44,6 +45,14 @@ export function observePluginFrames(server: Server): (source: string) => void {
     } else for (const handler of handlers) handler.call(server, request, response);
   });
   return value => { source = value; };
+}
+
+/** Publish from the peer's live owner. The shell and the mounted plugin perform the actual delivery. */
+export function notifyPluginPage(browser: { homeDirectory: string; projectId: string | null }, plugin: string): void {
+  const pages = pluginPagesFor(browser.homeDirectory);
+  const live = pages.refreshOwner(plugin, browser.projectId);
+  assert.ok(live, "the publishing installation is active");
+  pages.events.invalidate(live.owner);
 }
 
 /** Inject a peer notice at the registered page callback in client interaction tests. */

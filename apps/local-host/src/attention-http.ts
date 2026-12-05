@@ -124,7 +124,7 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
     if (!sourceCurrent() || signal.aborted) return;
     response.write(`id: ${id}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
   });
-  const stop = events.subscribe(Array.isArray(cursor) ? "" : cursor, deliver, session);
+  const stop = events.subscribe(Array.isArray(cursor) ? "" : cursor, deliver, session, end);
   session?.addEventListener("abort", end, { once: true });
   response.once("close", () => { closed.abort(); stop(); session?.removeEventListener("abort", end); });
 }

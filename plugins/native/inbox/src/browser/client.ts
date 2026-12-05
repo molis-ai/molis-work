@@ -96,7 +96,7 @@ export function inboxClient(host: InboxHost): void {
     const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form); if (title) title.value = draft.title; if (instructions) instructions.value = draft.instructions;
     if (!dialog.open) dialog.showModal(); const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
-  host.onRefresh?.(() => refresh());
+  host.onRefresh?.(() => refresh().catch(failure => error(failure)));
   listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
   listen("input", event => { if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) remember(); });
   listen("cancel", () => remember());

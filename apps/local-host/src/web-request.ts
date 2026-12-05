@@ -173,7 +173,7 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken, composition.isDesktopShellRequest(request, url),
-      { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
+      { eventCursor: pluginPagesFor(serverOptions.homeDirectory).events.cursor, now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
     return null;
   }
 }

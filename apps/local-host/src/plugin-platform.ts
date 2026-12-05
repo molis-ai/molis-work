@@ -1,3 +1,4 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { initializeDemoPlugins, type DemoAcceptanceRequest } from "./plugin-demo-seed.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -292,7 +293,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
   const rememberedScenes = new Set<string>();
+  const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
+    shell?.directory(options.project_id);
     if (!builtinPluginByManifestId(pluginId)) {
       const scene = supervisor.manifest(pluginId)?.memory_scene;
       rememberInstalledMemoryScene(options.project_id, pluginId, scene);

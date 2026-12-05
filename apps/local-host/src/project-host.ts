@@ -111,7 +111,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
+import { pluginPagesFor, retainHostPluginPages } from "./plugin-page-authority.js";
 import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import { settledPluginRefresh } from "./plugin-refresh.js";
@@ -322,7 +322,7 @@ export class MolisWorkLocalHost {
     this.surfaceSearch = projectSurfaceSearch(position);
     const home = options.homeDirectory;
     if (home) {
-      const pages = pluginPagesFor(home);
+      const { pages, release } = retainHostPluginPages(home);
       const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
       const attention = onAttentionChangeOf(project => pages.events.attention(project));
       const search = pages.events.listen(frame => {
@@ -330,7 +330,7 @@ export class MolisWorkLocalHost {
         const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
         if (live) this.search?.changed(live.owner.provider_id, frame.partition_id, frame.revision);
       });
-      this.stopShellEvents = () => { attention(); search(); unbind(); };
+      this.stopShellEvents = () => { attention(); search(); unbind(); release(); };
     }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,

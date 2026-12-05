@@ -1,3 +1,4 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { assembledPerPartition } from "./partition-plugin-assembly.js";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
@@ -221,13 +222,15 @@ async function startHomePlatformRuntime(input: {
   })), executor);
   const supervisor = new PluginSupervisor(runtime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
   installationDirectory = openPluginInstallationDirectory(db, repository, pluginId => supervisor.manifest(pluginId));
+  const shell = pluginPagesFor(options.home).events;
+  const detachActivation = supervisor.observeActivation(() => shell.directory(null));
   const unwatchArtifacts = installedArtifacts.watch(supervisedArtifacts(supervisor, runtime, input.active, null));
   const platform: HomePluginPlatform = { runtime, supervisor, upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
     router: () => new PluginRouteRouter(supervisor, supervisor.states().flatMap(state => {
       const manifest = supervisor.manifest(state.plugin_id);
       return manifest ? [manifest] : [];
     })) };
-  input.setLive({ db, executor, platform, releaseProjectOwners, installationDirectory, unwatchArtifacts });
+  input.setLive({ db, executor, platform, releaseProjectOwners, installationDirectory, unwatchArtifacts: () => { detachActivation(); unwatchArtifacts(); } });
   await supervisor.start(entries.map(entry => ({ ...entry,
     enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
   })));

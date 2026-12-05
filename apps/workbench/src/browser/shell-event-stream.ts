@@ -1,7 +1,7 @@
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Status = "open" | "lost" | "gone";
-type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): void };
+type Reader = { frame(frame: ShellEventFrame): void; visible?(): boolean; status?(status: Status): void };
 interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; start(): void; stop(): void; reconnect(): void }
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
@@ -35,12 +35,13 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       if (!frame || !Number.isSafeInteger(frame.seq) || typeof id !== "string") return;
       const epoch = id.split(":")[0];
       if (!epoch || id !== epoch + ":" + frame.seq) return;
-      if (last && frame.kind !== "reset") {
-        const [previous, seq] = last.split(":");
+      const previousCursor = last ?? atRender;
+      if (previousCursor && frame.kind !== "reset") {
+        const [previous, seq] = previousCursor.split(":");
         if (previous === epoch && frame.seq <= Number(seq)) return;
         if (previous !== epoch) for (const item of readers) item.frame({ kind: "reset", seq: frame.seq });
       }
-      if (last && last.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
+      if (previousCursor && previousCursor.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
       if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && frame.kind === "invalidate") {
         const { subjects: _subjects, ...hint } = frame;
         history.push(hint);
@@ -72,13 +73,11 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       let heard = false;
       try {
         // A new leader which joined after the last frame can recover its predecessor's cursor too.
-        let cursor = last;
+        let cursor = last ?? atRender;
         if (cursor === undefined && channel) try {
           const saved = localStorage.getItem(key);
           if (saved !== null) cursor = saved;
         } catch { /* in-memory cursor still works */ }
-        if (atRender && last === undefined && (cursor === undefined ||
-          cursor.split(":")[0] === atRender.split(":")[0] && Number(cursor.split(":")[1]) > Number(atRender.split(":")[1]))) cursor = atRender;
         const response = await molisWorkRequest<Response>(path, { as: "response", control: true, signal, headers: {
           accept: "text/event-stream", ...(cursor === undefined ? {} : { "last-event-id": String(cursor) }),
         } });
@@ -139,7 +138,8 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     window.addEventListener("pageshow", show);
     bus = { readers, start, catchUp(item: Reader) {
       if (!atRender) return;
-      if (gap) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
+      // A hidden view ignores resets, but it still needs matching changes observed since the gap.
+      if (gap && item.visible?.() !== false) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
       else for (const hint of history) item.frame(hint);
     }, reconnect() { release(); delay = 1000; lost = false; start(); }, stop() {
       release(); channel?.close(); document.removeEventListener("visibilitychange", start);

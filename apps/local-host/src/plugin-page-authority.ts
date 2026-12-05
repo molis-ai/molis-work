@@ -107,8 +107,7 @@ interface Page {
 const refused = () => new ActionError("actions.forbidden", "插件页面权限已失效或未声明此入口");
 const cancelled = () => new ActionError("actions.cancelled", "插件页面已关闭，这次请求已结束");
 const homes = new Map<string, PluginPageAuthority>();
-// Project deletion registries accept the configured path. Aliases of one physical Home must clear the same pages.
-const deletionOwners = new WeakMap<ReturnType<typeof projectDeletedHooksFor>, PluginPageAuthority>();
+const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
 /** The list can only come from the same stage selection as the original, actual nested render. */
@@ -145,13 +144,27 @@ export function pluginPagesFor(home: string): PluginPageAuthority {
     const storageScope = createHash("sha256").update(JSON.stringify([key, readStorageSpace(key)?.spaceId ?? null])).digest("hex");
     homes.set(key, authority = new PluginPageAuthority(storageScope));
   }
-  for (const path of home === key ? [key] : [key, home]) {
-    const hooks = projectDeletedHooksFor(path);
-    if (!deletionOwners.has(hooks)) hooks.register({ id: "plugin-pages", label: null, survivesRebuild: true,
-      clear: project => deletionOwners.get(hooks)!.clearProject(project) });
-    deletionOwners.set(hooks, authority);
-  }
   return authority;
+}
+
+/** Deletion hooks and the Home's live page registry have the same lifetime as their Host. */
+export function retainHostPluginPages(home: string) {
+  const key = realpathSync(home), pages = pluginPagesFor(key);
+  hostBindings.set(pages, (hostBindings.get(pages) ?? 0) + 1);
+  const detach = [...new Set([home, key])].map(path => projectDeletedHooksFor(path).register({
+    id: "plugin-pages", label: null, survivesRebuild: true, clear: project => pages.clearProject(project),
+  }));
+  return { pages, release() {
+    if (!detach.length) return;
+    for (const stop of detach.splice(0)) stop();
+    const remaining = (hostBindings.get(pages) ?? 1) - 1;
+    if (remaining) hostBindings.set(pages, remaining);
+    else {
+      hostBindings.delete(pages);
+      homes.delete(key);
+      pages.events.close();
+    }
+  } };
 }
 
 export class PluginPageAuthority {

@@ -200,20 +200,20 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
   // Notices come with the page's attention read (attention.ts).
   const loadNotices = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   let autoSeenPending = null, autoSeenFor = null, autoSeenFailures = 0, autoSeenRetryAfter = 0;
+  seeOpenWork = () => {
+    if (autoSeenFor !== curId) { autoSeenFor = curId; autoSeenFailures = 0; autoSeenRetryAfter = 0; }
+    if (!panel || panel.hidden || !curId || autoSeenPending || Date.now() < autoSeenRetryAfter) return false;
+    if (!notices.some(notice => notice.work_id === curId && !notice.held)) return false;
+    void settleNotice({ work_id: curId }, "seen", true);
+    return autoSeenFailures === 0;
+  };
   document.addEventListener("molis-work:attention", (event) => {
     const detail = event.detail || {};
     readBadge(detail.board_cursor);
     if (typeof detail.plugin_events_pending === "number" && detail.started > pluginHeldSince) pluginWaiting = detail.plugin_events_pending;
     if (Array.isArray(detail.notices)) {
       notices = detail.notices;
-      if (autoSeenFor !== curId) { autoSeenFor = curId; autoSeenFailures = 0; autoSeenRetryAfter = 0; }
-      // A work the person has open in front of them is being seen: its notices need no badge.
-      if (panel && !panel.hidden && curId && notices.some((notice) => notice.work_id === curId && !notice.held)) {
-        if (!autoSeenPending && Date.now() >= autoSeenRetryAfter) {
-          void settleNotice({ work_id: curId }, "seen", true);
-          if (autoSeenFailures === 0) return;
-        }
-      }
+      if (seeOpenWork()) return;
     }
     paintAttention();
   });

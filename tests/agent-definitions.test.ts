@@ -486,9 +486,9 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
   definitions.register(registration);
   const recipes = [...SHELF_RECIPES.filter(recipe => recipe.requires_agent), SHELF_SHORTCUT_RECIPE];
   for (const lang of ["zh", "en", "ja"]) {
-    const pack = reader.pack(lang);
+    const pack: ReturnType<NonNullable<typeof reader>["pack"]> = reader.pack(lang);
     assert.ok(pack);
-    const template = pack.messages["shelf.agent-prompt.used-by-recipe"];
+    const template: unknown = pack.messages["shelf.agent-prompt.used-by-recipe"];
     assert.ok(typeof template === "string");
     const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
     assert.equal(response.status, 200);
@@ -498,7 +498,7 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
       const slug = recipe.recipe.replaceAll("_", "-");
       const label = pack.messages[`shelf.recipe.${slug}.title`];
       assert.ok(typeof label === "string");
-      const expected = [template.replace("{recipe}", label)];
+      const expected: string[] = [template.replace("{recipe}", label)];
       const ids = recipe.recipe === "shortcut" ? ["shelf.shortcut"] : recipe.choices.map(choice => `shelf.${slug}.${choice.id}`);
       for (const id of ids) {
         const key = `${SHELF_PLUGIN_ID}/${id}`;

@@ -61,7 +61,7 @@ export const CHART_STYLES = `
 
   .mw-heat { inline-size: fit-content; max-inline-size: 100%; }
   .mw-heat__grid { display: grid; grid-template-columns: max-content repeat(var(--mw-heat-columns, 12), 16px); grid-auto-rows: 16px; gap: 3px; color: var(--muted); font-size: 12px; line-height: 16px; }
-  .mw-heat__label { padding-inline-end: 5px; white-space: nowrap; }
+  .mw-heat__label { grid-column: 1; padding-inline-end: 5px; white-space: nowrap; }
   .mw-heat__grid i { border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); }
   .mw-heat__grid i[data-level="1"] { background: color-mix(in srgb, var(--ink) 22%, var(--paper)); }
   .mw-heat__grid i[data-level="2"] { background: color-mix(in srgb, var(--ink) 42%, var(--paper)); }

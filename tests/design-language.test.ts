@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { CHART_STYLES, COMPOSITION_BUDGET, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
-import { presentationOwnerHue, renderColumnChart, renderRails, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 
 // The design language the board opens with (specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
@@ -110,6 +110,14 @@ test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no 
   const charts = sectionOf("charts");
   assert.equal(charts.split('class="mw-figure"').length - 1, 1, "one large figure");
   assert.equal(charts.split('data-current="true"').length - 1, 1, "one column is today");
+  const emptyTrend = renderSparkline({ values: [], label: "No observations" });
+  assert.doesNotMatch(emptyTrend, /<circle|NaN|Infinity/u, "an empty trend has no last observation to mark");
+  const shares = renderShareBar({ caption: "By type", total: "10", parts: [
+    { name: "None", value: "0", share: 0, shareLabel: "0%" },
+    { name: "All", value: "10", share: 1, shareLabel: "100%" },
+  ] });
+  assert.ok(shares.includes("0%") && shares.includes("100%"), "both categories remain readable in the legend");
+  assert.deepEqual([...shares.matchAll(/<i class="mw-share__seg mw-share__seg--(\d+)"/gu)].map(match => match[1]), ["2"], "only a positive share takes space, in its own colour");
   const columns = renderColumnChart({ caption: "c", series: "s", columns: [{ label: "<a>", value: 2, valueLabel: "2" }, { label: "b", value: 8, valueLabel: "8", compare: 16, compareLabel: "16", current: true }] });
   assert.ok(columns.includes("&lt;a&gt;") && !columns.includes("<a>"), "a label is text");
   assert.deepEqual([...columns.matchAll(/block-size:([\d.]+)%/gu)].map(([, size]) => Number(size)), [12.5, 50], "columns share one scale, the earlier period's included");

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderHeatGrid } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
 
 // specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」on the shipped board: the index is found by chapter and by typing,
@@ -64,6 +65,25 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
     assert.deepEqual(await evaluate(SPILL), [], `nothing runs past the window at ${width}`);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `the page does not scroll sideways at ${width}`);
   }
+
+  // CBC-06: a short week and an empty week must not put the next row's label among the previous row's cells.
+  const heat = renderHeatGrid({ caption: "Weeks", rows: [
+    { label: "A", cells: [{ level: 1, label: "A1" }] },
+    { label: "B", cells: [] },
+    { label: "C", cells: [{ level: 2, label: "C1" }, { level: 3, label: "C2" }] },
+  ] });
+  const heatRows = await evaluate<number[][]>(`(() => {
+    const host = document.createElement('div');
+    document.querySelector('#charts').append(host);
+    host.innerHTML = ${JSON.stringify(heat)};
+    const rects = [...host.querySelectorAll('.mw-heat__label')].map(el => {
+      const box = el.getBoundingClientRect(); return [box.left, box.top];
+    });
+    host.remove();
+    return rects;
+  })()`);
+  assert.equal(new Set(heatRows.map(([x]) => x)).size, 1, "weekday labels share one column");
+  assert.equal(new Set(heatRows.map(([, y]) => y)).size, 3, "each weekday starts its own row");
 
   // CBC-01, CBC-02, CBC-05: return from the full board, follow an old section link, and keep the count current on resize.
   await waitFor("document.querySelector('.mw-catalog-top h1 a')?.getBoundingClientRect().height >= 44");

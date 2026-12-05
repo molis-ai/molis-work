@@ -66,7 +66,7 @@ export function renderShareBar(options: {
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  const segments = options.parts.map((part, index) => `<i class="mw-share__seg mw-share__seg--${(index % 5) + 1}" style="flex-grow:${round(Math.max(part.share, 0) * 100)}"></i>`).join("");
+  const segments = options.parts.map((part, index) => part.share > 0 ? `<i class="mw-share__seg mw-share__seg--${(index % 5) + 1}" style="flex-grow:${round(part.share * 100)}"></i>` : "").join("");
   const rows = options.parts.map((part, index) =>
     `<li><i class="mw-share__key mw-share__seg--${(index % 5) + 1}" aria-hidden="true"></i><span>${escapeHtml(part.name)}</span><span class="mw-num">${escapeHtml(part.value)}</span><strong class="mw-num">${escapeHtml(part.shareLabel)}</strong></li>`).join("");
   return `<figure class="${cx("mw-chart", "mw-share", options.className)}"${renderAttrs(options.attrs)}>
@@ -131,8 +131,10 @@ export function renderColumnChart(options: {
 export function renderSparkline(options: { values: readonly number[]; label: string; className?: string }): string {
   const low = Math.min(...options.values), span = (Math.max(...options.values) - low) || 1, last = options.values.length - 1;
   const point = (value: number, at: number) => `${round(last > 0 ? (at / last) * 80 : 40)},${round(21 - ((value - low) / span) * 18)}`;
-  const end = point(options.values[last] ?? 0, last).split(",");
-  return `<svg class="${cx("mw-spark", options.className)}" viewBox="0 0 80 24" role="img" aria-label="${escapeHtml(options.label)}"><polyline points="${options.values.map(point).join(" ")}"/><circle cx="${end[0]}" cy="${end[1]}" r="2.5"/></svg>`;
+  const points = options.values.map(point);
+  const end = points.at(-1)?.split(",");
+  const mark = end ? `<circle cx="${end[0]}" cy="${end[1]}" r="2.5"/>` : "";
+  return `<svg class="${cx("mw-spark", options.className)}" viewBox="0 0 80 24" role="img" aria-label="${escapeHtml(options.label)}"><polyline points="${points.join(" ")}"/>${mark}</svg>`;
 }
 
 /**

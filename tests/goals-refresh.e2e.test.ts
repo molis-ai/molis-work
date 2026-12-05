@@ -209,8 +209,8 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const reads = await b.evaluate<string[]>("globalThis.__frameRefreshes");
     assert.ok(reads.length > 0 && reads.every(path => new URLSearchParams(path).get('projection') === 'collection'), JSON.stringify(reads));
     // Back to V1's work-view tab in the page (no navigation): the stale hidden document is read whole and replaced.
-    const tabState = await b.evaluate<any>(`JSON.parse(localStorage.getItem('molis-work-tab-workspace:${b.projectId}'))`);
-    const workTab = tabState.panes.flatMap((pane: any) => pane.tabs).find((tab: any) => tab.itemId === "V1" && tab.view === "work");
+    const tabState = await b.evaluate<{ panes: Array<{ tabs: Array<{ id: string; itemId?: string; view?: string }> }> }>(`JSON.parse(localStorage.getItem('molis-work-tab-workspace:${b.projectId}'))`);
+    const workTab = tabState.panes.flatMap(pane => pane.tabs).find(tab => tab.itemId === "V1" && tab.view === "work");
     assert.ok(workTab, JSON.stringify(tabState));
     await b.click(`.tab-item[data-tab-id="${workTab.id}"] .tab-item-trigger`);
     await b.waitFor("globalThis.__frameRefreshes.some(path => !new URLSearchParams(path).has('projection'))", 12_000);

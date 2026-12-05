@@ -157,7 +157,7 @@ function main() {
   if (flags.has("--update")) {
     const next = {
       note: "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-      total: measured.total,
+      // No stored total: it is always the sum of the files, and a stored one made every two baseline changes conflict.
       files: measured.files,
     };
     const nextParsed = { total: measured.total, files: measured.files };
@@ -183,7 +183,7 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`Test typecheck gate passed: ${measured.total} errors across ${Object.keys(measured.files).length} files (baseline ${headBaseline.total})`);
+  console.log(`Test typecheck gate passed: ${measured.total} errors across ${Object.keys(measured.files).length} files (baseline ${headBaseline.total}, summed from its files)`);
 }
 
 if (isMainScript(import.meta.url)) {

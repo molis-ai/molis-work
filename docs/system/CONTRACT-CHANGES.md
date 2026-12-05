@@ -675,3 +675,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **同步：** 绑定改由 `PluginDefinition.partitionSync` 给出（收 `PartitionSyncContext`），不再由 `start()` 返回；集合、跟踪键（仍带 `{ scope: "projectId" }`，与 Todo 同形）与同步记录第 1 版都不变。
   - **对调用方：** Risk 的动作、输入输出与错误码不变；插件经 `services.database` 读写，不再经 `services.project_database`。仓内直接读主库 `risk_*` 表的测试改读分区库（`openRiskDatabase` / `openPartitionLibraryDatabase(home, partition, "risk")`）；`tests/fixtures/goal-event-history/*.sql` 四份金样去掉 Risk 的表、索引、触发器与绑定行。
   - **快照：** 无公开 API 变化。
+- **第 113 批 U 线：能力包 › 提示词页瘦身，Prompt 编辑只收整段正文，受保护提示词不在设置里出现**（2026-12-04；决定 70；开发前阶段原地改，无兼容）。
+  - **HTTP `/api/agent-definitions`：** `GET /prompts` 不再列 `override_policy: "protected"` 的提示词；`GET /prompt?key=` 对受保护的与没登记的一样回 `not_found`，只回 `prompt`（不再带 `editor`、`history`、`uses`）；`POST /prompt` 只收 `body`（整段正文，不再收分段字段）；`POST /prompt` 与 `POST /prompt/reset` 只回 `prompt`。受保护提示词的保存、重置、HTTP 改写与导入照旧拒绝（`S-protected-prompt-override`）。
+  - **删掉的：** `apps/local-host` 导出的 `composeSimplifiedPrompt`、`splitPromptContract`、`validateFullPromptBody`、`PromptEditorSections`（`prompt-sections.ts` 整个删掉）；合同 `AgentPromptRevision`（`packages/contracts/src/services/agent-definitions.ts`），快照 `tooling/gates/api/contracts/services/agent-definitions.txt` 重生成。
+  - **页面地址：** `/capabilities` 根不再 302 到 `/capabilities/library`（没有旧地址兼容）；设置目录改为六组，原「对外接入」并进「外部 AI 工具」，运行诊断移到 设置 › 诊断。
+  - **对调用方：** 仓内只有工作台设置页读这些接口；外部插件作者不受影响。

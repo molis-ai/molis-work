@@ -85,7 +85,6 @@
 | 密钥与凭据（JSON 文件，不是库） | `security/secrets.json` | 1 | 文件里的 `version` | `packages/storage/src/adapters/file-secret-store.ts#FORMAT_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取与写入（`assertSecretStoreWritable`），保留原文件 |
 | MCP 授权（JSON 文件，不是库） | `config/mcp-tools.json` | 1 | 文件里的 `version` | `apps/local-host/src/mcp-settings-store.ts#MCP_TOOL_PREFERENCE_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取并报告配置错误，保留原文件 |
 | Shelf 目录（JSON 文件，不是库） | `shelf/catalog.json` | 1 | `version` | `modules/shelf/src/catalog-shape.ts#CATALOG_VERSION` | 开发前阶段固定 v1，不兼容拒绝并清空重建 |
-| 外观选择（JSON 文件） | `interface/state.json` | 1 | `schema_version` | `horizontal/appearance/src/state.ts#APPEARANCE_STATE_VERSION` | 开发前阶段固定 v1，高版本或非法结构拒绝覆盖 |
 | 上次使用语言（JSON 文件，不是库） | `config/ui-locale.json` | 1 | 文件里的 `schema_version` | `horizontal/appearance/src/locale-memory.ts#SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或非法结构读成「没有记录」且不覆盖原文件 |
 | 新用户引导（JSON 文件，不是库） | `config/onboarding.json` | 1 | `schema_version` | `apps/local-host/src/onboarding.ts#ONBOARDING_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时按未引导展示且拒绝保存（`storage.store_too_new`／`storage.schema_version_mismatch`），原文件不变 |
 | 项目到达记录（JSON 文件，不是库） | `config/project-arrival.json` | 1 | `schema_version` | `apps/local-host/src/project-arrival.ts#PROJECT_ARRIVAL_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时当作空且拒绝覆盖原文件 |

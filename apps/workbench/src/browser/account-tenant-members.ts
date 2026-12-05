@@ -3,6 +3,7 @@ import type { Invitation, Membership, TenantView } from "@molis-ai/molis-work-co
 import { tenantPath, tenantRoleLabels, type TenantPanel } from "./account-tenant-panel.js";
 
 import { renderSubscriptions } from "./account-subscriptions.js";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView, userId: string) {
@@ -26,8 +27,8 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   for (const member of active) {
     const row = node('div', '', 'account-method'); row.append(node('strong', member.userId === userId ? uiText.text("workbench.account-tenant-members.me") : member.userId), node('p', uiText.text(tenantRoleLabels[member.role])));
     if (owner && member.role !== 'OWNER') button(member.role === 'ADMIN' ? 'workbench.account.make-member' : 'workbench.account.make-admin', () => perform(() => change(path + '/members/' + encodeURIComponent(member.membershipId) + '/role', { role: member.role === 'ADMIN' ? 'MEMBER' : 'ADMIN', expectedVersion: member.version }, 'workbench.account.member-role-updated', true)), row);
-    if (manager && member.userId !== userId && member.role !== 'OWNER' && (owner || member.role === 'MEMBER')) button('workbench.account.remove-member', () => {
-      if (window.confirm(uiText.text("workbench.account-tenant-members.remove-member-release-their-seats-tenant"))) return perform(() => change(path + '/members/' + encodeURIComponent(member.membershipId) + '/remove', { expectedVersion: member.version }, 'workbench.account.member-removed-seats-released'));
+    if (manager && member.userId !== userId && member.role !== 'OWNER' && (owner || member.role === 'MEMBER')) button('workbench.account.remove-member', async () => {
+      if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.remove-member-release-their-seats-tenant"), tone: 'danger' })) return perform(() => change(path + '/members/' + encodeURIComponent(member.membershipId) + '/remove', { expectedVersion: member.version }, 'workbench.account.member-removed-seats-released'));
     }, row);
     form.append(row);
   }
@@ -41,7 +42,7 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   }
   if (owner) button('workbench.account.transfer-ownership', () => { begin('workbench.account.transfer-ownership'); const target = select('workbench.account.new-owner', 'nextOwner', [['', uiText.text("workbench.account-tenant-members.select-existing-member")], ...active.filter(m => m.role !== 'OWNER').map(m => [m.membershipId, m.userId] as [string, string])]);
     form.append(node('p', uiText.text("workbench.account-tenant-members.after-acceptance-become-member-retain-assigned-seats")));
-    submit('workbench.account.start-transfer', async () => { if (window.confirm(uiText.text("workbench.account-tenant-members.start-ownership-transfer"))) await change(path + '/ownership-transfers', { targetMembershipId: target.value, expectedVersion: view.version }, 'workbench.account.transfer-started'); }); cancel();
+    submit('workbench.account.start-transfer', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.start-ownership-transfer"), tone: 'danger' })) await change(path + '/ownership-transfers', { targetMembershipId: target.value, expectedVersion: view.version }, 'workbench.account.transfer-started'); }); cancel();
   });
-  else { const me = active.find(m => m.userId === userId); if (me) button('workbench.account.leave-tenant', () => { if (window.confirm(uiText.text("workbench.account-tenant-members.leave-tenant-release-seats-here"))) return perform(() => change(path + '/leave', { expectedVersion: me.version }, 'workbench.account.left-tenant')); }); }
+  else { const me = active.find(m => m.userId === userId); if (me) button('workbench.account.leave-tenant', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.leave-tenant-release-seats-here"), tone: 'danger' })) return perform(() => change(path + '/leave', { expectedVersion: me.version }, 'workbench.account.left-tenant')); }); }
 }

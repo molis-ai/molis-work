@@ -1,8 +1,7 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
-import { join, resolve } from 'node:path';
 import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
-import { APPEARANCE_STATE_PATH } from '@molis-ai/molis-work-service-appearance';
-import { createAtomicFileDocument, homeSqlitePath } from '@molis-ai/molis-work-storage';
+import { appearanceSyncRevision } from '@molis-ai/molis-work-service-appearance';
+import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-module-attention-resumption';
 import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
@@ -61,12 +60,9 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
       if (policy.revision !== revision || !policy.selections.some(row => syncNamespace(row) === namespace))
         throw new ActionError('actions.forbidden', '个人配置同步未授权或授权已变化');
     };
-    // The appearance state is the platform's own Home document (`interface/state.json`), not a plugin's: only its file identity is read here.
-    const appearanceDocument = owner === 'appearance' && readStorageSpace(home)?.kind === 'personal'
-      ? createAtomicFileDocument(join(resolve(home), APPEARANCE_STATE_PATH), check) : undefined;
     const settingsRevision = () => {
       check();
-      if (owner === 'appearance') return appearanceDocument?.revision() ?? null;
+      if (owner === 'appearance') return appearanceSyncRevision(home);
       const store = { 'prompt-overrides': AGENT_DEFINITIONS_STORE, blueprints: BLUEPRINTS_STORE,
         'judgment-rules': FUNCTIONS_HOME_STORE.path, 'person-settings': PERSON_SETTINGS_STORE }[owner];
       const grants = owner === 'person-settings' ? context.personSettingsRevision?.()

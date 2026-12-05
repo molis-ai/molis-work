@@ -456,7 +456,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal((mcpPrivate!.result as { isError: boolean }).isError, true);
     const contribution = runtime.contribution(installId)!;
     assert.ok(contribution.kind === "integration");
-    const binding = { source_id: "sample", connection_id: null, credential_ref: null, config: {} };
+    const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
     const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);

@@ -211,9 +211,10 @@ export interface PluginConnectionServiceDeclaration {
   readonly outbound_note?: PluginConnectionWord;
   readonly setup_links?: readonly PluginConnectionLink[];
   /**
-   * Only in a signed sandbox integration package, and only for a service the platform's request table (`CONNECTOR_REQUEST_SERVICES`)
-   * does not have: the exact `https://` origins its requests with the person's account may reach (S-95, user 2026-10-26). The person
-   * sees them before installing and they are kept with the publisher they trusted. A plugin the Host builds never writes them.
+   * Only in an installed integration package: the exact `https://` origins its source's requests with the person's account
+   * (`ConnectorCallControl.account`) may reach (S-95, C7). They count only for a service the platform's request table
+   * (`CONNECTOR_REQUEST_SERVICES`) does not have; a service the table has always uses the table's. The person sees them on the install
+   * form, and they stay with that installation. A plugin the Host builds never writes them.
    */
   readonly origins?: readonly string[];
   /**
@@ -298,11 +299,19 @@ export interface SourcePresentation {
 
 /**
  * What the platform gives an integration plugin for one source: references only, never a secret. The connection is the one the source
- * already holds, never one looked up by `service_id`.
+ * already holds, never one looked up by `service_id`. An installed package learns only whether the source has an account (`has_account`):
+ * the registry hands it `connection_id` and `credential_ref` as `null` and its pulls reach the account through `ConnectorCallControl.account`
+ * (S-95, C7). The Host's own drivers still read the two references until their `ConnectorSourceAccount.credential()` goes (N9); then every
+ * driver gets the same binding without them.
  */
 export interface IntegrationBinding {
   readonly source_id: string;
   readonly connection_id: string | null;
   readonly credential_ref: string | null;
+  /** Whether the person bound an account to this source; set by the registry from the binding it was given. */
+  readonly has_account: boolean;
   readonly config: Readonly<Record<string, unknown>>;
 }
+
+/** A source's binding as the Host's callers name it; the registry works out `has_account` and what each driver may see of it. */
+export type IntegrationSourceBinding = Omit<IntegrationBinding, "has_account">;

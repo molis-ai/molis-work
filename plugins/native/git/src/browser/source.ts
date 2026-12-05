@@ -278,8 +278,7 @@ export function installSource(page: GitPage): void {
   lifetime.listen(s("[data-git-commit-draft]"), "click", () => {
     const entry = page.formDraft?.entry;
     message.value = entry?.value?.suggestion || page.draft;
-    if (entry?.value) entry.value = { ...entry.value, suggestion: "" };
-    rememberForm(page); updateDraftButton(page);
+    rememberForm(page, entry?.value?.suggestion ? { suggestion: "" } : {}); updateDraftButton(page);
     message.focus();
   });
   lifetime.listen(s("[data-git-commit]"), "click", (event) => {

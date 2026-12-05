@@ -15,7 +15,7 @@ const K = "workbench.catalog-board.dp.";
 export function contentStatesSection(say: CatalogSay): string {
   const t = (key: string, values?: Record<string, string | number>) => say(K + key, values);
   const empty = renderEmpty({
-    icon: "inbox", title: t("empty-title"), body: t("empty-body"),
+    icon: "archive", title: t("empty-title"), body: t("empty-body"),
     action: renderButton({ label: t("empty-action"), variant: "primary", size: "sm", icon: "plus" }),
   });
   const rows = [t("load-row-1"), t("load-row-2"), t("load-row-3")];
@@ -84,7 +84,7 @@ export function diffSection(say: CatalogSay): string {
   };
   const primitives = { escape: (value: unknown) => escapeHtml(String(value ?? "")), text: (key: string, values?: Record<string, string | number>) => say(key, values), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) };
   const draw = (mode: "unified" | "split") => `<div class="mw-display-diff">${renderDiff({ view: { ...view, mode }, primitives, labels })}</div>`;
-  return section("diff", escapeHtml(t("diff-title")), `<div class="mw-catalog__specimens">
+  return section("before-after", escapeHtml(t("diff-title")), `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(t("diff-unified-caption")), draw("unified"))}
       ${specimen(escapeHtml(t("diff-split-caption")), draw("split"))}
     </div>`);

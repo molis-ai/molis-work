@@ -12,7 +12,7 @@ export const CATALOG_USAGE: Readonly<Record<string, { readonly avoid?: true; rea
   reflow: { avoid: true, names: ["window.molisReflow"] },
   "content-states": { avoid: true, names: [".mw-empty", ".mw-empty--error", ".mw-skeleton", ".mw-alert"] },
   overflow: { avoid: true, names: ["[data-overflow-fade]", "window.molisShowMore"] },
-  diff: { avoid: true, names: [".mw-diff", ".mw-diff-split"] },
+  "before-after": { avoid: true, names: [".mw-diff", ".mw-diff-split"] },
   notifications: { avoid: true, names: [".mw-notice-bell", ".mw-notices", ".mw-notice"] },
   charts: { avoid: true, names: [".mw-figure", ".mw-columns", ".mw-chart", ".mw-share", ".mw-heat", ".mw-spark"] },
   composition: { avoid: true, names: [".mw-page-head", ".mw-rails", ".mw-lead-row", ".mw-agent-dot"] },

@@ -98,7 +98,7 @@ export function dimmedRowsSection(say: CatalogSay): string {
 export function widthsSection(say: CatalogSay): string {
   const tiers = `<ol class="mw-width-tiers">${([["roomy", "≥ 960px"], ["compact", "680–959px"], ["single", "< 680px"]] as const).map(([id, range]) =>
     `<li><strong>${escapeHtml(say(`workbench.catalog-board.st.width-${id}`))}</strong><span class="mw-num">${range}</span><span>${escapeHtml(say(`workbench.catalog-board.st.tier-${id}-body`))}</span></li>`).join("")}</ol>`;
-  const measures = `<div class="mw-measures">${([["reading", 700], ["form", 760], ["stage", 960], ["wide", 1152]] as const).map(([id, px]) =>
+  const measures = `<div class="mw-measures">${Object.entries({ reading: 700, form: 760, stage: 960, wide: 1152 }).map(([id, px]) =>
     `<div class="mw-measures__row"><div class="mw-measures__bar" style="inline-size: calc(var(--measure-${id}) / 1152px * 100%)"><code>--measure-${id}</code><span class="mw-num">${px}px</span></div><span>${escapeHtml(say(`workbench.catalog-board.st.measure-${id}`))}</span></div>`).join("")}</div>`;
   const rails = `<dl class="mw-stage-keys">${([["--master-w", "240px", "rail-standard"], ["--master-w-wide", "280px", "rail-wide"], ["--text-start", "44px", "rail-text-start"]] as const).map(([token, px, key]) =>
     `<div><dt><code>${token}</code> <span class="mw-num">${px}</span></dt><dd>${escapeHtml(say(`workbench.catalog-board.st.${key}`))}</dd></div>`).join("")}</dl>`;

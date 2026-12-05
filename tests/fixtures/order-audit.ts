@@ -62,7 +62,9 @@ export const orderAudit = (skip: string) => String.raw`(() => {
     if (!own) continue;
     const size = round(parseFloat(getComputedStyle(el).fontSize));
     sizes[size] = (sizes[size] || 0) + 1;
-    if (!SCALE.has(Math.round(size)) && findings.filter((f) => f.kind === 'off-scale').length < 60) findings.push({ kind: 'off-scale', a: label(el), size });
+    // The one number a data page leads with is 56px (DESIGN「Composition」,「Data charts」): a figure, not a step for words.
+    const figure = size === 56 && el.matches('.mw-figure > strong');
+    if (!SCALE.has(Math.round(size)) && !figure && findings.filter((f) => f.kind === 'off-scale').length < 60) findings.push({ kind: 'off-scale', a: label(el), size });
   }
   // Marks beside words.
   const MARKS = '.mw-state-ring, [data-mw-state]:empty, .mw-status-dot, .mw-dot, svg';

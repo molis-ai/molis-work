@@ -10,6 +10,7 @@ import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
 import { wireCatalogLanguage } from "./catalog-language.js";
 import { wireCatalogDisplay } from "./catalog-display.js";
 import { wireCatalogStage } from "./catalog-stage.js";
+import { wireCatalogBudget } from "./catalog-budget.js";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;
@@ -234,6 +235,7 @@ wireCatalogCapabilityPacks();
 wireCatalogLanguage();
 wireCatalogDisplay();
 wireCatalogStage();
+wireCatalogBudget();
 wireCatalogOnDemandHelp();
 wireCatalogPlatformFeedback();
 

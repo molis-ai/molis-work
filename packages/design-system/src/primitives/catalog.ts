@@ -35,7 +35,9 @@ import { DIFF_VIEW_STYLES } from "../styles/diff-view.js";
 import { LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES } from "../styles/list-stage.js";
 import { NOTICE_STYLES } from "../styles/notices.js";
 import { CHART_STYLES } from "../styles/charts.js";
+import { COMPOSITION_STYLES } from "../styles/composition.js";
 import { chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-notices.js";
+import { COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection } from "./catalog-composition.js";
 import { detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-stage.js";
 
 /** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
@@ -129,7 +131,7 @@ const ICON_GROUP_KEY = {
 
 
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
-export const CATALOG_CHAPTER_IDS = ["language", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "shell"] as const;
+export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "shell"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
@@ -545,6 +547,7 @@ const CATALOG_EXTRA_STYLES = `
   .mw-catalog { grid-template-columns: 200px minmax(0, 1fr); }
   .mw-catalog > .mw-catalog__chapter, .mw-catalog > .mw-catalog__overview { grid-column: 2; min-width: 0; max-width: 1040px; }
   .mw-catalog > .mw-catalog__chapter { scroll-margin-top: 24px; }
+  @media (max-width: 760px), (pointer: coarse) { .mw-catalog { grid-template-columns: minmax(0, 1fr); } .mw-catalog > .mw-catalog__chapter, .mw-catalog > .mw-catalog__overview { grid-column: 1; } }
   .mw-catalog > .mw-catalog__chapter:not(:first-of-type) { padding-top: 32px; border-top: 1px solid var(--line); }
   .mw-catalog__chapter { display: grid; gap: 8px; justify-items: start; }
   .mw-catalog__chapter h1 { margin: 0; color: var(--ink); font-size: 20px; line-height: 1.3; font-weight: var(--weight-title, 600); }
@@ -637,7 +640,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say)}\n${chapter.entries.map(entry => drawEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -660,6 +663,7 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
   const examples = renderCatalogExamples(section, say);
   const core: Record<CatalogChapterId, string[]> = {
     language: [languageSection(say), paletteSection(say), pairingSection(say), typefaceSection(say), lookSections(say), craftSection(say), zonesSection(say)],
+    composition: [compositionSection(say), compositionLevelsSection(say), compositionSettingsSection(say), compositionBudgetSection(say)],
     icons: [iconSection(say), micSection(say), iconInventorySection(options.plugins ?? [], say), renderStateRingCatalog(say), badgeSection(say), severityGridSection(say), kindMarkSection(say), iconCountsSection(say)],
     controls: [buttonSection(say), buttonGroupSection(say), choiceSection(say), fieldSection(say), groupsSection(say), advancedFieldSection(say), tagInputSection(say), formSection(say), dropZoneSection(say), composerSection(say, options.delivery), commandsSection(say, options.delivery), calendarSection(say), tabsSection(say), separatorSection(say)],
     feedback: [feedbackSection(say), platformFeedbackSection(say), without(keepEdits, "field-wash"), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],

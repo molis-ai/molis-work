@@ -76,3 +76,79 @@ export function renderShareBar(options: {
     <ul class="mw-share__rows">${rows}</ul>
   </figure>`;
 }
+
+/**
+ * The one figure a page leads with: a number in the largest size the product has, its unit beside it, and how it moved.
+ * At most one on a screen; every other number on that screen is a step or more smaller.
+ */
+export function renderFigure(options: {
+  value: string;
+  unit: string;
+  /** How it moved against a named period: the arrow says which way, the colour whether that is good. */
+  change?: { direction: "up" | "down"; good: boolean; label: string };
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const change = options.change
+    ? `<span class="mw-figure__change" data-good="${options.change.good}"><i aria-hidden="true">${options.change.direction === "up" ? "↑" : "↓"}</i>${escapeHtml(options.change.label)}</span>`
+    : "";
+  return `<p class="${cx("mw-figure", options.className)}"${renderAttrs(options.attrs)}><strong class="mw-num">${escapeHtml(options.value)}</strong><span>${escapeHtml(options.unit)}</span>${change}</p>`;
+}
+
+/**
+ * A few counts side by side, each against the same moment of an earlier period: flat, thin columns with a rounded head,
+ * the current one in ink, and the earlier value as a short line across its column. The highest column and the current
+ * one carry their figures; the others show theirs on hover and on focus, and every column says both in its label.
+ */
+export function renderColumnChart(options: {
+  /** The conclusion, as a sentence. */
+  caption: string;
+  /** What a column is, and what the short line is: “本周每天”, “上周同一天”. */
+  series: string;
+  compare?: string;
+  columns: ReadonlyArray<{ label: string; value: number; valueLabel: string; compare?: number; compareLabel?: string; current?: boolean }>;
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const high = Math.max(1, ...options.columns.flatMap(column => [column.value, column.compare ?? 0]));
+  const peak = options.columns.reduce((best, column, at) => column.value > options.columns[best]!.value ? at : best, 0);
+  const columns = options.columns.map((column, at) => {
+    const said = [column.label, column.valueLabel, column.compareLabel].filter(Boolean).join("，");
+    const compare = column.compare === undefined ? "" : `<i class="mw-columns__compare" style="inset-block-end:${round((column.compare / high) * 100)}%"></i>`;
+    return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}>
+      <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round((column.value / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>
+      <span class="mw-columns__label">${escapeHtml(column.label)}</span></li>`;
+  }).join("");
+  const legend = `<li><i class="mw-columns__key" aria-hidden="true"></i><span>${escapeHtml(options.series)}</span></li>${options.compare ? `<li><i class="mw-columns__key mw-columns__key--compare" aria-hidden="true"></i><span>${escapeHtml(options.compare)}</span></li>` : ""}`;
+  return `<figure class="${cx("mw-chart", "mw-columns", options.className)}"${renderAttrs(options.attrs)}>
+    <figcaption>${escapeHtml(options.caption)}</figcaption>
+    <ul class="mw-chart__legend">${legend}</ul>
+    <ol class="mw-columns__plot">${columns}</ol>
+  </figure>`;
+}
+
+/** A small line beside a figure that says which way it has been going: the observations joined as they are, the last one marked. */
+export function renderSparkline(options: { values: readonly number[]; label: string; className?: string }): string {
+  const low = Math.min(...options.values), span = (Math.max(...options.values) - low) || 1, last = options.values.length - 1;
+  const point = (value: number, at: number) => `${round(last > 0 ? (at / last) * 80 : 40)},${round(21 - ((value - low) / span) * 18)}`;
+  const end = point(options.values[last] ?? 0, last).split(",");
+  return `<svg class="${cx("mw-spark", options.className)}" viewBox="0 0 80 24" role="img" aria-label="${escapeHtml(options.label)}"><polyline points="${options.values.map(point).join(" ")}"/><circle cx="${end[0]}" cy="${end[1]}" r="2.5"/></svg>`;
+}
+
+/**
+ * How much happened on each day of several weeks: a grid of flat cells in five steps of one ink, a row a weekday and a
+ * column a week. Each cell names its day and figure; the conclusion is the caption.
+ */
+export function renderHeatGrid(options: {
+  caption: string;
+  rows: ReadonlyArray<{ label: string; cells: ReadonlyArray<{ level: 0 | 1 | 2 | 3 | 4; label: string }> }>;
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const width = Math.max(1, ...options.rows.map(row => row.cells.length));
+  const rows = options.rows.map(row => `<span class="mw-heat__label">${escapeHtml(row.label)}</span>${row.cells.map(cell => `<i data-level="${cell.level}" title="${escapeHtml(cell.label)}"></i>`).join("")}`).join("");
+  return `<figure class="${cx("mw-chart", "mw-heat", options.className)}"${renderAttrs(options.attrs)}>
+    <figcaption>${escapeHtml(options.caption)}</figcaption>
+    <div class="mw-heat__grid" style="--mw-heat-columns:${width}">${rows}</div>
+  </figure>`;
+}

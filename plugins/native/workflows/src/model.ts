@@ -133,20 +133,23 @@ export interface WorkflowStep {
   readonly result_presentation?: ActionResultPresentation;
   /** The owner's own undo command for what this action did, kept only when the caller could reach that command when it ran. */
   readonly undo?: DeclaredUndo;
-  /** Set when the owner's undo was sent for this step and taken back when it refused; left behind, the undo's outcome is not known. */
+  /** Set before the owner's undo is sent for this step and kept until it returns: left behind, the undo's outcome is not known. */
   readonly undo_sent_at?: string;
+  /** What the owner's undo said when it failed after it was sent; only the person's "undo again" sends it once more. */
+  readonly undo_error?: string;
   /** Set once the owner's undo for this step returned; later steps are not touched. */
   readonly undone_at?: string;
 }
 
-const withoutUndoMarks = ({ undo_sent_at: _sent, undone_at: _undone, ...step }: WorkflowStep) => step;
+const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, ...step }: WorkflowStep) => step;
 /** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
 
-/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undone_at`): nothing a run's own write depends on moved. */
+/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
 export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
   return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
+    && canonical(previous.chain) === canonical(latest.chain)
     && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
 }
 
@@ -154,8 +157,9 @@ export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowI
 export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
   return { ...next, steps: next.steps.map((step, index) => {
     const before = previous.steps[index], stored = latest.steps[index];
-    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || step.undone_at !== before.undone_at) return step;
-    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || step.undo_error !== before.undo_error || step.undone_at !== before.undone_at) return step;
+    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
+      ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
   }) };
 }
 

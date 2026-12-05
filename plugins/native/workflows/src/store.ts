@@ -180,7 +180,7 @@ export class WorkflowsStore {
    * Writes only when the stored instance is still the one the change was computed from. `updated_at` is that
    * comparison, so every write leaves a later one than it started from (`nextUpdatedAt`), and what comes back is what a
    * reload gives: the stop reason is read from the held step, not taken from `next.stopped`.
-   * Undoing a step (`undo_sent_at`, `undone_at`) is the one write that does not move the run: a write that started before it is made
+   * Undoing a step (`undo_sent_at`, `undo_error`, `undone_at`) is the one write that does not move the run: a write that started before it is made
    * again over the stored run, keeping the undo marks it did not change itself, so a step running meanwhile keeps what it brought back.
    */
   saveInstance(previous: WorkflowInstance, next: WorkflowInstance): WorkflowInstance {

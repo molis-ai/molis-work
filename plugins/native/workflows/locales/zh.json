@@ -133,6 +133,7 @@
     "workflows.result.returned": "动作已返回",
     "workflows.result.technical": "技术详情",
     "workflows.result.undo-again": "再撤一次",
+    "workflows.result.undo-failed": "撤销时出错：{error}。请先到原处看一眼，确认没撤成再点「再撤一次」",
     "workflows.result.undo-unconfirmed": "撤销已经发出，还没确认结果，请先到原处看一眼",
     "workflows.result.undone": "已撤销",
     "workflows.result.undone-later-steps": "后面的步骤不受影响",

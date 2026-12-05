@@ -143,6 +143,7 @@
     "workflows.result.returned": "アクションの返却結果",
     "workflows.result.technical": "技術詳細",
     "workflows.result.undo-again": "もう一度取り消す",
+    "workflows.result.undo-failed": "取り消しでエラーが発生しました：{error}。先に元の場所を確認し、取り消されていなければもう一度取り消してください",
     "workflows.result.undo-unconfirmed": "取り消しは送信済みですが、結果がまだ確認できていません。先に元の場所を確認してください",
     "workflows.result.undone": "取り消しました",
     "workflows.result.undone-later-steps": "後のステップには影響しません",

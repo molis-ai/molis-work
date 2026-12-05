@@ -145,6 +145,7 @@
     "workflows.result.returned": "Action returned",
     "workflows.result.technical": "Technical details",
     "workflows.result.undo-again": "Undo again",
+    "workflows.result.undo-failed": "The undo failed: {error}. Check where it was made first; undo again only if it was not undone",
     "workflows.result.undo-unconfirmed": "Undo sent but not confirmed. Check where it was made first",
     "workflows.result.undone": "Undone",
     "workflows.result.undone-later-steps": "Later steps aren’t affected",

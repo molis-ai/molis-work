@@ -10,6 +10,7 @@ import {
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createWorkflowRunControls } from "./run-control.js";
 import { createWorkflowContinuation, handoffIndex } from "./continuation.js";
 import type { WorkflowStepReport } from "./observation.js";
@@ -183,13 +184,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     // Marked on the run before the owner is called, so the undo is sent once: a call stopped after sending leaves the mark, and the page
     // asks the person to look at the owner before sending it again.
     const sentAt = new Date().toISOString();
-    await markUndo(caller, input.id, input.step, step => { undoable(step, retry); return { ...step, undo_sent_at: sentAt }; });
+    await markUndo(caller, input.id, input.step, step => { undoable(step, retry); return { ...withoutSent(step), undo_sent_at: sentAt }; });
     const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
     try { await reach.invoke(reference, undoInput); }
     catch (error) {
-      // The owner refused: the mark is taken back, and the person can try again once what it said is fixed.
-      try { await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? withoutSent(step) : step); }
-      catch { /* stopped or no longer allowed meanwhile: the mark stays, and the outcome is the owner's to show */ }
+      // Sent: the owner may have written before it failed (a downstream refusal, a host that stopped answering), and no error code proves
+      // nothing happened. The mark stays with what it said, and only the person's "undo again" (`retry`) sends it once more. Its own
+      // refusals before sending (`find`, `check`) came before the mark.
+      const said = cutCharacters(error instanceof Error ? error.message : String(error), 400);
+      try { await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step); }
+      catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
       throw error;
     }
     await caller.beforeEffect();
@@ -321,4 +325,4 @@ function undoable(step: WorkflowStep | undefined, retry: boolean): NonNullable<W
   return step.undo;
 }
 
-const withoutSent = ({ undo_sent_at: _sent, ...step }: WorkflowStep): WorkflowStep => step;
+const withoutSent = ({ undo_sent_at: _sent, undo_error: _error, ...step }: WorkflowStep): WorkflowStep => step;

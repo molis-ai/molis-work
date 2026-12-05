@@ -61,4 +61,11 @@ test("a write that started before an undo keeps the undo; a write that started b
   store.saveInstance(stale, step(stale, 1, { result: { ticket_id: 8 } }));
   assert.throws(() => store.saveInstance(stale, step(stale, 1, { result: { ticket_id: 9 } })), { code: "workflows.conflict" });
   assert.deepEqual(store.instance(started.instance_id).steps[1]!.result, { ticket_id: 8 });
+
+  // A change to the run's chain alone is a change too: a write that started before it is refused, not made over it.
+  const beforeChain = store.instance(started.instance_id);
+  const rechained = store.saveInstance(beforeChain, { ...beforeChain, updated_at: new Date().toISOString(),
+    chain: { ...beforeChain.chain, stations: beforeChain.chain.stations.map((station, at) => at === 1 ? { ...station, plugin: "files" } : station) } });
+  assert.throws(() => store.saveInstance(beforeChain, step(beforeChain, 1, { result: { ticket_id: 10 } })), { code: "workflows.conflict" });
+  assert.deepEqual(store.instance(started.instance_id).chain, rechained.chain);
 });

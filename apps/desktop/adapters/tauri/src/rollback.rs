@@ -130,13 +130,13 @@ fn go_back(app: &tauri::AppHandle, save_current: bool) -> Result<String, String>
         stop_owned_web_service(state.inner());
     } else {
         // The managed service is not the desktop's to kill: it stops through its own command.
-        let _ = run_cli(&cli, &["service", "stop", "--confirm"], &home);
+        let _ = run_cli(&cli, &["service", "stop"], &home);
     }
     let result = run_cli(&cli, &args, &home);
     let restarted = if owned {
         ensure_molis_work_web(None, state.inner()).map(|_| ())
     } else {
-        run_cli(&cli, &["service", "start", "--confirm"], &home).map(|_| ())
+        run_cli(&cli, &["service", "start"], &home).map(|_| ())
     };
     let output = result?;
     restarted.map_err(|error| {

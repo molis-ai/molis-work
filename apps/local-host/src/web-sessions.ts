@@ -30,6 +30,8 @@ interface RequestSession { owner: WebSessions; session: Session | null; candidat
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
 const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
+const nativePageLifetimes = new WeakMap<IncomingMessage["socket"], AbortSignal>();
+export const pageSessionForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
 
 /** A public revision marker, never accepted as authorization. */
 export function webPageScope(control: string): string {
@@ -194,7 +196,7 @@ export function webBrowserReadAuthenticated(request: IncomingMessage, control: s
 export function handleWebSessionHttp(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
   if (request.method !== "DELETE" || url.pathname !== "/api/web-session") return false;
   const context = requestSessions.get(request);
-  if (!context?.session || !context.owner.accepts(context, request.headers[WEB_PAGE_SESSION_HEADER])) throw new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+  if (!context?.session || !context.owner.accepts(context, request.headers[WEB_PAGE_SESSION_HEADER])) throw pageSessionForbidden();
   response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
   response.end("{}"); context.owner.revoke(request); return true;
 }
@@ -280,6 +282,58 @@ export function captureWebSessionAuthority(): (reader?: IncomingMessage) => void
     const proof = reader ? reader.headers[WEB_PAGE_SESSION_HEADER] : capturedProof;
     if (!owner || !session || (reader && (!current || current.owner !== owner || current.session !== session))
       || !owner.accepts({ session, expected: reader ? current!.expected : expected! }, proof))
-      throw new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+      throw pageSessionForbidden();
   };
+}
+
+function pageCaller(): IncomingMessage {
+  const reader = currentRequest.getStore();
+  if (!reader) throw pageSessionForbidden();
+  return reader;
+}
+
+function nativePageSignal(socket: IncomingMessage["socket"]): AbortSignal {
+  const existing = nativePageLifetimes.get(socket);
+  if (existing) return existing;
+  const lifetime = new AbortController();
+  socket.once("close", () => lifetime.abort());
+  nativePageLifetimes.set(socket, lifetime.signal);
+  return lifetime.signal;
+}
+
+/** A page follows its issuing WebSession or the authenticated native socket that opened it. */
+export function capturePageTransport() {
+  const request = currentRequest.getStore();
+  if (!request) return undefined;
+  const context = requestSessions.get(request);
+  if (!context) throw pageSessionForbidden();
+  const { owner, expected, session } = context;
+  if (session) {
+    const assertCurrent = captureWebSessionAuthority();
+    assertCurrent();
+    return {
+      signal: session.abort.signal,
+      assertCurrent,
+      assertCaller() {
+        const reader = pageCaller();
+        const caller = requestSessions.get(reader);
+        // A failed HTML render can release its own grants before the document receives the page proof.
+        if (reader.method === "GET" && reader.headers[WEB_PAGE_SESSION_HEADER] === undefined
+          && caller?.owner === owner && caller.session === session && webBrowserReadAuthenticated(reader, expected)) return;
+        assertCurrent(reader);
+      },
+    };
+  }
+  const socket = request.socket;
+  if (socket.destroyed || !webRequestAuthenticated(request, expected)) throw pageSessionForbidden();
+  const signal = nativePageSignal(socket);
+  const assertCurrent = (reader?: IncomingMessage) => {
+    if (socket.destroyed || signal.aborted) throw pageSessionForbidden();
+    if (!reader) return;
+    const caller = requestSessions.get(reader);
+    if (caller?.owner !== owner || caller.expected !== expected || caller.session || !webRequestAuthenticated(reader, expected)) {
+      throw pageSessionForbidden();
+    }
+  };
+  return { signal, assertCurrent, assertCaller: () => assertCurrent(pageCaller()) };
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,7 +8,8 @@ import test from "node:test";
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { homePagesPorts } from "../apps/local-host/dist/home-pages-actions.js";
 import {
   ActionError,
   LOCAL_PERSON_ACTOR_ID,
@@ -131,6 +132,11 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
       assert.throws(() => pages.bind(foreign, url), { code: "actions.forbidden" }, "C-11: another live session cannot use the page");
       assert.throws(() => withWebSessionRequest(foreign, () => pages.closeForProject(projectId, id)), { code: "actions.forbidden" });
     }
+    const previewCaller = new AbortController();
+    const withdrawn = withWebSessionRequest(request, () => pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version, previewCaller.signal));
+    previewCaller.abort();
+    await assert.rejects(pages.invokeBySessionId({ pageSessionId: withdrawn.page_session_id, projectId, body, client: actions, permissions: [] }),
+      { code: "actions.forbidden" }, "C-09: cancelling the preview's caller leaves the other pages of the same WebSession usable");
     t.mock.timers.tick(45 * 60_000);
     const release = pages.bind(request, url);
     assert.deepEqual(await pages.invokeBoundRequest(request, projectId, body, actions, []), { available: true });
@@ -147,6 +153,8 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
     release?.();
   }
 
+  assert.throws(() => pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version), { code: "actions.forbidden" },
+    "S-home-page-authority: a direct preview needs an owner before it can occupy a slot");
   const lifetimeOfPreview = new AbortController();
   const direct = pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version, lifetimeOfPreview.signal);
   const readDirect = () => pages.invokeBySessionId({ pageSessionId: direct.page_session_id, projectId, body, client: actions, permissions: [] });
@@ -156,6 +164,59 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
   await assert.rejects(inFlight, { code: "actions.forbidden" });
   await assert.rejects(readDirect(), { code: "actions.forbidden" });
   assert.throws(() => pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version, lifetimeOfPreview.signal), { code: "actions.forbidden" });
+});
+
+test("S-home-page-authority SPC-11 C-09 person previews through the registered action keep their caller until cancellation", async t => {
+  const home = mkdtempSync(join(tmpdir(), "home-page-person-preview-"));
+  const projectId = "person-preview";
+  const pages = pluginPagesFor(home).homePages;
+  t.after(() => {
+    pages.clearProject(projectId);
+    releaseHeldHomeSqlite(home);
+    rmSync(home, { recursive: true, force: true });
+  });
+  const actions = new ActionService();
+  const ports = homePagesPorts(home, async caller => actions.discover(caller));
+  actions.registerProvider({ provider: { provider_id: "system.home", kind: "system", title: "Home" },
+    definitions: Object.values(homePageActions), handlers: homePageActionHandlers(ports) });
+  const lifetime = new AbortController();
+  const cache = join(home, "query-cache");
+  let cancelDuringRead = false;
+  const directories = { project_id: projectId, revision: "current", directories: [], source_links: [], instructions: { off: false, trusted: false } };
+  actions.registerProvider({ provider: { provider_id: QUERY_ACTION.provider_id, kind: "system", title: "Directories" },
+    definitions: [projectDirectoryActions.get], handlers: [bindActionHandler(projectDirectoryActions.get, async (_input, caller) => {
+      if (cancelDuringRead) lifetime.abort();
+      await caller.beforeEffect();
+      writeFileSync(cache, cancelDuringRead ? "after cancellation" : "while open");
+      return directories;
+    })] });
+  const draft = ports.withStore(projectId, store => store.saveDirectDraft({ draft: sampleDraft("Person preview"), author: "person" }));
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["home:write"] };
+  const open = (caller: ActionCallContext) => bindActionClient(actions, () => caller)
+    .invoke(homePageActions.preview, { page_id: draft.page_id, version: draft.version });
+  const query = (id: string) => pages.invokeBySessionId({ pageSessionId: id, projectId, body: { reference: QUERY_ACTION, input: {} }, client: actions, permissions: [] });
+
+  // A native caller can omit its own signal: the authenticated connection owns the preview.
+  const sessions = new WebSessions(home), socket = new Socket();
+  t.after(() => { socket.destroy(); sessions.close(); });
+  const request = new IncomingMessage(socket);
+  request.method = "POST"; request.url = `/projects/${projectId}/api/home-pages/preview`;
+  request.headers = { host: "127.0.0.1", "x-molis-work-control-token": "workbench" };
+  sessions.bind(request, "workbench");
+  const native = await withWebSessionRequest(request, () => open(person));
+  assert.deepEqual(await query(native.page_session_id), directories);
+  socket.destroy();
+  await assert.rejects(query(native.page_session_id), { code: "actions.forbidden" });
+
+  await assert.rejects(open(person), { code: "actions.forbidden" });
+  const preview = await open({ ...person, signal: lifetime.signal });
+  const read = () => query(preview.page_session_id);
+  assert.deepEqual(await read(), directories);
+  cancelDuringRead = true;
+  await assert.rejects(read(), { code: "actions.forbidden" });
+  await assert.rejects(read(), { code: "actions.forbidden" });
+  assert.equal(readFileSync(cache, "utf8"), "while open", "the cancelled in-flight read never committed its cache write");
 });
 
 test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, blueprint content adoption, diff, adopt, idempotency, restore, basic switch, design check, retention & project cleanup", { timeout: 120_000 }, async t => {

@@ -16,7 +16,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { approvedHomePageActions, issueHomePageCaller } from "./plugin-callers.js";
 import { activeLocale } from "./web-locale.js";
-import { captureWebSessionAuthority, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession, withWebSessionRequest } from "./web-sessions.js";
+import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "./web-sessions.js";
 
 const HOME_PAGE_SESSION_LIMIT = 128;
 
@@ -44,43 +44,28 @@ const boundRequests = new WeakMap<IncomingMessage, BoundHomePageRequest>();
 
 const sessionInvalid = (message = "生成首页会话已失效或无权访问") => homeErrors.session_invalid(message);
 
-const pageForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
-
 interface PageOwner {
   assertCurrent(reader?: IncomingMessage): void;
   assertCaller(): void;
   detach(): void;
 }
 
-/** The issuing WebSession owns its records. A direct preview can instead follow its caller's cancellation signal. */
-export function capturePageOwner(onEnd: () => void, lifetime?: AbortSignal): PageOwner {
-  const current = captureWebSessionAuthority();
-  current();
-  let session = webSurfaceSession();
-  let signal = session ?? lifetime;
-  if (signal?.aborted) throw pageForbidden();
+/** A preview belongs to the issuing transport and can also be withdrawn by the call that opened it. */
+export function capturePageOwner(onEnd: () => void, preview?: { signal?: AbortSignal }): PageOwner {
+  const transport = capturePageTransport();
+  const signal = transport && preview?.signal ? AbortSignal.any([transport.signal, preview.signal]) : transport?.signal ?? preview?.signal;
+  if ((preview && !signal) || signal?.aborted) throw pageSessionForbidden();
   signal?.addEventListener("abort", onEnd, { once: true });
   return {
     assertCurrent(reader) {
-      if (signal?.aborted) throw pageForbidden();
-      if (!reader || (!session && !webPageToken(reader) && reader.headers[WEB_PAGE_SESSION_HEADER] === undefined)) {
-        current();
-        return;
-      }
-      current(reader);
-      // A navigation can mint a page before its document has a CSRF header. Its first proved reader has the same session.
-      if (!session) {
-        session = withWebSessionRequest(reader, webSurfaceSession);
-        if (session && signal !== session) {
-          signal?.removeEventListener("abort", onEnd);
-          signal = session;
-          signal.addEventListener("abort", onEnd, { once: true });
-        }
-      }
+      if (signal?.aborted) throw pageSessionForbidden();
+      if (transport) transport.assertCurrent(reader);
+      else if (reader && (webPageToken(reader) || reader.headers[WEB_PAGE_SESSION_HEADER] !== undefined)) throw pageSessionForbidden();
     },
     assertCaller() {
-      if (webSurfaceSession() !== session) throw pageForbidden();
-      this.assertCurrent();
+      if (signal?.aborted) throw pageSessionForbidden();
+      if (transport) transport.assertCaller();
+      else if (webSurfaceSession()) throw pageSessionForbidden();
     },
     detach() { signal?.removeEventListener("abort", onEnd); },
   };
@@ -124,7 +109,7 @@ export class HomePageSessionRegistry {
       declared: new Set(version.actions.map(actionKey)),
       approved: new Set(approvedActions.map(actionKey)),
       requests: new Set(),
-      owner: capturePageOwner(() => this.close(id, pageForbidden), lifetime),
+      owner: capturePageOwner(() => this.close(id, pageSessionForbidden), kind === "home-page-preview" ? { signal: lifetime } : undefined),
       withdraw: () => {},
       revoked: false,
     };
@@ -204,7 +189,7 @@ export class HomePageSessionRegistry {
     if (raw === undefined) return undefined;
     const id = typeof raw === "string" ? raw : undefined;
     const session = id ? this.sessions.get(id) : undefined;
-    if (!session || session.revoked) throw pageForbidden();
+    if (!session || session.revoked) throw pageSessionForbidden();
     const expectedPath = `/projects/${encodeURIComponent(session.subject.project_id)}/api/home-pages/actions`;
     if (request.method !== "POST" || url.pathname !== expectedPath) {
       throw sessionInvalid("生成首页只能经页面动作网关调用本项目已获准的动作");
@@ -243,7 +228,7 @@ export class HomePageSessionRegistry {
     signal?: AbortSignal;
   }): Promise<unknown> {
     const session = this.sessions.get(options.pageSessionId);
-    if (!session || session.revoked) throw pageForbidden();
+    if (!session || session.revoked) throw pageSessionForbidden();
     if (session.subject.project_id !== options.projectId) {
       throw sessionInvalid("生成首页会话不属于当前项目");
     }

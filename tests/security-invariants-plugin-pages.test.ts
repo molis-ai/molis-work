@@ -518,12 +518,13 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
   const disconnect = authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {},
     async invoke(call) { await call.beforeEffect(); writes.push(call.input); } });
   try {
-    const open = () => {
+    const open = (cookie?: string) => {
       const document = new IncomingMessage(new Socket()), response = new ServerResponse(document);
       document.method = "GET"; document.url = "/"; document.headers.host = "127.0.0.1";
+      if (cookie) document.headers.cookie = cookie;
       sessions.bind(document, "workbench", response);
       const page = withWebSessionRequest(document, () => authority.open(manifest.plugin_uuid, null, "web-user"));
-      return { document, id: page.page_id, cookie: String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(document) };
+      return { document, id: page.page_id, cookie: cookie ?? String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(document) };
     };
     const send = async (page: ReturnType<typeof open>, reader = page) => {
       const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
@@ -534,7 +535,41 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
       const bound = pluginPageRequest(request)!;
       return { request, signal: bound.signal, end: () => response.emit("close"), beforeEffect: bound.beforeEffect };
     };
+    const native = (socket: Socket, page?: string) => {
+      const request = new IncomingMessage(socket);
+      request.method = "POST"; request.url = page ? "/api/host/plugin-page-check" : "/api/host/plugin-pages";
+      request.headers = { host: "127.0.0.1", "x-molis-work-control-token": "workbench", ...(page ? { "x-molis-plugin-page": page } : {}) };
+      sessions.bind(request, "workbench");
+      return request;
+    };
+    const issuerSocket = new Socket(), readerSocket = new Socket();
+    t.after(() => { issuerSocket.destroy(); readerSocket.destroy(); });
+    const nativeId = withWebSessionRequest(native(issuerSocket), () => authority.open(manifest.plugin_uuid, null, "web-user")).page_id;
+    const nativeRead = native(readerSocket, nativeId);
+    await authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1"));
+    const nativeBound = pluginPageRequest(nativeRead)!;
+    await nativeBound.beforeEffect();
+    const closed = new Promise<void>(resolve => issuerSocket.once("close", () => resolve()));
+    issuerSocket.destroy();
+    await closed;
+    assert.ok(nativeBound.signal.aborted, "C-09: the issuing native connection closed its pages and in-flight work");
+    await assert.rejects(nativeBound.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
     const active = open(), idle = open(), leaving = open();
+    const unused = open(active.cookie);
+    const neverRead = open(active.cookie);
+    const closeFrom = (page: typeof unused, reader: typeof unused) => {
+      const request = new IncomingMessage(new Socket());
+      request.method = "DELETE"; request.url = "/api/host/plugin-pages/" + page.id;
+      request.headers = { host: "127.0.0.1", cookie: reader.cookie, "x-molis-work-page-session": reader.proof };
+      sessions.bind(request, "workbench");
+      return withWebSessionRequest(request, () => authority.finish(page.id, undefined));
+    };
+    await assert.rejects(closeFrom(unused, idle), { code: "actions.forbidden" });
+    const nativeReader = native(readerSocket, unused.id);
+    await assert.rejects(authority.bind(nativeReader, new URL(nativeReader.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    await closeFrom(unused, active);
+    await assert.rejects(send(unused), { code: "actions.forbidden" });
     const terminal = authority.terminalAccess(active.id);
     const stream = await send(active);
     await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "C-11: both sessions are live, only the issuer can use the page");
@@ -555,6 +590,8 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
     const pending = await send(active);
     sessions.revoke(active.document);
     assert.ok(pending.signal.aborted, "revocation closed the outstanding request before another page opened");
+    // A repeated close succeeds only for a missing page. No reader or sweep ran between logout and this close.
+    await closeFrom(neverRead, idle);
     await assert.rejects(pending.beforeEffect(), { code: "actions.forbidden" });
     await assert.rejects(send(active), { code: "actions.forbidden" });
     await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "another live WebSession cannot revive the page");

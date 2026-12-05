@@ -587,6 +587,7 @@ export interface ActionInvokeTransport {
 export type ActionLocale = UiLanguageTag;
 
 export interface ActionMetadata {
+    readonly invalidates?: readonly InvalidateTopic[];
     readonly agent_scenario?: AgentActionScenario;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -5204,6 +5205,21 @@ export interface PluginManifest {
     upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
     databases?: import("platform/plugin-database").PluginManifestDatabases;
     overview_projection?: import("platform/plugin-overview").PluginOverviewProjectionDeclaration;
+    home?: {
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    search?: {
+        readonly sources: readonly SearchSourceDeclaration[];
+    };
+    mainline?: {
+        readonly events_action?: string;
+        readonly tasks_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    badges?: {
+        readonly query_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
@@ -5422,6 +5438,7 @@ export interface PluginOverviewClient {
 
 export interface PluginOverviewProjectionDeclaration {
     readonly kinds: readonly OverviewKind[];
+    readonly refresh?: PluginRefreshPolicy;
     readonly rolling_window?: true;
     readonly title_text?: TextRef;
 }
@@ -6025,7 +6042,7 @@ export type PluginTerminalProgram = {
 export interface PluginUiClient {
     register<TModel>(contribution: UiContribution<TModel>): void;
     unregister(contributionId: string): void;
-    invalidate(): void;
+    invalidate(target?: InvalidateTarget): void;
 }
 
 export interface PluginUpgradeCompatibilityDeclaration {
@@ -7305,6 +7322,9 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
+    readonly list_action?: string;
+    readonly query_action?: string;
+    readonly refresh?: PluginRefreshPolicy;
 }
 
 export interface SearchSourceKind {

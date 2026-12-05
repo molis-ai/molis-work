@@ -32,6 +32,7 @@ import type { WorkflowContentStation } from "./workflow-content.js";
 import type { PlacementRelationDeclaration } from "./placement.js";
 export * from "./workflow-content.js";
 import type { SearchSourceDeclaration } from "./search-sources.js";
+import type { InvalidateTopic } from "./refresh.js";
 export * from "./search-sources.js";
 import type { FragmentOfferChoice } from "./action-fragments.js";
 export * from "./action-fragments.js";
@@ -298,6 +299,11 @@ export interface AgentActionScenario {
 }
 
 export interface ActionMetadata {
+  /**
+   * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
+   * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
+   */
+  readonly invalidates?: readonly InvalidateTopic[];
   readonly agent_scenario?: AgentActionScenario;
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */

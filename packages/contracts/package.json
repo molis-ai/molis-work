@@ -98,6 +98,10 @@
       "types": "./dist/platform/refresh.d.ts",
       "import": "./dist/platform/refresh.js"
     },
+    "./platform/shell-events": {
+      "types": "./dist/platform/shell-events.d.ts",
+      "import": "./dist/platform/shell-events.js"
+    },
     "./platform/asset-ref": {
       "types": "./dist/platform/asset-ref.d.ts",
       "import": "./dist/platform/asset-ref.js"

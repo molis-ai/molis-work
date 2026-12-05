@@ -685,3 +685,5 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **同步：** 绑定改由 `PluginDefinition.partitionSync` 给出（收 `PartitionSyncContext`），不再由 `start()` 返回；集合、跟踪键（仍带 `{ scope: "projectId" }`，与 Todo 同形）与同步记录第 1 版都不变。
   - **对调用方：** Risk 的动作、输入输出与错误码不变；插件经 `services.database` 读写，不再经 `services.project_database`。仓内直接读主库 `risk_*` 表的测试改读分区库（`openRiskDatabase` / `openPartitionLibraryDatabase(home, partition, "risk")`）；`tests/fixtures/goal-event-history/*.sql` 四份金样去掉 Risk 的表、索引、触发器与绑定行。
   - **快照：** 无公开 API 变化。
+
+- **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)

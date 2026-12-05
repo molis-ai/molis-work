@@ -657,7 +657,7 @@ test("RAC-2920 material size refusals tell the person how to continue in the req
   const cases = [
     ["agent.material_too_large", [/较小|片段/u, /smaller excerpt/u, /必要な部分/u]],
     ["agent.material_batch_too_large", [/分几次/u, /separate messages/u, /何回かに分けて/u]],
-    ["agent.material_capacity_full", [/腾出空间/u, /work in progress finishes/u, /空きができ/u]],
+    ["agent.material_capacity_full", [/等其他工作完成/u, /other work finishes/u, /他の作業が終わって/u]],
   ] as const;
   for (const [code, words] of cases) for (const [i, locale] of (["zh", "en", "ja"] as const).entries()) {
     const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);

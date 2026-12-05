@@ -308,7 +308,7 @@ test('the run page undoes one action step with its owner\'s own undo and leaves 
   } }, () => ({ note_id: 3 }));
   const plugin = definePlugin({ manifest: { plugin_uuid: '5b0d6f1e-8a43-4c1f-9a5e-2f7c3e8d41a6', version: '1.0.0', name: '工单', kind: 'app',
     publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [create.definition, discard.definition, note.definition] },
     async start() { return { kind: 'app', actions: [create.handler, discard.handler, note.handler] }; } });
   const b = await openGoalBrowser(t, 'seeded', undefined, null, undefined, undefined, {}, { project: [plugin] });

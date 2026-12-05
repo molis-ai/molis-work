@@ -358,7 +358,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
       publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
       routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
     const definition: PluginDefinition = { manifest,

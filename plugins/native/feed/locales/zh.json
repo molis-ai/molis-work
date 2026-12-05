@@ -156,6 +156,8 @@
     "feed.ui.delete-source": "删除来源",
     "feed.ui.delete-source-keep-history": "删除来源，保留历史",
     "feed.ui.describe-what-matters-then-preview-which-messages-match": "告诉 Feed 什么值得关注，先看看会捕捉哪些消息。",
+    "feed.ui.described-rules-live-in-personal-space": "按描述判断的规则放在个人空间。",
+    "feed.ui.set-up-in-personal-space": "去个人空间设置",
     "feed.ui.describe-words": "用自然语言描述",
     "feed.ui.description": "说明",
     "feed.ui.disable": "停用",

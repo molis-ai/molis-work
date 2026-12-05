@@ -204,6 +204,8 @@
     "feed.ui.delete-source": "Delete source",
     "feed.ui.delete-source-keep-history": "Delete source, keep history",
     "feed.ui.describe-what-matters-then-preview-which-messages-match": "Describe what matters, then preview which messages match.",
+    "feed.ui.described-rules-live-in-personal-space": "Rules that judge by a description live in your personal space.",
+    "feed.ui.set-up-in-personal-space": "Set them up there",
     "feed.ui.describe-words": "Describe in words",
     "feed.ui.description": "Description",
     "feed.ui.disable": "Disable",

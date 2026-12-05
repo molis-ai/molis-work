@@ -364,6 +364,22 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   assert.match(panel, /data-feed-rule-preview-run/);
 });
 
+test("outside the personal space Feed does not offer writing a rule by description, and says where those are written", () => {
+  // A rule by description writes one of the person's judgment rules, which live in the personal space (统筹 12-05 ruling 2), so a project's
+  // Feed offers no way to write one that can never work: keyword rules and judgments already there stay, with an entry to the personal space.
+  const host = new UiHost();
+  host.register(feedUiContribution);
+  const panel = (here: boolean) => taskConfigPanel(drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
+    model: model({ sources: [source()], rule_authoring_here: here }) }), "source-a");
+  const project = panel(false);
+  for (const present of [/data-feed-rule-mode="keyword"/, /data-feed-rule-mode="existing"/, /data-feed-out-rule-function-key/]) assert.match(project, present);
+  for (const absent of [/data-feed-rule-mode="natural"/, /data-feed-rule-instructions/]) assert.doesNotMatch(project, absent);
+  assert.match(project, /data-feed-rule-elsewhere[^>]*>[^<]*<a href="\/projects\/personal\/\?openPlugin=feed">/);
+  const personal = panel(true);
+  for (const present of [/data-feed-rule-mode="natural"/, /data-feed-rule-mode="existing"/, /data-feed-rule-instructions/, /data-feed-out-rule-function-key/]) assert.match(personal, present);
+  assert.doesNotMatch(personal, /data-feed-rule-elsewhere/);
+});
+
 test("the reader has no promotion button where promotion cannot run, and the other entries stay", () => {
   const host = new UiHost();
   host.register(feedUiContribution);

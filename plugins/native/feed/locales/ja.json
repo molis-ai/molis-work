@@ -196,6 +196,8 @@
     "feed.ui.delete-source": "ソースを削除",
     "feed.ui.delete-source-keep-history": "ソースを削除（履歴は残す）",
     "feed.ui.describe-what-matters-then-preview-which-messages-match": "重要な条件を伝えて、どのメッセージが一致するか先に確認できます。",
+    "feed.ui.described-rules-live-in-personal-space": "説明で判定するルールは個人スペースにあります。",
+    "feed.ui.set-up-in-personal-space": "個人スペースで設定",
     "feed.ui.describe-words": "自然な言葉で指定",
     "feed.ui.description": "説明",
     "feed.ui.disable": "無効にする",

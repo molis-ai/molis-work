@@ -44,6 +44,7 @@ function buildFeedModel(
   return {
     route_prefix: view.route_prefix,
     preset,
+    rule_authoring_here: view.data.rule_authoring_here,
     facets: view.data.snapshot.facets,
     page: { offset: view.data.snapshot.offset, next_offset: view.data.snapshot.next_offset },
     entries: feedEntries(view, text.readText),

@@ -182,6 +182,9 @@
 
 ## 8. 专项整理 AI 能力与 Prologue
 
+- Trace a Character edit through two rounds. The running round keeps the instructions and tools admitted at startup. The next round resolves the same ID against the current original and project member. At the last write boundary, cancellation or revocation must also leave dependent sync and project effects untouched.
+
+
 清点全部生产 AI 入口：AI 对话、单次文本、结构化输出、图片、OCR、音频、工具调用和 Agent 执行。
 
 核对实际使用的 Prologue 版本、源码和公开 API，区分：

@@ -98,7 +98,7 @@ class TaskRolePicker {
     const stopped = resolved.kind === "assistant" && resolved.source === "assistant" && resolved.stopped_project_default;
     const ended = stopped && catalog.members.find(member => member.role.current.member_id === stopped.member_id);
     if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: roleText("default-off-title", { name: ended.title }) }); return; }
-    const row = resolved.kind === "role" ? rowsOf(catalog, resolved.version.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.version)) : undefined;
+    const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
     const source = resolved.source === "project" ? label("project-default") : resolved.source === "personal" ? label("my-default") : assistant;
     hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row)].filter(Boolean).join(" · ");
   }

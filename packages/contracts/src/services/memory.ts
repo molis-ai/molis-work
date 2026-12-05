@@ -1,3 +1,4 @@
+import type { ActionAudience } from "../platform/actions.js";
 import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./memory-preferences.js";
 export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
 export { memoryLearningActions } from "./memory-learning.js";
@@ -8,7 +9,7 @@ import { memoryPageAction } from "./memory-queries.js";
 import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
 import { isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-scene.js";
 export { isMemorySessionTarget };
-export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearPreview, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
+export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
 export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-session.js";
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
@@ -422,8 +423,7 @@ interface MemoryScopedPendingOperation {
   forgetting: "accepted" | "not-accepted" | "unknown";
   cleanup: "pending" | "needs-reconcile";
   request?: { action: "remove"; memory_id: string; expected_version: number };
-  fingerprint?: string;
-  preview_id?: string;
+  batch?: MemoryBatchRequest;
   action?: "disable" | "remove";
 }
 export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-session.js").MemorySessionPendingOperation;
@@ -435,20 +435,11 @@ export interface MemoryBatchRequest {
   action: "disable" | "remove";
   items: readonly { memory_id: string; expected_version: number }[];
 }
-export interface MemoryBatchPreview { preview_id: string; action: "disable" | "remove"; count: number }
 export interface MemoryBatchResult {
   complete: boolean;
   items: Array<{ memory_id: string; outcome: "completed" | "already-absent" | "conflict" | "not-executed" | "unknown";
-    forgetting: "accepted" | "not-accepted"; cleanup: "complete" | "pending" | "needs-reconcile" }>;
+    forgetting: "accepted" | "not-accepted"; cleanup: "complete" | "pending" | "needs-reconcile"; change_id?: string }>;
 }
-export interface MemoryScopePreview {
-  scope: MemoryScope;
-  project_id: string | null;
-  count: number;
-  /** The Host's fixed, no-body preview; retries keep its exact item versions and operation ids. */
-  fingerprint: string;
-}
-
 export interface MemoryClearResult {
   removed: number;
   complete: boolean;
@@ -537,8 +528,12 @@ const memoryText = { type: "string", minLength: 1, maxLength: 400, pattern: "\\S
 const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
 const base = { scope: "home" as const, subject_kinds: [] as string[] };
+const batchRequestSchema = { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
+      items: { type: "array", minItems: 1, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
+      required: ["scope", "action", "items"] };
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
 const writes = { ...base, kind: "operation" as const, effect: "local_write" as const };
+const editors: ActionAudience[] = ["user", "agent", "workflow", "mcp", "plugin"];
 const person = ["user"] as ("user")[];
 /** Plugins do not reach memory yet: without it `actionReachesAudience` would carry any action open to agents over to plugins. */
 const notForPlugins = { plugin: false as const };
@@ -582,7 +577,7 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { outcome: { enum: ["written", "replaced", "duplicate", "candidate", "refused"] }, reason: text, applies_text: text,
       memory: { anyOf: [{ type: "null" }, itemSchema] }, candidate: { anyOf: [{ type: "null" }, candidateSchema] }, change_id: nullableText },
       required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] } } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
-  change: { capability_id: "memory.change", version: 1, operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+  change: { capability_id: "memory.change", version: 1, operation: "command", action: { ...writes, audiences: editors, permissions: [MEMORY_WRITE_PERMISSION],
     title: "修改或停用一条记忆", description: "改正文、类别或适用情境；停用（保留但不再使用）或重新启用；回到某个历史版本；在个人与项目之间移动。删除是单独的 memory.remove。",
     input_schema: { type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "move"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
       applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, to: scopeSchema }, required: ["memory_id", "action", "expected_version"] },
@@ -617,7 +612,7 @@ export const memoryActions = {
     title: "记忆的最近变动", description: "最近记住、替换、合并、停用和删除的记录；自动做的可以撤销。",
     input_schema: { type: "object", properties: { scope: { enum: ["personal", "project", "character", "all"] }, work_id: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 200 } } },
     output_schema: { type: "object", properties: { changes: { type: "array", items: changeSchema } }, required: ["changes"] } } } as ActionDefinition<{ scope?: MemoryScope | "all"; work_id?: string; limit?: number }, { changes: MemoryChange[] }>,
-  undo: { capability_id: "memory.changes.undo", version: 1, operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
+  undo: { capability_id: "memory.changes.undo", version: 1, operation: "command", action: { ...writes, audiences: editors, permissions: [MEMORY_WRITE_PERMISSION],
     title: "撤销一次记忆变动", description: "自动记住的删除；自动替换的回到旧版本；自动停用的、助理按要求停用的重新启用。之后用户自己说过、认可过或改过的记忆，不能再按自动记住撤销。",
     input_schema: { type: "object", properties: { change_id: memoryId }, required: ["change_id"] },
     output_schema: { type: "object", properties: { change: changeSchema }, required: ["change"] } } } as ActionDefinition<{ change_id: string }, { change: MemoryChange }>,
@@ -652,18 +647,12 @@ export const memoryActions = {
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, unused: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },
       resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "unused", "merged", "basis_gone", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,
-  batchPreview: { capability_id: "memory.batch.preview", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "预览选中记忆的批量操作", description: "固定选中条目的当前版本，不包括后来新增的记忆。",
-    input_schema: { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
-      items: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
-      required: ["scope", "action", "items"] },
-    output_schema: { type: "object", properties: { preview_id: text, action: { enum: ["disable", "remove"] }, count: { type: "integer", minimum: 1 } }, required: ["preview_id", "action", "count"] } } } as ActionDefinition<MemoryBatchRequest, MemoryBatchPreview>,
-  batchApply: { capability_id: "memory.batch.apply", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "执行原记忆批量操作", description: "逐项执行原预览，失败或重试不改变原版本和原操作。",
-    input_schema: { type: "object", properties: { preview_id: text }, required: ["preview_id"] },
+  batch: { capability_id: "memory.batch.change", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: editors, permissions: [MEMORY_CONFIGURE_PERMISSION],
+    title: "批量修改选中的记忆", description: "停用或遗忘选中的记忆，按选择顺序返回结果；重试只继续原操作。",
+    input_schema: batchRequestSchema,
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", items: { type: "object", properties: {
-      memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] }, forgetting: { enum: ["accepted", "not-accepted"] }, cleanup: { enum: ["complete", "pending", "needs-reconcile"] } },
-      required: ["memory_id", "outcome", "forgetting", "cleanup"] } } }, required: ["complete", "items"] } } } as ActionDefinition<{ preview_id: string }, MemoryBatchResult>,
+      memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] }, forgetting: { enum: ["accepted", "not-accepted"] }, cleanup: { enum: ["complete", "pending", "needs-reconcile"] }, change_id: text },
+      required: ["memory_id", "outcome", "forgetting", "cleanup"] } } }, required: ["complete", "items"] } } } as ActionDefinition<MemoryBatchRequest, MemoryBatchResult>,
   operations: { capability_id: "memory.operations.list", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "待完成的记忆操作", description: "只交还本人当前范围中无正文的原操作；已接受遗忘不代表物理清理完成。",
     input_schema: { type: "object", properties: { scope: scopeSchema, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor: text } },
@@ -671,18 +660,14 @@ export const memoryActions = {
       kind: { enum: ["remove", "scope-clear", "batch"] }, operation_id: text, scope: scopeSchema, at: text,
       forgetting: { enum: ["accepted", "not-accepted", "unknown"] }, cleanup: { enum: ["pending", "needs-reconcile"] },
       request: { type: "object", properties: { action: { const: "remove" }, memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["action", "memory_id", "expected_version"] },
-      fingerprint: text, preview_id: text, action: { enum: ["disable", "remove"] } }, required: ["kind", "operation_id", "scope", "at", "forgetting", "cleanup"] }, ...memorySessionOperationSchemas] } },
+      batch: batchRequestSchema, action: { enum: ["disable", "remove"] } }, required: ["kind", "operation_id", "scope", "at", "forgetting", "cleanup"] }, ...memorySessionOperationSchemas] } },
       exhausted: { type: "boolean" }, cursor: text }, required: ["items", "exhausted"] } } } as ActionDefinition<MemoryOperationsQuery, MemoryOperationsPage>,
-  preview: { capability_id: "memory.scope.preview", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "清空前预览", description: "清空个人或当前项目的记忆之前，先看有几条；确认时带回指纹。",
-    input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
-    output_schema: { type: "object", properties: { scope: scopeSchema, project_id: nullableText, count: { type: "integer" }, fingerprint: text }, required: ["scope", "project_id", "count", "fingerprint"] } } } as ActionDefinition<{ scope: MemoryScope }, MemoryScopePreview>,
   clear: { capability_id: "memory.scope.clear", version: 1, operation: "command", action: { ...base, kind: "operation" as const, effect: "destructive" as const, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "清空记忆", description: "按固定预览清空个人或当前项目的记忆；逐条报告完成、冲突或未知，重试不会换成新版本。",
-    input_schema: { type: "object", properties: { scope: scopeSchema, fingerprint: { type: "string", minLength: 1, maxLength: 200 } }, required: ["scope", "fingerprint"] },
+    title: "清空记忆", description: "清空当前范围的记忆；逐条报告结果，重试只处理原操作中的记忆。",
+    input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },
     output_schema: { type: "object", properties: { removed: { type: "integer" }, complete: { type: "boolean" }, items: { type: "array", items: { type: "object",
       properties: { memory_id: memoryId, outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] } }, required: ["memory_id", "outcome"] } } },
-      required: ["removed", "complete", "items"] } } } as ActionDefinition<{ scope: MemoryScope; fingerprint: string }, MemoryClearResult>,
+      required: ["removed", "complete", "items"] } } } as ActionDefinition<{ scope: MemoryScope }, MemoryClearResult>,
   export: { capability_id: "memory.export", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_EXPORT_PERMISSION],
     title: "导出记忆", description: "导出个人或当前项目的记忆：带版本，去掉形似秘密的内容与本机绝对路径。",
     input_schema: { type: "object", properties: { scope: scopeSchema }, required: ["scope"] },

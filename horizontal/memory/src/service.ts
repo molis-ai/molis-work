@@ -124,6 +124,9 @@ export interface MemoryServicePorts {
   bindChangeTarget?(target: { scope: MemoryScope; owner: string; project: string | null }): void;
   /** Current App authority for ledger side effects; SDK absence is not a delete grant. */
   beforeEffect?(): void | Promise<void>;
+  assertCurrent?(): void;
+  /** Host-bound grant for the current reversible management action, checked again before effects. */
+  grantedEdit?: boolean;
   now?: () => Date;
   newId?: () => string;
   timeZone?: string;
@@ -195,8 +198,8 @@ export class MemoryService {
       isForgotten: (scope, owner, id) => this.isForgotten(scope, owner, "memory-candidate", id) });
     this.maintenance = new MemoryUpkeep({ backend: ports.backend, ledger: ports.ledger, operations: this.operations,
       promotions: this.promotions, now: this.now, newId: this.newId });
-    this.scopeCommands = new MemoryScopeCommands({ backend: ports.backend, ledger: ports.ledger, preferences: this.preferences, operations: this.operations,
-      now: this.now, newId: this.newId, timeZone: ports.timeZone, locale: ports.locale,
+    this.scopeCommands = new MemoryScopeCommands({ beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, backend: ports.backend, ledger: ports.ledger, preferences: this.preferences, operations: this.operations,
+      now: this.now, timeZone: ports.timeZone, locale: ports.locale,
       importEntry: (caller, scope, item, origin) => this.commit(caller, { scope, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", basis: item.basis, evidence: [], approved_by: null, origin,
         retainedMeta: { classification: item.classification, session_ref: item.session_ref, namespace: item.namespace } }),
@@ -212,9 +215,10 @@ export class MemoryService {
       recordRemoval: (caller, target) => { this.recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id: target.scope === "character" ? caller.project_id : null,
         memory_id: target.id, text: "", by: "person", rule: null, reason: null, undo: null }); } });
     this.batch = new MemoryBatch({ ...ports, operations: this.operations, scopes: this.scopeCommands, forgetting: this.forgetting,
-      newId: this.newId, now: this.now, record: (caller, item) => { this.recordChange(caller, {
+      newId: this.newId, now: this.now, record: (caller, item) => { const change = this.recordChange(caller, {
         kind: item.action === "remove" ? "removed" : "disabled", scope: item.scope, owner: item.owner, project_id: item.scope === "character" ? caller.project_id : null, memory_id: item.memory_id,
-        text: item.text, ...(item.version === undefined ? {} : { applied_version: item.version }), by: "person", rule: null, reason: item.action === "disable" ? "你停用了" : null, undo: null }); } });
+        text: item.text, ...(item.version === undefined ? {} : { applied_version: item.version }), by: "person", rule: null, reason: item.action === "disable" ? "你停用了" : null,
+        undo: item.action === "disable" && item.undoable ? { action: "enable" } : null }); return change.undoable ? change.change_id : undefined; } });
     this.edits = new MemoryEdits({ ...ports, operations: this.operations, scopes: this.scopeCommands, now: this.now, record: (caller, input) => this.recordChange(caller, input) });
     this.managementPages = new MemoryManagementPages({ ...ports, scopes: this.scopeCommands, now: this.now, limits: ports.managementPages,
       isForgotten: (scope, owner, kind, id) => this.isForgotten(scope, owner, kind, id) });
@@ -530,8 +534,8 @@ export class MemoryService {
     // Approved by a policy rather than the person: the write gate's (automatic) or a plugin's install-time grant (its own namespace).
     const automatic = input.source === "auto" || input.source === "plugin";
     const requiresPromotion = input.source === "auto";
-    // What the person just said can be taken back from its receipt, the same as an automatic keep, until it is edited again.
-    const said = input.source === "said";
+    // Direct saves and the person’s explicit words have a receipt until a later edit supersedes it.
+    const personalWrite = input.source === "said" || input.source === "manual";
     const policy = input.approved_by?.by === "policy" ? input.approved_by : { by: "policy" as const, policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION };
     const rule = input.source === "plugin" ? `插件「${caller.plugin_id ?? "?"}」记下` : MEMORY_GATE_RULE;
     if (where.scope === "character" && caller.character) this.ports.ledger.noteOwner({ scope: "character", owner: where.owner, project_id: where.project, title: caller.character.title, subject: caller.character.id });
@@ -561,9 +565,9 @@ export class MemoryService {
         return this.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", scope: input.scope, owner: where.owner, project_id: where.project, memory_id: updated.memory_id, text,
           applied_version: updated.version, by: automatic ? "policy" : "person", rule: automatic ? rule : null,
           ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-          reason: input.why ? `依据：${input.why}` : null, undo: automatic || said ? { action: "restore", version: before } : null });
+          reason: input.why ? `依据：${input.why}` : null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
       });
-      return { outcome: "replaced", reason: said ? "已替换旧的那条，旧版本保留在历史里，可以撤销" : "已替换旧的那条，旧版本保留在历史里", applies_text: appliesText,
+      return { outcome: "replaced", reason: personalWrite ? "已替换旧的那条，旧版本保留在历史里，可以撤销" : "已替换旧的那条，旧版本保留在历史里", applies_text: appliesText,
         memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry: updated, meta }), candidate: null, change_id: change.change_id };
     }
     const origin = input.origin ?? await this.originFor(caller, input.scope, input.source, { said: input.said, why: input.why, at });
@@ -609,21 +613,27 @@ export class MemoryService {
       return this.recordChange(caller, { kind, scope: input.scope, owner: where.owner, project_id: where.project, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by: automatic ? "policy" : "person", rule: automatic ? rule : null,
         ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said.slice(0, 80)}”` : null, undo: automatic || said ? { action: "remove" } : null });
+        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said.slice(0, 80)}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
     });
-    return { outcome: "written", reason: automatic ? `${input.source === "plugin" ? rule : `自动记住（${rule}）`}，可以撤销` : said ? "已记住，可以撤销" : "已记住", applies_text: appliesText,
+    return { outcome: "written", reason: automatic ? `${input.source === "plugin" ? rule : `自动记住（${rule}）`}，可以撤销` : personalWrite ? "已记住，可以撤销" : "已记住", applies_text: appliesText,
       memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry, meta }), candidate: null, change_id: change.change_id };
   }
 
   /** Change, switch off, restore, move or delete one memory (spec §6.5). `undoing` leaves automatic records alone. */
   async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
+    return this.applyChange(caller, request, undoing);
+  }
+
+  private async applyChange(caller: MemoryCaller, request: MemoryChangeRequest, undoing: boolean | "classification"): Promise<MemoryChangeResult> {
     const { signal, ...identity } = this.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
     request = structuredClone(request);
+    if (!caller.person && request.action !== "disable" && !(this.ports.grantedEdit && ["update", "restore", "enable"].includes(request.action)))
+      throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    this.ports.assertCurrent?.();
     this.operations.changeRequest(caller, request);
-    if (!caller.person && request.action !== "disable") throw memoryErrors.forbidden("助理只能停用记忆；修改和彻底删除只有本人能在记忆设置里做");
     if (request.action === "move") return this.moves.change(caller, request);
-    const located = await this.scopeCommands.find(caller, String(request.memory_id ?? ""), request.action === "reclassify" && request.classification?.lifecycle === "session").catch(async error => {
+    const located = await this.scopeCommands.find(caller, String(request.memory_id ?? ""), undoing === "classification" || request.action === "reclassify" && request.classification?.lifecycle === "session").catch(async error => {
       if ((error as { code?: string }).code === "memory.not_found") {
         const recovered = await this.edits.recoverClassification(caller, request);
         if (recovered) return recovered;
@@ -651,7 +661,8 @@ export class MemoryService {
     if (request.action !== "remove") this.preferences.assertEnabled(caller.actor_id, located);
     caller.signal?.throwIfAborted();
     this.operations.changeRequest(caller, request, { scope: located.scope, owner: located.owner, version: located.entry.version });
-    const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: request.expected_version ?? located.entry.version, original_state: located.meta.state });
+    const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: request.expected_version ?? located.entry.version, original_state: located.meta.state,
+      ...(request.action === "enable" && located.meta.state_reason ? { original_reason: located.meta.state_reason } : {}) });
     if (request.expected_version !== undefined && request.expected_version !== stamp.expected_version) throw memoryErrors.conflict("重试不能改变原先确认的记忆版本");
     const at = stamp.at;
     const by = "person" as const;
@@ -665,7 +676,8 @@ export class MemoryService {
         const entry = await this.saveFacts(caller, located, meta, located.meta);
         const change = this.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: entry.version, by: assistant ? "assistant" : by, rule: null, reason: assistant ? "助理按你的要求停用，可以撤销" : null,
-          undo: assistant && stamp.original_state === "active" ? { action: "enable" } : null });
+          undo: undoing ? null : request.action === "disable" && stamp.original_state === "active" ? { action: "enable" }
+            : request.action === "enable" && stamp.original_state === "disabled" ? { action: "disable", ...(stamp.original_reason ? { reason: stamp.original_reason } : {}) } : null });
         return { memory: this.scopeCommands.item({ ...located, entry, meta }), change: changeView(change) };
       }
       case "remove": {
@@ -928,13 +940,20 @@ export class MemoryService {
    */
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
     caller = this.operations.caller(caller);
-    personOnly(caller, "只有本人能撤销记忆变动");
+    if (!caller.person && !this.ports.grantedEdit) throw memoryErrors.forbidden("当前调用方没有撤销记忆修改的权限");
     const record = this.ports.ledger.change(changeId);
     if (!record || record.actor_id !== caller.actor_id) throw memoryErrors.not_found("没有这次变动");
     if (!this.scopeCommands.scopesFor(caller, undefined, true).some(scope => scope.scope === record.scope && scope.owner === record.owner))
       throw memoryErrors.scope("原变动不在本次调用的记忆范围内");
-    if (record.state === "undone") return { change: changeView(record) };
+    if (!caller.person && !(record.undo?.action === "enable" || record.undo?.action === "restore" || record.kind === "enabled" && record.undo?.action === "disable"))
+      throw memoryErrors.forbidden("当前调用方只能撤销获准的记忆编辑");
     const holder: MemoryCaller = { ...caller, project_id: record.scope === "project" ? record.owner : record.project_id ?? caller.project_id };
+    const originalEdit = record.undo?.action === "restore" && record.operation_id
+      ? this.operations.find({ ...holder, operation_id: record.operation_id }, "change-request") : undefined;
+    const classificationUndo = originalEdit?.kind === "reclassify";
+    if (classificationUndo && !isDeepStrictEqual(originalEdit.session_binding, holder.memory_session))
+      throw memoryErrors.forbidden("请在原来的记忆管理入口撤销分类修改");
+    if (record.state === "undone") return { change: changeView(record) };
     const finish = (removing = false) => {
       const { trigger_evidence, ...current } = this.ports.ledger.change(changeId) ?? record;
       const undone: MemoryChangeRecord = { ...current, state: "undone", undoable: false,
@@ -942,7 +961,7 @@ export class MemoryService {
       this.ports.ledger.saveChange(undone);
       return { change: changeView(undone) };
     };
-    if (!record.undoable && !record.undo && record.kind === "auto_kept" && record.memory_id
+    if (!record.undoable && !record.undo && (record.kind === "auto_kept" || record.kind === "kept") && record.memory_id
       && Number.isSafeInteger(record.applied_version) && record.applied_version! > 0) {
       const accepted = this.ports.ledger.forgetting.read().decisions.find(one => one.actor_id === holder.actor_id && one.operation_id === holder.operation_id
         && one.scope === record.scope && one.owner === record.owner && one.selection_mode === "related" && one.memories.length === 1
@@ -956,8 +975,8 @@ export class MemoryService {
       }
     }
     if (!record.undoable || !record.undo || (!record.memory_id && record.undo.action !== "recreate")) throw memoryErrors.invalid("这次变动不能撤销");
-    const located = record.memory_id ? await this.scopeCommands.find(holder, record.memory_id).catch(error => {
-      if ((error as { code?: string }).code !== "memory.not_found") throw error;
+    const located = record.memory_id ? await this.scopeCommands.find(holder, record.memory_id, classificationUndo).catch(error => {
+      if ((error as { code?: string }).code !== "memory.not_found" || record.undo?.action === "restore") throw error;
       return null;
     }) : null;
     const plan: MemoryUndoPlan = record.undo;
@@ -969,8 +988,10 @@ export class MemoryService {
     const undoMark = plan.action !== "recreate" && located ? this.operations.begin(holder, `undo:${changeId}`, { kind: "undo", scope: located.scope, owner: located.owner,
       memory_id: located.entry.memory_id, expected_version: record.applied_version ?? located.entry.version }) : undefined;
     if (plan.action !== "remove") this.preferences.assertEnabled(caller.actor_id, { ...record, project: holder.project_id });
-    const ownSaid = (record.kind === "kept" || record.kind === "replaced") && located?.meta.source === "said";
-    if (located && (plan.action === "remove" || plan.action === "restore") && !AUTOMATIC_SOURCES.includes(located.meta.source) && !ownSaid) {
+    const ownWrite = record.by === "person" && (record.kind === "kept" || record.kind === "replaced")
+      && (located?.meta.source === "said" || located?.meta.source === "manual");
+    if (located && (plan.action === "remove" || plan.action === "restore") && !AUTOMATIC_SOURCES.includes(located.meta.source) && !ownWrite
+      && !(plan.action === "restore" && (record.kind === "edited" || record.kind === "restored") && (record.by === "person" || record.by === "policy"))) {
       this.ports.ledger.saveChange({ ...record, undoable: false, undo: null });
       throw memoryErrors.invalid("这条现在是你自己的记忆（你说过、认可过或改过），不能再按自动记住撤销；要删除请到记忆设置里删");
     }
@@ -984,19 +1005,20 @@ export class MemoryService {
         source: plan.source === "auto" ? "manual" : plan.source, ...restoredEntryFacts(plan.snapshot), sources: plan.source_refs ?? [] });
     } else if (located) {
       const memoryId = located.entry.memory_id;
-      if (plan.action === "restore") await this.change({ ...holder, person: true }, { memory_id: memoryId, action: "restore", version: plan.version, expected_version: undoMark!.expected_version }, true);
+      if (plan.action === "restore") await this.applyChange(holder, { memory_id: memoryId, action: "restore", version: plan.version, expected_version: undoMark!.expected_version }, classificationUndo ? "classification" : true);
       else if (plan.action === "disable" && plan.reason) {
         // Undoing an automatic resume switches it off again for the same reason, so it still comes back when its basis does.
         const entry = await this.ports.backend.withCaller(holder).disable({ scope: located.scope, owner: located.owner,
           memory_id: memoryId, expected_version: undoMark!.expected_version!, operation_id: undoMark!.operation_id,
           reason: plan.reason, ...(caller.signal ? { signal: caller.signal } : {}) });
+        await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
         this.ports.ledger.transaction(() => {
           this.recordChange(holder, { kind: "disabled", scope: located.scope, owner: located.owner, project_id: located.project ?? record.project_id ?? null, memory_id: memoryId, text: entry.text,
             applied_version: entry.version, by: "person", rule: null, reason: null, undo: null });
           this.ports.ledger.saveChange({ ...record, state: "undone", undoable: false });
         });
       }
-      else await this.change({ ...holder, person: true }, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
+      else await this.change(holder, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
     }
     return finish();
   }
@@ -1169,9 +1191,7 @@ export class MemoryService {
     return { resolved: true };
   }
 
-  previewBatch(caller: MemoryCaller, request: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest) { return this.batch.preview(caller, request); }
-  applyBatch(caller: MemoryCaller, preview_id: string) { return this.batch.apply(caller, preview_id); }
-
+  changeBatch(caller: MemoryCaller, request: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest) { return this.batch.change(caller, request); }
   listOperations(caller: MemoryCaller, query: import("@molis-ai/molis-work-contracts/services/memory").MemoryOperationsQuery) {
     personOnly(caller, "只有本人能查看待完成的记忆操作");
     caller.signal?.throwIfAborted();
@@ -1180,8 +1200,7 @@ export class MemoryService {
     return this.operations.list(caller, query, scopes);
   }
 
-  previewScope(caller: MemoryCaller, scope: MemoryScope) { return this.scopeCommands.previewScope(caller, scope); }
-  clearScope(caller: MemoryCaller, scope: MemoryScope, fingerprint: string) { return this.scopeCommands.clearScope(caller, scope, fingerprint); }
+  clearScope(caller: MemoryCaller, scope: MemoryScope) { return this.scopeCommands.clearScope(caller, scope); }
   exportScope(caller: MemoryCaller, scope: MemoryScope) { return this.scopeCommands.exportScope(caller, scope); }
   importScope(caller: MemoryCaller, scope: MemoryScope, pack: unknown) { return this.scopeCommands.importScope(caller, scope, pack); }
 

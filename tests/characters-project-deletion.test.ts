@@ -10,7 +10,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // BL-385: a project's deletion clears the native Character runs recorded in it (`character_runs`), whoever launched them,
 // and leaves other projects' runs and the person's drafts alone.
-const start = (n: number) => ({ panel_id: `panel-${n}`, title: `Run ${n}`, reference: { artifact_id: "artifact-1", version: 1 }, workspace_path: "/work",
+const start = (n: number) => ({ panel_id: `panel-${n}`, title: `Run ${n}`, workspace_path: "/work",
   character_id: "character-1", task: `task ${n}`, workspace_id: "workspace", runtime_id: "runtime", bundle_path: "/bundle" });
 
 function home(t: TestContext): string {
@@ -38,16 +38,16 @@ const rows = (directory: string, sql: string) => {
 test("RAC-254 BL-385: purging a project clears its Character runs for every launcher, and keeps other projects' runs and the drafts", t => {
   const directory = home(t);
   seed(directory);
-  const drafts = rows(directory, "SELECT * FROM character_drafts");
+  const drafts = rows(directory, "SELECT * FROM character_records");
   assert.equal(drafts.length, 1);
   purgeCharactersProject(directory, "doomed");
   assert.deepEqual(rows(directory, "SELECT project_id, owner_actor_id, panel_id FROM character_runs"), [{ project_id: "kept", owner_actor_id: "person-a", panel_id: "panel-3" }]);
-  assert.deepEqual(rows(directory, "SELECT * FROM character_drafts"), drafts, "the drafts name no project and stay");
+  assert.deepEqual(rows(directory, "SELECT * FROM character_records"), drafts, "the drafts name no project and stay");
   purgeCharactersProject(directory, "doomed");
   assert.equal(rows(directory, "SELECT * FROM character_runs").length, 1, "running it again finds nothing");
 });
 
-test("RAC-254 ROLE-10: purging a project clears its role members, their versions and its default; the originals, their versions and another project's members stay", t => {
+test("RAC-254 ROLE-10: purging a project clears its role members and its default; the originals and another project's members stay", t => {
   const directory = home(t), opened = openCharacters(directory, "person-a");
   try {
     const original = opened.service.create({ title: "核对者", instructions: "先核对证据。", host_tools: null });
@@ -55,13 +55,14 @@ test("RAC-254 ROLE-10: purging a project clears its role members, their versions
     opened.service.roles.setDefault("doomed", { layer: "project", selection: { kind: "project", member_id: doomed.current.member_id } });
     opened.service.roles.setDefault("kept", { layer: "project", selection: { kind: "project", member_id: kept.current.member_id } });
   } finally { opened.close(); }
-  const versions = rows(directory, "SELECT * FROM character_versions");
+  const originals = rows(directory, "SELECT * FROM character_records");
+  const kept = rows(directory, "SELECT * FROM character_members WHERE project_id = 'kept'");
   purgeCharactersProject(directory, "doomed");
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_members"), [{ project_id: "kept" }]);
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_defaults"), [{ project_id: "kept" }]);
-  assert.equal(rows(directory, "SELECT * FROM character_member_versions m JOIN character_members c USING (member_id) WHERE c.project_id = 'doomed'").length, 0);
-  assert.equal(rows(directory, "SELECT * FROM character_member_versions").length, 1, "the kept project's member keeps its version");
-  assert.deepEqual(rows(directory, "SELECT * FROM character_versions"), versions, "the original's versions name no project and stay");
+  assert.equal(kept.length, 1);
+  assert.deepEqual(rows(directory, "SELECT * FROM character_members"), kept);
+  assert.deepEqual(rows(directory, "SELECT * FROM character_records"), originals);
 });
 
 test("RAC-255 BL-385: the Host lists Characters among a project's data owners and clears it by the receipt's owner id", async t => {

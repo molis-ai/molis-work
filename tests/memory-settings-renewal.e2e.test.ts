@@ -68,21 +68,25 @@ for (const laterEdit of [false, true]) test(laterEdit
   const root = "[data-renewal-test]", row = `${root} [data-memory-id="${saved.memory_id}"]`;
   await page.wait(`document.querySelector('${row}') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);
   assert.ok(String(await page.evaluate(`document.querySelector('${row}').textContent`)).includes("已到期"));
-  await page.click(row + " summary[aria-label^=更多操作]");
-  await page.evaluate(`document.querySelectorAll('${row} .memory-menu button').forEach(button => { if (button.textContent === '续期') button.dataset.renewalOpen = ''; })`);
-  await page.click("[data-renewal-open]");
+  const openRenewal = async () => {
+    await page.click(row + " summary[aria-label^=更多操作]");
+    await page.evaluate(`document.querySelectorAll('${row} .memory-menu button').forEach(button => { if (button.textContent === '续期') button.dataset.renewalOpen = ''; })`);
+    await page.click("[data-renewal-open]");
+  };
+  await openRenewal();
   const input = row + " [data-memory-renew-expiry]";
   assert.equal(await page.evaluate(`document.querySelector('${input}').value`), "", "no default expiry decision");
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   const expiry = await page.evaluate<string>(`new Date(document.querySelector('${input}').value).toISOString()`);
-  await page.click(row + " button[type=submit]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  await page.click(".memory-confirm footer button:first-child"); await page.wait("!document.querySelector('.memory-confirm')");
-  assert.equal(deliveries.length, 0, "cancelled confirmation sends no mutation");
+  await page.click(row + " .memory-editor-actions .mw-btn--ghost");
+  await page.wait(`!document.querySelector('${input}')`);
+  assert.equal(deliveries.length, 0, "cancelling the editor sends no mutation");
   const cancelled = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
   assert.equal(cancelled.version, disabled.version); assert.equal(cancelled.expires_at, disabled.expires_at); assert.equal(cancelled.state, "disabled");
   assert.equal((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions.length, 1);
-  await page.click(row + " button[type=submit]"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  await page.click("[data-memory-confirm-yes]"); await page.wait(`document.querySelector('${root} [data-memory-retry]')`);
+  await openRenewal();
+  await enterDeadline(page, input, new Date(start).getFullYear() + 1);
+  await page.click(row + " button[type=submit]"); await page.wait(`document.querySelector('${root} [data-memory-retry]')`);
   const renewed = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
   if (laterEdit) await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
     expected_version: renewed.version, text: "另一窗口已纠正，旧续期不能覆盖" });

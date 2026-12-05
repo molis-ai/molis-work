@@ -23,7 +23,7 @@ async function answer(home: TestHome, path: string, body?: object | string) {
 }
 
 // W3-02-G3-01/02: real management routes, including the Assistant's actually reachable Memory operations.
-test("Memory's scope and stale preview keep their owner codes; Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
+test("Memory's scope and stale selection keep their owner codes; Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const scope = await answer(home, "/api/memory/items", { scope: "project", text: "周报先写风险" });
   assert.deepEqual([scope.status, scope.body.code], [403, "memory.scope"]);
@@ -39,16 +39,20 @@ test("Memory's scope and stale preview keep their owner codes; Assistant managem
   assert.deepEqual([invalid.status, invalid.body.code, invalid.body.error], [400, "assistant.invalid", "不支持的操作"]);
   assert.deepEqual(await answer(home, "/api/assistant/related"), { status: 400, body: { error: "需要对象种类与标识", code: "assistant.invalid" } });
 
-  assert.equal((await answer(home, "/api/memory/items", { scope: "personal", text: "回答用编号列表" })).status, 200);
-  const preview = await answer(home, "/api/memory/preview", { scope: "personal" });
-  assert.equal(preview.status, 200); assert.equal(preview.body.count, 1);
+  const saved = await answer(home, "/api/memory/items", { scope: "personal", text: "回答用编号列表" });
+  assert.equal(saved.status, 200);
+  const memory = saved.body.memory as { memory_id: string; version: number };
   assert.equal((await answer(home, "/api/memory/items", { scope: "personal", text: "邮件保持正式语气" })).status, 200);
-  const stale = await answer(home, "/api/memory/clear", { scope: "personal", fingerprint: preview.body.fingerprint });
+  const edit = await answer(home, "/api/memory/change", { action: "update", memory_id: memory.memory_id,
+    expected_version: memory.version, text: "回答用简短编号列表", operation_id: randomUUID() });
+  assert.equal(edit.status, 200);
+  const stale = await answer(home, "/api/memory/batch", { scope: "personal", action: "remove", operation_id: randomUUID(),
+    items: [{ memory_id: memory.memory_id, expected_version: memory.version }] });
   assert.deepEqual([stale.status, stale.body.code], [409, "memory.conflict"]);
-  assert.match(String(stale.body.error), /重新预览/);
+  assert.match(String(stale.body.error), /重新查看/);
   const overview = await answer(home, "/api/memory/overview?scope=personal");
   assert.equal(overview.status, 200); assert.ok(Array.isArray(overview.body.items));
-  assert.deepEqual(overview.body.items.map(item => item.text).sort(), ["回答用编号列表", "邮件保持正式语气"].sort(), "a stale confirmation deleted neither fact");
+  assert.deepEqual(overview.body.items.map(item => item.text).sort(), ["回答用简短编号列表", "邮件保持正式语气"].sort(), "a stale selection deleted neither fact");
 
   const prompt = await answer(home, "/api/agent-definitions/prompt?key=not-registered");
   assert.deepEqual([prompt.status, prompt.body.code], [404, "agent_definitions.not_found"]);

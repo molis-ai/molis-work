@@ -521,6 +521,7 @@ export interface AgentFrozenRole {
     directories?: RunDirectories;
     subagents?: AgentFrozenSubagentRole[];
     character?: AgentFrozenCharacter;
+    character_instructions?: string;
     role_id: string;
     version: number;
     execution: AgentRoleExecution;

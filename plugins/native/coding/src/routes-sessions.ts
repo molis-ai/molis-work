@@ -228,7 +228,7 @@ const ROUTES: RouteMaker[] = [
       if (materials && busy.has(record.session_id)) throw codingError(codingSessionErrors.materials_busy, "coding.server.materials-busy");
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
       const picked = body.character === undefined ? undefined : characterSelection(body.character);
-      // A chosen role is checked now and kept with its title; the Host pins its version at the session's next round.
+      // Keep the checked role reference and its title. The Host reads current content when the next round begins.
       const character = picked ? await execution.characters.chosen(picked, codingActionControl(beforeWrite)) : picked;
       const characterSkills = body.character_skill_ids === undefined ? undefined : characterSkillSelection(body.character_skill_ids);
       const actionTools = body.action_tools === undefined ? undefined : parseExactActionReferences(body.action_tools);

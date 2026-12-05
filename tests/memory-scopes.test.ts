@@ -67,14 +67,11 @@ test("a Character's memory is used only in work that Character carries: not by a
   assert.match(agentRun.reason ?? "", /项目记忆和角色记忆|角色记忆和项目记忆/);
 
   // Clearing the project clears what its page shows, its Characters' memories included; a change after the preview stops it.
-  const preview = await service.previewScope(personIn("project-q4"), "project");
-  assert.equal(preview.count, 2);
+  assert.equal((await service.list(personIn("project-q4"))).items.filter(item => item.scope !== "personal").length, 2);
   await keep(service, work(analyst), { scope: "character", text: "图表先给结论", said: "图表先给结论" });
-  await assert.rejects(service.clearScope(personIn("project-q4"), "project", preview.fingerprint), /重新预览/);
   assert.equal((await service.list(personIn("project-q4"))).items.filter(item => item.scope !== "personal").length, 3, "nothing went");
-  const again = await service.previewScope(personIn("project-q4"), "project");
   const expectedIds = (await service.list(personIn("project-q4"))).items.filter(item => item.scope !== "personal").map(item => item.memory_id).sort((a, b) => a.localeCompare(b));
-  const cleared = await service.clearScope(personIn("project-q4"), "project", again.fingerprint);
+  const cleared = await service.clearScope(personIn("project-q4"), "project");
   assert.deepEqual({ ...cleared, items: [...cleared.items].sort((a, b) => a.memory_id.localeCompare(b.memory_id)) }, {
     removed: 3, complete: true, items: expectedIds.map(memory_id => ({ memory_id, outcome: "completed" })),
   });

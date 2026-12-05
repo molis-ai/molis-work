@@ -1,4 +1,5 @@
 import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
@@ -12,8 +13,9 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
     context.memory_context_selection.assert_current();
   }
   const consumer = agent ? "agent" : context.audience === "plugin" ? "plugin" : context.audience === "mcp" ? "mcp" : context.audience === "user" ? "ui" : "agent";
+  const person = context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && context.actor_kind !== "runtime" && isDirectHuman(context);
   const session = context.memory_session;
-  if (session && (agent || context.audience !== "user" || context.actor_kind === "runtime"))
+  if (session && !person)
     throw new ActionError("memory.forbidden", "会话管理绑定只属于本人的原业务入口");
   session?.assertCurrent();
   const pluginId = run?.plugin_id ?? context.host_plugin?.plugin_id ?? null;
@@ -26,7 +28,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
     ...(run ? { session_id: context.runtime_session_id, purpose: "task" as const, current_scene: run.current_scene, class_restrictions: structuredClone(run.class_restrictions) } : {}),
     ...(context.memory_operation_id ?? context.call_id ? { operation_id: context.memory_operation_id ?? context.call_id } : {}),
     ...(context.signal ? { signal: context.signal } : {}),
-    person: !agent && context.audience === "user" && context.actor_kind !== "runtime" };
+    person };
 }
 
 /** The HTTP replay key protects one transport request; this identity belongs to one unchanged Memory command. */
@@ -71,5 +73,5 @@ export function memoryCallService(context: ActionExecutionContext, ports: Constr
 /** A trusted background invocation restores its own source checks, never an expired HTTP call's authority. */
 export function controlledMemoryService(ports: ConstructorParameters<typeof MemoryService>[0],
   backend: (control: AgentMemoryExecutionControl) => MemoryBackendPort, control: AgentMemoryExecutionControl): MemoryService {
-  return new MemoryService({ ...ports, beforeEffect: () => control.beforeEffect(), backend: backend(control), ledger: controlledMemoryLedger(ports.ledger, control) });
+  return new MemoryService({ ...ports, beforeEffect: () => control.beforeEffect(), assertCurrent: () => control.assert_current(), backend: backend(control), ledger: controlledMemoryLedger(ports.ledger, control) });
 }

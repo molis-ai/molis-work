@@ -298,7 +298,7 @@ test("automatic writes follow the gate table, show in recent changes with their 
   assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 0);
   assert.deepEqual(env.ledger().revisions(auto.memory!.memory_id), []);
   // Only the person undoes.
-  await assert.rejects(memory.undo(assistant(), change!.change_id), /只有本人/);
+  await assert.rejects(memory.undo(assistant(), change!.change_id), { code: "memory.forbidden" });
 });
 
 // MEM-12: an experience needs the person's decision even when repeated; approval does not erase history or undo safety.
@@ -575,8 +575,8 @@ test("the Assistant can only switch a memory off, recorded as its own and takeab
   const env = await memoryHome(t);
   const memory = await env.open();
   const kept = (await memory.write(person(), { scope: "personal", text: "周报先写风险" })).memory!;
-  await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "remove" }), /只有本人/);
-  await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "update", text: "别的" }), /只有本人/);
+  await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "remove" }), { code: "memory.forbidden" });
+  await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "update", text: "别的" }), { code: "memory.forbidden" });
   assert.equal((await memory.list(person())).items.length, 1, "nothing was deleted or edited");
 
   const off = await memory.change(assistant(), { memory_id: kept.memory_id, action: "disable" });
@@ -592,9 +592,11 @@ test("the Assistant can only switch a memory off, recorded as its own and takeab
   assert.equal(undone.change.state, "undone");
   assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 1);
 
-  // The person's own switch-off is unchanged: theirs, with nothing to take back.
+  // The person’s one-step switch-off can be reversed from its receipt.
   const own = await memory.change(person(), { memory_id: kept.memory_id, action: "disable" });
-  assert.deepEqual([own.change.by, own.change.undoable], ["person", false]);
+  assert.deepEqual([own.change.by, own.change.undoable], ["person", true]);
+  assert.equal((await memory.undo(person(), own.change.change_id)).change.state, "undone");
+  assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 1);
 });
 
 test("the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in leave the Assistant's suggestion; the message whole is theirs", { timeout: 120_000 }, async t => {

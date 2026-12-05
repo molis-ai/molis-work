@@ -3,7 +3,7 @@
  * The page script calls this factory once per bound page and keeps the list, paging, commands and batch work itself; values the
  * page changes while it runs (busy, the current reader, an in-flight removal, the scope) are read through getters.
  */
-export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, run, ask, fail, api, mutation, day, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, run, fail, api, mutation, day, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
   scope, busy, reader, removing }) => {
   function textEditor(text, save, done) {
     const form = el("form", "memory-editor");
@@ -70,16 +70,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
       if (lifecycle.value === "short-term" && (!expires || Date.parse(expires) <= Date.now())) throw new Error(globalThis.t.text("workbench.settings-memory.short-term-memories-need-future-expiry-time"));
       if (expiry.value === "set" && Date.parse(expires) <= Date.now()) throw new Error(globalThis.t.text("workbench.settings-memory.expiry-must-future"));
       const classification = { scenes: selected, lifecycle: lifecycle.value };
-      const expanded = selected.some(scene => !item.classification?.scenes.includes(scene))
-        || (item.classification?.lifecycle === "session" && lifecycle.value !== "session")
-        || (item.classification?.lifecycle === "short-term" && lifecycle.value === "long-term")
-        || (item.expires_at && (!expires || Date.parse(expires) > Date.parse(item.expires_at)));
-      const removed = (item.classification?.scenes || []).filter(scene => !sceneNames.includes(scene));
-      if (item.classification && !["long-term", "short-term", "session"].includes(item.classification.lifecycle)) removed.push(item.classification.lifecycle);
-      return { classification, ...(expiry.value !== "keep" ? { expires_at: expires } : {}),
-        confirmation: expanded || removed.length ? globalThis.t.text("workbench.settings-memory.applicable-scenes-retention") + globalThis.t.text("common.punctuation.label-separator") + classificationText(item.classification) + " → " + classificationText(classification)
-          + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.valid-until") + globalThis.t.text("common.punctuation.label-separator") + expiryText(item.expires_at) + " → " + expiryText(expires)
-          + (removed.length ? globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.undeclared-classification-values-remove") + globalThis.t.text("common.punctuation.label-separator") + removed.join(globalThis.t.text("common.list.separator")) : "") : "" };
+      return { classification, ...(expiry.value !== "keep" ? { expires_at: expires } : {}) };
     } };
   }
 
@@ -99,8 +90,6 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
         if (!Number.isFinite(millis)) throw new Error(globalThis.t.text("workbench.settings-memory.choose-valid-expiry-time"));
         if (millis <= Date.now()) throw new Error(globalThis.t.text("workbench.settings-memory.expiry-must-future"));
         const expires_at = new Date(millis).toISOString();
-        if (!await ask(globalThis.t.text("workbench.settings-memory.confirm-renewal-2"), globalThis.t.text("workbench.settings-memory.valid-until") + globalThis.t.text("common.punctuation.label-separator") + expiryText(item.expires_at) + " → " + expiryText(expires_at)
-          + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.renewal-only-changes-expiry-time-disabled-paused-memories"), globalThis.t.text("workbench.settings-memory.confirm-renewal"))) return;
         await run(() => onSave({ action: "renew", expires_at }), "workbench.settings-memory.expiry-updated");
       } catch (failure) { fail(failure); }
       finally { ok.disabled = false; }
@@ -133,9 +122,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
       try {
         const correctionValue = correction?.read(!item || kind.value !== item.kind);
         if (correctionValue) {
-          const { confirmation, ...values } = correctionValue;
-          if (confirmation && !await ask(globalThis.t.text("workbench.settings-memory.correct-classification"), confirmation, globalThis.t.text("workbench.settings-memory.save"))) return;
-          await run(() => onSave({ ...(item ? { action: "reclassify" } : {}), ...values, text, kind: kind.value, applies }), "workbench.settings-memory.saved");
+          await run(() => onSave({ ...(item ? { action: "reclassify" } : {}), ...correctionValue, text, kind: kind.value, applies }), "workbench.settings-memory.saved");
         } else await run(() => onSave({ ...(item ? { action: "update" } : {}), text, kind: kind.value, applies }), item ? "workbench.settings-memory.saved" : "workbench.settings-memory.kept");
       } catch (failure) { fail(failure); }
     });
@@ -149,6 +136,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
     api("/items/" + encodeURIComponent(item.memory_id) + "/history").then((body) => {
       if (reader() !== active || !panel.isConnected || removing()) return;
       panel.replaceChildren();
+      if (sessionMode) panel.append(el("p", "settings-muted", globalThis.t.text("workbench.settings-memory.session-restore-keeps-current-classification-session-binding-expiry")));
       const list = el("ol", "memory-history-list");
       body.revisions.slice().reverse().forEach((revision) => {
         const entry = el("li", "");
@@ -164,16 +152,6 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
             if (busy() || back.disabled) return;
             back.disabled = true;
             try {
-              const classification = sessionMode || !complete ? item.classification : revision.classification;
-              const expiry = sessionMode || !complete ? item.expires_at : revision.expires_at;
-              const description = globalThis.t.text("workbench.settings-memory.memory-2") + globalThis.t.text("common.punctuation.label-separator") + item.text + " → " + revision.text
-                + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.applicable-scenes-retention") + globalThis.t.text("common.punctuation.label-separator") + classificationText(item.classification) + " → " + classificationText(classification)
-                + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.valid-until") + globalThis.t.text("common.punctuation.label-separator") + expiryText(item.expires_at) + " → " + expiryText(expiry)
-                + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text(complete ? "workbench.settings-memory.use-version-s-category-conditions-source-enabled-paused" : "workbench.settings-memory.only-adopt-old-text-current-classification-expiry-source")
-                + (complete ? globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.kind") + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text(FORMAL_KIND[item.kind] || item.kind) + " → " + globalThis.t.text(FORMAL_KIND[revision.kind] || revision.kind)
-                  + globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.applies") + globalThis.t.text("common.punctuation.label-separator") + appliesText(item.applies, item.scope, item.classification) + " → " + appliesText(revision.applies, item.scope, classification) : "")
-                + (complete && sessionMode ? globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-memory.session-restore-keeps-current-classification-session-binding-expiry") : "");
-              if (!await ask(globalThis.t.text(label), description, globalThis.t.text(label))) return;
               await run(() => restore("/change", { memory_id: item.memory_id, expected_version: item.version,
                 ...(complete ? { action: "restore", version: revision.version } : { action: "update", text: revision.text }) }), complete ? "workbench.settings-memory.went-back-that-version" : "workbench.settings-memory.old-text-adopted");
             } finally { back.disabled = false; }

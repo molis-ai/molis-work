@@ -56,11 +56,7 @@ async function history(page: ChromePage, id: string, version: number) {
   await page.wait(`document.querySelector('${revision(id, version)} button')`);
 }
 
-async function confirm(page: ChromePage, selector: string, accept: boolean) {
-  await page.click(selector + " button"); await page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  if (accept) await page.click("[data-memory-confirm-yes]");
-  else { await page.click(".memory-confirm footer button:first-child"); await page.wait("!document.querySelector('.memory-confirm')"); }
-}
+
 
 // Normal current Home: all history is produced by public Memory Actions and the real SDK, with no ledger fixture.
 test("complete history discloses a short-to-long decision, cancels without writing and restores once after a lost reply and Home reopen", { timeout: 180_000 }, async t => {
@@ -84,12 +80,10 @@ test("complete history discloses a short-to-long decision, cancels without writi
   await navigate(f.page, url); await history(f.page, saved.memory_id, saved.version);
   const selector = revision(saved.memory_id, saved.version), displayed = await f.page.evaluate<string>(`document.querySelector('${selector}').innerText`);
   for (const text of [saved.text, "通用", "长期", "无固定期限", "完整历史记录"]) assert.ok(displayed.includes(text), text);
-  await f.page.click(selector + " button"); await f.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  const decision = await f.page.evaluate<string>("document.querySelector('.memory-confirm').innerText");
-  for (const text of [saved.text, changed.text, "Coding", "短期", "通用", "长期", "无固定期限", "→", "来源", "状态保持不变"]) assert.ok(decision.includes(text), text);
-  const localExpiry = await f.page.evaluate<string>(`globalThis.format.date(new Date(${JSON.stringify(expiry)}).toISOString(), "datetime")`); assert.ok(decision.includes(localExpiry));
-  await f.page.screenshot(join(f.directory, "full-restore-decision.png"));
-  await f.page.click(".memory-confirm footer button:first-child"); await f.page.wait("!document.querySelector('.memory-confirm')");
+  const historyPanel = await f.page.evaluate<string>(`document.querySelector('${row(saved.memory_id)} .memory-history').innerText`);
+  const localExpiry = await f.page.evaluate<string>(`globalThis.format.date(new Date(${JSON.stringify(expiry)}).toISOString(), "datetime")`);
+  for (const text of [saved.text, changed.text, "Coding", "短期", "通用", "长期", "无固定期限", localExpiry]) assert.ok(historyPanel.includes(text), text);
+  await f.page.screenshot(join(f.directory, "full-restore-history.png"));
   assert.equal(f.deliveries.length, 0); assert.deepEqual(await items(client), before);
   assert.deepEqual(await client.invoke(memoryActions.history, { memory_id: saved.memory_id }), priorHistory);
   const original = MemoryService.prototype.change; let loseReply = true;
@@ -98,7 +92,7 @@ test("complete history discloses a short-to-long decision, cancels without writi
     if (args[1].action === "restore" && loseReply) { loseReply = false; throw new Error("Committed history response unavailable"); }
     return result;
   });
-  await confirm(f.page, selector, true);
+  await f.page.click(selector + " button");
   await f.page.wait(`document.querySelector('${root} [data-memory-error]')?.checkVisibility() && document.querySelector('${root} [data-memory-retry]')`);
   assert.doesNotMatch(await f.page.evaluate<string>("document.querySelector('[data-settings-toast]')?.textContent || ''"), /已回到这一版|这次操作已完成/);
   const committed = await items(client), restored = committed.find(one => one.memory_id === saved.memory_id)!;
@@ -109,7 +103,7 @@ test("complete history discloses a short-to-long decision, cancels without writi
   const changes = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), histories = await client.invoke(memoryActions.history, { memory_id: saved.memory_id });
   await f.page.screenshot(join(f.directory, "committed-restore-response-failed.png"));
   await f.page.click(root + " [data-memory-retry]");
-  await f.page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('[data-settings-toast]')?.textContent.includes('这次操作已完成')`); await ready(f.page);
+  await f.page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('[data-toast-action]') && document.querySelector('[data-toast-action]').parentElement.textContent.includes('这次操作已完成')`); await ready(f.page);
   assert.equal(f.deliveries.length, 2); assert.equal(f.deliveries[0]!.body, f.deliveries[1]!.body);
   const body = JSON.parse(f.deliveries[0]!.body); assert.equal(body.action, "restore"); assert.equal(body.version, saved.version); assert.equal(body.expected_version, disabled.version);
   assert.ok(body.operation_id && f.deliveries[0]!.key && f.deliveries[1]!.key); assert.notEqual(f.deliveries[0]!.key, f.deliveries[1]!.key);
@@ -177,12 +171,9 @@ test("an existing missing-snapshot ledger revision offers only confirmed text ad
     await navigate(f.page, served.origin + `/projects/${project.project_id}/settings/memory`); await history(f.page, initial.memory_id, initial.version);
     const selector = revision(initial.memory_id, initial.version), text = await f.page.evaluate<string>(`document.querySelector('${selector}').innerText`);
     assert.ok(text.includes("历史分类与期限未知")); assert.ok(text.includes("使用这段旧文字")); assert.equal(text.includes("回到这一版"), false);
-    await confirm(f.page, selector, false); assert.equal(f.deliveries.length, 0); assert.deepEqual((await items(client)).find(one => one.memory_id === initial.memory_id), before);
-    await f.page.click(selector + " button"); await f.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-    const decision = await f.page.evaluate<string>("document.querySelector('.memory-confirm').innerText");
-    assert.ok(decision.includes("只采用旧正文")); assert.ok(decision.includes("Coding · 短期 → Coding · 短期"));
-    await f.page.screenshot(join(f.directory, "missing-snapshot-text-only-decision.png"));
-    await f.page.click("[data-memory-confirm-yes]"); await f.page.wait("document.querySelector('[data-settings-toast]')?.textContent.includes('已采用旧文字')"); await ready(f.page);
+    assert.equal(f.deliveries.length, 0); assert.deepEqual((await items(client)).find(one => one.memory_id === initial.memory_id), before);
+    await f.page.screenshot(join(f.directory, "missing-snapshot-text-only.png"));
+    await f.page.click(selector + " button"); await f.page.wait("document.querySelector('[data-toast-action]')"); await ready(f.page);
     const after = (await items(client)).find(one => one.memory_id === initial.memory_id)!;
     assert.deepEqual({ ...after, text: before.text, version: before.version, updated_at: before.updated_at }, before);
     assert.equal(after.text, initial.text); assert.equal(after.version, before.version + 1);
@@ -219,12 +210,12 @@ test("protected Session history restores old text while disclosing that current 
   await history(b.page, saved.memory_id, saved.version);
   const selector = revision(saved.memory_id, saved.version);
   assert.ok((await b.page.evaluate<string>(`document.querySelector('${selector}').innerText`)).includes("无固定期限"));
-  await b.page.click(selector + " button"); await b.page.wait("document.querySelector('[data-memory-confirm-yes]')");
-  const decision = await b.page.evaluate<string>("document.querySelector('.memory-confirm').innerText"), localExpiry = await b.page.evaluate<string>(`globalThis.format.date(new Date(${JSON.stringify(expiry)}).toISOString(), "datetime")`);
-  assert.ok(decision.includes("会话内恢复保留当前分类、会话绑定和期限，不采用旧期限。")); assert.ok(decision.includes(localExpiry + " → " + localExpiry));
-  assert.ok(decision.includes("Coding · 通用 · 会话内 → Coding · 通用 · 会话内"));
-  await b.page.screenshot(join(b.directory, "protected-session-restore-decision.png"));
-  await b.page.click("[data-memory-confirm-yes]"); await b.page.wait("document.querySelector('[data-settings-toast]')?.textContent.includes('已回到这一版')"); await ready(b.page);
+  const details = await b.page.evaluate<string>(`document.querySelector('${row(saved.memory_id)} .memory-history').innerText`);
+  const localExpiry = await b.page.evaluate<string>(`globalThis.format.date(new Date(${JSON.stringify(expiry)}).toISOString(), "datetime")`);
+  assert.ok(details.includes("会话内恢复保留当前分类、会话绑定和期限，不采用旧期限。")); assert.ok(details.includes(localExpiry));
+  assert.ok(details.includes("Coding · 通用 · 会话内"));
+  await b.page.screenshot(join(b.directory, "protected-session-restore-history.png"));
+  await b.page.click(selector + " button"); await b.page.wait("document.querySelector('[data-toast-action]')"); await ready(b.page);
   const after = (await f.web.get<MemoryPageResponse>(base + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })))).items[0]!;
   assert.equal(after.text, saved.text); assert.equal(after.kind, saved.kind); assert.equal(after.version, changed.version + 1);
   assert.equal(after.expires_at, expiry); assert.deepEqual(after.classification, before.classification);

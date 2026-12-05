@@ -5,9 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, openCharacters, type CharactersAgentCatalog } from "@molis-ai/molis-work-module-characters";
-import { CHARACTER_ARTIFACT_TYPE } from "@molis-ai/molis-work-contracts/modules/characters";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, charactersProvider, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_RUNTIME_CAPABILITIES, agentHostCapabilities as agent, defaultAgentRuntime, type AgentRuntimeDescriptor, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -37,15 +35,12 @@ async function environment(runtimes: AgentRuntimeDescriptor[], catalog?: Charact
   await seedConfiguredModels(home); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const personal = openCharacters(home, "web-user"), draft = personal.service.create({ title: "角色", instructions: "固定要求", host_tools: null });
   const member = personal.service.roles.addMember(DEMO_PROJECT_ID, draft.character_id);
-  const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
-  const library = new ArtifactsModule(ports);
   const sessions = codingSessions(store);
   for (const runtime of runtimes) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: runtime.runtime_id, title: runtime.runtime_id, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let created = 0, picked: string | null = null;
   const project = pluginActions(store, DEMO_PROJECT_ID);servesRoles(project);
-  project.registry.registerProvider(charactersProvider({ project_id: DEMO_PROJECT_ID, artifacts: library, processItems: new ProcessItemsModule(ports) }, {
-    actorId: "web-user", open: () => ({ service: personal.service, close: () => {} }),
-    references: () => library.query.listArtifacts(DEMO_PROJECT_ID, { artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: 1 }).map(({ artifact_id, version }) => ({ artifact_id, version })) }, catalog));
+  project.registry.registerProvider(charactersProvider({ project_id: DEMO_PROJECT_ID }, {
+    actorId: "web-user", open: () => ({ service: personal.service, close() {} }) }, catalog));
   const host = { store, ...openProjectVersionStores(store), homeDirectory: home, projectId: DEMO_PROJECT_ID, actions: project, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {

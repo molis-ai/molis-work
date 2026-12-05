@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { bindProjectArtifacts, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, pluginInstallRecords, runLocalPluginDevelopment,
   runPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { CHARACTER_ARTIFACT_TYPE } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CODING_REPORT_TYPE } from "@molis-ai/molis-work-plugin-coding";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -253,12 +253,12 @@ test("RAC-417 S-82 a development plugin that declares a type this build already 
     for (const file of ["index.mjs", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
     const manifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8")) as {
       permissions: Array<{ permission: string }>; artifacts: { produces: Array<{ artifact_type_id: string }>; consumes: Array<{ artifact_type_id: string }> } };
-    manifest.artifacts.produces[0]!.artifact_type_id = CHARACTER_ARTIFACT_TYPE;
+    manifest.artifacts.produces[0]!.artifact_type_id = CODING_REPORT_TYPE;
     manifest.artifacts.consumes = [];
     writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
-      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), /character\.definition\.v1|已由/u);
+      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), error => error instanceof Error && (error.message.includes(CODING_REPORT_TYPE) || error.message.includes("已由")));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

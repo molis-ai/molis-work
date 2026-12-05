@@ -1,4 +1,3 @@
-import { CHARACTER_ARTIFACT_PRODUCER, characterArtifactPreviewAction } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { ArtifactConsumerType } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACTS_HOST_PRODUCER, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
@@ -69,7 +68,6 @@ export interface HostArtifactProducer {
 }
 
 export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
-  { ...CHARACTER_ARTIFACT_PRODUCER, produces: [...CHARACTER_ARTIFACT_PRODUCER.produces], surface: "characters", actions: [characterArtifactPreviewAction] },
   // The 成果库's own imported-file type (PG-077): the platform writes it, so it is declared here and not in the 成果 plugin's Manifest.
   { ...ARTIFACTS_HOST_PRODUCER, surface: "artifacts" },
 ];

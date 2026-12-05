@@ -1,6 +1,6 @@
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
-import type { CharacterRoleVersionRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SignedAgentReference, SignedAgentInstallation, SkillRef } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
@@ -354,7 +354,7 @@ export interface AssistantRound {
   /** Who ran it: the Assistant, or the plugin's Agent the work was handed to. */
   executor?: "assistant" | "plugin";
   /** The role that really carried this round, with the version frozen at its start when the runtime still has the run; absent when the Assistant itself did. */
-  character?: AssistantCharacter & { version?: CharacterRoleVersionRef };
+  character?: AssistantCharacter;
   /** What the person sent this round. */
   text: string;
   /** Set when the Host wrote `text`, not the person: a timed round, or the round a work goes on in when its sub-tasks came back. */
@@ -788,7 +788,7 @@ export interface AssistantRoundDiagnostics {
     model_id: string;
     role: { id: string; version: number };
     execution: string;
-    character: { version: CharacterRoleVersionRef; title: string } | null;
+    character: { ref: CharacterRoleRef; title: string } | null;
     prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;
     history?: "digest";
     thinking?: "adaptive";

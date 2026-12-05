@@ -2,8 +2,7 @@ import { referencesAction, type ActionReference, type ActionUsage } from "@molis
 import type { CharactersService } from "./service.js";
 
 /**
- * Where an action sits in this person's roles (role-service-design §3): the current version of each original, and the current
- * version of each member of this project, which may have its own capabilities. A role turned off still lists, marked not enabled.
+ * Where an action sits in this person's roles (role-service-design §3): each saved original and each member of this project, which may have its own capabilities. A role turned off still lists, marked not enabled.
  */
 export function characterActionUsages(drafts: CharactersService, projectId: string, action: ActionReference): ActionUsage[] {
   const catalog = drafts.roles.catalog(projectId, drafts.list()), usages: ActionUsage[] = [];

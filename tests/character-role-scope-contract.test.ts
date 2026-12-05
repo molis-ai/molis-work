@@ -9,7 +9,7 @@ import {
   CHARACTER_ROLE_READ_INPUT_SCHEMA,
   CHARACTER_ROLE_READ_OUTPUT_SCHEMA,
   CHARACTER_ROLE_READ_RESULT_SCHEMA,
-  CHARACTER_ROLE_VERSION_REF_SCHEMA,
+  CHARACTER_ROLE_REF_SCHEMA,
   CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
   type BlueprintPartOrigin,
   type BlueprintSource,
@@ -19,29 +19,26 @@ import {
   type CharacterRoleReadOutput,
   type CharacterRoleReadQuery,
   type CharacterRoleReadResult,
-  type CharacterRoleVersionRef,
   type CharacterSectionStatus,
   type CharacterTaskSelection,
   type CharacterTemplateAdoptionResult,
   type EffectiveCharacterSelection,
   type PersonalCharacterRef,
-  type PersonalCharacterVersionRef,
   type ProjectCharacterMemberRef,
-  type ProjectCharacterVersionRef,
+  type ProjectCharacterRef,
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 
 const personalRef = { kind: "personal", character_id: "writer" } satisfies PersonalCharacterRef;
 const projectRef = { kind: "project", member_id: "weekly-writer" } satisfies ProjectCharacterMemberRef;
-const personalVersion = { ...personalRef, version: 3 } satisfies PersonalCharacterVersionRef;
-const projectVersion = { ...projectRef, member_version: 2, original: personalVersion } satisfies ProjectCharacterVersionRef;
+const resolvedMember = { ...projectRef, original: personalRef } satisfies ProjectCharacterRef;
 const follow = { mode: "follow" } satisfies CharacterSectionStatus;
-const override = { mode: "override", based_on_original_version: 2, original_changed: true } satisfies CharacterSectionStatus;
+const override = { mode: "override", original_changed: true } satisfies CharacterSectionStatus;
 const personalRole = {
-  layer: "personal", state: "active", draft_revision: 4, current: personalVersion, origin: null,
+  layer: "personal", state: "active", current: personalRef, origin: null,
 } satisfies CharacterRole;
 const projectRole = {
-  layer: "project", state: "active", revision: "member-revision-4", current: projectVersion, origin: null,
+  layer: "project", state: "active", current: resolvedMember, origin: null,
   sections: { work_style: follow, capabilities: follow },
 } satisfies CharacterRole;
 const packageSource = { kind: "package", plugin_id: "b46b38cf-2a54-4c20-a7e8-aeadb47025b9", version: "1.2.0" } satisfies BlueprintSource;
@@ -67,21 +64,11 @@ function rejects(schema: ActionSchema, ...values: unknown[]): void {
   }
 }
 
-test("RSC-C01 a fixed role version identifies the original and, for a member, its local version", () => {
-  const safeBoundary = { ...personalVersion, version: Number.MAX_SAFE_INTEGER } satisfies CharacterRoleVersionRef;
-  accepts(CHARACTER_ROLE_VERSION_REF_SCHEMA, personalVersion, projectVersion, safeBoundary);
-  rejects(CHARACTER_ROLE_VERSION_REF_SCHEMA,
-    { ...projectRef, member_version: 2 },
-    { ...projectVersion, member_version: Number.MAX_SAFE_INTEGER + 1 },
-    { ...projectVersion, original: { ...personalVersion, version: Number.MAX_SAFE_INTEGER + 1 } },
-    { ...projectVersion, original: projectVersion },
-    { ...personalVersion, character_id: "" },
-    { ...personalVersion, version: 0 },
-    { ...personalVersion, version: 1.5 },
-    { ...personalVersion, version: "3" },
-    { artifact_id: "published-role", version: 3 },
-  );
-  drops(CHARACTER_ROLE_VERSION_REF_SCHEMA, [{ ...projectVersion, project_id: "forged-project" }, projectVersion]);
+test("RSC-C01 a resolved role identifies its original and project member", () => {
+  accepts(CHARACTER_ROLE_REF_SCHEMA, personalRef, resolvedMember);
+  rejects(CHARACTER_ROLE_REF_SCHEMA, projectRef, { ...resolvedMember, original: resolvedMember },
+    { ...personalRef, character_id: "" }, { ...resolvedMember, member_id: "" }, { artifact_id: "foreign", version: 3 });
+  drops(CHARACTER_ROLE_REF_SCHEMA, [{ ...resolvedMember, project_id: "forged-project" }, resolvedMember]);
 });
 
 test("RSC-C01 each member section can follow or have its own override", () => {
@@ -98,10 +85,7 @@ test("RSC-C01 each member section can follow or have its own override", () => {
     { kind: "role", role: { ...projectRole, sections: { work_style: follow } } },
     { kind: "role", role: { ...projectRole, sections: { work_style: { mode: "copy" }, capabilities: follow } } },
     { kind: "role", role: { ...projectRole, sections: { work_style: { ...override, mode: "follow" }, capabilities: follow } } },
-    { kind: "role", role: { ...projectRole, sections: { work_style: { ...override, based_on_original_version: 0 }, capabilities: follow } } },
-    { kind: "role", role: { ...projectRole, revision: "" } },
-    { kind: "role", role: { ...projectRole, current: personalVersion } },
-    { kind: "role", role: { ...personalRole, draft_revision: Number.MAX_SAFE_INTEGER + 1 } },
+    { kind: "role", role: { ...projectRole, current: personalRef } },
   );
   // A section, an owner or content the result does not declare is dropped: the role read is the declared one.
   drops(CHARACTER_ROLE_READ_RESULT_SCHEMA,
@@ -127,15 +111,15 @@ test("RSC-C02 defaults and effective selections keep their scope and source", ()
   );
   // A default names a member, not a version of it, and no project or actor: what else is written is dropped.
   drops(CHARACTER_DEFAULT_SELECTION_SCHEMA,
-    [{ layer: "project", selection: projectVersion }, { layer: "project", selection: projectRef }],
+    [{ layer: "project", selection: resolvedMember }, { layer: "project", selection: projectRef }],
     [{ layer: "project", selection: { ...projectRef, project_id: "forged-project" } }, { layer: "project", selection: projectRef }],
     [{ layer: "project", selection: null, actor_id: "forged-actor" }, { layer: "project", selection: null }]);
 
   const effective = [
-    { kind: "role", source: "task", version: projectVersion },
-    { kind: "role", source: "task", version: personalVersion },
-    { kind: "role", source: "project", version: projectVersion },
-    { kind: "role", source: "personal", version: personalVersion },
+    { kind: "role", source: "task", role: resolvedMember },
+    { kind: "role", source: "task", role: personalRef },
+    { kind: "role", source: "project", role: resolvedMember },
+    { kind: "role", source: "personal", role: personalRef },
     { kind: "assistant", source: "task" },
     { kind: "assistant", source: "project" },
     { kind: "assistant", source: "assistant" },
@@ -143,9 +127,9 @@ test("RSC-C02 defaults and effective selections keep their scope and source", ()
   ] satisfies EffectiveCharacterSelection[];
   accepts(CHARACTER_EFFECTIVE_SELECTION_SCHEMA, ...effective);
   rejects(CHARACTER_EFFECTIVE_SELECTION_SCHEMA,
-    { kind: "role", source: "project", version: personalVersion },
-    { kind: "role", source: "personal", version: projectVersion },
-    { kind: "role", source: "task", version: projectVersion, stopped_project_default: projectRef },
+    { kind: "role", source: "project", role: personalRef },
+    { kind: "role", source: "personal", role: resolvedMember },
+    { kind: "role", source: "task", role: resolvedMember, stopped_project_default: projectRef },
     { kind: "assistant", source: "task", stopped_project_default: projectRef },
     { kind: "assistant", source: "project", stopped_project_default: projectRef },
     { kind: "assistant", source: "assistant", stopped_project_default: personalRef },
@@ -211,7 +195,7 @@ test("RSC-C03 read results distinguish a missing role from a receipt with no cur
   const role = { kind: "role", role: projectRole } satisfies CharacterRoleReadResult;
   const detached = { kind: "receipt", receipt: created, current: null } satisfies CharacterRoleReadResult;
   const current = {
-    kind: "receipt", receipt: created, current: { ...created.role, revision: "member-revision-5" },
+    kind: "receipt", receipt: created, current: { ...created.role, state: "disabled" },
   } satisfies CharacterRoleReadResult;
   const results = [
     { results: [missing] },

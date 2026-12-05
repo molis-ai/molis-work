@@ -29,22 +29,15 @@ test("Character management is redeemed by the project Runtime and bound to the p
     assert.ok(!c.execution.action.audiences.includes("plugin"), "the launch details stay the person's");
     assert.ok(directory.every(row => row.availability.available));
 
-    // ROLE-01: a new role is saved as v1 when it is created, and can be chosen at once.
-    const { draft, version } = await bound.invoke(c.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: ["read-file"] });
-    assert.equal(version, 1);
-    const edited = await bound.invoke(c.update, { id: draft.character_id, expected_revision: draft.revision, title: "核对员", instructions: "先验证，再下结论。", host_tools: ["read-file"] });
-    assert.equal(edited.draft.revision, draft.revision + 1); assert.equal(edited.version, 2);
-    await assert.rejects(bound.invoke(c.update, { id: draft.character_id, expected_revision: draft.revision, title: "过期", instructions: "过期", host_tools: null }),
-      // R4C1-01: the real update refuses a stale revision without overwriting the draft.
-      (error: { code?: string }) => error.code === "characters.conflict");
-    // 存进成果库 stays a separate, optional step: a fixed 成果 to cite, not what makes the role choosable.
-    const published = await bound.invoke(c.publish, { id: draft.character_id, expected_revision: edited.draft.revision });
-    assert.equal(published.reference.version, 1);
-    assert.equal((await bound.invoke(c.publish, { id: draft.character_id, expected_revision: edited.draft.revision })).replayed, true);
+    const { character } = await bound.invoke(c.create, { title: "核对员", instructions: "先验证再下结论。", host_tools: ["read-file"] });
+    const edited = await bound.invoke(c.update, { id: character.character_id, title: "核对员", instructions: "先验证，再下结论。", host_tools: ["read-file"] });
+    assert.equal(edited.character.character_id, character.character_id);
     const listed = await bound.invoke(c.rolesList, {});
     assert.equal(listed.originals.length, 1);
     assert.deepEqual(listed.originals[0]!.availability, { available: true });
-    assert.equal(listed.originals[0]!.version, 2);
+    const role = listed.originals[0]!.ref;
+    assert.deepEqual(role, { kind: "personal", character_id: character.character_id });
+    assert.equal((await bound.invoke(c.content, { role })).instructions, "先验证，再下结论。");
 
     // Another identity sees the directory rows but cannot use them: the drafts and publications are this person's.
     const agent: ActionCallContext = { ...owner, actor_id: "agent:runtime", audience: "agent" };

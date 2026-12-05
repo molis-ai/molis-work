@@ -21,7 +21,7 @@ interface CharacterRoute {
 }
 
 const a = charactersActions;
-const editable = (body: Body) => ({ expected_revision: body.expected_revision, title: body.title, instructions: body.instructions,
+const editable = (body: Body) => ({ title: body.title, instructions: body.instructions,
   host_tools: body.host_tools, ...(body.action_tools === undefined ? {} : { action_tools: body.action_tools }) });
 /** The page's addresses, each the person's own Characters action; the action checks what it is given. */
 const ROUTES: readonly CharacterRoute[] = [
@@ -29,27 +29,24 @@ const ROUTES: readonly CharacterRoute[] = [
   { method: "POST", path: /^\/imports\/discover$/u, action: a.discover, input: body => body() },
   { method: "POST", path: /^\/imports$/u, action: a.import, input: body => body() },
   { method: "POST", path: /^\/imports\/file$/u, action: a.importFile, input: body => body() },
-  { method: "POST", path: /^\/drafts\/([^/]+)\/file$/u, action: a.draftFile, input: (body, id) => ({ ...body(), id }) },
-  { method: "POST", path: /^\/publication\/file$/u, action: a.publicationFile, input: body => body() },
-  { method: "POST", path: /^\/execution$/u, action: a.execution, input: body => ({ reference: body().reference }) },
+  { method: "POST", path: /^\/originals\/([^/]+)\/file$/u, action: a.sourceFile, input: (body, id) => ({ ...body(), id }) },
+  { method: "POST", path: /^\/execution$/u, action: a.execution, input: body => ({ character_id: body().character_id }) },
   { method: "POST", path: /^\/execution\/native$/u, action: a.launch, input: body => body() },
-  { method: "GET", path: /^\/drafts\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
-  { method: "POST", path: /^\/drafts$/u, action: a.create, input: body => ({ title: body().title, instructions: body().instructions, host_tools: body().host_tools,
+  { method: "GET", path: /^\/originals\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
+  { method: "POST", path: /^\/originals$/u, action: a.create, input: body => ({ title: body().title, instructions: body().instructions, host_tools: body().host_tools,
     ...(body().action_tools === undefined ? {} : { action_tools: body().action_tools }) }) },
   { method: "GET", path: /^\/roles\/templates$/u, action: a.signedTemplates, input: () => ({}) },
   { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptSigned, input: body => body() },
-  // The roles (role-service-design §3, §6): one catalog read, versions, this project's members, defaults and restoring a version.
+  // The roles (role-service-design §3, §6): the current originals, this project's members, and their defaults.
   { method: "GET", path: /^\/roles$/u, action: a.rolesList, input: () => ({}) },
-  { method: "POST", path: /^\/roles\/versions$/u, action: a.versions, input: body => ({ role: body().role }) },
-  { method: "POST", path: /^\/roles\/restore$/u, action: a.restore, input: body => body() },
+  { method: "POST", path: /^\/roles\/content$/u, action: a.content, input: body => ({ role: body().role }) },
   { method: "POST", path: /^\/roles\/defaults$/u, action: a.defaults, input: body => body() },
   { method: "POST", path: /^\/members$/u, action: a.memberAdd, input: body => ({ character_id: body().character_id }) },
   { method: "PUT", path: /^\/members\/([^/]+)$/u, action: a.memberSave, input: (body, id) => ({ ...body(), member_id: id }) },
   { method: "POST", path: /^\/members\/([^/]+)\/section$/u, action: a.memberSection, input: (body, id) => ({ ...body(), member_id: id }) },
   { method: "POST", path: /^\/members\/([^/]+)\/state$/u, action: a.memberState, input: (body, id) => ({ ...body(), member_id: id }) },
-  { method: "PUT", path: /^\/drafts\/([^/]+)$/u, action: a.update, input: (body, id) => ({ id, ...editable(body()) }) },
-  { method: "POST", path: /^\/drafts\/([^/]+)\/state$/u, action: a.state, input: (body, id) => ({ id, expected_revision: body().expected_revision, state: body().state }) },
-  { method: "POST", path: /^\/drafts\/([^/]+)\/publish$/u, action: a.publish, input: (body, id) => ({ id, expected_revision: body().expected_revision }) },
+  { method: "PUT", path: /^\/originals\/([^/]+)$/u, action: a.update, input: (body, id) => ({ id, ...editable(body()) }) },
+  { method: "POST", path: /^\/originals\/([^/]+)\/state$/u, action: a.state, input: (body, id) => ({ id, state: body().state }) },
 ];
 
 function matchRoute(method: string | undefined, path: string): { route: CharacterRoute; id: string } | undefined {

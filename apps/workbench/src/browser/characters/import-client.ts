@@ -1,7 +1,7 @@
 import {
   el, messageOf,
-  type ArtifactVersionRef, type CharacterRecord, type CharacterRequest, type ImportSnapshot, type Part,
-  type PublicationPayload, type SnapshotSkill,
+  type CharacterRecord, type CharacterRequest, type ImportSnapshot, type Part,
+  type SnapshotSkill,
 } from "./common.js";
 import { detail, diff, filePreview, files } from "./import-files.js";
 
@@ -31,9 +31,8 @@ export interface ImportClient {
 interface Candidate { candidate_id: string; label: string; executable: string | null; snapshot: ImportSnapshot; warnings: string[] }
 interface Selection { rule_paths: string[]; skill_ids: string[] }
 /** A native run as Characters records it (`characters.runs@1`): no terminal output is kept, the terminal shows it while the process runs. */
-interface RunRecord { run_id: string; panel_id: string; created_at: string; reference: ArtifactVersionRef; status: "starting" | "dispatched" | "failed"; status_message: string | null }
+interface RunRecord { run_id: string; panel_id: string; created_at: string; character_id: string; status: "starting" | "dispatched" | "failed"; status_message: string | null }
 interface Execution { workspaces: Array<{ workspace_id: string; canonical_path: string }>; notice: string; executable: boolean }
-interface Published { reference: ArtifactVersionRef; publication: { payload: PublicationPayload } }
 
 function skillChoice(skill: SnapshotSkill): HTMLLabelElement {
   const label = el("label"), check = el("input");
@@ -50,7 +49,7 @@ function warningsOf(warnings: string[]): HTMLDetailsElement {
   return box;
 }
 
-/** Import from a local Agent, the source of an imported Character, and running a published version. */
+/** Import from a local Agent, the source of an imported Character, and running the saved role. */
 class ImportView {
   private readonly q: Part;
   private readonly dialog: HTMLDialogElement;
@@ -60,8 +59,7 @@ class ImportView {
   private editing: CharacterRecord | null = null;
   private pending = false;
   private selection: Selection = { rule_paths: [], skill_ids: [] };
-  private runContent: PublicationPayload | null = null;
-  private reference: ArtifactVersionRef | null = null;
+  private runContent: CharacterRecord | null = null;
   private execution: Execution | null = null;
   private requestId: string | null = null;
   private runTicket = 0;
@@ -82,7 +80,7 @@ class ImportView {
     q("import-close").onclick = () => { if (!this.pending) this.dialog.close(); };
     this.dialog.addEventListener("cancel", event => { if (this.pending) event.preventDefault(); });
     q("import-confirm").onclick = () => void this.importSelected();
-    q("use").onclick = () => void host.act(() => this.publishAndUse());
+    q("use").onclick = () => void host.act(() => this.prepareRun());
     q("run-close").onclick = () => this.runDialog.close();
     q("run-internal").onclick = () => this.runInternal();
     q("run-native").onclick = () => void this.runNative();
@@ -203,9 +201,9 @@ class ImportView {
     if (this.pending || !candidate) return;
     this.pending = true; this.count();
     try {
-      const existing = this.editing ? { existing: { character_id: this.editing.character_id, expected_revision: this.editing.revision } } : {};
-      const result = await host.request<{ draft: CharacterRecord; replayed?: boolean }>("POST", "/imports", { candidate_id: candidate.candidate_id, selection: this.selection, ...existing });
-      this.dialog.close(); await host.load(); host.select(result.draft.character_id);
+      const existing = this.editing ? { existing: { character_id: this.editing.character_id } } : {};
+      const result = await host.request<{ character: CharacterRecord; replayed?: boolean }>("POST", "/imports", { candidate_id: candidate.candidate_id, selection: this.selection, ...existing });
+      this.dialog.close(); await host.load(); host.select(result.character.character_id);
       host.note(result.replayed ? uiText.text("workbench.characters.already-imported") : uiText.text("workbench.characters.character-saved"));
     } catch (error) {
       q("import-notice").textContent = messageOf(error);
@@ -221,7 +219,7 @@ class ImportView {
   }
 
   private runButton(item: RunRecord): HTMLButtonElement {
-    const button = el("button", uiText.text(item.status === "failed" ? "workbench.characters.native-failed-at" : "workbench.characters.native-run-at", { version: item.reference.version, date: { kind: "date", at: item.created_at, style: "datetime-with-seconds" } }), "mw-btn mw-btn--ghost");
+    const button = el("button", uiText.text(item.status === "failed" ? "workbench.characters.native-failed-at" : "workbench.characters.native-run-at", { date: { kind: "date", at: item.created_at, style: "datetime-with-seconds" } }), "mw-btn mw-btn--ghost");
     button.type = "button"; button.title = uiText.text("workbench.characters.view-terminal") + (item.status_message ? " · " + item.status_message : ""); button.onclick = () => this.showRun(item);
     return button;
   }
@@ -229,7 +227,7 @@ class ImportView {
   private async loadRuns(id: string): Promise<void> {
     const ticket = ++this.runTicket, { host, q } = this;
     try {
-      const result = await host.request<{ runs: RunRecord[] }>("GET", "/drafts/" + encodeURIComponent(id) + "/runs");
+      const result = await host.request<{ runs: RunRecord[] }>("GET", "/originals/" + encodeURIComponent(id) + "/runs");
       if (ticket !== this.runTicket || host.current()?.character_id !== id) return;
       const target = q("native-runs");
       target.replaceChildren(); q("native-section").hidden = !result.runs.length;
@@ -256,9 +254,9 @@ class ImportView {
     else { this.runTicket++; q("native-section").hidden = true; }
   }
 
-  private fillRunDialog(content: PublicationPayload, reference: ArtifactVersionRef, execution: Execution): void {
+  private fillRunDialog(content: CharacterRecord, execution: Execution): void {
     const { q } = this;
-    q("run-version").textContent = uiText.text("workbench.characters.fixed-version", { name: content.title, version: reference.version });
+    q("run-title").textContent = content.title;
     const workspaces = q<HTMLSelectElement>("run-workspace");
     workspaces.replaceChildren();
     for (const item of execution.workspaces) {
@@ -277,19 +275,17 @@ class ImportView {
     q("run-notice").textContent = execution.workspaces.length ? "" : uiText.text("workbench.characters.no-working-directory");
   }
 
-  private async publishAndUse(): Promise<void> {
+  private async prepareRun(): Promise<void> {
     const { host } = this;
     const active = host.current();
     if (active?.state !== "active") throw new Error(uiText.text("workbench.characters.must-enable"));
     const record = host.dirty() ? await host.save() : active;
     if (!record) return;
-    const published = await host.request<Published>("POST", "/drafts/" + encodeURIComponent(record.character_id) + "/publish", { expected_revision: record.revision });
-    const reference = published.reference, content = published.publication.payload;
-    this.reference = reference; this.runContent = content; this.requestId = null;
-    const execution = await host.request<Execution>("POST", "/execution", { reference });
+    this.runContent = record; this.requestId = null;
+    const execution = await host.request<Execution>("POST", "/execution", { character_id: record.character_id });
     this.execution = execution;
     await host.load();
-    this.fillRunDialog(content, reference, execution);
+    this.fillRunDialog(record, execution);
     this.runDialog.showModal();
   }
 
@@ -298,7 +294,7 @@ class ImportView {
     // A run opens in a surface that says it takes Character runs (M6), whichever plugin it belongs to.
     if (!document.querySelector("[data-character-run-target]")) { q("run-notice").textContent = uiText.text("workbench.characters.no-run-target"); return; }
     const skillIds = [...q("run-skills").querySelectorAll<HTMLInputElement>("input:checked")].map(input => input.value);
-    window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: { reference: this.reference, title: this.runContent?.title,
+    window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: { character_id: this.runContent?.character_id, title: this.runContent?.title,
       task: q<HTMLTextAreaElement>("run-task").value, workspace_id: q<HTMLSelectElement>("run-workspace").value, skill_ids: skillIds } }));
     this.runDialog.close();
   }
@@ -310,7 +306,7 @@ class ImportView {
     this.pending = true; q<HTMLButtonElement>("run-native").disabled = true; this.requestId = this.requestId || crypto.randomUUID();
     try {
       const result = await host.request<{ spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native",
-        { reference: this.reference, workspace_id: q<HTMLSelectElement>("run-workspace").value, task: q<HTMLTextAreaElement>("run-task").value, request_id: this.requestId });
+        { character_id: this.runContent?.character_id, workspace_id: q<HTMLSelectElement>("run-workspace").value, task: q<HTMLTextAreaElement>("run-task").value, request_id: this.requestId });
       q("native-section").hidden = false;
       window.dispatchEvent(new CustomEvent("molis-work:character-terminal", { detail: result.spawn }));
       this.runDialog.close();

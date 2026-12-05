@@ -242,8 +242,8 @@ export interface AgentExecutionPlan {
 }
 
 /**
- * Exactly what the Host froze for one Run: the role's fixed version and what it said. Later settings changes never alter a started
- * Run; the product shows this, not the next-run selection. `project_id` is the member's project, null for a personal original.
+ * The role reference, instructions and tools admitted for this Run. Each later Run reads the current role when it starts.
+ * `project_id` identifies the member's project and is null for a personal original.
  */
 export type AgentFrozenCharacter = CharacterRoleSnapshot;
 
@@ -536,6 +536,8 @@ export interface AgentFrozenRole {
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
   character?: AgentFrozenCharacter;
+  /** Instructions from the selected Character, including the imported files chosen for this round. */
+  character_instructions?: string;
   role_id: string;
   version: number;
   execution: AgentRoleExecution;

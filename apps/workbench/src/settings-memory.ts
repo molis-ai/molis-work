@@ -1,3 +1,4 @@
+import { MEMORY_CONFIRMATION_SCRIPT } from "./memory-confirmation.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderMemoryPreferences } from "./settings-memory-preferences.js";
 import { t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -24,7 +25,7 @@ export function renderMemorySettings({ scope, projectId, projects = [] }: { scop
       <p class="memory-summary" data-memory-summary aria-live="polite">${uiText("workbench.settings-memory.loading")}</p></header>
     <p class="settings-form-error" data-memory-error role="alert" hidden></p>
     ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.operations-waiting-retry"), id: "memory-retries-title", attrs: { "data-memory-retries": true, hidden: true },
-      body: `      <p class="mw-settings-section__note">${uiText("workbench.settings-memory.page-keeps-original-requests-accepted-forgetting-confirmed-batches")}</p>
+      body: `      <p class="mw-settings-section__note">${uiText("workbench.settings-memory.resume-unfinished")}</p>
       <ul class="memory-list" data-memory-retry-list></ul>` })}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-memory.recent-changes"), id: "memory-changes-title", className: "memory-changes", attrs: { "data-memory-changes-section": true, hidden: true },
       body: `      <ul class="memory-change-list" data-memory-changes></ul>` })}
@@ -59,7 +60,7 @@ export function renderMemorySettings({ scope, projectId, projects = [] }: { scop
       ${renderSettingRow({ name: uiText.text("workbench.settings-memory.tidying"), hint: uiText.text("workbench.settings-memory.once-day-expired-long-unused-ones-switched-off"), hintAttrs: { "data-memory-upkeep": true }, control: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-upkeep-run>${uiText("workbench.settings-memory.tidy-now")}</button>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-memory.export"), hint: uiText.text("workbench.settings-memory.download-memory-package-keys-local-paths-taken-out"), control: `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-memory-export>${uiText("workbench.settings-memory.export")}</button>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-memory.imported"), hint: uiText.text("workbench.settings-memory.choose-memory-package-what-already-kept-skipped-damaged"), control: `<label class="mw-btn mw-btn--secondary mw-btn--sm memory-import">${uiText("workbench.settings-memory.imported")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}
-      ${renderSettingRow({ name: personal ? uiText.text("workbench.settings-memory.clear-personal-memories") : uiText.text("workbench.settings-memory.clear-project-s-memories"), nameAttrs: { "data-memory-clear-title": true }, hint: uiText.text("workbench.settings-memory.see-how-many-first-once-confirmed-they-deleted"), control: `<button class="mw-btn mw-btn--danger-outline mw-btn--sm" type="button" data-memory-clear>${uiText("workbench.settings-memory.clear")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-memory-clear-reset hidden>${uiText("workbench.settings-memory.preview-again")}</button>` })}
+      ${renderSettingRow({ name: personal ? uiText.text("workbench.settings-memory.clear-personal-memories") : uiText.text("workbench.settings-memory.clear-project-s-memories"), nameAttrs: { "data-memory-clear-title": true }, control: `<button class="mw-btn mw-btn--danger-outline mw-btn--sm" type="button" data-memory-clear>${uiText("workbench.settings-memory.clear")}</button>` })}
       <p class="settings-muted" data-memory-clear-status aria-live="polite" hidden></p>` })}
     ${personal ? `<p class="settings-muted memory-rules-note">${uiText("workbench.settings-memory.interaction-rules-such-dont-interrupt-while-i-write")} <a href="/settings/assistant">${uiText("workbench.settings-memory.assistant-settings")}</a></p>` : ""}
   </section>`;
@@ -122,23 +123,9 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       if (chosen) return;
       (shown(trigger) || shown(fallback) || $("[data-memory-add]"))?.focus({ preventScroll: true });
     };
-    // A step that cannot be undone asks first, in the catalog's alert dialog (never the browser's own prompt).
-    const ask = (title, description, yesLabel, trigger) => new Promise((resolve) => {
-      const dialog = el("dialog", "mw-dialog mw-dialog--alert memory-confirm"); dialog.dataset.slot = "alert-dialog";
-      const titleId = "memory-confirm-" + Date.now().toString(36); dialog.setAttribute("aria-labelledby", titleId);
-      const form = el("form", "mw-form mw-dialog__shell"); form.method = "dialog";
-      const header = el("header", "mw-form__header"), heading = el("div"), h2 = el("h2", "", title); h2.id = titleId;
-      heading.append(h2, el("p", "", description)); header.append(heading);
-      const footer = el("footer", "mw-form__footer"), cancel = el("button", "mw-btn mw-btn--secondary mw-btn--md", readText("workbench.settings-memory.cancel")), yes = el("button", "mw-btn mw-btn--danger mw-btn--md", yesLabel);
-      cancel.type = "button"; yes.type = "button"; yes.dataset.memoryConfirmYes = "";
-      footer.append(cancel, yes); form.append(header, footer); dialog.append(form);
-      let answer = false;
-      cancel.addEventListener("click", () => dialog.close());
-      yes.addEventListener("click", () => { answer = true; dialog.close(); });
-      dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-      dialog.addEventListener("close", () => { dialog.remove(); focusBack(trigger); resolve(answer); });
-      root.append(dialog); dialog.showModal(); cancel.focus();
-    });
+    const ask = (${MEMORY_CONFIRMATION_SCRIPT})(root, el, readText, focusBack);
+    const allowUndo = (change, trigger) => (change?.kind !== "kept" && change?.kind !== "auto_kept") || ask(readText("workbench.settings-memory.delete-memory"),
+      readText("workbench.settings-memory.nothing-will-use-text-anywhere-once-deleted-its", { text: change.text }), readText("workbench.settings-memory.delete"), trigger);
     // From the personal page a memory moves into a project the person picks; that project's own route decides and checks it.
     const projectChoices = (() => { try { return JSON.parse(root.dataset.memoryProjects || "[]"); } catch { return []; } })();
     const moveIntoProject = (item, trigger) => {
@@ -247,7 +234,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     };
     const invalidateRead = () => {
       reader?.abort(); reader = undefined; reading = false; readFailed = true;
-      for (const [id, command] of pendingCommands) pendingCommands.set(id, Object.freeze({ ...command, title: command.path === "/clear" || command.path === "/clear/apply" || command.path === "/batch/apply" ? command.title : commandTitle(command.path, JSON.parse(command.body), true) }));
+      for (const [id, command] of pendingCommands) pendingCommands.set(id, Object.freeze({ ...command, title: command.path === "/clear" || command.path === "/batch" ? command.title : commandTitle(command.path, JSON.parse(command.body), true) }));
       paintRetries();
       if (data) {
         data = { ...data, items: [], candidates: [], changes: [], pairs: [], cursor: undefined, exhausted: false, total: { kind: "unknown" } };
@@ -257,21 +244,22 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     };
     const dispatch = async (command) => {
       command = pendingCommands.get(command.id) || command;
-      const removal = JSON.parse(command.body).action === "remove" || command.path === "/clear" || command.path === "/clear/apply" || command.path === "/batch/apply" && command.removal;
+      const removal = JSON.parse(command.body).action === "remove" || command.path === "/clear" || command.path === "/batch" && command.removal;
       if (removal) { removing = true; pendingCommands.set(command.id, command); invalidateRead(); }
       try {
+        if (command.path === "/clear") showClear(readText("workbench.settings-memory.operation-unfinished-continue-original-operation"));
         const result = await api(command.path, JSON.parse(command.body), command.base || base, "provider" in command ? command.provider : (sessionMode ? providerId : null));
         if (command.path === "/import") toast(readText("workbench.settings-memory.imported-count", { count: result.written }) + (result.skipped ? " · " + readText("workbench.settings-memory.skipped-n", { n: result.skipped }) : "") + (result.refused ? " · " + readText("workbench.settings-memory.not-imported-n", { n: result.refused }) : ""));
-        if (command.path === "/batch/apply") paintBatchResults(result.items);
-        if (command.path === "/clear/apply") { if (result.complete && clearPreview?.preview_id === JSON.parse(command.body).preview_id) clearPreview = null; paintSessionResults(result.items); showClear(result.complete ? readText("workbench.settings-memory.session-memory-cleanup-complete") : readText("workbench.settings-memory.cleanup-incomplete-retrying-uses-original-preview")); }
-        if (command.path === "/clear") showClearResult(result, JSON.parse(command.body).fingerprint);
+        if (command.path === "/batch") paintBatchResults(result.items);
+        if (command.path === "/clear" && (sessionMode || command.base)) { paintSessionResults(result.items); showClear(result.complete ? readText("workbench.settings-memory.session-memory-cleanup-complete") : readText("workbench.settings-memory.operation-unfinished-continue-original-operation")); }
+        else if (command.path === "/clear") showClearResult(result);
         if (result.complete === false) {
           pendingCommands.set(command.id, command); paintRetries();
-          if (command.path === "/batch/apply") throw new Error(readText("workbench.settings-memory.operation-unfinished-continue-original-operation"));
+          if (command.path === "/batch") fail(new Error(readText("workbench.settings-memory.operation-unfinished-continue-original-operation")));
           return result;
         }
         pendingCommands.delete(command.id); discovered.delete(command.id); paintRetries(); return result;
-      } catch (failure) { pendingCommands.set(command.id, command); paintRetries(); if (command.path === "/clear/apply") showClear(readText("workbench.settings-memory.cleanup-unconfirmed-keep-original-preview-retry-reconcile-operation")); throw failure; }
+      } catch (failure) { pendingCommands.set(command.id, command); paintRetries(); if (command.path === "/clear") showClear(readText("workbench.settings-memory.operation-unfinished-continue-original-operation")); throw failure; }
       finally { if (removal) { removing = false; invalidateRead(); } }
     };
     function paintRetries() {
@@ -285,7 +273,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const row = el("li", "memory-row"), copy = el("strong", "memory-row-copy", command.title);
         const retry = button(readText("workbench.settings-memory.retry-operation"), "mw-btn--secondary", readText("workbench.settings-memory.retry-operation-named", { title: command.title }));
         retry.dataset.memoryRetry = "";
-        retry.addEventListener("click", () => run(() => dispatch(command), command.path === "/import" || command.path === "/clear" || command.path === "/clear/apply" ? undefined : "workbench.settings-memory.operation-completed"));
+        retry.addEventListener("click", () => run(() => dispatch(command), command.path === "/import" || command.path === "/clear" ? undefined : "workbench.settings-memory.operation-completed"));
         row.dataset.memoryCommand = command.id; row.append(copy, retry); list.append(row);
       }
       for (const row of existing.values()) row.remove();
@@ -307,10 +295,9 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     const restoreCommands = (page, replace, titles = data?.plugin_titles) => {
       if (replace) { for (const id of discovered) pendingCommands.delete(id); discovered.clear(); }
       for (const item of page.items) {
-        const path = item.kind === "session-clear" ? "/clear/apply" : item.kind === "remove" ? "/change" : item.kind === "scope-clear" ? "/clear" : "/batch/apply";
-        const payload = item.request ? { ...item.request, operation_id: item.operation_id }
-          : item.fingerprint ? { scope: item.scope, fingerprint: item.fingerprint }
-          : item.preview_id ? { preview_id: item.preview_id } : undefined;
+        const path = item.kind === "batch" ? "/batch" : item.kind === "remove" ? "/change" : "/clear";
+        const input = item.kind === "session-clear" ? {} : item.kind === "scope-clear" ? { scope: item.scope } : item.batch || item.request;
+        const payload = input && { ...input, operation_id: item.operation_id };
         if (item.cleanup === "needs-reconcile" || !payload) { fail(new Error(readText("workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished"))); continue; }
         const commandBase = item.kind === "session-clear" ? targetBase(item.target) : undefined;
         const commandProvider = item.kind === "session-clear" ? (item.target.provider_id || null) : undefined;
@@ -340,7 +327,21 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     const run = async (work, message) => {
       if (busy) return;
       busy = true; error.hidden = true;
-      try { await work(); await load(); if (message) toast(readText(message)); }
+      try {
+        const result = await work(); await load();
+        const manualWrite = result?.change_id && result.memory?.source === "manual" && (result.outcome === "written" || result.outcome === "replaced");
+        const change = result?.change || (manualWrite ? { change_id: result.change_id, kind: result.outcome === "written" ? "kept" : "replaced",
+          text: result.memory.text, undoable: true } : undefined);
+        const changes = change?.undoable ? [change.change_id] : (result?.items || []).flatMap(item => item.change_id ? [item.change_id] : []);
+        if (changes.length && window.molisToast) {
+          window.molisToast(readText(message || "workbench.settings-memory.operation-completed"), { tone: "success", undo: async () => {
+            if (!await allowUndo(change, document.activeElement)) return;
+            await run(async () => {
+              for (const id of changes) await mutation()("/changes/" + encodeURIComponent(id) + "/undo", {});
+            }, "workbench.settings-memory.undo-done");
+          } });
+        } else if (message) toast(readText(message));
+      }
       catch (failure) { if (pendingRemoval()) await load().catch(fail); fail(failure); }
       finally { busy = false; paintSelection(); }
     };
@@ -453,7 +454,10 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         row.append(copy);
         if (change.undoable && change.state === "active") {
           const undo = button(readText("workbench.settings-memory.undo"), "mw-btn--secondary", readText("workbench.settings-memory.undo-named", { text: change.text || "" })), revert = mutation();
-          undo.addEventListener("click", () => run(() => revert("/changes/" + encodeURIComponent(change.change_id) + "/undo", {}), "workbench.settings-memory.undone"));
+          undo.addEventListener("click", async () => {
+            if (!await allowUndo(change, undo)) return;
+            await run(() => revert("/changes/" + encodeURIComponent(change.change_id) + "/undo", {}), "workbench.settings-memory.undo-done");
+          });
           row.append(undo);
         }
         list.append(row);
@@ -525,15 +529,18 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       root.querySelectorAll("[data-memory-batch-action]").forEach(node => { node.disabled = !selected.size || busy || reading; });
     }
     part("selection-reset").addEventListener("click", () => { selected.clear(); paintItems(); });
-    root.querySelectorAll("[data-memory-batch-action]").forEach(node => node.addEventListener("click", () => run(async () => {
-      const action = node.dataset.memoryBatchAction;
-      const preview = await api("/batch/preview", { scope, action, items: [...selected].map(([memory_id, expected_version]) => ({ memory_id, expected_version })) });
-      if (!await ask(readText(action === "remove" ? "workbench.settings-memory.forget-selected-memories" : "workbench.settings-memory.disable-selected-memories"), readText(action === "remove" ? "workbench.settings-memory.forget-count-not-used-again" : "workbench.settings-memory.switch-off-count-until-on-again", { count: preview.count }), readText(action === "remove" ? "workbench.settings-memory.forget" : "workbench.settings-memory.switch-off"))) return;
-      const command = Object.freeze({ id: "memory-batch:" + preview.preview_id, path: "/batch/apply", body: JSON.stringify({ preview_id: preview.preview_id }),
-        title: readText(action === "remove" ? "workbench.settings-memory.forget-selected-2" : "workbench.settings-memory.disable-selected-2"), removal: action === "remove" });
-      batchPositions.clear(); [...selected.keys()].forEach((id, index) => batchPositions.set(id, index + 1));
-      selected.clear(); paintSelection(); await dispatch(command);
-    })));
+    root.querySelectorAll("[data-memory-batch-action]").forEach(node => node.addEventListener("click", async () => {
+      const action = node.dataset.memoryBatchAction, removing = action === "remove", selectedScope = scope;
+      const items = [...selected].map(([memory_id, expected_version]) => ({ memory_id, expected_version }));
+      const title = readText(removing ? "workbench.settings-memory.forget-selected-2" : "workbench.settings-memory.disable-selected-2");
+      if (removing && !await ask(title, readText("workbench.settings-memory.confirm-forget-selected", { count: items.length }), title, node)) return;
+      await run(() => {
+        const id = crypto.randomUUID();
+        batchPositions.clear(); items.forEach((item, index) => batchPositions.set(item.memory_id, index + 1));
+        selected.clear(); paintSelection();
+        return dispatch(Object.freeze({ id, path: "/batch", body: JSON.stringify({ scope: selectedScope, action, items, operation_id: id }), title, removal: removing }));
+      });
+    }));
 
     function paintItems() {
       const list = $("[data-memory-list]");
@@ -552,7 +559,6 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         const choice = el("input", ""); choice.type = "checkbox"; choice.dataset.memorySelect = ""; choice.hidden = sessionMode;
         choice.setAttribute("aria-label", readText("workbench.settings-memory.select-memory-named", { text: item.text })); choice.checked = selected.has(item.memory_id);
         choice.addEventListener("change", () => {
-          if (choice.checked && selected.size >= 100) { choice.checked = false; fail(new Error(readText("workbench.settings-memory.select-up-100-memories-time"))); return; }
           if (choice.checked) selected.set(item.memory_id, item.version); else selected.delete(item.memory_id);
           paintSelection();
         });
@@ -736,14 +742,11 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
         await importPackage("/import", { scope, package: pack });
       });
     });
-    let clearPreview = null;
-    const clearButton = $("[data-memory-clear]"), resetClear = $("[data-memory-clear-reset]"), clearStatus = $("[data-memory-clear-status]");
+    const clearButton = $("[data-memory-clear]"), clearStatus = $("[data-memory-clear-status]");
     const showClear = (message) => {
       clearStatus.textContent = message; clearStatus.hidden = false;
-      clearButton.textContent = readText(sessionMode ? clearPreview ? "workbench.settings-memory.retry-cleanup" : "workbench.settings-memory.clear-3" : clearPreview ? "workbench.settings-memory.retry-clear" : "workbench.settings-memory.clear"); resetClear.hidden = !clearPreview;
     };
-    const showClearResult = (done, fingerprint) => {
-      clearPreview = done.complete ? null : { fingerprint };
+    const showClearResult = (done) => {
       if (done.complete) {
         showClear(readText("workbench.settings-memory.clear-done-count", { count: done.removed }));
         toast(clearStatus.textContent);
@@ -753,33 +756,18 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
           + " · " + readText("workbench.settings-memory.version-conflicts-n", { n: count("conflict") }) + " · " + readText("workbench.settings-memory.outcome-unknown-n", { n: count("unknown") }) + " · " + readText("workbench.settings-memory.not-run-yet-n", { n: count("not-executed") }));
       }
     };
-    clearButton.addEventListener("click", () => run(async () => {
-      if (sessionMode) {
-        if (!clearPreview) {
-          const preview = await api("/clear/preview", {});
-          if (!preview.preview_id || !(preview.memory_count + preview.candidate_count)) { toast(readText("workbench.settings-memory.session-has-no-memories-yet")); return; }
-          // Say how many before anything goes: what this session learned (kept or still waiting), and that nothing else is touched.
-          if (!await ask(readText("workbench.settings-memory.clear-session-s-memory"), readText("workbench.settings-memory.will-clear-memories-and-suggestions", { memories: preview.memory_count, candidates: preview.candidate_count }), readText("workbench.settings-memory.confirm-clearing"), clearButton)) return;
-          clearPreview = preview;
-        }
-        await dispatch(Object.freeze({ id: "memory-session-clear:" + clearPreview.preview_id, path: "/clear/apply", body: JSON.stringify({ preview_id: clearPreview.preview_id }), title: readText("workbench.settings-memory.clear-session-memory"), removal: true })); return;
-      }
-      if (!clearPreview) {
-        const preview = await api("/preview", { scope });
-        if (!preview.count) { toast(readText("workbench.settings-memory.no-memories-clear")); return; }
-        if (!await ask(readText("workbench.settings-memory.clear-these-memories"), readText("workbench.settings-memory.will-delete-count-count-once-deleted-they-never", { count: preview.count }), readText("workbench.settings-memory.clear-2"), clearButton)) return;
-        clearPreview = preview;
-      }
-      showClear(readText("workbench.settings-memory.clear-incomplete-retrying-only-handles-confirmed-memories"));
-      await dispatch(Object.freeze({ id: "memory-clear:" + clearPreview.fingerprint, path: "/clear",
-        body: JSON.stringify({ scope, fingerprint: clearPreview.fingerprint }), title: readText("workbench.settings-memory.clear-memories"), removal: true }));
-    }));
-    resetClear.addEventListener("click", () => run(async () => {
-      // The reset ask's own button hides when it lands, so the clear button — visible before and after — is the fallback.
-      if (!await ask(readText("workbench.settings-memory.preview-clear-scope-again"), readText("workbench.settings-memory.stop-retrying-confirmation-deleted-memories-stay-deleted-new"), readText("workbench.settings-memory.preview-again"), resetClear)) return;
-      clearPreview = null; showClear(readText("workbench.settings-memory.next-clear-will-preview-current-scope-ask-confirmation"));
-      focusBack(resetClear, clearButton);
-    }));
+    clearButton.addEventListener("click", async () => {
+      const selectedScope = scope;
+      const title = readText(sessionMode ? "workbench.settings-memory.clear-session-memory" : selectedScope === "project"
+        ? "workbench.settings-memory.clear-project-s-memories" : "workbench.settings-memory.clear-personal-memories");
+      const description = readText(sessionMode ? "workbench.settings-memory.confirm-clear-session" : "workbench.settings-memory.confirm-clear-scope");
+      if (!await ask(title, description, readText("workbench.settings-memory.clear-memories"), clearButton)) return;
+      await run(() => {
+        const id = crypto.randomUUID();
+        const input = sessionMode ? { operation_id: id } : { scope: selectedScope, operation_id: id };
+        return dispatch(Object.freeze({ id, path: "/clear", body: JSON.stringify(input), title, removal: true }));
+      });
+    });
     part("preference-inherit")?.addEventListener("click", () => run(() => writePreference(null), "workbench.settings-memory.saved"));
     root.querySelectorAll("[data-memory-pref]").forEach((box) => box.addEventListener("change", () => {
       const path = box.dataset.memoryPref.split(".");

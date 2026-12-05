@@ -27,7 +27,6 @@ function renderDrawer(): string {
     <form class="mw-form mw-drawer__shell" data-character-editor novalidate>
       <header class="mw-form__header roles-drawer__head" data-character-drawer-head></header>
       <div class="mw-form__body mw-scroll roles-drawer__body">
-        <div class="roles-drawer__notices" data-character-drawer-notices></div>
         <section class="roles-dsec" aria-labelledby="roles-way-title">
           <div class="roles-dsec__head"><h3 id="roles-way-title">${uiText("workbench.roles.way")}</h3><span data-character-way-state></span></div>
           <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><input class="mw-input" data-character-title maxlength="120" autocomplete="off" placeholder="${uiText("workbench.roles.name-example")}"></label>
@@ -43,8 +42,6 @@ function renderDrawer(): string {
           <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/capabilities/access?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
           ${renderNote({ text: uiText.text("workbench.roles.narrow-only"), icon: "shield" })}
         </section>
-        <details class="mw-collapsible roles-versions" data-slot="collapsible" data-character-versions-fold hidden><summary data-character-versions-summary>${uiText("workbench.roles.versions")}</summary>
-          <div class="mw-collapsible__body"><div data-character-versions></div>${renderNote({ text: uiText.text("workbench.roles.restore-note"), icon: "history" })}</div></details>
         ${renderCharacterSource()}
       </div>
       <footer class="mw-form__footer roles-drawer__foot" data-character-drawer-foot></footer>

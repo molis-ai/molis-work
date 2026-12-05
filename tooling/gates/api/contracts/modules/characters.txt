@@ -101,24 +101,6 @@ export type BlueprintSource = {
     revision: number;
 };
 
-export declare const CHARACTER_ARTIFACT_PRODUCER: {
-    readonly plugin_id: "system.characters";
-    readonly name: "Characters";
-    readonly binding_signature: "official-characters-binding";
-    readonly produces: readonly [{
-        readonly artifact_type_id: "character.definition.v1";
-        readonly schema_version: 1;
-        readonly title: "角色";
-        readonly searchable_fields: readonly ["instructions"];
-        readonly preview: {
-            readonly capability_id: string;
-            readonly version: number;
-        };
-    }];
-};
-
-export declare const CHARACTER_ARTIFACT_TYPE = "character.definition.v1";
-
 export declare const CHARACTER_DEFAULT_SELECTION_SCHEMA: Readonly<Record<string, unknown>>;
 
 export declare const CHARACTER_EFFECTIVE_SELECTION_SCHEMA: ActionSchema;
@@ -135,8 +117,6 @@ export declare const CHARACTER_IMPORT_LIMITS: {
 export declare const CHARACTER_IMPORT_RUNTIMES: readonly ("cursor" | "codex" | "claude-code" | "opencode" | "grok-build")[];
 
 export declare const CHARACTER_PLUGIN_ID = "system.characters";
-
-export declare const CHARACTER_PUBLISHER_SIGNATURE = "official-characters-binding";
 
 export declare const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema;
 
@@ -203,14 +183,71 @@ export declare const CHARACTER_ROLE_READ_OUTPUT_SCHEMA: ActionSchema;
 
 export declare const CHARACTER_ROLE_READ_RESULT_SCHEMA: ActionSchema;
 
+export declare const CHARACTER_ROLE_REF_SCHEMA: ActionSchema;
+
 export declare const CHARACTER_ROLE_SCHEMAS: {
     readonly list: {
         readonly input: Readonly<Record<string, unknown>>;
         readonly output: Readonly<Record<string, unknown>>;
     };
-    readonly versions: {
+    readonly content: {
         readonly input: Readonly<Record<string, unknown>>;
-        readonly output: ActionSchema;
+        readonly output: {
+            readonly type: "object";
+            readonly properties: {
+                readonly title: {
+                    readonly type: "string";
+                    readonly minLength: 1;
+                    readonly maxLength: 120;
+                };
+                readonly instructions: {
+                    readonly type: "string";
+                    readonly maxLength: 20000;
+                };
+                readonly host_tools: {
+                    readonly anyOf: readonly [{
+                        readonly type: "array";
+                        readonly maxItems: 100;
+                        readonly items: {
+                            readonly type: "string";
+                            readonly pattern: "^[a-z][a-z0-9-]{0,79}$";
+                        };
+                    }, {
+                        readonly type: "null";
+                    }];
+                };
+                readonly action_tools: {
+                    readonly anyOf: readonly [{
+                        readonly type: "array";
+                        readonly maxItems: 100;
+                        readonly items: {
+                            readonly required: readonly ["capability_id", "version", "provider_id"];
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly capability_id: {
+                                    readonly type: "string";
+                                    readonly minLength: 1;
+                                };
+                                readonly version: {
+                                    readonly type: "integer";
+                                    readonly minimum: 1;
+                                };
+                                readonly provider_id: {
+                                    readonly type: "string";
+                                    readonly minLength: 1;
+                                };
+                            };
+                        };
+                    }, {
+                        readonly type: "null";
+                    }];
+                };
+                readonly import_snapshot: {
+                    readonly type: "object";
+                };
+            };
+            readonly required: readonly ["title", "instructions", "host_tools"];
+        };
     };
     readonly memberAdd: {
         readonly input: Readonly<Record<string, unknown>>;
@@ -228,10 +265,6 @@ export declare const CHARACTER_ROLE_SCHEMAS: {
         readonly input: Readonly<Record<string, unknown>>;
         readonly output: ActionSchema;
     };
-    readonly restore: {
-        readonly input: Readonly<Record<string, unknown>>;
-        readonly output: ActionSchema;
-    };
     readonly defaults: {
         readonly input: Readonly<Record<string, unknown>>;
         readonly output: ActionSchema;
@@ -244,26 +277,19 @@ export declare const CHARACTER_ROLE_SCHEMAS: {
 
 export declare const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema;
 
-export declare const CHARACTER_ROLE_VERSION_REF_SCHEMA: ActionSchema;
-
 export declare const CHARACTER_TASK_SELECTION_SCHEMA: ActionSchema;
 
 export declare const CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA: Readonly<Record<string, unknown>>;
 
 export declare const CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA: ActionSchema;
 
-export interface CharacterContent {
+export type CharacterContent = import("modules/character-role-scope").CharacterRoleContent & {
     character_id: string;
-    title: string;
-    instructions: string;
-    host_tools: string[] | null;
-    action_tools?: ExactActionReference[] | null;
-    source: {
-        owner_actor_id: string;
-        draft_revision: number;
-    };
-    import_snapshot?: CharacterImportSnapshot;
-}
+};
+
+export type CharacterContentReadInput = {
+    role: PersonalCharacterRef | ProjectCharacterMemberRef;
+};
 
 export type CharacterDefaultSelection = {
     layer: "personal";
@@ -281,27 +307,6 @@ export type CharacterDefaults = {
         kind: "assistant";
     } | null;
 };
-
-export interface CharacterDraft {
-    character_id: string;
-    owner_actor_id: string;
-    revision: number;
-    state: CharacterState;
-    title: string;
-    instructions: string;
-    host_tools: string[] | null;
-    action_tools?: ExactActionReference[] | null;
-    created_at: string;
-    updated_at: string;
-    import_snapshot?: CharacterImportSnapshot;
-}
-
-export interface CharacterDraftPatch {
-    title: string;
-    instructions: string;
-    host_tools: string[] | null;
-    action_tools?: ExactActionReference[] | null;
-}
 
 export interface CharacterImportCandidate {
     candidate_id: string;
@@ -373,32 +378,20 @@ export type CharacterMemberResult = {
     role: ProjectRole;
 };
 
-export type CharacterMemberSaveInput = {
+export type CharacterMemberSaveInput = CharacterSectionPatch & {
     member_id: string;
-    expected_revision: string;
-    expected_original_version: number;
-    expected_original_draft_revision?: number;
-    work_style?: {
-        instructions: string;
-    };
-    capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools">;
-};
-
-export type CharacterMemberSaveResult = CharacterMemberResult & {
-    original_draft_revision?: number;
+    original?: CharacterSectionPatch;
+    follow?: CharacterRoleSection[];
 };
 
 export type CharacterMemberSectionInput = {
     member_id: string;
     section: CharacterRoleSection;
-    expected_revision: string;
-    expected_original_version: number;
     to: "follow" | "keep";
 };
 
 export type CharacterMemberStateInput = {
     member_id: string;
-    expected_revision: string;
     state: "active" | "disabled" | "removed";
 };
 
@@ -406,8 +399,6 @@ export type CharacterOriginalEntry = CharacterRoleTools & {
     ref: PersonalCharacterRef;
     title: string;
     state: "active" | "disabled";
-    draft_revision: number;
-    version: number | null;
     origin: BlueprintPartOrigin | null;
     use: {
         projects: number;
@@ -416,27 +407,35 @@ export type CharacterOriginalEntry = CharacterRoleTools & {
     availability: CharacterRoleAvailability;
 };
 
-export type CharacterRestoreInput = {
-    version: PersonalCharacterVersionRef;
-    expected_revision: number;
-} | {
-    version: ProjectCharacterVersionRef;
-    expected_revision: string;
-    expected_original_version: number;
-    expected_original_draft_revision?: number;
-};
+export interface CharacterPatch {
+    title: string;
+    instructions: string;
+    host_tools: string[] | null;
+    action_tools?: ExactActionReference[] | null;
+}
+
+export interface CharacterRecord {
+    character_id: string;
+    owner_actor_id: string;
+    state: CharacterState;
+    title: string;
+    instructions: string;
+    host_tools: string[] | null;
+    action_tools?: ExactActionReference[] | null;
+    created_at: string;
+    updated_at: string;
+    import_snapshot?: CharacterImportSnapshot;
+}
 
 export type CharacterRole = {
     layer: "personal";
     state: "active" | "disabled";
-    draft_revision: number;
-    current: PersonalCharacterVersionRef;
+    current: PersonalCharacterRef;
     origin: BlueprintPartOrigin | null;
 } | {
     layer: "project";
     state: "active" | "disabled";
-    revision: string;
-    current: ProjectCharacterVersionRef;
+    current: ProjectCharacterRef;
     origin: BlueprintPartOrigin | null;
     sections: Record<CharacterRoleSection, CharacterSectionStatus>;
 };
@@ -494,6 +493,8 @@ export type CharacterRoleReadResult = {
     current: CharacterRole | null;
 };
 
+export type CharacterRoleRef = PersonalCharacterRef | ProjectCharacterRef;
+
 export type CharacterRoleResolution = {
     effective: EffectiveCharacterSelection;
     selection: CharacterTaskSelection;
@@ -507,30 +508,26 @@ export type CharacterRoleResolveInput = {
 export type CharacterRoleSection = "work_style" | "capabilities";
 
 export type CharacterRoleSnapshot = CharacterRoleContent & {
-    version: CharacterRoleVersionRef;
+    ref: CharacterRoleRef;
     character_id: string;
     project_id: string | null;
     owner_actor_id: string;
     saved_at: string;
 };
 
-export type CharacterRoleUnavailable = "disabled" | "original_disabled" | "unsaved";
+export type CharacterRoleUnavailable = "disabled" | "original_disabled";
 
-export type CharacterRoleVersionEntry = {
-    ref: CharacterRoleVersionRef;
-    saved_at: string;
-    content: CharacterRoleContent;
-    current: boolean;
-    sections?: Record<CharacterRoleSection, "follow" | "override">;
+export type CharacterSectionPatch = {
+    work_style?: {
+        instructions: string;
+    };
+    capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools">;
 };
-
-export type CharacterRoleVersionRef = PersonalCharacterVersionRef | ProjectCharacterVersionRef;
 
 export type CharacterSectionStatus = {
     mode: "follow";
 } | {
     mode: "override";
-    based_on_original_version: number;
     original_changed: boolean;
 };
 
@@ -548,33 +545,29 @@ export type CharacterTemplateAdoptionResult = {
     role: CharacterRole;
 };
 
-export type CharacterVersionsReadInput = {
-    role: PersonalCharacterRef | ProjectCharacterMemberRef;
-};
-
 export interface CharactersCommand {
-    create(patch: CharacterDraftPatch): CharacterDraft;
-    update(characterId: string, expectedRevision: number, patch: CharacterDraftPatch): CharacterDraft;
-    setState(characterId: string, expectedRevision: number, state: CharacterState): CharacterDraft;
+    create(patch: CharacterPatch): CharacterRecord;
+    update(characterId: string, patch: CharacterPatch): CharacterRecord;
+    setState(characterId: string, state: CharacterState): CharacterRecord;
 }
 
 export interface CharactersQuery {
-    list(): CharacterDraft[];
-    get(characterId: string): CharacterDraft | null;
+    list(): CharacterRecord[];
+    get(characterId: string): CharacterRecord | null;
 }
 
 export type EffectiveCharacterSelection = {
     kind: "role";
     source: "task";
-    version: CharacterRoleVersionRef;
+    role: CharacterRoleRef;
 } | {
     kind: "role";
     source: "project";
-    version: ProjectCharacterVersionRef;
+    role: ProjectCharacterRef;
 } | {
     kind: "role";
     source: "personal";
-    version: PersonalCharacterVersionRef;
+    role: PersonalCharacterRef;
 } | {
     kind: "assistant";
     source: "task" | "project";
@@ -589,18 +582,13 @@ export type PersonalCharacterRef = {
     character_id: string;
 };
 
-export type PersonalCharacterVersionRef = PersonalCharacterRef & {
-    version: number;
-};
-
 export type ProjectCharacterMemberRef = {
     kind: "project";
     member_id: string;
 };
 
-export type ProjectCharacterVersionRef = ProjectCharacterMemberRef & {
-    member_version: number;
-    original: PersonalCharacterVersionRef;
+export type ProjectCharacterRef = ProjectCharacterMemberRef & {
+    original: PersonalCharacterRef;
 };
 
 export declare const ROLE_TEMPLATE_SCHEMA: {
@@ -696,8 +684,6 @@ export interface SignedCharacterTemplateRef {
     role_id: string;
 }
 
-export declare const characterArtifactPreviewAction: ActionDefinition<import("platform/file-sources").ArtifactPreviewInput, import("platform/file-sources").FileContent>;
-
 export declare const characterErrors: import("platform/action-errors").ErrorCodeRaisers<{
     readonly not_found: "invalid";
     readonly conflict: "conflict";
@@ -705,6 +691,8 @@ export declare const characterErrors: import("platform/action-errors").ErrorCode
     readonly disabled: "invalid";
     readonly invalid: "invalid";
 }>;
+
+export declare function characterMatchesSelection(ref: CharacterRoleRef, selection: CharacterTaskSelection): boolean;
 
 export declare const characterRoleActions: {
     signedTemplates: ActionDefinition<Record<string, never>, {
@@ -717,25 +705,18 @@ export declare const characterRoleActions: {
     read: ActionDefinition<CharacterRoleReadInput, CharacterRoleReadOutput>;
     list: ActionDefinition<CharacterRoleListInput, CharacterRoleCatalog>;
     resolve: ActionDefinition<CharacterRoleResolveInput, CharacterRoleResolution>;
-    versions: ActionDefinition<CharacterVersionsReadInput, {
-        versions: CharacterRoleVersionEntry[];
-    }>;
+    content: ActionDefinition<CharacterContentReadInput, import("modules/character-role-scope").CharacterRoleContent>;
     memberAdd: ActionDefinition<CharacterMemberAddInput, CharacterMemberResult>;
-    memberSave: ActionDefinition<CharacterMemberSaveInput, CharacterMemberSaveResult>;
+    memberSave: ActionDefinition<CharacterMemberSaveInput, CharacterMemberResult>;
     memberSection: ActionDefinition<CharacterMemberSectionInput, CharacterMemberResult>;
     memberState: ActionDefinition<CharacterMemberStateInput, {
         role: CharacterMemberResult["role"] | null;
-    }>;
-    restore: ActionDefinition<CharacterRestoreInput, {
-        role: CharacterRole;
     }>;
     defaults: ActionDefinition<CharacterDefaultSelection, {
         defaults: CharacterDefaults;
         effective: EffectiveCharacterSelection;
     }>;
 };
-
-export declare function characterVersionMatchesSelection(version: CharacterRoleVersionRef, selection: CharacterTaskSelection): boolean;
 
 export declare const modulesCharactersContract: {
     readonly contractId: "io.molis.work.module.characters.v1";
@@ -774,15 +755,13 @@ type CharacterTemplateSelection<Template> = {
     layer: "personal";
     selection: {
         kind: "reuse";
-        role: PersonalCharacterVersionRef;
+        role: PersonalCharacterRef;
     };
 } | {
     layer: "project";
     selection: {
         kind: "reuse";
         role: ProjectCharacterMemberRef;
-        expected_revision: string;
-        expected_original_version: number;
     };
 };
 

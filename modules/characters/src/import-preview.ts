@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { characterErrors, type CharacterContent, type CharacterDraft, type CharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterErrors, type CharacterContent, type CharacterRecord, type CharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
 
 /** File bodies stay in the Host until a person opens that exact preview. */
 export function characterSnapshotPreview(snapshot: CharacterImportSnapshot) {
@@ -7,7 +7,7 @@ export function characterSnapshotPreview(snapshot: CharacterImportSnapshot) {
     bytes: Buffer.byteLength(file.content, file.encoding === "base64" ? "base64" : "utf8"),
     content_digest: createHash("sha256").update(file.content).digest("hex") })) })) };
 }
-export function characterBrowserPreview<T extends CharacterContent | CharacterDraft>(value: T) {
+export function characterBrowserPreview<T extends CharacterContent | CharacterRecord>(value: T) {
   return value.import_snapshot ? { ...value, import_snapshot: characterSnapshotPreview(value.import_snapshot) } : value;
 }
 export function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, input: Record<string, unknown>) {

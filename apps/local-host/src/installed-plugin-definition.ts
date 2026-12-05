@@ -23,7 +23,7 @@ export const isInstalledDefinition = (definition: PluginDefinition): boolean => 
 /** The words an installed package ships, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null => installedWords.get(definitionOrigin(definition)) ?? null;
 
-const keyOf = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.packaged.manifest.publisher.signature, release.packaged.manifest.version]);
+const keyOf = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.digest]);
 
 /**
  * The definition of each release, built once: Plugin Runtime keeps the implementation of a release across version switches, so the return
@@ -44,6 +44,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
         value = codePackageDefinition(release, { host: ports.extensionHost, hold: ports.holdAgentDefinitions });
       }
+      Object.assign(value, { package_digest: release.digest, local_skill_source: release.localSkillSource });
       installedWords.set(value, release.packaged.localePacks ?? null);
       definitions.set(keyOf(release), { pluginId: release.pluginId, value });
       return value;

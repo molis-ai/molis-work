@@ -28,7 +28,6 @@ import {
 import { nativePluginReleaseArtifact, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 
 const PLUGIN_ID = "a22f01f5-da69-4fdb-9a87-2339699c07b1";
-const SIGNATURE = "release-fixture-publisher";
 
 // Permissions the fixtures declare: two required ones, an optional one a build may drop, one that stays optional, one only a newer build declares, and one for private storage.
 const READ = { permission: "artifact:read", reason: "读取绑定的文本快照" } as const;
@@ -61,7 +60,7 @@ test("SQLite release artifacts restore an installed Native version after Host re
     assert.deepEqual(firstReport.running, [PLUGIN_ID]);
     const installId = initial.state(PLUGIN_ID)?.install_id;
     assert.ok(installId);
-    assert.equal(releaseRepository.get(PLUGIN_ID, SIGNATURE, "1.0.0", pluginManifestDigest(oldDefinition.manifest))?.module_source, "native-v1");
+    assert.equal(releaseRepository.get(PLUGIN_ID, pluginManifestDigest(oldDefinition.manifest))?.module_source, "native-v1");
     await initialRuntime.stop(installId);
 
     // A fresh Runtime and Supervisor represent the next Host process. Its only
@@ -184,7 +183,7 @@ test("a bundled Native plugin's older install moves up to the Host's version on 
     const installId = first.state(PLUGIN_ID)?.install_id;
     assert.ok(installId);
     // Batch 103-1: a build the Host ships is never restored, so its code is neither bundled nor kept; its Manifest still is, for the next start.
-    const archived = new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, SIGNATURE, "1.0.0", pluginManifestDigest(oldDefinition.manifest));
+    const archived = new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, pluginManifestDigest(oldDefinition.manifest));
     assert.equal(captured, 0, "nothing is bundled for the Host's own build");
     assert.equal(archived?.module_source, undefined, "no code is kept for it");
     assert.deepEqual(archived?.manifest, oldDefinition.manifest, "its Manifest is kept");
@@ -265,7 +264,7 @@ test("a bundled Manifest changed without a new version is followed: the record t
       assert.equal(restart.supervisor.state(PLUGIN_ID)?.install_id, restart.installId);
       // docs/releases/CHECKLIST.md 4.5 compares the record's version and digest with the build's, and finds them equal.
       assert.deepEqual(installedRecordsAsChecked(db), [[PLUGIN_ID, "0.3.0", pluginManifestDigest(buildB.manifest)]]);
-      assert.ok(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, SIGNATURE, "0.3.0", pluginManifestDigest(buildB.manifest)),
+      assert.ok(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, pluginManifestDigest(buildB.manifest)),
         "the release table has the record's own version and digest, which is where the Host reads the plugin's title");
       assert.deepEqual(started, ["0.3.0 A", "0.3.0 B"], "the changed build's code runs after the restart, the stored build's does not");
       assert.deepEqual(seen, [null, "written by 0.3.0 A"], "and it reads what the earlier build left in the install's private storage");
@@ -292,7 +291,7 @@ test("a bundled plugin follows the build in both directions, and the stored rele
     assert.deepEqual(started, ["1.0.0", "0.3.0", "1.0.0"], "each start runs the Host's build");
     assert.deepEqual(processes.map(process => process.restored), [[], [], []], "the release stored for 1.0.0 is not restored when 1.0.0 comes back, nor at any other start");
     assert.equal(processes[2]!.runtime.get(installIds[0]!).version, "1.0.0");
-    assert.equal(new SqlitePluginRuntimeReleaseArtifactRepository(db).list(PLUGIN_ID, SIGNATURE).length, 2, "one stored release per build");
+    assert.equal(new SqlitePluginRuntimeReleaseArtifactRepository(db).list(PLUGIN_ID).length, 2, "one stored release per build");
   } finally {
     db.close();
   }
@@ -393,7 +392,7 @@ test("PluginRuntime.install with bundled moves the record to the build whatever 
       assert.equal(record.manifest_digest, pluginManifestDigest(host.manifest), direction);
       assert.equal(record.publisher_id, "fixture", direction);
       assert.equal(record.selected_entrypoint, "./index.js", direction);
-      for (const field of ["install_id", "installation_generation", "plugin_id", "publisher_signature", "deployment", "execution", "state",
+      for (const field of ["install_id", "installation_generation", "plugin_id", "deployment", "execution", "state",
         "recovery_count", "last_error_code", "installed_at", "uninstalled_at", "retain_private_data"] as const) {
         assert.deepEqual(record[field], switchedOff[field], `${direction}: ${field} stays`);
       }
@@ -517,7 +516,7 @@ test("BRC-06 · a changed same-version Manifest can only restore an intact store
       assert.equal(record.manifest_digest, pluginManifestDigest(buildA.manifest), "the record keeps the digest of the build it was installed from");
       // docs/releases/CHECKLIST.md 4.5 finds this by comparing the record's version and digest with the build's.
       assert.deepEqual(installedRecordsAsChecked(db), [[PLUGIN_ID, "0.3.0", pluginManifestDigest(buildA.manifest)]]);
-      assert.equal(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, SIGNATURE, "0.3.0", pluginManifestDigest(buildB.manifest)), null,
+      assert.equal(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, pluginManifestDigest(buildB.manifest)), null,
         "the changed build was never directly usable, so its release was not stored");
       assert.deepEqual(restarted.upgradeCandidates(), [], "the same version is not offered as an upgrade");
       assert.ok(!started.includes("0.3.0 B"), "the changed build's code never runs");
@@ -601,7 +600,7 @@ test("a same-version declaration lets the changed build run without touching the
     assert.deepEqual(changed.report.running, [PLUGIN_ID]);
     assert.equal(started.at(-1), "0.3.0 B", "the changed build's code runs");
     assert.equal(changed.record.manifest_digest, pluginManifestDigest(buildA.manifest), "the record keeps the digest of the first build");
-    assert.ok(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, SIGNATURE, "0.3.0", pluginManifestDigest(changedBuild.manifest)),
+    assert.ok(new SqlitePluginRuntimeReleaseArtifactRepository(db).get(PLUGIN_ID, pluginManifestDigest(changedBuild.manifest)),
       "the release table has the build that runs, which is where to look when the record's digest is the first build's");
 
     const again = await startWith(definition("0.3.0", started, undefined, declaration, { build: "C", permissions: [permission] }), "native-C");
@@ -638,7 +637,7 @@ function installedRecordsAsChecked(db: SqliteDatabase): unknown[][] {
 }
 
 function restartedRepositoryCount(repository: SqlitePluginRuntimeReleaseArtifactRepository): number {
-  return repository.list(PLUGIN_ID, SIGNATURE).length;
+  return repository.list(PLUGIN_ID).length;
 }
 
 /** What a build does on start: read the note an earlier build left in the install's private storage, then leave its own. */
@@ -727,7 +726,7 @@ function definition(
     version,
     name: variant?.build ? `Release fixture ${variant.build}` : "Release fixture",
     kind: "app",
-    publisher: { publisher_id: variant?.publisherId ?? "fixture", signature: SIGNATURE },
+    publisher: { publisher_id: variant?.publisherId ?? "fixture" },
     entrypoints: variant?.entrypoints ?? [{ deployment: "local", entrypoint: variant?.entrypoint ?? "./index.js" }],
     permissions: variant?.permissions ?? [],
     capabilities: { provides: [], consumes: variant?.requires?.map(requirement => requirement.capability_id) ?? [] },

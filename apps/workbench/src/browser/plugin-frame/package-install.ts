@@ -43,10 +43,8 @@ const bundleOf = (value: unknown): object | null => {
 };
 const failureCopy = new Map<string, string>([
   ["plugin.package_invalid", "package-invalid"],
-  ["plugin.signature_invalid", "signature-invalid"],
-  ["plugin.signer_mismatch", "signature-invalid"],
-  ["plugin.definition_conflict", "publisher-conflict"],
-  ["plugin.id_namespace_conflict", "publisher-conflict"],
+  ["plugin.definition_conflict", "id-conflict"],
+  ["plugin.id_namespace_conflict", "id-conflict"],
   ["plugin.upgrade_required", "version-refused"],
   ["plugin.grant_denied", "permissions-refused"],
   ["host.package_install.preview_unknown", "preview-expired"],
@@ -130,7 +128,12 @@ export function pagePackageInstall(
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
       if (!live(entry)) return;
       entry.sheet = sheet;
-      entry.stage = "review";
+      if (sheet.already_installed) {
+        entry.stage = "done";
+        answer(entry, { status: "installed", plugin_id: sheet.plugin_id, version: sheet.version });
+      } else {
+        entry.stage = "review";
+      }
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);

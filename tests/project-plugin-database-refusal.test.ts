@@ -89,7 +89,6 @@ test("PLIB-04: a library this build made opens every plugin that declares tables
 
 const cases = [
   { plugin: SCHEDULE_PLUGIN_ID, change: "its ledger row says another version", sql: `UPDATE plugin_project_databases SET version = version + 1 WHERE plugin_id = '${SCHEDULE_PLUGIN_ID}'` },
-  { plugin: FEED_PLUGIN_ID, change: "its ledger row names another publisher", sql: `UPDATE plugin_project_databases SET publisher_signature = 'someone-else' WHERE plugin_id = '${FEED_PLUGIN_ID}'` },
   { plugin: CODING_PLUGIN_ID, change: "one of its tables gained a column", sql: "ALTER TABLE coding_plan_drafts ADD COLUMN added_by_hand TEXT" },
 ];
 

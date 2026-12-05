@@ -27,7 +27,7 @@ export function probePlugin(name = "probe", writes = false) {
   const actions = { project: action("project", ["user", "mcp", "workflow"], writes), reach: action("reach", ["user"]) };
   const own = Object.values(actions);
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "artifact:read", read].map(permission => ({ permission, reason: "分区探针" })),
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },

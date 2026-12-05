@@ -28,9 +28,9 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
   const list = (name: string) => `<ul class="plugin-trust-list" data-plugin-trust-${name}><li class="settings-muted">${uiText("workbench.settings-plugins.loading")}</li></ul>`;
   return `<section class="settings-document plugin-trust-settings" aria-labelledby="plugin-trust-title" data-plugin-trust-settings data-project="${projectId}">
     <header class="settings-page-heading"><h1 id="plugin-trust-title">${uiText("workbench.settings-plugins.plugin")}</h1>
-      <p>${uiText("workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they")}</p></header>
+      <p>${uiText("workbench.settings-plugins.installed-in-project")}</p></header>
     <p class="settings-form-error" data-plugin-trust-error role="alert" hidden></p>
-    ${section("install", "workbench.settings-plugins.install-plugin-package", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.choose-signed-plugin-package-before-anything-installed-see")}</p>
+    ${section("install", "workbench.settings-plugins.install-plugin-package", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.review-permissions")}</p>
       <input type="file" accept=".json,application/json" hidden data-plugin-trust-pick>
       <div class="mw-settings-section__block plugin-trust-bundled" data-plugin-trust-bundled hidden></div>
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
@@ -68,7 +68,6 @@ const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-mat
 const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
 const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
 const day = (iso) => String(iso || "").slice(0, 10);
-const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);
 const error = $("error");
 const board = () => document.querySelector("[data-settings-toast], [data-toast]");
 const showFailure = (failure, nothingInstalled = false) => { const shown = nothingInstalled && failure?.message ? new Error(readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") + " " + failure.message) : failure; molisWorkRequest.show(error, shown); error.hidden = false; return shown; };
@@ -167,8 +166,8 @@ return alert;
 }
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
 else if (plugin.state === "disabled") {
-const { install_id, installation_generation, version, manifest_digest } = plugin;
-step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
+const { install_id, installation_generation, version, manifest_digest, package_digest } = plugin;
+step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest, package_digest } }, readText("workbench.settings-plugins.enabled"));
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin", { plugin: name }));
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
@@ -178,10 +177,7 @@ const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
 if (!plugin.uninstall_target) status.append(pluginWord(el("span"), "workbench.settings-plugins.shipped-molis-work"), " · ");
-if (plugin.publisher_label) {
-const label = el("span", "", plugin.publisher_label); label.translate = false;
-status.append(label, " · ");
-}
+
 status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
 copy.append(el("strong", "", plugin.name + " · " + plugin.version), status);
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
@@ -190,7 +186,7 @@ summary.setAttribute("aria-describedby", copy.id);
 summary.append(copy); const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 if (plugin.install_id === focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
 const body = el("div", "plugin-trust-body");
-body.append(el("span", "settings-muted", plugin.plugin_id + (plugin.publisher_signature && plugin.uninstall_target ? " · " + short(plugin.publisher_signature) : "")));
+body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
@@ -240,12 +236,15 @@ if (outcome) result();
 };
 const preview = $("preview");
 const close = () => { preview.replaceChildren(); preview.hidden = true; $("choose").focus(); };
-const review = (shown) => {
+const review = async (shown, picked = true) => {
+if (shown.already_installed && (picked || current.some(plugin => plugin.plugin_id === shown.preview.plugin_id))) {
+if (picked) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
+close(); await load(); toast(readText("workbench.settings-plugins.installed")); return;
+}
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
-panel.append(el("h3", "", shown.name + " · " + view.version), el("span", "settings-muted", view.plugin_id + " · " + readText("workbench.settings-plugins.signed-id", { id: shown.publisher.key_id })));
+panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + shown.publisher.publisher_id));
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
-const was = (shown.runtime_scope === "home" ? personal : current).find((plugin) => plugin.plugin_id === view.plugin_id);
-if (was) panel.append(el("span", "", readText("workbench.settings-plugins.installed-installing-upgrades-its-data-kept", { from: was.version, to: view.version })));
+if (shown.replacing_version !== null) panel.append(el("span", "", readText("workbench.settings-plugins.replace-content")));
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
@@ -290,21 +289,20 @@ error.hidden = true; close();
 try {
 let bundle;
 try { bundle = JSON.parse(await file.text()); } catch { throw new Error(readText("workbench.settings-plugins.file-not-plugin-package")); }
-review(await api("/install/preview", { bundle }));
+await review(await api("/install/preview", { bundle }));
 } catch (failure) { showFailure(failure, badPackage(failure)); }
 });
 api("/bundled/list", {}).then(data => {
 const box = $("bundled"); if (!data.plugins.length && !data.refused.length) return; box.hidden = false;
 box.append(el("h3", "", readText("workbench.settings-plugins.included-with-this-release")));
-if (data.plugins.some(item => item.signed_here)) box.append(el("p", "settings-muted", readText("workbench.settings-plugins.signed-on-this-computer")));
 for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary");
-pick.addEventListener("click", async () => { pick.disabled = true; try { review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, version: item.version } })); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
+pick.addEventListener("click", async () => { pick.disabled = true; try { await review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } })); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);
 load().catch(fail);
 // A content package 「能力包」's import handed over (browser/kit/files.ts): it goes through this same install review, read once.
 let handed = null; try { handed = sessionStorage.getItem("molis-work:kit-package"); sessionStorage.removeItem("molis-work:kit-package"); } catch { /* no storage here: nothing was handed */ }
-if (handed) (async () => { try { review(await api("/install/preview", { bundle: JSON.parse(handed) })); } catch (failure) { fail(failure, badPackage(failure)); } })();
+if (handed) (async () => { try { await review(await api("/install/preview", { bundle: JSON.parse(handed) }), false); } catch (failure) { fail(failure, badPackage(failure)); } })();
 };
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
 if (container.matches?.("[data-plugin-trust-settings]")) bind(container);

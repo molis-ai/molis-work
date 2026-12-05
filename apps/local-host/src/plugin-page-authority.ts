@@ -361,7 +361,7 @@ export class PluginPageAuthority {
     // The platform's reads area on a task (task-grants-platform-area.md §2.3): the same fence as the account picker.
     const taskGrantsChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-task-grants";
-    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a signed package, so any page of a project may have one.
+    // The platform's install sheet (S-package-install-sheet): the page only handed the shell a package, so any page of a project may have one.
     const installChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-install";
     const surfaceSlot = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined

@@ -46,7 +46,7 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
   // `act` waits and declares what the plugin holds; `serial` declares it but does not wait; `loose` waits but does not declare it; `peek` is a query.
   const act = define("act", grants, true), serial = define("serial", grants, false), loose = define("loose", [], true), peek = define("peek", grants, true, "query");
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     actions: [act, serial, loose, peek, preview.definition], databases: { project: table },

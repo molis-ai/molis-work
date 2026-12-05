@@ -110,7 +110,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     for (const [revision, schema_version] of [[900, 2], [901, 1]] as const) {
       const reference = { artifact_id: `coding-plan:app:${revision}`, version: 1 };
       processItems.commands.registerVersion({ project_id: DEMO_PROJECT_ID, ...reference, schema_version,
-        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "0.3.0", binding_signature: "official-coding-binding" },
+        artifact_type_id: "coding.plan.v1", actor_id: "web-user", producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "0.3.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
         content: { kind: "inline", payload: { ...localFixed, revision, confirmed: reference } } });
       const refused=await request(`/plan?revision=${revision}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));

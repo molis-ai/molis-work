@@ -64,7 +64,7 @@ const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
   "agent-runtime": new Set(["records.sqlite", "checkpoints", "intake"]),
   security: new Set(["secrets.json", "evidence"]),
   config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
-    "plugin-publisher.json", "desktop.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
+    "desktop.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
 };
 /** Under `agent-runtime/`, `security/` or `config/`, whether this path is one a snapshot may carry. */
 const carried = (path: string) => {

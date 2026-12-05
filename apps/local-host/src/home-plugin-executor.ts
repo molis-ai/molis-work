@@ -198,8 +198,7 @@ export class HomePluginExecutor implements PluginExecutor {
     // A Home-level installation's directory grants, in every project, go with it (PG-049); kept data does not keep them.
     directoryForHome(this.options.home).forgetInstallation(record.install_id, null);
     if (!record.retain_private_data) {
-      // The folder named for its UUID only when this installation is its owner (S-64, `cleanup.owner_files`), in the Home and every partition:
-      // never for another publisher's package beside it.
+      // An uninstall that drops data clears this UUID’s files in the Home and its partitions (S-64).
       if (cleanup.owner_files) removePluginOwnerFiles(this.options.home, record.plugin_id);
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).

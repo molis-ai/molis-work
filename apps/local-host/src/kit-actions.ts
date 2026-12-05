@@ -4,14 +4,12 @@ import { bindActionHandler, type ActionCallContext, type ActionClient, type Acti
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations } from "./scope-installations.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
@@ -66,31 +64,13 @@ export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "
 
 /**
  * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data
- * kept. Its content package can be exported when it is one the Host keeps as installed (a signed package with only declarations).
+ * kept. Its content package can be exported when it is one the Host keeps as installed (a package with only declarations).
  */
-export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
+export async function pluginKitHeaders(source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
-  // A sandbox package's earlier releases are still kept as they were signed, so a header can say which version it last upgraded from
-  // (§4.2, 9-10); the install record keeps only the current version. One directory read per plugin and publisher, not per installation.
-  const store = new PluginPackageStore(home), retained = new Map<string, ReturnType<PluginPackageStore["retainedVersions"]>>();
-  const keptVersions = (pluginId: string, signature: string) => {
-    const key = `${pluginId}\u0000${signature}`, versions = retained.get(key) ?? store.retainedVersions(pluginId, signature);
-    retained.set(key, versions);
-    return versions;
-  };
-  const lastUpgrade = (record: (typeof installations)[number]["record"]): { from: string; to: string; at: string } | undefined => {
-    // A Host-built plugin comes with the build; only a package kept as it was signed can name an earlier release.
-    if (record.execution !== "sandbox") return undefined;
-    const versions = keptVersions(record.plugin_id, record.publisher_signature);
-    const earlier = versions.filter(entry => comparePluginVersions(entry.version, record.version) < 0)
-      .reduce<{ version: string; saved_at: string } | undefined>((highest, entry) => !highest || comparePluginVersions(entry.version, highest.version) > 0 ? entry : highest, undefined);
-    if (!earlier) return undefined;
-    // 「at」 is when the current release was kept; the record's own time is the fallback when that release is not there any more.
-    return { from: earlier.version, to: record.version, at: versions.find(entry => entry.version === record.version)?.saved_at ?? record.updated_at };
-  };
   const live = installations.map(row => {
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
-    const upgraded = lastUpgrade(record);
+    const upgraded = record.last_package_change;
     return { source: kitPluginSource(record, manifest, name), description: (summary ?? "").slice(0, 2000),
       status: record.state === "running" ? "enabled" as const : "disabled" as const,
       ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),

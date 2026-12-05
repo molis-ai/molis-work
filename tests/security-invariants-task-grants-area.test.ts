@@ -20,7 +20,7 @@ const notesOf = (name: string): ActionDefinition => ({ capability_id: `${name}.n
 function reader(plugin_id: string, name: string) {
   const contexts: PluginStartContext[] = [], notes = notesOf(name);
   const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: name }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }] },
   async start(context) { contexts.push(context); return { kind: "app", actions: [{ ...notes, handle: () => ({ notes: [] }) }] }; } };

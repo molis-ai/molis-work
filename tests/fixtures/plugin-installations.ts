@@ -47,7 +47,7 @@ export function recordInstallation(library: InstallDatabase, manifest: PluginMan
   if (options.archived !== false) new SqlitePluginRuntimeReleaseArtifactRepository(db).save(artifact);
   const at = "2026-10-25T00:00:00.000Z";
   const record: PluginInstanceRecord = { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "generation-1", plugin_id: manifest.plugin_uuid, version: manifest.version,
-    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "host", manifest_digest: artifact.manifest_digest, deployment: "local",
+    publisher_id: manifest.publisher.publisher_id, manifest_digest: artifact.manifest_digest, deployment: "local",
     selected_entrypoint: "main", grants: [...options.grants ?? []], execution: "host", state, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true };
   new SqlitePluginRuntimeRepository(db).save(record);
 }

@@ -375,7 +375,7 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
   const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id, version: preview.version } };
-    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example", signature: binding_signature },
+    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example" },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },
     }));
@@ -432,7 +432,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   // A report pins its session at one round (artifact-positioning A1); Coding previews it and the link opens that session (A4).
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.report.v1",
     origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-fixed" }, revision: "run-original" },
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.15.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.15.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
   const original = library.artifacts.commands.registerVersion(input).artifact;
@@ -473,7 +473,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
-    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
   const recorded = library.processItems.commands.registerVersion(input).artifact;
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), null);

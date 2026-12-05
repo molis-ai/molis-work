@@ -15,7 +15,7 @@ import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
-// document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a signed package;
+// document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a package;
 // the shell asks here what installing it means and, on the person's own press in the sheet, installs it. Both are the install provider's
 // own actions (`plugins.install.preview@1`, `plugins.install.confirm@1`, S-84) made as the person: the package is verified there, and
 // nothing a page says is taken for what it may do. The page's authority fences every call; a page that has closed installs nothing.
@@ -55,11 +55,12 @@ export interface PageInstallView {
   plugin_id: string;
   name: string;
   version: string;
-  /** The version installed here from the same publisher, which confirming upgrades; null for a first installation. */
+  /** The display version currently installed under this UUID, or null on first installation. */
   from_version: string | null;
   runtime_scope: "home" | "project";
-  /** `label`: the publisher the Manifest names; `local`: signed with this Home's own identity. */
-  publisher: { label: string; local: boolean };
+  /** Author display text from the Manifest. */
+  publisher: { label: string };
+  already_installed: boolean;
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
 }
@@ -108,10 +109,8 @@ export async function pagePackageInstall(
     const installed = plugins.find(
       (row) =>
         row.plugin_id === shown.preview.plugin_id &&
-        row.publisher_signature === shown.preview.publisher_signature &&
         row.state !== "uninstalled",
     );
-    const local = shown.publisher.local === true;
     if (sheets.size >= MAX_SHEETS) sheets.delete(sheets.keys().next().value!);
     sheets.set(shown.preview_id, {
       page_id: pageId,
@@ -121,13 +120,14 @@ export async function pagePackageInstall(
     });
     return {
       preview_id: shown.preview_id,
+      already_installed: shown.already_installed && Boolean(installed),
       kept_data_incompatible: shown.kept_data_incompatible,
       plugin_id: shown.preview.plugin_id,
       name: shown.name,
       version: shown.preview.version,
-      from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
+      from_version: shown.replacing_version,
       runtime_scope: shown.runtime_scope,
-      publisher: { label: shown.publisher.publisher_id, local },
+      publisher: { label: shown.publisher.publisher_id },
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,

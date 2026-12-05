@@ -5,9 +5,9 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -22,7 +22,7 @@ const BODY = "# 周报\n\n从 ~~project tracker 读这周关掉的事项，整�
 test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder becomes the account, several are asked once, and a same-kind swap keeps it working", { timeout: 120_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    await h.install(signedContentPackage(newPublisher(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] }));
+    await h.install(contentBundle(packageAuthor(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills
       .find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID && row.ref.skill_id === "weekly-review")!;
@@ -71,7 +71,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
 test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the work's selected account", { timeout: 120_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Account choice");
   const prefix = "/projects/" + project.project_id + "/api";
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] });
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "weekly-review", name: "周报", body: BODY, connector_categories: ["project-tracker"] }] });
   const preview = await f.web.post<{ preview_id: string }>(prefix + "/plugin-trust/install/preview", { bundle });
   await f.web.post(prefix + "/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const accounts = withConnectorConnections(f.home, store => ["Team A", "Team B"].map((name, index) => ({

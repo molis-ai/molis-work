@@ -128,7 +128,7 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
       if (!artifact || artifact.availability !== "available" || artifact.lifecycle_state !== "active"
-        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.publisher.signature) {
+        || artifact.producer_plugin_id !== pluginId || artifact.producer_binding_signature !== manifest.plugin_uuid) {
         throw new PluginWiringError("plugin.port_binding_invalid", "只能选择当前插件自己的可用固定版本");
       }
       if (artifact.artifact_type_id !== declared.artifact_type_id || artifact.schema_version !== declared.schema_version) {

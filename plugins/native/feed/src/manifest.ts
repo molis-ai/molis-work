@@ -31,7 +31,7 @@ export const feedManifest: PluginManifest = {
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-feed-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).

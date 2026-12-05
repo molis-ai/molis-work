@@ -5,13 +5,13 @@ import test from "node:test";
 import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
@@ -38,7 +38,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   // The page that reserves the slot is part of what the publisher signed: a changed page is not the signed package.
   const changed = structuredClone(bundle);
   changed.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.client)!.content_base64 = Buffer.from("export default () => {};\n").toString("base64");
-  assert.throws(() => verifyPluginPackageSignature(changed), { code: "plugin.signature_invalid" });
+  assert.notEqual(pluginPackageDigest(changed.payload), pluginPackageDigest(bundle.payload), "the reviewed page bytes are part of the package digest");
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });

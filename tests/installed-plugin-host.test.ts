@@ -18,14 +18,14 @@ import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHome
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { projectInstallation } from './fixtures/signed-package-host.js';
+import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
 import { scheduleServiceFor, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID } from '@molis-ai/molis-work-plugin-schedule';
 import { pluginBindingScope } from '@molis-ai/molis-work-service-connector-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from './fixtures/code-package.js';
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
 import { refreshedOverview } from './fixtures/overview-read.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -85,11 +85,11 @@ const overviewFixture = (prefix = 'installedfixture') => ({
 
 const OWNER_FILES = ['owner-files:read', 'owner-files:write'] as const;
 
-function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, pluginId: string, version: number,
+function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, pluginId: string, version: number,
   options: { lookup?: boolean; upgradesFrom?: readonly number[]; code?: string; prefix?: string; overview?: boolean; ownerFiles?: boolean } = {}): InstalledRelease {
   const overview = options.overview ? overviewFixture(options.prefix) : undefined;
   const actions = { ...fixtureActions(options.lookup === true, options.prefix), ...overview?.action };
-  const bundle = signedPackage(publisher, (files, manifest) => {
+  const bundle = codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = options.code ?? servicesCode(Object.fromEntries(Object.entries(actions).map(([id, action]) => [id, action.body])));
     const upgradesFrom = options.upgradesFrom ?? Array.from({ length: version - 1 }, (_, index) => index + 1);
     return { ...manifest,
@@ -106,8 +106,7 @@ function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, p
         input_schema: action.input, output_schema: { type: 'string' } } })) } as PluginManifest;
   }, { pluginId, version: version + '.0.0', name: 'Installed fixture' });
   const store = new PluginPackageStore(home);
-  store.save(bundle, readKeptPackage(bundle.payload));
-  return store.load(pluginId, publisher.identity, version + '.0.0');
+  return store.save(bundle, readKeptPackage(bundle.payload));
 }
 
 async function publishedFixture(home: string, name: string, lookup = false, neverInstalled = false, fixedPluginId?: string,
@@ -116,7 +115,7 @@ async function publishedFixture(home: string, name: string, lookup = false, neve
   if (!at) seedDemoBoard(databasePath);
   const pluginId = fixedPluginId ?? randomUUID();
   // What an installation runs: the plugin's signed package, kept in the Home under a pinned publisher (PG-083).
-  const publisher = newPublisher(), release = keptFixture(home, publisher, pluginId, 1, { lookup, prefix, overview, ownerFiles });
+  const publisher = packageAuthor(), release = keptFixture(home, publisher, pluginId, 1, { lookup, prefix, overview, ownerFiles });
   /**
    * Another version of the same plugin by the same publisher. It upgrades (and reads the data of) every version before it unless
    * `upgradesFrom` says otherwise, and `code` stands in for its entrypoint (a package is what it was signed as: a version that cannot
@@ -216,7 +215,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
         actions: { registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
-      assert.deepEqual([record.execution, record.publisher_signature], ['sandbox', release.packaged!.manifest.publisher.signature], 'PBU-47-9 a plugin the studio made is installed from its signed package, under that package\'s publisher');
+      assert.deepEqual([record.execution, record.plugin_id, record.package_digest], ['sandbox', release.packaged.manifest.plugin_uuid, release.digest]);
       assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
     }
     await host.inspectActions(caller, ref);
@@ -943,8 +942,8 @@ test('a failing installed plugin is recorded with its own reason at startup, not
   const installs = openHomePluginStore(home);
   try {
     const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs.db), undefined, { owners: ISOLATED_OWNERS });
-    const publisher = newPublisher();
-    const installIdOf = (pluginId: string) => 'plugin-install-' + createHash('sha256').update(pluginId + '\u0000' + publisher.identity).digest('hex').slice(0, 32);
+    const publisher = packageAuthor();
+    const installIdOf = (pluginId: string) => 'plugin-install-' + createHash('sha256').update(pluginId + '\u0000' + publisher.label).digest('hex').slice(0, 32);
     // The plugin restored first also sorts first by plugin id, so the Supervisor's sorted failure list starts with it.
     let first = '', second = '';
     for (let n = 1; !first; n++) {
@@ -1085,15 +1084,15 @@ async function signedInstallFixture() {
 }
 
 test('T2-FIX-02 a failed signed-package install keeps its immutable package, but no installation can run, also after restart', mac, async () => {
-  const h = await signedInstallFixture(), publisher = newPublisher();
-  const bundle = signedPackage(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
+  const h = await signedInstallFixture(), publisher = packageAuthor();
+  const bundle = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
   try {
     await assert.rejects(confirm(), /安装没有完成/);
     const directories = await readdir(join(h.home, 'plugin-packages'));
     assert.equal(directories.length, 1);
     const saved = join(h.home, 'plugin-packages', directories[0]!, 'bundle.json'), bytes = await readFile(saved);
-    const release = h.packages.load(PACKAGE_PLUGIN_ID, publisher.identity, '1.0.0');
+    const release = h.packages.load(PACKAGE_PLUGIN_ID);
     const absent = async () => {
       const installed = await h.control();
       assert.deepEqual(installed.records().filter(row => row.plugin_id === PACKAGE_PLUGIN_ID), []);
@@ -1111,10 +1110,10 @@ test('T2-FIX-02 a failed signed-package install keeps its immutable package, but
 });
 
 test('T2-FIX-05 BL623-02 a rollback returns plugin.state_invalid, and an upgrade to the version already installed plugin.upgrade_required, without changing the installation, pin or package', mac, async () => {
-  const h = await signedInstallFixture(), publisher = newPublisher(), bundle = signedPackage(publisher);
+  const h = await signedInstallFixture(), publisher = packageAuthor(), bundle = codeBundle(publisher);
   try {
     await h.confirm(bundle);
-    const installed = await h.control(), release = h.packages.load(PACKAGE_PLUGIN_ID, publisher.identity, '1.0.0');
+    const installed = await h.control(), release = h.packages.load(PACKAGE_PLUGIN_ID);
     const records = () => installed.platform.runtime.list().filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
     const before = records();
     assert.equal(before[0]!.state, 'running', 'the package is genuinely installed and started before the refusals');
@@ -1369,7 +1368,7 @@ for (const [order, gonePluginId, keptPluginId] of [
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await publishedFixture(home, 'project', false, false, keptPluginId);
   // A second installation in the same project, so the close has another one to keep going with.
-  const pluginId = gonePluginId, release = keptFixture(home, newPublisher(), pluginId, 1, { prefix: 'installedsecond' });
+  const pluginId = gonePluginId, release = keptFixture(home, packageAuthor(), pluginId, 1, { prefix: 'installedsecond' });
   const install = withInstalls(home, rows => new PluginRuntime(rows, undefined, { owners: ISOLATED_OWNERS })
     .install({ definition: { execution: 'sandbox', manifest: release.packaged.manifest, async start() { return { kind: 'app' }; } }, deployment: 'local', grants: ['storage:private', 'capabilities:call'] }).install);
   const second = { pluginId, installId: install.install_id };

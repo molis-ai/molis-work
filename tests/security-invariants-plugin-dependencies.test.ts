@@ -41,7 +41,7 @@ async function fixture(t: TestContext) {
     const read: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     let context: PluginStartContext, work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, borrowed: PluginActionDirectory | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []].map(permission => ({ permission, reason: "Call a public dependency" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
       async start(value) { context = value; return { kind: "app", actions: [command, read].map(action => ({ ...action, handle: () => work(borrowed ?? value.services!.actions!.dependencies!) })) }; } };

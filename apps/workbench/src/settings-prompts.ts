@@ -63,9 +63,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const KIND = { agent: "workbench.settings-prompts.role-part", instruction: "workbench.settings-prompts.model-call-instructions" };
   const LAYER = { base: "workbench.settings-prompts.product-rules", role: "workbench.settings-prompts.role", project: "workbench.settings-prompts.project", task: "workbench.settings-prompts.task" };
   const EXECUTION = { "read-only": "workbench.settings-prompts.read-only", "text-edit": "workbench.settings-prompts.can-edit-text", "workspace-write": "workbench.settings-prompts.can-edit-files-run-commands", operate: "workbench.settings-prompts.can-use-business-capabilities" };
-  const short = (signature) => String(signature).replace(/^ed25519:sha256:/, "").slice(0, 12);
   const sourceTitle = (source) => source.kind === "system" ? globalThis.t.text("workbench.settings-prompts.system") + " · " + source.title : globalThis.t.text("workbench.settings-prompts.plugin") + " · " + source.title + (source.plugin_version ? " " + source.plugin_version : "")
-    + (source.publisher_signature ? " · " + short(source.publisher_signature) : "")
     + (source.state === "disabled" ? " · " + globalThis.t.text("workbench.settings-prompts.disabled-not-called-now") : "");
   const matches = (prompt) => {
     const role = focusedRole();
@@ -316,28 +314,6 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     owners.forEach((group, ownerId) => {
       const section = el("section", "settings-section prompt-group");
       section.append(el("h2", "prompt-group-title", sourceTitle(group.source)));
-      // The main line carries the short fingerprint (no publisher display name exists in the contract); the full signature is one expand away, copyable.
-      const signature = group.source.kind === "plugin" ? group.source.publisher_signature : undefined;
-      if (signature) {
-        const identity = el("details", "settings-data-disclosure prompt-source-identity");
-        const head = el("span", "setting-copy");
-        head.append(el("strong", "", globalThis.t.text("workbench.settings-prompts.publisher-identity")), el("span", "", globalThis.t.text("workbench.settings-prompts.see-copy-full-signature")));
-        const summary = el("summary", "");
-        summary.append(head);
-        summary.insertAdjacentHTML("beforeend", '<svg aria-hidden="true"><use href="#icon-chevron-down"></use></svg>');
-        identity.append(summary);
-        const facts = el("dl", "settings-data-list");
-        const line = el("div");
-        const value = el("dd", "", signature);
-        const copy = el("button", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text("common.control.copy"));
-        copy.type = "button";
-        copy.addEventListener("click", () => void window.molisCopy?.(copy, signature, { done: globalThis.t.text("workbench.settings-prompts.copied"), failed: globalThis.t.text("workbench.settings-prompts.could-not-copy") }));
-        value.append(copy);
-        line.append(el("dt", "", globalThis.t.text("workbench.settings-prompts.publisher-signature")), value);
-        facts.append(line);
-        identity.append(facts);
-        section.append(identity);
-      }
       const ownRoles = roles.filter((role) => role.owner_id === ownerId);
       if (ownRoles.length) {
         const list = el("ul", "prompt-roles");

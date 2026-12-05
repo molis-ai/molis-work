@@ -22,7 +22,7 @@ export function streamProbe(scope: "home" | "project" = "home") {
   };
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: id, version: "1.0.0", name: "Stream probe", kind: "app",
-      publisher: { publisher_id: "example", signature: "stream-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "Store the action's result" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
       routes: [{ route_id: "run", method: "POST", path: "/run", stream: "ndjson" },

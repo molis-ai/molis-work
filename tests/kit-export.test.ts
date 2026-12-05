@@ -3,26 +3,25 @@ import test from "node:test";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // 「导出这个包」 (specs/capability-pack/contract-design.md §4.9, CPK-06): a content package exactly as kept, installed again elsewhere with the
-// same version and signer; the person's prompt edits out to a file and back row by row.
+// same UUID and package contents; the person's prompt edits out to a file and back row by row.
 
 const rejects = (code: string, extra?: (error: { details?: Record<string, unknown> }) => boolean) => (error: unknown) =>
   (error as { code?: string }).code === code && (!extra || extra(error as { details?: Record<string, unknown> }));
 
-test("CPK-06: a content package exports as kept and installs in another Home with the same version and signer; a built-in plugin has no package", { timeout: 180_000 }, async t => {
-  const a = await kitHost(t), b = await kitHost(t), publisher = newPublisher(), bundle = signedContentPackage(publisher);
+test("CPK-06: a content package exports as kept and installs in another Home with the same UUID and package contents; a built-in plugin has no package", { timeout: 180_000 }, async t => {
+  const a = await kitHost(t), b = await kitHost(t), publisher = packageAuthor(), bundle = contentBundle(publisher);
   await a.install(bundle);
   const packs = (await a.kit()).packs, content = packs.find(pack => pack.source?.plugin_id === CONTENT_PLUGIN_ID)!;
   assert.equal(content.export.package, true);
   const file = await a.invoke<PluginPackageExport>(pluginPackageExport, { install_id: content.source!.install_id });
-  assert.equal(file.publisher_key_id, publisher.identity, "never re-signed: the third party's key stays");
   assert.deepEqual(JSON.parse(file.content), bundle, "the bundle as installed");
   const installed = await b.install(JSON.parse(file.content));
-  assert.deepEqual([installed.plugin_id, installed.version, installed.publisher_key_id], [file.plugin_id, file.version, publisher.identity]);
+  assert.deepEqual([installed.plugin_id, installed.version], [file.plugin_id, file.version]);
   const coding = packs.find(pack => pack.source?.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
   assert.equal(coding.export.package, false);
   await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), rejects("plugin.export_unavailable", error => error.details?.reason === "host_build"));

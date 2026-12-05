@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { contentPackageParts } from "./fixtures/content-package.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionReachesAudience, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -28,30 +29,20 @@ test("S-skill-authoring adopting and the authored actions are user-only and reac
   }
 });
 
-const packaged = (publisher: string, version: string, skillId: string) => ({
-  manifest: { plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
-    description: `用户要${skillId}时使用。`, applies_to: "assistant", body: `skills/${skillId}/SKILL.md` }] },
-  trust: publisher, agentBodies: [{ entry_id: skillId, body: `# ${skillId}` }],
-});
-
-test("S-skill-authoring a foreign package of the same id and version is not the person's, even when this Home retained that version", async () => {
-  let signed = 0, removed = 0;
-  const foreign = packaged("foreign-key", "1.0.0", "foreign");
-  const ports = {
-    installed: async () => foreign,
-    publisherKeyId: () => "home-key",
-    readSealedPublisherKeyId: async () => { throw new Error("must not read a sealed key"); },
-    retained: () => [], retainedOf: () => [packaged("home-key", "1.0.0", "mine")],
-    installedPublisher: async () => "foreign-key",
-    sign: async () => { signed++; throw new Error("must not sign"); },
-    uninstall: async () => { removed++; },
-    install: { confirm: async () => { throw new Error("must not confirm"); } },
-  } as SkillAuthoringPorts;
+test("S-skill-authoring an imported package with the authored UUID cannot be changed by the personal Skill editor", async () => {
+  let previews = 0, removals = 0;
+  const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project });
+  const ports: SkillAuthoringPorts = {
+    installed: async () => ({ manifest }),
+    retainedOf: () => [],
+    preview: async () => { previews++; throw new Error("unexpected preview"); },
+    uninstall: async () => { removals++; },
+    install: { confirm: async () => { throw new Error("unexpected confirmation"); } },
+  };
   const service = new SkillAuthoringService(ports);
   await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
-    { project_id: "project-a", actor_id: "person" }, {} as never),
-  (error: { code?: string }) => error.code === "skills.authored_unknown");
-  assert.deepEqual([signed, removed], [0, 0], "nothing was signed or taken off");
+    { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
+  assert.deepEqual([previews, removals], [0, 0]);
 });
 
 test("UPP-31 R22 the personal space has no project layer of own Skills: saving or removing one there is refused before anything is read", async () => {
@@ -68,7 +59,7 @@ test("UPP-31 R22 the personal space has no project layer of own Skills: saving o
 test("UPP-31 R22 SkillImportService refuses scope: project in personal space and previews only the home layer", async () => {
   const installedScopes: string[] = [];
   const activeSceneScopes: string[] = [];
-  let signCalls = 0;
+  let previews = 0;
   const ports: SkillImportPorts = {
     scan: () => ({
       root: "/tmp/fake-claude",
@@ -82,11 +73,8 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
       }],
     }),
     installed: async (_pluginId, scope) => { installedScopes.push(scope); return undefined; },
-    publisherKeyId: () => "ed25519:sha256:" + "0".repeat(64),
-    readSealedPublisherKeyId: async () => { throw new Error("unused"); },
-    retained: () => [],
     retainedOf: () => [],
-    sign: async () => { signCalls += 1; throw new Error("stop-after-scope-check"); },
+    preview: async () => { previews += 1; throw new Error("stop-after-scope-check"); },
     install: { confirm: async () => { throw new Error("unused"); } },
     activeScenes: async scope => { activeSceneScopes.push(scope); return new Map(); },
   };
@@ -100,13 +88,13 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
     service.confirm({ preview_id: preview.preview_id, skill_ids: ["weekly"], scope: "project" }, who, { beforeEffect: async () => {} } as ActionExecutionContext),
     { code: "skills.scope_mismatch" },
   );
-  assert.equal(signCalls, 0, "refused confirm must not sign");
-  // Preview was not consumed by the refused scope: project call, so retrying with scope: home reaches signing.
+  assert.equal(previews, 0, "refused confirm must not prepare an install");
+  // Preview was not consumed by the refused scope: project call, so retrying with scope: home reaches package preview.
   await assert.rejects(
     service.confirm({ preview_id: preview.preview_id, skill_ids: ["weekly"], scope: "home" }, who, { beforeEffect: async () => {} } as ActionExecutionContext),
     /stop-after-scope-check/u,
   );
-  assert.equal(signCalls, 1);
+  assert.equal(previews, 1);
 });
 
 test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifies reading and writing skill settings onto global home layer", async () => {

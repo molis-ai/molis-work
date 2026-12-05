@@ -59,8 +59,8 @@ interface PluginEnableControl {
 const enableReplaced = () => new ActionError("actions.provider_replaced", "原插件安装或启用状态已变化，请重新查看");
 const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecord) =>
   record.install_id === original.install_id && record.installation_generation === original.installation_generation
-    && record.plugin_id === original.plugin_id && record.publisher_signature === original.publisher_signature
-    && record.version === original.version && record.manifest_digest === original.manifest_digest;
+    && record.plugin_id === original.plugin_id
+    && record.package_digest === original.package_digest && record.manifest_digest === original.manifest_digest;
 
 export interface PluginUpgradeCandidate {
   plugin_id: string;
@@ -168,7 +168,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
         // installed implementation cannot be restored in this process.
         this.#activeEntries.delete(pluginId);
         this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.publisher_signature === entry.definition.manifest.publisher.signature
           && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
         continue;
       }
@@ -182,7 +181,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
         this.#entries.delete(pluginId);
         this.#activeEntries.delete(pluginId);
         this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.publisher_signature === entry.definition.manifest.publisher.signature
           && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
       }
     }
@@ -358,8 +356,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   installation(pluginId: string) {
     if (!this.#isEnabled(pluginId)) return undefined;
-    const manifest = this.#activeEntries.get(pluginId)?.definition.manifest;
-    const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === manifest?.publisher.signature && item.state !== "uninstalled");
+    const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
     return record ? { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version,
       running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null, grants: [...record.grants] } : undefined;
   }
@@ -385,7 +382,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (this.#runtime.owns(entry.definition)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
       const target = entry.definition.manifest;
       const current = records.find(record => record.plugin_id === pluginId
-        && record.publisher_signature === target.publisher.signature
         && record.state !== "uninstalled");
       if (!current || current.version === target.version || comparePluginVersions(target.version, current.version) <= 0) continue;
       const compatibility = target.upgrade_compatibility;
@@ -430,7 +426,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
       return refuse(this.#states.get(pluginId)?.install_id ?? null, safeCode(error), safeMessage(error));
     }
     const current = this.#runtime.list().find(record => record.plugin_id === pluginId
-      && record.publisher_signature === entry.definition.manifest.publisher.signature
       && record.state !== "uninstalled");
     if (!current) return refuse(null, "plugin.definition_missing", "找不到当前安装版本");
     // Switching a plugin off and on is the person's call: a new version moves the installation and never starts it.
@@ -461,9 +456,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
       const recovered = this.#runtime.get(current.install_id), active = this.#states.get(pluginId);
       // The failed attempt did not move the installation, so the old implementation, running or not, keeps its own
       // event declarations; only the candidate entry stays registered for a retry.
-      if (recovered.version === current.version) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
+      const restored = sameRelease(recovered, current);
+      if (restored) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
       else { this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants }); this.#grants.set(pluginId, Object.freeze([...recovered.grants])); }
-      (recovered.version !== current.version ? assertCommitted ?? assertCurrent : assertCurrent)?.();
+      (restored ? assertCurrent : assertCommitted ?? assertCurrent)?.();
       if (off) { if (!prior) this.#entries.delete(pluginId); return failure; } // still switched off, as the person left it
       if (!this.#revoked.has(pluginId) && recovered.state === "running" && active?.status === "running" && active.install_id === current.install_id) {
         // Return the failed upgrade operation to its caller without marking the restored old implementation unhealthy.
@@ -538,8 +534,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
       return this.#fail(pluginId, null, "plugin_unknown", `没有登记过插件 ${pluginId}`);
     }
     const epoch = this.#epochs.get(pluginId) ?? 0, sameEpoch = () => (this.#epochs.get(pluginId) ?? 0) === epoch;
-    if (enable && (enable.plugin_id !== pluginId || entry.definition.manifest.version !== enable.version
-      || entry.definition.manifest.publisher.signature !== enable.publisher_signature
+    if (enable && (enable.plugin_id !== pluginId || entry.definition.package_digest !== enable.package_digest
+      || entry.definition.manifest.plugin_uuid !== enable.plugin_id
       || pluginManifestDigest(entry.definition.manifest) !== enable.manifest_digest)) throw enableReplaced();
     let installId = enable?.install_id ?? this.#states.get(pluginId)?.install_id ?? null, enabledCommit = false;
     const assertStarting = enable ? () => {

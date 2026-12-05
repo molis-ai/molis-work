@@ -29,7 +29,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 function manifest(service_id: string): PluginManifest {
   return {
     plugin_uuid: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", version: "1.0.0", name: "Connection services", kind: "app",
-    publisher: { publisher_id: "example", signature: "connection-services" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connections: { slots: [{ slot_id: "account", service_id, reason: "读取账号" }] },
@@ -167,7 +167,7 @@ async function made(t: TestContext, service_id: string, completion: Parameters<t
     // An authorization of the generic flow binds the connection to the plugin declaring its service (W5-11 slice 5, RAC-1087).
     const owner = (await homeIntegrationRegistry(home)).oauthOwner(service_id)!, method = owner.method;
     assert.ok(method?.kind === "oauth", `${service_id} declares its OAuth flow as data`);
-    const binding = { plugin_id: owner.plugin_id, publisher_id: owner.publisher_id, endpoint: oauthEndpointFingerprint(method) };
+    const binding = { plugin_id: owner.plugin_id, endpoint: oauthEndpointFingerprint(method) };
     completion = { ...completion, protocol: { ...completion.protocol, binding } as never };
   }
   const view = activateConnectorConnection(home, completion);

@@ -153,7 +153,7 @@ for (const phase of ["dispatch", "response"] as const) {
 }
 
 // RAC-2507–2510: an unknown plugin exercises the actual owner binding rather than a catalog-specific test renderer.
-import { ActionError, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
@@ -168,7 +168,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
   const stage = action("stage"), object = action("object", true), other = action("other");
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: "Owner probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-stage" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission, reason: "Read this owner" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
     ui: { contributions: [contribution, foreign], views: [{ view_id: "main", slot: "stage", title: "Owner", contribution_id: contribution,
       stage_data: { action: stage.capability_id, object_action: object.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
@@ -266,7 +266,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", version: "1.0.0", name: "判断元数据",
-    kind: "app", publisher: { publisher_id: "example", signature: "inbox-metadata" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
   }, start() { return { kind: "app", actions: [{ ...rule, availability(caller) { views.push(caller); return { available: true }; },

@@ -30,7 +30,7 @@ function probe(name: string, schema: string): Probe {
   const id = testPluginUuid(`com.example.${name}`);
   const declaration: PluginDatabaseDeclaration = { version: 1, read_permission: `${name}:read`, write_permission: `${name}:write`, schema };
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { project: declaration }, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -115,8 +115,8 @@ test("S-46 trusted sync journals are atomic but confer no direct or transitive f
 test("PLIB-06 a plugin that declares databases.project gets services.project_database: its tables are made at start and recorded in the ledger, and it reads and writes them", async t => {
   const { store, mine, other, database, count } = await platform(t);
   for (const plugin of [mine, other]) {
-    const row = store.db.prepare("SELECT publisher_signature FROM plugin_project_databases WHERE plugin_id = ?").get(plugin.id) as { publisher_signature: string } | undefined;
-    assert.equal(row?.publisher_signature, plugin.definition.manifest.publisher.signature, `${plugin.id}: recorded in the ledger at start`);
+    const row = store.db.prepare("SELECT plugin_id FROM plugin_project_databases WHERE plugin_id = ?").get(plugin.id) as { plugin_id: string } | undefined;
+    assert.equal(row?.plugin_id, plugin.definition.manifest.plugin_uuid, `${plugin.id}: recorded in the ledger at start`);
   }
   const db = database(mine);
   await write(db, "INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "一行"]);
@@ -175,8 +175,7 @@ test("PLIB-06 a write runs only INSERT, UPDATE or DELETE", async t => {
 });
 
 /** What the ledger records of the notes probe, for the check on its own. */
-const notesRecord = (id: string, objects: readonly string[] = []): PluginProjectDatabaseRecord => ({ plugin_id: id, publisher_signature: "probe-libprobe",
-  version: 1, objects: ["libprobe_notes", "libprobe_notes_text", "libprobe_tags", ...objects], created_at: new Date(0).toISOString() });
+const notesRecord = (id: string, objects: readonly string[] = []): PluginProjectDatabaseRecord => ({ plugin_id: id, version: 1, objects: ["libprobe_notes", "libprobe_notes_text", "libprobe_tags", ...objects], created_at: new Date(0).toISOString() });
 
 test("PLIB-06 a schema step or a pragma step is refused by the statement's own steps, behind the keywords", async t => {
   const { store, mine, database } = await platform(t);
@@ -222,7 +221,7 @@ test("PLIB-06 the platform's tables are neither read nor written: not the projec
   // plugins' database ledger and the journal.
   const db = database(mine), roots = count("project_root"), ledger = count("plugin_project_databases"), events = count("events");
   for (const sql of ["DELETE FROM project_root", "UPDATE project_root SET project_id = 'moved'", "INSERT INTO project_root (project_id) VALUES ('other')",
-    "DELETE FROM plugin_project_databases", "UPDATE plugin_project_databases SET publisher_signature = 'forged'", "DELETE FROM events", "DELETE FROM feed_out_rules"]) {
+    "DELETE FROM plugin_project_databases", "UPDATE plugin_project_databases SET plugin_id = 'forged'", "DELETE FROM events", "DELETE FROM feed_out_rules"]) {
     await assert.rejects(write(db, sql), REFUSED, sql);
   }
   for (const sql of ["SELECT * FROM events", "SELECT * FROM plugin_project_databases", "SELECT * FROM sqlite_schema",

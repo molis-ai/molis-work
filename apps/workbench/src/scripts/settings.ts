@@ -133,7 +133,7 @@ document.addEventListener('submit', async event => {
     const result = await molisWorkRequest('/api/settings/plugin-entries/write', { body: {
       plugin_id: identity.dynamicPluginSettings, project_id: identity.dynamicPluginProject || null,
       scope: identity.pluginScope, plugin_install_id: identity.pluginInstallId, installation_generation: identity.installationGeneration,
-      manifest_digest: identity.manifestDigest, key: row.dataset.pluginSettingKey, layer: row.dataset.pluginSettingLayer,
+      manifest_digest: identity.manifestDigest, package_digest: identity.packageDigest || undefined, key: row.dataset.pluginSettingKey, layer: row.dataset.pluginSettingLayer,
       expected_revision: row.dataset.pluginSettingRevision, change: { set: value }, request_id: crypto.randomUUID()
     } });
     const saved = result.values.find(item => item.key === row.dataset.pluginSettingKey);

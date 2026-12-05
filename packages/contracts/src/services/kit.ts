@@ -90,7 +90,6 @@ export interface PluginPackageExport {
   plugin_id: string;
   version: string;
   /** The signing key named by the retained package export. */
-  publisher_key_id: string;
   filename: string;
   media_type: "application/json";
   /** The signed bundle JSON exactly as the Host keeps it from the install: never re-signed, never re-encoded. */

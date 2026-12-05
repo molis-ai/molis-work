@@ -1,4 +1,4 @@
-// A signed plugin package on a resident Host: the entry `plugin install` really goes through, and the checks that it stayed the same installation.
+// A plugin package on a resident Host: the entry `plugin install` really goes through, and the checks that it stayed the same installation.
 // Shared by the plugin replay (scripts/replay-plugins.mjs) and the golden Homes, which install the same sample and replay it after an upgrade.
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -50,7 +50,7 @@ export function expectAnswer(action, result) {
 }
 
 /** The installed plugin as the project sees it. `currentHost` is a function because the Host is replaced across a restart. */
-export function installedPluginSession(currentHost, { ref, projectId, pluginId, publisher }) {
+export function installedPluginSession(currentHost, { ref, projectId, pluginId }) {
   const discovered = async () => {
     const host = currentHost(), owner = await host.localPersonContext(ref);
     await host.inspectActions(owner, ref);
@@ -65,8 +65,8 @@ export function installedPluginSession(currentHost, { ref, projectId, pluginId, 
     await discovered();
     const [record, ...extra] = await records();
     if (!record || extra.length || record.version !== version || record.state !== "running" || record.execution !== "sandbox"
-      || record.publisher_signature !== publisher || (installId !== undefined && record.install_id !== installId)) throw new Error(`expected the same sandboxed running ${pluginId}@${version}, got ${JSON.stringify(record)}`);
-    return { install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, state: record.state, execution: record.execution, publisher: record.publisher_signature };
+      || (installId !== undefined && record.install_id !== installId)) throw new Error(`expected the same sandboxed running ${pluginId}@${version}, got ${JSON.stringify(record)}`);
+    return { install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, state: record.state, execution: record.execution };
   };
   const invoke = async action => {
     const offered = (await discovered()).filter(view => view.action.local_id === action.operation_id && view.version === action.version);

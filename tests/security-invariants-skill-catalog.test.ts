@@ -6,16 +6,16 @@ import test from "node:test";
 import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 
 const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
 
 test("SKC-06 SKC-09: missing grants and changed signed bytes refuse Skill reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    const publisher = newPublisher(); await h.install(signedContentPackage(publisher));
+    const publisher = packageAuthor(); await h.install(contentBundle(publisher));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
     const skill = await list();

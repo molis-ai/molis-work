@@ -152,7 +152,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   const attachExecution = bindProjectReview({
     command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id, deadline,
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
-    review: { publisher_signature: held.publisherSignature, review: coverage,
+    review: { review: coverage,
       presentation: { summary: held.view.summary, approver: held.view.approver, requirements: held.view.requirements,
         choices: held.view.choices, expires_at: held.view.expires_at } },
   });
@@ -201,7 +201,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
     assertCurrent();
     const targetOwner = { kind: "system", scope: "project", project_id: project.project_id, provider_id: reader.provider_id } as const;
     return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-      targetOwner, publisherSignature: `system:${row.provider.provider_id}`, assertCurrent };
+      targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
   const related = rows.find(view => view.capability_id === reader.capability_id && view.version === reader.version
@@ -224,7 +224,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
   assertCurrent();
   const targetOwner = { ...owner, kind: "plugin", provider_id: reader.provider_id } as const;
   return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-    targetOwner, publisherSignature: install.publisher_signature, assertCurrent };
+    targetOwner, assertCurrent };
 }
 
 async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry,

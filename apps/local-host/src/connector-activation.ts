@@ -14,7 +14,7 @@ type Input<K extends "createToken" | "upsertOAuth" | "saveProtocol" | "saveCli">
 type Target = { connectionId: string; expectedRevision?: string };
 /** Private completion material. Stored only in the encrypted authorization record; never an action input or output. */
 export type ConnectorActivation =
-  /** `declarer`: the signed package that declared the service when this was prepared, which a new connection is pinned to (T-134). */
+  /** `declarer`: the package that declared the service when this was prepared, which a new connection is pinned to (T-134). */
   | { kind: "token"; input: Input<"createToken">; target?: Target; declarer?: ConnectorConnectionDeclarer }
   | { kind: "oauth"; input: Input<"upsertOAuth">; target: Target; credentials: Record<string, string | null>; protocol?: ConnectorProtocolConfiguration;
     /** The generic flow's pins (W5-11 §3.2), judged again before a held result takes effect; never saved with the connection. */

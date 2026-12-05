@@ -31,7 +31,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 const manifest = {
   plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
-  publisher: { publisher_id: "example", signature: "connector-source" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
@@ -459,7 +459,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: `fixture-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },

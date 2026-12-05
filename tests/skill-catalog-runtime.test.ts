@@ -9,16 +9,16 @@ import { HomeConsentLedger, homeAgentDefinitions, hostTextProblems, pluginInstal
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
 
 test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen naming and exact signed reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    const publisher = newPublisher();
+    const publisher = packageAuthor();
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     const read = async (entry: SkillCatalogEntry, caller: ActionCallContext = person) => (await h.client.invoke(caller, ref(skillCatalogActions.readBodies), { refs: [entry.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
@@ -28,7 +28,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
       install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, scope: "project", expected_revision: entry.settings_revision, state,
     }) as Promise<SkillCatalogEntry>;
     assert.deepEqual(await list(), []);
-    await h.install(signedContentPackage(publisher));
+    await h.install(contentBundle(publisher));
     let skill = (await list())[0]!;
     assert.equal(skill.state, "off");
     assert.equal("body" in skill, false);
@@ -58,7 +58,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     await h.reopen();
     assert.equal((await list())[0]!.state, "manual");
     const oldRef = skill.ref;
-    await h.install(signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
+    await h.install(contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
     skill = (await list())[0]!;
     assert.equal(skill.state, "manual");
     assert.equal(skill.ref.version, 2);
@@ -68,7 +68,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     assert.deepEqual(await list(), []);
     assert.equal(homeAgentDefinitions(h.home).skills.setting(person.project_id!, skill.ref.install_id, skill.ref.skill_id), undefined);
     assert.deepEqual(await read(skill), { ref: skill.ref, ok: false, reason: "not_current" });
-    await h.install(signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
+    await h.install(contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
     assert.equal((await list())[0]!.state, "off");
   } finally { await h.close(); }
 });
@@ -76,13 +76,13 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
 test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and removed Skills lose settings", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    const publisher = newPublisher(), projectCaller = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
+    const publisher = packageAuthor(), projectCaller = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const homeCaller = { ...projectCaller, project_id: null }, homeClient = h.host.homeActionClient();
     const list = async (scope: "home" | "project") => ((await (scope === "home" ? homeClient : h.client).invoke(scope === "home" ? homeCaller : projectCaller,
       ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     const set = (scope: "home" | "project", skill: SkillCatalogEntry, state: "auto" | "manual") => (scope === "home" ? homeClient : h.client).invoke(scope === "home" ? homeCaller : projectCaller,
       ref(skillCatalogActions.setState), { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, expected_revision: skill.settings_revision, state });
-    await h.install(signedContentPackage(publisher, { scope: "home", skills: [MEETING_NOTES, { id: "review" }] }));
+    await h.install(contentBundle(publisher, { scope: "home", skills: [MEETING_NOTES, { id: "review" }] }));
     const homeSkill = (await list("home")).find(row => row.ref.skill_id === "meeting-notes")!;
     assert.equal(homeSkill.pack.scope, "home");
     await set("home", homeSkill, "auto");
@@ -92,7 +92,7 @@ test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and re
     assert.equal((await list("home")).find(row => row.ref.skill_id === "meeting-notes")!.state, "auto");
     const review = (await list("project")).find(row => row.ref.skill_id === "review")!;
     await set("project", review, "auto");
-    await h.install(signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [MEETING_NOTES] }));
+    await h.install(contentBundle(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [MEETING_NOTES] }));
     projectSkill = (await list("project"))[0]!;
     assert.equal(projectSkill.state, "manual");
     assert.equal((await list("home"))[0]!.state, "auto");
@@ -107,16 +107,16 @@ test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and re
 
 
 test("SKC-10 cancellation after Runtime committed but before Supervisor returned restores old Skills and settings", { timeout: 90_000 }, async () => {
-  const h = await installedPackageHost(), publisher = newPublisher();
+  const h = await installedPackageHost(), publisher = packageAuthor();
   const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
   const list = async () => ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.pack.plugin_id === CONTENT_PLUGIN_ID);
   const original = PluginRuntime.prototype.upgrade, controller = new AbortController(); let switched = false;
   try {
-    await h.install(signedContentPackage(publisher));
+    await h.install(contentBundle(publisher));
     const first = (await list())[0]!;
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: first.ref.install_id, skill_id: first.ref.skill_id, scope: "project", expected_revision: first.settings_revision, state: "manual" });
     const old = (await list())[0]!;
-    const bundle = signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "new body" }] });
+    const bundle = contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "new body" }] });
     const preview = await h.client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     PluginRuntime.prototype.upgrade = async function(input) {
       const result = await original.call(this, input);
@@ -136,9 +136,9 @@ test("SKC-10 cancellation after Runtime committed but before Supervisor returned
 test("SKC-09 N42–N44: a body read of many references does not reopen the consent ledger per reference", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    const publisher = newPublisher(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
+    const publisher = packageAuthor(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const many = Array.from({ length: 20 }, (_, index) => ({ id: `skill-${String(index).padStart(2, "0")}` }));
-    await h.install(signedContentPackage(publisher, { skills: many }));
+    await h.install(contentBundle(publisher, { skills: many }));
     const listed = (await h.client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills
       .filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.equal(listed.length, 20);
@@ -157,7 +157,7 @@ test("SKC-09 N42–N44: a body read of many references does not reopen the conse
 
 test("SKC-09 N42–N44: /api/skills/body previews a manual Skill in one body.read action without listing first", { timeout: 90_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Skill preview single call");
-  const bundle = signedContentPackage(newPublisher(), {
+  const bundle = contentBundle(packageAuthor(), {
     skills: [
       { id: "coding-only", applies_to: "coding", body: "# Coding body" },
       { id: "assistant-only", applies_to: "assistant", body: "# Assistant body" },
@@ -232,8 +232,8 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.deepEqual((await skillScenes(projectA.project_id)).map(row => row.scene), ["coding"]);
 
   // 1. Install a real signed third-party project-scoped sandbox package declaring `memory_scene: "field-notes"`.
-  const publisherA = newPublisher();
-  const fieldNotesBundle = signedPackage(publisherA, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
+  const publisherA = packageAuthor();
+  const fieldNotesBundle = codeBundle(publisherA, undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
   const fieldPreview = await installBundle(projectA.project_id, fieldNotesBundle);
   assert.equal(fieldPreview.memory_scene_after_restart, true, "preview reports new memory scene after restart and passes output schema");
 
@@ -297,14 +297,14 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(homeAdoptRefused.body.details?.field, "applies_to");
 
   // A signed content package targeting `"field-notes"` previews with `skill_scenes` in Project A, while a Home content package targeting it is refused.
-  const contentPub = newPublisher();
+  const contentPub = packageAuthor();
   const projectContentPreview = await post<{ preview_id: string; skill_scenes?: SkillSceneChoice[] }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "e713888a-41c1-434b-aae0-388db2b9a1ca", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: contentBundle(contentPub, { pluginId: "e713888a-41c1-434b-aae0-388db2b9a1ca", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(projectContentPreview.status, 200, JSON.stringify(projectContentPreview.body));
   assert.ok(projectContentPreview.body.skill_scenes?.some(row => row.scene === "field-notes" && row.name === "Field Notes"));
   const homeContentRefused = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "a0f2d09d-157c-4b37-a149-d4d5faed021f", scope: "home", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: contentBundle(contentPub, { pluginId: "a0f2d09d-157c-4b37-a149-d4d5faed021f", scope: "home", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(homeContentRefused.body.code, "plugin.declaration_invalid");
 
@@ -343,7 +343,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(adoptRefused.body.code, "skills.authored_invalid");
   assert.equal(adoptRefused.body.details?.field, "applies_to");
   const contentAfterDisable = await post<{ code: string }>(`/projects/${projectA.project_id}/api/plugin-trust/install/preview`, {
-    bundle: signedContentPackage(contentPub, { pluginId: "9ba535e4-7758-4c09-9368-3bead0867401", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
+    bundle: contentBundle(contentPub, { pluginId: "9ba535e4-7758-4c09-9368-3bead0867401", skills: [{ id: "fn-check", applies_to: "field-notes" }] }),
   });
   assert.equal(contentAfterDisable.body.code, "plugin.declaration_invalid");
   // Removing the unrelated `both` Skill still succeeds while the existing `field-notes` Skill remains untouched in `my-skills.project`.
@@ -380,7 +380,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 5. A signed sandbox package with code is installed into partitions only (batch 109-3); only a personal Skill pack (Skills, no code) is a
   // member of every partition (user decision 2026-11-28). Installed into both projects, its scene is each project's, not the Home's, and
   // disappears everywhere at once when it is uninstalled.
-  const homeRadarBundle = signedPackage(newPublisher(), undefined, { pluginId: "84fefe22-a6c1-43c8-afb8-3854501d54c8", name: "Home Radar", memoryScene: "radar" });
+  const homeRadarBundle = codeBundle(packageAuthor(), undefined, { pluginId: "84fefe22-a6c1-43c8-afb8-3854501d54c8", name: "Home Radar", memoryScene: "radar" });
   await installBundle(projectA.project_id, homeRadarBundle);
   await installBundle(projectB.project_id, homeRadarBundle);
   for (const scopeProject of [projectA.project_id, projectB.project_id]) {

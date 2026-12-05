@@ -33,7 +33,7 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
   const actions = { outer: action("outer", ALL), inner: action("inner", ALL), userOnly: action("user_only", ["user"]) };
   const contexts: PluginStartContext[] = [], seen: Record<string, ActionExecutionContext[]> = {}, behavior: Record<string, Behavior> = {}, started: Array<Promise<unknown>> = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `self-call-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what a call returned" },
       ...(options.delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" },
         { permission: "self_call:read", reason: "Hold what the delegated target needs" }] : [])],

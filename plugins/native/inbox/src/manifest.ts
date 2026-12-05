@@ -38,7 +38,7 @@ export const inboxManifest: PluginManifest = {
   name: "Inbox",
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-inbox-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))

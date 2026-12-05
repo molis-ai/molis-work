@@ -96,7 +96,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
     result = { health, poll, rendered_ui, artifacts: options.artifacts.query.listArtifacts(options.project_id)
       .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
-        && value.producer_binding_signature === definition.manifest.publisher.signature && value.created_by === options.actor_id) };
+        && value.producer_binding_signature === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
   } finally {
     ended.abort();
     try { await runtime.uninstall(id, { retain_private_data: true }); }

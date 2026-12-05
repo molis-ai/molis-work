@@ -23,7 +23,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 const projectId = "artifacts-platform-project";
 const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
-const FINGERPRINT = `ed25519:sha256:${"c".repeat(64)}`;
+const OTHER_AUTHOR = `ed25519:sha256:${"c".repeat(64)}`;
 
 /** The registration the Host makes (`artifactActionProvider`), read off the real function with a runtime that has no database behind it. */
 function hostRegistration(artifacts: ArtifactsModule, db: SqliteDatabase): ActionProviderRegistration {
@@ -85,14 +85,14 @@ test("RAC-1043 the person at this computer holds the 成果库's permissions ove
   assert.ok(!localOwnerPermissionsOver("system.artifacts.x", ARTIFACT_ACTION_PERMISSIONS).length, "a nested id is not the provider's");
 });
 
-test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's id or nest under it, signed or not", async () => {
+test("RAC-2343 RAC-1045 code the Host does not own cannot take the 成果库's id or nest under it, under any displayed author", async () => {
   assert.ok(HOST_PLUGIN_IDS.has(ARTIFACTS_PROVIDER_ID), "the id stays reserved by the Host's build");
-  const manifest = (pluginId: string, signature: string): PluginManifest => ({ plugin_uuid: pluginId, version: "1.0.0", name: "Squatter",
-    kind: "app", publisher: { publisher_id: "squatter", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest = (pluginId: string, author: string): PluginManifest => ({ plugin_uuid: pluginId, version: "1.0.0", name: "Squatter",
+    kind: "app", publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
   for (const id of [ARTIFACTS_PROVIDER_ID, `${ARTIFACTS_PROVIDER_ID}.x`]) {
-    for (const signature of ["squatter-label", FINGERPRINT]) {
+    for (const signature of ["squatter-label", OTHER_AUTHOR]) {
       const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
       await assert.rejects(Promise.resolve().then(() => runtime.install({ definition: definition(manifest(id, signature)), deployment: "local", grants: [] })),
         (error: unknown) => error instanceof ActionError && error.code === "plugin.id_namespace_conflict", `${id} signed ${signature}`);

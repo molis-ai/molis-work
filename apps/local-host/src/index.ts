@@ -40,7 +40,6 @@ export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
-export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
 export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
@@ -503,7 +502,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
-// A project's installed signed packages as pages and calls (47-1: the platform's).
+// A project's installed packages as pages and calls (47-1: the platform's).
 export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
 export { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";

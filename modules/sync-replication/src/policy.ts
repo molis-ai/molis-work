@@ -10,16 +10,15 @@ export function parseSpaceSyncPolicy(input: unknown, expectedSpaceId: string): S
     || !Array.isArray(value.selections) || value.selections.length > 1000) invalid();
   const keys = new Set<string>();
   const selections = value.selections.map(item => {
-    const row = object(item, ["plugin_id", "publisher_id", "publisher_signature", "collection_id", "schema_version"]);
-    const fields = ["plugin_id", "publisher_id", "publisher_signature", "collection_id"] as const;
+    const row = object(item, ["plugin_id", "collection_id", "schema_version"]);
+    const fields = ["plugin_id", "collection_id"] as const;
     for (const field of fields) if (typeof row[field] !== "string" || !row[field].trim() || row[field].length > 500 || row[field] !== row[field].trim()) invalid();
     if (!Number.isSafeInteger(row.schema_version) || Number(row.schema_version) < 1) invalid();
-    // One approved schema per publisher/collection; changing versions requires an explicit policy update.
+    // One approved schema per plugin/collection; changing versions requires an explicit policy update.
     const key = JSON.stringify(fields.map(field => row[field]));
     if (keys.has(key)) invalid();
     keys.add(key);
-    return Object.freeze({ plugin_id: row.plugin_id as string, publisher_id: row.publisher_id as string,
-      publisher_signature: row.publisher_signature as string, collection_id: row.collection_id as string,
+    return Object.freeze({ plugin_id: row.plugin_id as string, collection_id: row.collection_id as string,
       schema_version: Number(row.schema_version) });
   });
   return Object.freeze({ spaceId: value.spaceId, revision: Number(value.revision), selections: Object.freeze(selections) });

@@ -4,7 +4,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { openAutomationBrowser } from "./fixtures/automation-recommendations-browser.js";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle, withStage } from "./fixtures/code-package.js";
 import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 
 // The old Studio's suggestion button went with it (113-5 K1); saving a suggestion as a Pages document is the same from the Home entry.
@@ -29,7 +29,7 @@ test("AUT-07: a suggestion saves one editable Pages document and opens it", { ti
 test("BLIND-28 saves only to the document plugin the person selects in this project", { ...mac, timeout: 95_000 }, async t => {
   const { fixture, project, base, page, go, loaded } = await openAutomationBrowser(t);
   const pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
-  const bundle = signedPackage(undefined, (files, manifest) => {
+  const bundle = codeBundle(undefined, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
       const notes = () => JSON.parse(services.storage.get("notes") ?? "[]");
       return { kind: "app", views: [], actions: [

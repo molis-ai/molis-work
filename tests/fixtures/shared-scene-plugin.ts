@@ -147,7 +147,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     summary: "与内置 Coding 共享同一 coding 记忆场景的独立测试插件。",
     kind: "app",
     memory_scene: scene,
-    publisher: { publisher_id: "example", signature: `fixture:${pluginId}` },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
       { permission: "artifact:read", reason: "读取本插件会话绑定与发起受控学习" },

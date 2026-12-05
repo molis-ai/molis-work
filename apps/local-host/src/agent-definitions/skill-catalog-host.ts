@@ -6,7 +6,6 @@ import { directoryWordResolver } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
-import { localPublisherKeyId } from "../installed-plugin-publisher.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
@@ -41,8 +40,8 @@ export function skillCatalogProviderFor(home: string, source: ProjectPluginHost,
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
   const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills,
-    release: (pluginId, keyId, version) => { try { return packages.load(pluginId, keyId, version).packaged; } catch { return undefined; } },
-    savedAt: (pluginId, keyId) => new Map(packages.retainedVersions(pluginId, keyId).map(row => [row.version, row.saved_at])),
+    release: (pluginId, _key, version) => { try { const pkg = packages.load(pluginId).packaged; return pkg.manifest.version === version ? pkg : undefined; } catch { return undefined; } },
+    savedAt: pluginId => new Map(packages.retainedVersions(pluginId).map(row => [row.version, row.saved_at])),
     model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
   return skillCatalogProvider(ports, workshop);
 }
@@ -66,7 +65,6 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   const withSkills = async <Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result): Promise<Result> => {
     const { reference, installations } = await list(source, caller);
     const directory = await source.host.inspectActions(caller, reference, prepare);
-    const localKey = localPublisherKeyId(home);
     const activeScenes = activeSkillScenePlugins(installations, caller.locale);
     // The person's accounts by connector category, read once and only when a Skill here declares one (ASC-38～40).
     const declaresCategories = installations.some(({ manifest }) => manifest?.methods?.some(method => method.connector_categories?.length))
@@ -89,7 +87,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       let reader = sandboxed ? null : readLocalePacks();
       if (sandboxed) {
         try {
-          const kept = packages.load(record.plugin_id, record.publisher_signature, record.version).packaged;
+          const kept = packages.load(record.plugin_id, record.package_digest).packaged;
           if (kept?.manifest.kind === "content" && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
           bodies = (kept?.agentBodies ?? []).map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
             name: body.name, summary: body.purpose, tools: [], body: body.body, ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}) }));
@@ -108,10 +106,10 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         if (available.available && nativeSkill(body ?? "", (declaration.resources ?? []).map(resource => ({ path: resource.path, binary: !/^(text\/|application\/(json|xml)|image\/svg)/.test(resource.media_type) })))) available = { available: false, reason: "native_only" };
         const display = skillDisplayWords(declaration, reader, locale);
         result.push({ declaration, display, exportable: sandboxed && manifest.kind === "content", body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...categoryFacts(declaration.connector_categories),
-          ref: { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.publisher_signature },
+          ref: { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.plugin_id },
             skill_id: declaration.skill_id, version: declaration.version, install_id: record.install_id, installation_generation: record.installation_generation },
           pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,
-            trust: !sandboxed ? "host" : record.publisher_signature === localKey ? "home_local" : "pinned", scope },
+            trust: !sandboxed ? "host" : record.local_skill_source ? "home_local" : "pinned", scope },
           assertCurrent: assertInstallation });
       }
     }
@@ -136,7 +134,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   };
   return { definitions, withSkills, resource: (skill, path) => {
     const system = systemPacks().find(pack => systemPackInstallId(pack.manifest.plugin_uuid) === skill.ref.install_id);
-    if (!system) return packages.skillResource(skill.ref.source.plugin_id, skill.ref.source.publisher_signature, skill.ref.source.plugin_version, skill.ref.skill_id, path);
+    if (!system) return packages.skillResource(skill.ref.source.plugin_id, skill.ref.skill_id, path);
     const bytes = system.file(path);
     if (!bytes) throw skillErrors.read_refused("技能的附带文件缺失", { reason: "resource_invalid" });
     return bytes;

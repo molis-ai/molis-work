@@ -8,7 +8,7 @@
 
 ## 只做技能：只有声明的插件
 
-For personal Skills, use **Settings › Capability packs › Import from this computer**. The Host reads the selected folders, shows a preview and packages the selected Skills on confirmation. The current importer signs the package with the Home's publisher identity. Decision 70 retires that dependency together with installer and storage ownership.
+For personal Skills, use **Settings › Capability packs › Import from this computer**. The Host reads the selected folders, shows a preview and packages the selected Skills on confirmation. The Host installs it through the same UUID and content preview used for other packages.
 
 Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer creates the manifest from the Skill declarations and files.
 
@@ -43,18 +43,17 @@ Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer
    - 正文：严格 UTF-8、非空白，至多 500 行、20,000 个 UTF-16 单元。正文写步骤和边界，不写死对象标识；要改数据的步骤照常经 `change-capability`，由本人确认。
    - The current compiler defaults the Skill declaration version to 1. A round uses the installed Skill reference when it reads the body. Decision 70 calls for the latest saved Skill to be the only version.
 
-3. **Package the folder.** The current CLI takes the plugin UUID, package version, publisher ID and public key fingerprint. Choose `home` for a personal Skill pack or `project` for a project pack. Supply the publisher identity and key paths for the package you distribute.
+3. **Package the folder.** The CLI takes the plugin UUID and an author label. The optional version is displayed in the preview. Choose `home` for a personal Skill pack or `project` for a project pack.
 
    ```bash
    molis-work plugin pack-content my-skills weekly.bundle.json \
      --plugin-id "$PLUGIN_UUID" --name "Weekly review" --version 1.0.0 \
-     --publisher-id "$PUBLISHER_ID" --publisher-key-id "$PUBLISHER_KEY_ID" --scope home
-   molis-work plugin sign weekly.bundle.json "$PUBLISHER_PRIVATE_KEY" weekly.signed.json
+     --publisher-id "$PUBLISHER_ID" --scope home
    ```
 
-   The packer records the size and SHA-256 of each declared resource. The current installer verifies the signed bundle. UUID-only installation is tracked in the [Skill pack spec](../../specs/skill-packs/spec.md).
+   The packer records the size and SHA-256 of each declared resource. The installer checks those resources before writing the package. See the [Skill pack spec](../../specs/skill-packs/spec.md).
 
-4. **Install the pack.** Select the file in Settings › Plugins or run `molis-work plugin install weekly.signed.json <project-id>` to preview the pack, then add `--confirm` to install it. The preview lists the requested permissions. A local folder import uses the same installation service.
+4. **Install the pack.** Select the file in Settings › Plugins or run `molis-work plugin install weekly.bundle.json <project-id>` to preview the pack, then add `--confirm` to install it. The preview lists the requested permissions. A local folder import uses the same installation service.
 
 **`scripts/` 里的脚本今天不会执行**：宿主只把它们标成「会运行」，不跑（等操作系统沙盒，见 `specs/backlog/BL-skill-scripts-sandbox.md`）。正文不要写成「先跑某个脚本才能继续」。
 
@@ -68,7 +67,7 @@ Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer
 
 ## 装上以后谁在用
 
-- **目录**：一个范围（某个项目，或个人空间）里装着的全部技能，每项带一个 `SkillRef`。现行引用带插件 UUID、发布者指纹、包和技能版本，以及安装标识。读写都经系统动作 `skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等，宿主按当前启用插件与 `UnifiedPermissionService` 现算，没有第二份注册表。
+- **目录**：一个范围（某个项目，或个人空间）里装着的全部技能，每项带一个 `SkillRef`。现行引用带插件 UUID、来源标记、包的展示版本和技能版本，以及安装标识。读写都经系统动作 `skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等，宿主按当前启用插件与 `UnifiedPermissionService` 现算，没有第二份注册表。
 - **默认开启与整包开关**：技能包安装或本机导入后默认**开启**（省去逐条手工点开），本人在「设置 › 能力包」支持整包一键开关，也可对单条技能微调三档：自动（助理或 Coding 按适用条件自己选用，只把名称和说明放进每轮，合适时才读正文）、仅手动（只有本人点名的那一轮才用：助理里打 `/`、Coding 里「选择方法」）、关。停用、卸载再重装同一插件均保留本人的档位选择与长期授权。
 - **一轮怎样用**：每轮自动技能按篇幅/token 预算或至多 8 个放行（取代旧 3 个硬顶）；Coding 同时支持本人点名外部手动技能与共享通用规划技能。开轮时宿主核对 `SkillRef` 并冻结正文；停用或卸载之后旧引用提示重选。助理交活给 Coding 时，这一轮点名的技能随交接带过去（委派协议里也是 `SkillRef`）。
 - **用量**：一轮真正接受了正文之后才记一次使用，记下当时的引用和名字；卸载后历史照样能读。

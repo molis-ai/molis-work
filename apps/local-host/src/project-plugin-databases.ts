@@ -15,7 +15,7 @@ export { projectPluginSchemaInspector } from "./plugin-library-inspection.js";
 
 // Plugins' own tables in a project's library (PG-020, specs/archive/plugin-project-database L1b). When the Host opens a library, every
 // built-in project plugin whose Manifest declares `databases.project` gets its tables there through the platform's one open
-// function: made and recorded the first time, checked against the ledger after. A refusal (another publisher, another version, a
+// function: made and recorded the first time, checked against the ledger after. A refusal (a name conflict, a different schema version, a
 // changed shape) stops only that plugin: the library and the other plugins open as usual, and the plugin's own paths throw the
 // refusal before they touch its tables. Any plugin the platform starts with `services.project_database` has its tables opened
 // again when it starts (`openPluginTables`), so a plugin installed into a project gets them then.
@@ -43,7 +43,7 @@ export function projectPluginPlatformExtension(manifest: PluginManifest) {
 export function openPluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest): PluginProjectDatabaseRecord {
   const declaration = manifest.databases?.project;
   if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
-  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, projectPluginSchemaInspector,
+  openPluginProjectDatabase(db, { plugin_id: manifest.plugin_uuid, declaration }, projectPluginSchemaInspector,
     { path, ...projectPluginPlatformExtension(manifest) });
   // A table without a partition column is journaled under the library's one project (batch 109-1), so an unbound journal takes that
   // project as soon as the tables are there: rows written before the plugin starts (a seeded demo, a fixture) then carry it, not a null
@@ -69,7 +69,7 @@ export function openPluginTables(db: PluginRuntimeDatabase, path: string, manife
 export function upgradePluginTables(db: PluginRuntimeDatabase, path: string, manifest: PluginManifest, control?: { beforeSteps?: () => void; beforeCommit: () => void }) {
   const declaration = manifest.databases?.project;
   if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 的 Manifest 没有声明项目库`);
-  return upgradePluginProjectTables(db, { plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, declaration }, pluginLibraryUpgradeInspector,
+  return upgradePluginProjectTables(db, { plugin_id: manifest.plugin_uuid, declaration }, pluginLibraryUpgradeInspector,
     { path, ...projectPluginPlatformExtension(manifest), ...control, preparePlatform: () => preparePluginSyncUpgrade(db as ReplicaDatabase, manifest, declaration) });
 }
 

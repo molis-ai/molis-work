@@ -7,7 +7,7 @@ import type { HomePluginDatabaseDeclaration, PluginManifest, PluginPackageBundle
 import { assertPluginHomeSchema, inspectPluginHomeSchema, inspectPluginProjectSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
 import { describeSqliteSchema, listSqliteObjects } from "@molis-ai/molis-work-storage";
 import { installedLibrarySnapshots, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { packageAuthor, packageFiles, payloadOf, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { fixture, person, ref } from "./fixtures/home-sandbox.js";
 
 // A package's own library (`databases.partition`) is checked before it is installed: the same lexical and DDL rules as the platform's
@@ -73,10 +73,10 @@ test("RAC2866 a code package whose library DDL is refused is refused at the Host
   // DDL the SDK refuses lexically cannot be signed; the Host still reads the Manifest of an unsigned payload before its signature. DDL that
   // passes the lexical check (a foreign key out of the library) is signed by its author and refused only by the Host's scratch inspection.
   const bundleOf = (schema: string): PluginPackageBundle => {
-    try { return signedPackage(newPublisher(), library(schema)); } catch (error) {
+    try { return codeBundle(packageAuthor(), library(schema)); } catch (error) {
       assert.equal((error as { code?: string }).code, "plugin.manifest_invalid", schema);
       const { files, manifest } = packageFiles("example", library(schema));
-      return { payload: payloadOf(manifest, files), signature: null, publisher_key: null };
+      return { payload: payloadOf(manifest, files) };
     }
   };
   for (const schema of ["CREATE TABLE own_rows(id); ATTACH DATABASE '/tmp/forbidden' AS stolen;",

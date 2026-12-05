@@ -198,30 +198,20 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
   }
 });
 
-test("Plugin identity is signature-bound while references retain plugin id and version", () => {
+test("A native definition keeps a single installation under its UUID", () => {
   const provider: IntegrationProviderPort = {
     type: "fixture",
     async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "live", items: [], cursor: {} }; },
   };
-  const changedManifest: PluginManifest = {
-    ...githubIntegrationManifest,
-    publisher: {
-      ...githubIntegrationManifest.publisher,
-      signature: "different-reviewed-signature-v1",
-    },
-  };
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
-  const changed = { ...original, manifest: changedManifest };
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const first = runtime.install({ definition: original, deployment: "local" });
-  const second = runtime.install({ definition: changed, deployment: "local" });
-
-  assert.notEqual(first.install.install_id, second.install.install_id);
-  assert.equal(first.install.plugin_id, second.install.plugin_id);
-  assert.equal(first.install.version, second.install.version);
-  assert.notEqual(first.install.publisher_signature, second.install.publisher_signature);
+  const second = runtime.install({ definition: original, deployment: "local" });
+  assert.equal(first.install.install_id, original.manifest.plugin_uuid);
+  assert.equal(second.install.install_id, first.install.install_id);
+  assert.equal(repository.list().length, 1);
 
   const silentlyChanged = {
     ...original,
@@ -284,7 +274,7 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
     version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
     capabilities: { provides: [], consumes: [] },

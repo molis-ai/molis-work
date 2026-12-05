@@ -6,7 +6,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 const holdAction = { capability_id: "fixture.signed_form_wait", version: 1 };
@@ -60,7 +60,7 @@ async function signedPage(t: TestContext) {
   const provider = "system.signed_form_wait";
   let withdraw = registerWait("project", provider);
   t.after(() => withdraw());
-  const bundle = signedPackage(newPublisher(), (files, manifest) => {
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = HOLDING_CODE;
     // Only the hold is consumed: the Manifest is the whole account of what the plugin reaches.
     // Its page is its stage: the Manifest declares the stage view the code draws.

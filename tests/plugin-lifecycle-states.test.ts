@@ -203,7 +203,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
   return {
     manifest: {
       plugin_uuid: ID, version, name: ID, kind: "app",
-      publisher: { publisher_id: "molis", signature: "lifecycle-probe-binding" },
+      publisher: { publisher_id: "molis" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
@@ -575,7 +575,6 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
   // A signed package follows the same rule as generated code (batch 113 X-1a: no trust tiers): with no database it rolls back over kept data,
   // and one that keeps a database is refused unless the person discards that data.
   const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const fp = `ed25519:sha256:${"a".repeat(64)}`;
   const signedIdName = "363d6c2c-77cf-407d-8915-40ef2de981c9";
   const signedDef = (ver: string, keepsDatabase = false): PluginDefinition => {
     const base = probe(ver, { sandbox: true });
@@ -584,7 +583,7 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
       manifest: {
         ...base.manifest,
         plugin_uuid: signedIdName,
-        publisher: { publisher_id: "ext", signature: fp },
+        publisher: { publisher_id: "ext" },
         ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
         ...keepsDatabase ? {
           permissions: [{ permission: "fixture:read", reason: "Read" }, { permission: "fixture:write", reason: "Write" }],

@@ -1,10 +1,12 @@
 # 合同变更流程
 
+2026-12-05 插件安装按 UUID 唯一登记。调用方提交 `{ payload: { manifest, files } }`，作者显示名为 `publisher.publisher_id`。CLI 只需打包；发布者密钥、签包命令、本机签包动作、验签导出及相应错误码均已删除。安装预览返回 `already_installed`、当前项目是否已有同一内容的 `already_installed_here` 和 `replacing_version`。内容相同且已在本分区安装时可直接结束；内容改变时由本人确认该次预览。随应用提供的包通过 UUID 和 `package_digest` 引用。安装记录、默认连线、分区库、导出及同步使用同一个插件 UUID，同步集合的命名空间为 `[plugin_id, collection_id, schema_version]`。OAuth 连接以声明插件 UUID 和端点指纹绑定；同步句柄按当前已确认包摘要失效。修复使用安装记录中的整包摘要。旧开发 Home 按现行基线重建。
+
 2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+> 本文中涉及Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
 状态：现行（2026-10-08 入库；2026-10-29 定 1.0.0 之前均为开发版本；**2026-11-26 用户定开发前阶段统一零存量、零迁移、零兼容、全量 v1**）。分两个阶段：现在在**阶段一，开发前阶段：不留兼容期、不写数据迁移、全量固定 v1**；**阶段二，读取兼容与升级链**暂缓至 1.0.0 首次对外安装起启用。
 
@@ -713,7 +715,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **路径：** 每个插件库都是 `<根>/libraries/<plugin_uuid>.db`，分区与 Home 同一条规则：contracts `platform/plugin-identity` 的 `pluginLibraryPath(uuid)` 与新常量 `PLUGIN_LIBRARIES_DIRECTORY`，storage 的 `pluginLibraryFile(root, pluginUuid)`（UUID 以外的名字、越出根的路径、链接都拒绝）。主人文件是 `<根>/plugin-files/<plugin_uuid>/`，声明的条目直接放在里面，插件的文件夹第一次写入时才建（storage 新增 `preparedOwnerFilesBase`）；平台包用自己的包名（如 `system.shelf`、`plugin-studio`），不能是 UUID 形式。
   - **删掉的合同：** `PluginDatabaseDeclaration.store_name`（`databases.home`／`databases.partition`）、`PluginOwnerFilesDeclaration.store_name`、`PluginRegistration.home_store`（与 `HostSurfaceRegistration` 的同名挑选）；SDK 的声明校验不再收 `store_name`，带了按未知字段拒绝。storage 的 `partitionLibraryFile(root, libraryName)` 改为 `pluginLibraryFile(root, pluginUuid)`，`openPartitionLibrary` 的 `libraryName` 改为 `pluginUuid`。宿主的 `partitionLibraryPath`、`INSTALLED_LIBRARY_NAME`、`installedHomeLibraryName` 删除。
   - **删掉的两条拒绝：** 「插件库名不能和平台登记的库同名」（`plugin.home_database.object_taken` 的占名、账本库名不符的 `shape_mismatch`）与「同一分区两个插件不能申报同名库」。原因：路径只由 UUID 决定，平台的库不是 UUID，插件也没有名字可写，撞不上。
-  - **发布者绑定不变（S-46、S-64、S-91）：** 库与文件夹只按 UUID 命名，同一 UUID 的另一发布者靠下面三处挡住，由 RAC-316、S-64 RAC-357-U1、PLIB-04 守：① Plugin Runtime 的 `install`：包声明了 `owner_files`、`databases.home` 或 `databases.partition`，而同 UUID 有另一发布者的记录正在安装着、或卸载时保留了数据，就以 `plugin.definition_conflict` 拒，什么都不写（**新加的拒绝**：此前只拒在装的，不拒「卸载留数据」的；不声明任何库与文件的包仍可两个签名并存）；② Home 库账本 `plugin_home_libraries` 记建库的发布者，换了发布者打开报 `plugin.home_database.publisher_mismatch`、卸载留给 `other_holder`；③ 导出时账本发布者与安装记录不符就拒。
+  - **历史合同（2026-12-05 已由本文开头的 UUID 合同取代，S-46、S-64、S-91）：** 库与文件夹只按 UUID 命名，同一 UUID 的另一发布者靠下面三处挡住，由 RAC-316、S-64 RAC-357-U1、PLIB-04 守：① Plugin Runtime 的 `install`：包声明了 `owner_files`、`databases.home` 或 `databases.partition`，而同 UUID 有另一发布者的记录正在安装着、或卸载时保留了数据，就以 `plugin.definition_conflict` 拒，什么都不写（**新加的拒绝**：此前只拒在装的，不拒「卸载留数据」的；不声明任何库与文件的包仍可两个签名并存）；② Home 库账本 `plugin_home_libraries` 记建库的发布者，换了发布者打开报 `plugin.home_database.publisher_mismatch`、卸载留给 `other_holder`；③ 导出时账本发布者与安装记录不符就拒。
   - **清除全部数据：** `uninstall --purge-user-data` 整个删去 `libraries/` 目录与账本，不再从账本行推出要删的路径，所以「账本读不出或被改过就不清除」两条拒绝随之删除。
   - **账本：** `plugin-libraries.db` 的 `plugin_home_libraries` 是 `(plugin_id, publisher_signature, version, schema_digest, created_at)`（去掉库名列）；项目库账本 `plugin_project_databases` 去掉 `store_name`。
   - **数据分区：** 插件数据导出的 `section_id` 不再取自插件的库名，改为库所在的位置（`project`、`home`、`partition`）与主人文件的 `files`。

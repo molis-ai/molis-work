@@ -36,7 +36,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, A_WRITE, L_WRITE, "attention:read"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene],
     databases: { project: table }, attention: { subjects: [{ type: "goal_decision", object_kind: "goal", reasons: [{ id: "goal_decision" }] }] },

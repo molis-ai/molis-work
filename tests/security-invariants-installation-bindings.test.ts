@@ -277,7 +277,7 @@ test("S-71 B27-UN-02 the image slots bound for a package that an uninstall keeps
   // Another place still has the installation installed (the answer read says so): they are that place's too, so they stay, and that is not said.
   const elsewhere = chosen(), at = "2026-12-02T00:00:00.000Z";
   const record: PluginInstanceRecord = { install_id: elsewhere, installation_generation: "generation-1", plugin_id: randomUUID(), version: "1.0.0",
-    publisher_id: "example", publisher_signature: "elsewhere", publisher_trust: "host", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
+    publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main",
     grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: false };
   assert.deepEqual(await uninstall(elsewhere, [{ record, manifest: null, scope: { kind: "home" } }]), [], "still installed elsewhere: nothing is said");
   assert.deepEqual(kept(elsewhere), [true], "and it stays for the place that has it");

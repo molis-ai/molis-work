@@ -1,7 +1,6 @@
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { installIdentity, type RuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { type RuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeReplica } from './runtime-sync-scope.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
@@ -14,17 +13,13 @@ export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSy
 export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): SyncRegistration & { settingsRevision(): string | null } {
   const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', '同步集合缺少运行实例');
   const identity = first.binding;
-  const selection = { plugin_id: identity.plugin_id, publisher_id: identity.publisher_id, publisher_signature: identity.publisher_signature,
-    collection_id: identity.collection.id, schema_version: identity.collection.schema_version };
-  const installId = installIdentity({
-    plugin_uuid: selection.plugin_id,
-    publisher: { publisher_id: selection.publisher_id, signature: selection.publisher_signature },
-  } as PluginManifest);
+  const selection = { plugin_id: identity.plugin_id, collection_id: identity.collection.id, schema_version: identity.collection.schema_version };
+  const installId = selection.plugin_id;
   const byScope = new Map<string, RuntimeSyncOwner>();
   for (const owner of owners) {
     const key = JSON.stringify(owner.projectId), binding = owner.binding;
-    if (byScope.has(key) || binding.plugin_id !== selection.plugin_id || binding.publisher_id !== selection.publisher_id
-      || binding.publisher_signature !== selection.publisher_signature || binding.collection.id !== selection.collection_id
+    if (byScope.has(key) || binding.plugin_id !== selection.plugin_id
+      || binding.collection.id !== selection.collection_id
       || binding.collection.schema_version !== selection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', '同步运行实例的集合身份不一致');
     byScope.set(key, owner);
   }

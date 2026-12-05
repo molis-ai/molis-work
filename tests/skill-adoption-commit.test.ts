@@ -4,7 +4,7 @@ import test from "node:test";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/signed-package-host.js";
+import { mac } from "./fixtures/installed-package-host.js";
 
 const fields = { name: "完成采用后才生效", description: "整理记录时使用。", applies_to: "assistant", body: "# 原正式做法" };
 

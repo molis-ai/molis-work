@@ -28,11 +28,11 @@ function hello(id: string): ActionDefinition<Record<string, never>, string> {
 }
 
 /** A plugin that exists only for the test: one read-only action, no permissions, no services. */
-function probe(options: { pluginId?: string; execution?: "sandbox"; signature?: string } = {}): PluginDefinition {
-  const { pluginId = PROBE, execution, signature = "fixture-probe" } = options;
+function probe(options: { pluginId?: string; execution?: "sandbox"; author?: string } = {}): PluginDefinition {
+  const { pluginId = PROBE, execution, author = "fixture-probe" } = options;
   const action = hello(pluginId);
   const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
   return { manifest, ...(execution ? { execution } : {}),
     async start() { return { kind: "app", views: [], actions: [{ ...action, handle: async () => `hello from ${pluginId}` }] }; },
@@ -161,7 +161,7 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
     const item = platformParts(directory);
     try {
       const platform = createPluginPlatform({ ...item.options, home: null });
-      await assert.rejects(platform.start([{ definition: registerHostCode(probe()) }, { definition: probe({ signature: "a-second-copy" }) }]),
+      await assert.rejects(platform.start([{ definition: registerHostCode(probe()) }, { definition: probe({ author: "a-second-copy" }) }]),
         new RegExp(PROBE.replaceAll(".", "\\.")));
       assert.deepEqual(platform.supervisor.states(), []);
     } finally { item.store.close(); }
@@ -197,7 +197,7 @@ test("fixtures belong to the Home of the Host that was given them: another Home'
         assert.deepEqual(await ids(hostA, a1!), [PROBE]);
         assert.deepEqual(await ids(hostB, b1!), [], "another Home's Host was not given it");
       } finally { await hostA.close(); }
-      const hostC = fixtured(first, probe({ pluginId: SECOND, signature: "fixture-second" }));
+      const hostC = fixtured(first, probe({ pluginId: SECOND, author: "fixture-second" }));
       try {
         assert.deepEqual(await ids(hostC, a2!), [SECOND], "the Host that follows has its own fixtures, not those of the one that closed");
       } finally { await hostC.close(); }
@@ -211,7 +211,7 @@ test("fixtures belong to the Home of the Host that was given them: another Home'
 test("a fixture that cannot run the way the Host runs a plugin stops the project's platform, instead of the test going on without the plugin it asked for",
   withDirectory(async directory => {
     const { home, projects: [named, sandboxed] } = await homeWithProjects(directory, "同名", "沙箱");
-    const shipping = fixtured(home, probe({ pluginId: SHIPPED, signature: "an-unsigned-copy" }));
+    const shipping = fixtured(home, probe({ pluginId: SHIPPED, author: "an-unsigned-copy" }));
     try {
       assert.deepEqual(await pluginsSeen(shipping, named!, PROBE, SHIPPED), [], "named like a shipped plugin: it neither replaces the shipped one nor runs beside it");
     } finally { await shipping.close(); }

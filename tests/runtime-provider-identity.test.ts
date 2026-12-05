@@ -41,18 +41,18 @@ const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
   action: { ...shape, audiences: ["user", "plugin"], title: "宿主能力", description: "插件声明要用的宿主动作", kind: "query", effect: "read", permissions: [], output_schema: { type: "string" } },
 };
 
-function manifestOf(pluginId: string, signature: string): PluginManifest {
+function manifestOf(pluginId: string, author: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [], consumes: [DEPENDENCY.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [SAVE, READ] };
 }
 
 /** A plugin whose save is an owner action (`bindOwnerPluginAction`), the way Files, Git and Coding bind theirs. */
-function plugin(options: { pluginId?: string; signature?: string; saved?: number[]; execution?: "sandbox" } = {}): PluginDefinition {
-  const { pluginId = BUILT_IN, signature = "shipped-fixture", saved = [], execution } = options;
+function plugin(options: { pluginId?: string; author?: string; saved?: number[]; execution?: "sandbox" } = {}): PluginDefinition {
+  const { pluginId = BUILT_IN, author = "shipped-fixture", saved = [], execution } = options;
   return {
-    manifest: manifestOf(pluginId, signature), ...(execution ? { execution } : {}),
+    manifest: manifestOf(pluginId, author), ...(execution ? { execution } : {}),
     async start(context) {
       return { kind: "app", views: [], actions: [
         bindOwnerPluginAction(context, SAVE, async (_input, beforeWrite) => { await beforeWrite(); saved.push(saved.length + 1); return saved.length; }),
@@ -124,12 +124,12 @@ test("a plugin that declares a built-in plugin's id but is not on the Host's own
   withDirectory(async directory => {
     const host = hostProcess(directory);
     try {
-      const copy = await host.platform.start([{ definition: plugin({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", signature: "an-unsigned-copy" }) }]);
+      const copy = await host.platform.start([{ definition: plugin({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", author: "an-unsigned-copy" }) }]);
       assert.deepEqual([copy.running, copy.failed.map(state => state.code)], [[], ["plugin.id_namespace_conflict"]], "the entry is not bundled, so it cannot be called what a bundled plugin is called");
       assert.equal(host.registered.length, 0);
 
       // An installation made the way generated plugins are (explicit grants, sandboxed execution), outside the Host's list.
-      const sandboxed = plugin({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", signature: "generated-copy", execution: "sandbox" });
+      const sandboxed = plugin({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", author: "generated-copy", execution: "sandbox" });
       const id = host.platform.runtime.install({ definition: sandboxed, deployment: "local", grants: [WRITE] }).install.install_id;
       await host.platform.runtime.start(id);
       const provider = host.registered.at(-1)!;
@@ -144,14 +144,14 @@ test("a PluginRuntime works a provider id out from the install record alone: cod
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
   const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p" } });
-  const first = plain.install({ definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
+  const first = plain.install({ definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", author: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await plain.start(first);
   assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], ["6d8fc0d1-9047-48a1-8973-f2145d42a989", first]);
   await plain.stop(first);   // the capability ids are the fixture's, so only one copy at a time
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
     { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p"} });
-  const second = hosted.install({ definition: registerHostCode(plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", signature: "hosted" })), deployment: "local", grants: [WRITE] }).install.install_id;
+  const second = hosted.install({ definition: registerHostCode(plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", author: "hosted" })), deployment: "local", grants: [WRITE] }).install.install_id;
   await hosted.start(second);
   assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", second]);
 });

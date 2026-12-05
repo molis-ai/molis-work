@@ -149,8 +149,8 @@ export interface HomePluginInstallationManifest {
 }
 
 /**
- * Reads installed manifests from the release archive or the installation's verified package without starting plugins.
- * Falls back to `shippedManifest(pluginId)` only when its publisher signature matches the recorded installation.
+ * Reads installed manifests from the release archive or the installation's approved package without starting plugins.
+ * Falls back to `shippedManifest(pluginId)` for host-executed entries in the application registry.
  */
 export function readHomePluginInstallations(
   home: string,
@@ -167,7 +167,7 @@ export function readHomePluginInstallations(
         const shipped = shippedManifest?.(record.plugin_id);
         const manifest = readPluginReleaseManifest(db, record)
           ?? (record.execution === "sandbox" ? packages.installedManifest(record) : undefined)
-          ?? (shipped && shipped.publisher.signature === record.publisher_signature ? shipped : null);
+          ?? (record.execution === "host" ? shipped ?? null : null);
         return manifest ? [{ install_id: record.install_id, state: record.state, manifest }] : [];
       } catch (error) {
         if (!selection.availableOnly) throw error;

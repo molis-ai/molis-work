@@ -111,7 +111,7 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
 
 test("XD-02 SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
   const received: unknown[] = [];
-  const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0", publisher_key_id: "ed25519:sha256:home" }; });
+  const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0" }; });
   const confirm = { preview_id: "pv-1", skill_ids: ["meeting-notes"], scope: "project" };
   for (const input of [{ ...confirm, skill_ids: [] }, { ...confirm, skill_ids: ["a", "a"] }, { ...confirm, scope: "everywhere" },
     { ...confirm, skill_ids: Array.from({ length: SKILL_LIMITS.skillsPerPackage + 1 }, (_, n) => `s-${n}`) }]) {

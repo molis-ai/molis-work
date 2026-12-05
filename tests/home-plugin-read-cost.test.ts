@@ -10,7 +10,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { homeStores, openHomePluginStore, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { signedPackage } from "./fixtures/code-package.js";
+import { codeBundle } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const pluginRuntimeSchema = () => `${homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline.schema};\nPRAGMA user_version = 1;`;
@@ -124,13 +124,13 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
     return home;
   };
   const a = await seed(), b = await seed();
-  const manifest = { plugin_uuid: "0b6f2c1e-6d9a-4c55-9f0e-6a2b8f6f1d11", publisher: { publisher_id: "someone", signature: "fresh-read" } } as PluginManifest;
+  const manifest = { plugin_uuid: "0b6f2c1e-6d9a-4c55-9f0e-6a2b8f6f1d11", publisher: { publisher_id: "someone" } } as PluginManifest;
   const seen = (home: string) => readHomePluginInstallations(home, () => manifest).map(item => [item.install_id, item.state]);
   const write = (home: string, state: string) => {
     const { db } = openHomePluginStore(home);
     try {
       db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-a", JSON.stringify({
-        install_id: "install-a", plugin_id: manifest.plugin_uuid, publisher_signature: "fresh-read", version: "1.0.0", manifest_digest: "digest", state,
+        install_id: "install-a", plugin_id: manifest.plugin_uuid, version: "1.0.0", manifest_digest: "digest", state,
       }));
     } finally { db.close(); }
   };
@@ -147,7 +147,7 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
 test("BLIND-28 reads a package's installed action declarations with no running project", async t => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "home-package-declarations-")));
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
-  const bundle = signedPackage(), pkg = readKeptPackage(bundle.payload);
+  const bundle = codeBundle(), pkg = readKeptPackage(bundle.payload);
   new PluginPackageStore(home).save(bundle, pkg);
   const { db } = openHomePluginStore(home);
   try {

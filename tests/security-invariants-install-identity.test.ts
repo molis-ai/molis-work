@@ -1,3 +1,4 @@
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -13,7 +14,7 @@ const caller = { actor_id: "identity-test", audience: "user" as const, principal
 
 function manifest(pluginId: string, signature: string): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "Identity fixture", kind: "app",
-    publisher: { publisher_id: "identity", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
 const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
@@ -50,27 +51,26 @@ function observed(owners: PluginOwners = ISOLATED_OWNERS, releaseIds?: ReleasePa
   return { runtime, repository, consents, effects, privateData, actions, snapshot, refused };
 }
 
-test("RAC-395 S-75 BL-586 one UUID under another publisher is another installation in the Runtime; the Host keeps one per library", () => {
-  // The Runtime keys an installation by UUID and signature, so the two never share a record, grants or data. That a library holds only one of
-  // them is the Host's rule, refused at the confirmation (S-75 ③, RAC-1500 in security-invariants-plugin-install).
-  const h = observed(), first = install(h.runtime, "5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41", "first");
-  const second = install(h.runtime, "5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41", "second");
-  assert.notEqual(second.install.install_id, first.install.install_id, "BL-586 remains a separate decision");
-  assert.equal(second.install.plugin_id, first.install.plugin_id);
+test("RAC-395 S-75 BL-586 one UUID identifies one installation regardless of the author label", () => {
+  const h = observed(), id = "5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41";
+  const first = install(h.runtime, id, "First");
+  assert.equal(first.install.install_id, id);
+  assert.equal(installIdentity(manifest(id, "Second")), id);
+  assert.deepEqual(h.runtime.list().map(row => row.install_id), [id]);
 });
 
 test("RAC-399 S-75 S-reserved-host-prefix a UUID the Host's build ships is not for code it does not own, signed or not", () => {
   const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf([], { ids: [shipped] }), h = observed(owners);
   // Whatever a package says about itself, or whoever signed it, code the Host did not register does not take the id.
-  for (const signature of ["someone", `ed25519:sha256:${"a".repeat(64)}`, "host-label"]) h.refused(() => install(h.runtime, shipped, signature));
+  for (const signature of ["someone", "a".repeat(64), "host-label"]) h.refused(() => install(h.runtime, shipped, signature));
   // The very definition the Host registered holds it, and a definition the Host owns under an id it does not otherwise ship installs as owned.
-  assert.equal(installOwned(h.runtime, owners, manifest(shipped, "host-label")).install.publisher_trust, "host");
-  assert.equal(installOwned(h.runtime, owners, manifest("d0a4ba9e-9fc0-4a40-b1f3-3140d00e04a5", "host-label")).install.publisher_trust, "host");
+  assert.equal(installOwned(h.runtime, owners, manifest(shipped, "host-label")).install.state, "installed");
+  assert.equal(installOwned(h.runtime, owners, manifest("d0a4ba9e-9fc0-4a40-b1f3-3140d00e04a5", "host-label")).install.state, "installed");
   // A copy of an owned definition, equal in every field, is not the object the Host registered.
   const copy = { ...definition(manifest("0f6f0a2e-1c33-4f1e-8b6c-0a7c2a3f9d11", "host-label")) }; owners.own(copy);
   h.refused(() => h.runtime.install({ definition: { ...copy }, deployment: "local", grants: [] }));
   // Another UUID is another plugin: nothing about it is held for the Host.
-  assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.publisher_trust, "unsigned");
+  assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.state, "installed");
 });
 
 test("PSD-04 S-reserved-host-prefix no package installs under the platform's own prefix system.; only the Host's build runs a part there", () => {
@@ -78,26 +78,26 @@ test("PSD-04 S-reserved-host-prefix no package installs under the platform's own
   // 44B: the platform's own parts are `system.*`; no package installs under that prefix, whoever signed it. Only the Host's own build
   // runs one there (the Shelf the runtime hosts).
   for (const id of ["system.characters", "system.assistant", "system.artifacts", "system.shelf", "system.not-yet-named"]) {
-    h.refused(() => install(h.runtime, id, "someone")); h.refused(() => install(h.runtime, id, `ed25519:sha256:${"a".repeat(64)}`));
+    h.refused(() => install(h.runtime, id, "someone")); h.refused(() => install(h.runtime, id, "a".repeat(64)));
   }
-  assert.equal(installOwned(h.runtime, owners, manifest("system.shelf", "host-label")).install.publisher_trust, "host", "the platform's own Shelf runs in the runtime");
+  assert.equal(installOwned(h.runtime, owners, manifest("system.shelf", "host-label")).install.state, "installed", "the platform's own Shelf runs in the runtime");
 });
 
 /** A release folder that carries `ids`, each signed by `signer` (the folder's key, or this Home's for a package it ships unsigned). */
-const FOLDER_KEY = `ed25519:sha256:${"a".repeat(64)}`, OTHER_KEY = `ed25519:sha256:${"b".repeat(64)}`;
-const release = (ids: readonly string[], signer = FOLDER_KEY): ReleasePackages => ({ has: id => ids.includes(id), signedBy: (id, signature) => ids.includes(id) && signature === signer });
-const sandboxed = (pluginId: string, signature: string): PluginDefinition => ({ ...definition(manifest(pluginId, signature)), execution: "sandbox" });
+const RELEASE_DIGEST = "a".repeat(64), OTHER_DIGEST = "b".repeat(64);
+const release = (ids: readonly string[], signer = RELEASE_DIGEST): ReleasePackages => ({ has: id => ids.includes(id), matches: (id, signature) => ids.includes(id) && signature === signer });
+const sandboxed = (pluginId: string, signature: string): PluginDefinition => ({ ...definition(manifest(pluginId, "Example")), package_digest: signature, execution: "sandbox" });
 
 test("PSD-04a S-reserved-host-prefix a UUID this release ships in its package folder installs only as that folder's package, and other UUIDs stay open", () => {
   // 44C P-13, kept under decision 70 until X-6's official-UUID list replaces it: where the code comes from decides, not a trust level.
   const shipped = "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7", h = observed(ownersOf(), release([shipped]));
   // Another signer, an unsigned label, or code in the Host's process (a development directory's plugin) does not take the release's id.
-  h.refused(() => h.runtime.install({ definition: sandboxed(shipped, OTHER_KEY), deployment: "local", grants: [] }));
+  h.refused(() => h.runtime.install({ definition: sandboxed(shipped, OTHER_DIGEST), deployment: "local", grants: [] }));
   h.refused(() => h.runtime.install({ definition: sandboxed(shipped, "official-looking-label"), deployment: "local", grants: [] }));
-  h.refused(() => install(h.runtime, shipped, FOLDER_KEY));
-  assert.equal(h.runtime.install({ definition: sandboxed(shipped, FOLDER_KEY), deployment: "local", grants: [] }).install.plugin_id, shipped);
+  h.refused(() => install(h.runtime, shipped, RELEASE_DIGEST));
+  assert.equal(h.runtime.install({ definition: sandboxed(shipped, RELEASE_DIGEST), deployment: "local", grants: [] }).install.plugin_id, shipped);
   assert.equal(install(h.runtime, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "someone").install.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
-  assert.equal(h.runtime.install({ definition: sandboxed("294ae82b-b3fe-4dd6-8e65-28613de2a18e", OTHER_KEY), deployment: "local", grants: [] }).install.plugin_id, "294ae82b-b3fe-4dd6-8e65-28613de2a18e");
+  assert.equal(h.runtime.install({ definition: sandboxed("294ae82b-b3fe-4dd6-8e65-28613de2a18e", OTHER_DIGEST), deployment: "local", grants: [] }).install.plugin_id, "294ae82b-b3fe-4dd6-8e65-28613de2a18e");
 });
 
 test("W1-c2 S-reserved-host-prefix the Runtime refuses a platform text_prefix to every installation but its owner, whatever path reached it", () => {
@@ -111,12 +111,12 @@ test("W1-c2 S-reserved-host-prefix the Runtime refuses a platform text_prefix to
     h.runtime.install({ definition: definition(worded(pluginId, signature, prefix)), deployment: "local", grants: [] });
   for (const prefix of ["workbench", "shelf"]) {
     h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", prefix));
-    h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", `ed25519:sha256:${"a".repeat(64)}`, prefix));
+    h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "a".repeat(64), prefix));
     h.refused(() => { const other = definition(worded("3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "host-label", prefix)); owners.own(other);
       return h.runtime.install({ definition: other, deployment: "local", grants: [] }); });
   }
-  assert.equal(installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", "notes").install.publisher_trust, "unsigned", "its own prefix installs");
-  assert.equal(installOwned(h.runtime, owners, worded(shelf, "host-label", "shelf")).install.publisher_trust, "host", "the owner holds its own prefix");
+  assert.equal(installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", "notes").install.state, "installed", "its own prefix installs");
+  assert.equal(installOwned(h.runtime, owners, worded(shelf, "host-label", "shelf")).install.state, "installed", "the owner holds its own prefix");
 });
 
 test("RAC-399 S-75 identity refusals precede consents and retained or discarded private-data cleanup", async () => {
@@ -149,8 +149,8 @@ test("P-13 S-reserved-host-prefix a release id is taken only as that folder's pa
     const db = openTestSqlite(":memory:"); db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     try {
       const repository = new SqlitePluginRuntimeRepository(db), service = new ActionService(), calls: string[] = [];
-      const forged = actionable(shipped, OTHER_KEY, calls), genuine = actionable(shipped, FOLDER_KEY, calls);
-      const forgedPlugin: PluginDefinition = { ...forged.plugin, execution: "sandbox" }, genuinePlugin: PluginDefinition = { ...genuine.plugin, execution: "sandbox" };
+      const forged = actionable(shipped, OTHER_DIGEST, calls), genuine = actionable(shipped, RELEASE_DIGEST, calls);
+      const forgedPlugin: PluginDefinition = { ...forged.plugin, execution: "sandbox" }, genuinePlugin: PluginDefinition = { ...genuine.plugin, package_digest: RELEASE_DIGEST, execution: "sandbox" };
       const lax = new PluginRuntime(repository, undefined, { owners: ownersOf(), actions: { registry: service, project_id: "p" } });
       const record = lax.install({ definition: forgedPlugin, deployment: "local", grants: [] }).install;
       const strictOptions = { owners: ownersOf(), releaseIds: release([shipped]), actions: { registry: service, project_id: "p" } };

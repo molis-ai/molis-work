@@ -68,7 +68,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
-    // A signed package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
+    // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
       try { sendLocalWebJson(response, 200, await pagePackageInstall(context, project, body)); }

@@ -22,7 +22,7 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
 
 /** The starting plugin's own installation as a `SkillRef` names it, from its installation record. */
 export function ownSkillSource(record: PluginInstanceRecord): AgentSkillSource {
-  return { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.publisher_signature },
+  return { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.plugin_id },
     install_id: record.install_id, installation_generation: record.installation_generation };
 }
 

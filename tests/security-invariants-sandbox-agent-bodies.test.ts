@@ -4,21 +4,20 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sign } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginPackageBundle, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPackageSigningBytes, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginInstallService, PluginPackageStore, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { newPublisher, packageFiles, packageMethod, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
+import { packageAuthor, packageFiles, packageMethod, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
 
 // S-105: a signed package's methods (SKP-08, SKC-03) are complete Skill declarations whose bodies are the package's own files. A code
 // package (batch 113 X-2a) ships its methods under `skills/<skill_id>/SKILL.md` and nothing else of an Agent's text: what it declares
 // wrongly is refused by the install preview before anything is written.
 
 const METHOD = "proofread", METHOD_BODY = `skills/${METHOD}/SKILL.md`;
-function textPackage(publisher = newPublisher(), change?: (manifest: PluginManifest, files: PackageFiles) => void) {
-  const { files, manifest } = packageFiles(publisher.identity, (files, manifest) => {
+function textPackage(publisher = packageAuthor(), change?: (manifest: PluginManifest, files: PackageFiles) => void) {
+  const { files, manifest } = packageFiles(publisher.label, (files, manifest) => {
     files[METHOD_BODY] = "逐条核对可验证的事实。";
     const declared: PluginManifest = { ...manifest, methods: [packageMethod(METHOD, "校对", "逐项核对事实")] };
     change?.(declared, files);
@@ -26,13 +25,12 @@ function textPackage(publisher = newPublisher(), change?: (manifest: PluginManif
   });
   const payload = payloadOf(manifest, files);
   payload.files.sort((a, b) => a.path.localeCompare(b.path, "en"));
-  return { publisher, payload };
+  return { payload };
 }
-/** Deliberately invalid declarations are re-signed: refusal must concern their content, not a broken signature. */
-function rawSigned(payload: PluginPackagePayload, publisher: ReturnType<typeof newPublisher>): PluginPackageBundle {
+/** Build a package with deliberately invalid declarations to exercise the preview checks. */
+function rawPackage(payload: PluginPackagePayload): PluginPackageBundle {
   payload.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return { payload, signature: { algorithm: "ed25519", value_base64: sign(null, pluginPackageSigningBytes(payload), publisher.keys.privateKey).toString("base64") },
-    publisher_key: { algorithm: "ed25519", spki_base64: publisher.signer.public_key_spki_base64 } };
+  return { payload };
 }
 
 async function previewHarness() {
@@ -73,12 +71,12 @@ for (const [label, change, refusal] of [
   test(`RAC-2637 S-105 SKP-08 SKC-03 a signed method with ${label} is refused before any install effect`, async () => {
     const h = await previewHarness();
     try {
-      const { publisher, payload } = textPackage(undefined, manifest => {
+      const { payload } = textPackage(undefined, manifest => {
         const method: Record<string, unknown> = { ...manifest.methods![0]!, ...change };
         for (const key of Object.keys(method)) if (method[key] === undefined) delete method[key];
         Object.assign(manifest, { methods: [method] });
       });
-      await assert.rejects(h.service.preview({ bundle: rawSigned(payload, publisher) }, previewWho), refusal); h.unchanged();
+      await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refusal); h.unchanged();
     } finally { await h.close(); }
   });
 }
@@ -86,11 +84,11 @@ for (const [label, change, refusal] of [
 test("SKP-08 SKC-03 the three-key method of the earlier package format is refused, not read or converted", async () => {
   const h = await previewHarness();
   try {
-    const { publisher, payload } = textPackage(undefined, (manifest, files) => {
+    const { payload } = textPackage(undefined, (manifest, files) => {
       Object.assign(manifest, { methods: [{ name: "校对", purpose: "逐项核对事实", body: "skills/old/method.md" }] });
       files["skills/old/method.md"] = "逐条核对可验证的事实。"; delete files[METHOD_BODY];
     });
-    await assert.rejects(h.service.preview({ bundle: rawSigned(payload, publisher) }, previewWho), (error: unknown) => {
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), (error: unknown) => {
       assert.equal((error as { code?: string }).code, "plugin.declaration_invalid"); assert.match(String((error as Error).message), /方法声明不合法/); return true;
     });
     h.unchanged();
@@ -131,11 +129,11 @@ test("RAC-2637 S-105 an Agent block field the contracts do not know is refused b
     .filter(problem => problem.reason.startsWith("不认识字段")).map(problem => problem.path).sort();
   const clean = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(false) }); });
   assert.deepEqual(readCodePackage(clean.payload).manifest.agent!.roles.map(role => role.role_id), ["reviewer"]);
-  const { publisher, payload } = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(true) }); });
+  const { payload } = textPackage(undefined, manifest => { Object.assign(manifest, { agent: agent(true) }); });
   assert.deepEqual(strayProblems(refusalOf(() => readCodePackage(payload)).problems), stray);
   const h = await previewHarness();
   try {
-    await assert.rejects(h.service.preview({ bundle: rawSigned(payload, publisher) }, previewWho), /不认识字段/); h.unchanged();
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), /不认识字段/); h.unchanged();
   } finally { await h.close(); }
   // The same Manifest, as a built-in plugin's registration hands it over: the same parser, the same refusal.
   assert.deepEqual(strayProblems(refusalOf(() => parsePluginManifest({ ...readCodePackage(clean.payload).manifest, agent: agent(true) })).problems), stray);
@@ -143,7 +141,7 @@ test("RAC-2637 S-105 an Agent block field the contracts do not know is refused b
 
 test("RAC-383 S-84 every file outside the code package format is named, quoted and cut to 200 units", async () => {
   const long = `notes/${"x".repeat(300)}.md`, shown = `${long.slice(0, 200)}…`, odd = "extra\n：伪造的原因.txt";
-  const { publisher, payload } = textPackage();
+  const { payload } = textPackage();
   for (const path of [long, odd]) payload.files.push({ path, content_base64: Buffer.from("hello").toString("base64") });
   payload.files.sort((a, b) => a.path.localeCompare(b.path, "en"));
   const { message, problems } = refusalOf(() => readCodePackage(payload));
@@ -153,7 +151,7 @@ test("RAC-383 S-84 every file outside the code package format is named, quoted a
   assert.ok(message.includes(JSON.stringify(odd)) && !message.includes(odd), "a line break in a path stays escaped in the message");
   const h = await previewHarness();
   try {
-    await assert.rejects(h.service.preview({ bundle: rawSigned(payload, publisher) }, previewWho), (error: unknown) => (error as Error).message === message);
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), (error: unknown) => (error as Error).message === message);
     h.unchanged();
   } finally { await h.close(); }
 });

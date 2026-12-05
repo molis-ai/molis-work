@@ -26,7 +26,7 @@ export interface ScopeInstallation extends InstalledPluginEntry {
 /** Installation identity, including its current state, is rechecked after any asynchronous permission check. */
 function currentInstallation(record: PluginInstanceRecord, current: () => PluginInstanceRecord | null): () => void {
   const identity = (value: PluginInstanceRecord) => [value.install_id, value.installation_generation, value.plugin_id, value.version,
-    value.publisher_signature, value.manifest_digest, value.state, value.grants];
+    value.package_digest, value.manifest_digest, value.state, value.grants];
   const expected = identity(record);
   return () => {
     const now = current();
@@ -43,7 +43,7 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && source.activation.install_id === record.install_id && source.activation.installation_generation === record.installation_generation
-      && source.manifest.version === record.version && source.manifest.publisher.signature === record.publisher_signature
+      && source.manifest.version === record.version
       && pluginManifestDigest(source.manifest) === record.manifest_digest) return pluginTextReader(source.activation);
   }
   return registeredInstallationText(record);

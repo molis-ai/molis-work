@@ -23,7 +23,7 @@ export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts
 
 /**
  * An installed package's stage in the workbench: a work surface that frames the package's own page and loads only when opened. The
- * agent-built plugins of a project and the signed packages installed in the Home are drawn with this one markup; `prefix` is the
+ * agent-built plugins of a project and the packages installed in the Home are drawn with this one markup; `prefix` is the
  * route the page is served under. `icon` is the icon its Manifest's stage view picked: the tab strip draws the tab with it, and a
  * package that picked none keeps the shell's default. `installation` binds the page to the exact installation this section shows.
  */

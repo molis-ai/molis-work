@@ -48,7 +48,7 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ deployment: "local", grants: [...grants], definition: {
         manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
-          publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+          publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
           permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
           ...(provided ? { actions: [...provided.definitions] } : {}) },
         async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });

@@ -283,8 +283,7 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
   t.after(() => rm(home, { recursive: true, force: true }));
   const at = "2026-12-03T00:00:00.000Z";
   const record = (install_id: string, grants: string[]): PluginInstanceRecord => ({ install_id, installation_generation: "generation-1",
-    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", publisher_signature: "unsigned", publisher_trust: "host",
-    manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
+    plugin_id: "5b0c8a3e-7f5e-4d8a-9c1e-2f3a4b5c6d7e", version: "1.0.0", publisher_id: "local", manifest_digest: "digest", deployment: "local", selected_entrypoint: "main", grants, execution: "host", state: "running", recovery_count: 0,
     last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
   const first = openHomePluginStore(home);
   pluginInstallRecords(first.db).save(record("install-a", ["notes:read"]));

@@ -17,7 +17,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 
 type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
 
-/** A row a signed package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
+/** A row a package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
 export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'execution'>): boolean => record.execution === 'sandbox';
 
 /**
@@ -44,10 +44,10 @@ export function installedRecords(list: () => PluginInstanceRecord[], ours: (reco
 export function packagedReleases(packages: PluginPackageStore) {
   const loaded = new Map<string, InstalledRelease>();
   return (record: PluginInstanceRecord): InstalledRelease => {
-    const key = JSON.stringify([record.plugin_id, record.publisher_signature, record.version]);
+    const key = JSON.stringify([record.plugin_id, record.package_digest]);
     let release = loaded.get(key);
     if (!release) {
-      release = packages.load(record.plugin_id, record.publisher_signature, record.version);
+      release = { ...packages.load(record.plugin_id, record.package_digest), localSkillSource: record.local_skill_source };
       loaded.set(key, release);
     }
     return release;

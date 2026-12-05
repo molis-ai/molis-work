@@ -13,8 +13,8 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 // SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): a Coding round lists the Skills set to 「自动」 that
@@ -121,7 +121,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "management", conversation_ref: "coding-auto-skills", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
-  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher(), { skills: [
+  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: contentBundle(packageAuthor(), { skills: [
     { id: "auto-coding", name: "自动纪要", applies_to: "coding", body: "# 会议纪要自动\n\n先读模板，再整理。" },
     { id: "manual-coding", name: "手动纪要", applies_to: "coding", body: "# 会议纪要手动\n\n只按点名使用。" },
     { id: "auto-both", name: "通用纪要", applies_to: "both", body: "# 通用自动\n\n两边都能自己用。" },
@@ -231,7 +231,7 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
     user_action: { source: "management", conversation_ref: "coding-auto-read", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
-  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: signedContentPackage(newPublisher(), { skills: [
+  const preview = await client.invoke(person, action(pluginInstallActions.preview), { bundle: contentBundle(packageAuthor(), { skills: [
     { id: "auto-coding-read", name: "自动读取", applies_to: "coding", body: "# 自动读取\n\n先读模板，再整理。" },
     { id: "manual-coding-read", name: "手动读取", applies_to: "coding", body: "# 手动读取\n\n只按点名使用。" },
   ] }) }) as { preview_id: string };

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
 import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
 import { createMolisWorkRuntimePayload, installMolisWorkHome, releaseProfile } from "@molis-ai/molis-work-app-local-host";
@@ -105,19 +104,15 @@ test("26-9 C-1: report finds duplicate application selectors and Mach-O paths ou
   ]);
 });
 
-test("26-9 S-bundled-packages: the build uses the dev key reference to produce only signed packages", async t => {
+test("26-9 S-bundled-packages: the build produces ordinary packages named for their UUIDs", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-release-profile-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const output = join(directory, "bundled"), keyPath = join(directory, "fixture-key");
-  await assert.rejects(packBundledReleasePackages(root, output, "dev", {}), /MOLIS_WORK_DEV_PUBLISHER_KEY_FILE/u);
-  await assert.rejects(readdir(output), { code: "ENOENT" });
-  const { privateKey } = generateKeyPairSync("ed25519");
-  await writeFile(keyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
-  await packBundledReleasePackages(root, output, "dev", { MOLIS_WORK_DEV_PUBLISHER_KEY_FILE: keyPath });
+  const output = join(directory, "bundled");
+  await packBundledReleasePackages(root, output);
   const files = await readdir(output);
   assert.ok(files.length > 0);
   for (const file of files) {
-    const { bundle } = verifyPluginPackageSignature(JSON.parse(await readFile(join(output, file), "utf8")));
+    const bundle = parsePluginPackage(JSON.parse(await readFile(join(output, file), "utf8")));
     assert.equal(file, bundle.payload.manifest.plugin_uuid + ".json");
   }
 });

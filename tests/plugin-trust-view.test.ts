@@ -9,7 +9,7 @@ import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageManifest, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), who signed it and the
@@ -17,8 +17,7 @@ import { PACKAGE_PLUGIN_ID, newPublisher, packageManifest, signedPackage } from 
 
 const AT = "2026-10-25T00:00:00.000Z";
 const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", publisher_signature: "ed25519:sha256:aa",
-  manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
 
 test("RAC-405 the platform names what a platform permission lets a plugin do, a site or a secret by its name, and says nothing of a permission it does not define", () => {
@@ -45,25 +44,25 @@ test("RAC-405 the platform names what a platform permission lets a plugin do, a 
 
 test("RAC-405 an install preview lists each permission with the plugin's reason and the platform's meaning", async () => {
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
-  const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
+  const shown = await service.preview({ bundle: codeBundle(packageAuthor()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes", meaning: platformPermissionMeaning("storage:private") }]);
   assert.deepEqual(shown.preview.jobs, [], "a package that declares no background job keeps none");
 });
 
 test("RAC-406 an installed plugin's detail has where it runs, each permission with reason and meaning, its background jobs, and every agreement given including a revoked one", () => {
   const ledger = new MemoryPluginConsentLedger();
-  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: "ed25519:sha256:aa", manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
+  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
   ledger.revoke(given!.consent_id, AT);
   const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }];
   manifest.background = { jobs: [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }] } as typeof manifest.background;
-  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
-  assert.deepEqual([view!.name, view!.publisher_label, view!.manifest_available], ["Example notes", null, true]);
+  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), manifest: undefined }], ledger);
+  assert.deepEqual([view!.name, view!.manifest_available], ["Example notes", true]);
   assert.deepEqual(view!.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [
     ["storage:private", "Keep the notes", false], ["network:api.example.com", "查询天气", false], ["issues:write", "记录问题", true]]);
   assert.deepEqual(view!.jobs, [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }]);
   assert.deepEqual(view!.consents.map(item => [item.kind, item.revoked_at]), [["default_group", AT]]);
-  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, [], null],
+  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, []],
     "a Manifest that cannot be read is said so, not shown as asking for nothing");
 });
 
@@ -93,7 +92,7 @@ test("RAC-2600 the installed list says why an installation is not running when i
   assert.equal(unread!.recovery_error, "plugin.process_crashed", "a reason without a code of its own gives way to the record's");
   assert.equal(broken!.state, "running", "the state is the record's own; the reason is said beside it");
   assert.equal(fine!.recovery_error, null);
-  assert.deepEqual([fine!.name, fine!.trust, fine!.manifest_available, fine!.permissions.length], ["Example notes", "pinned", true, 1], "the other fields are what they were");
+  assert.deepEqual([fine!.name, fine!.manifest_available, fine!.permissions.length], ["Example notes", true, 1], "the other fields are what they were");
 });
 
 
@@ -151,10 +150,10 @@ test("install preview and installedPluginViews localize manifest name_text and p
     ["issues:read", "读取问题"],
   ]);
 
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
   // S-93: the site it connects to is a permission the Manifest declares for the plugin, with a reason in its own words like any other.
-  const bundle = signedPackage(publisher, (files, baseManifest) => {
+  const bundle = codeBundle(publisher, (files, baseManifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
       "notes.perm.storage": "Save notes privately",
       "notes.perm.network": "Connect to api.example.com",

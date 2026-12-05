@@ -52,7 +52,6 @@ import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
 import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
@@ -272,7 +271,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {},
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
       actions: options.actions });
   const supervisor = new PluginSupervisor(runtime, {
@@ -370,14 +369,14 @@ function projectLibraryOf(options: PluginPlatformOptions): ProjectLibrary | null
   return { db, path: db.name, ...(journal ? { journal: { project_id: options.project_id, actor_id: options.actor_id, writer: journal } } : {}) };
 }
 
-type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generation" | "version" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
+type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generation" | "package_digest" | "manifest_digest" | "state" | "recovery_count" | "last_error_code" | "updated_at">;
 
 function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginInstanceRecord): boolean {
   return stored.installation_generation !== next.installation_generation
     || stored.plugin_id !== next.plugin_id
     || stored.version !== next.version
     || stored.publisher_id !== next.publisher_id
-    || stored.publisher_signature !== next.publisher_signature
+    || stored.package_digest !== next.package_digest
     || stored.manifest_digest !== next.manifest_digest
     || stored.deployment !== next.deployment
     || stored.selected_entrypoint !== next.selected_entrypoint
@@ -391,7 +390,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
 }
 
 /**
- * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
+ * The commit point of a package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
  * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
  * one.
  */
@@ -399,8 +398,7 @@ function commitPartitionInstall(records: PluginRuntimeRepository): NonNullable<P
   return ({ current, next, previous }) => {
     const stored = records.get(current.install_id);
     if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
-      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id
-      || next.publisher_signature !== current.publisher_signature) {
+      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id) {
       throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
     }
     records.save(next);
@@ -431,7 +429,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
     const instance = local.get(stored.install_id);
     if (instance
       && instance.installation_generation === stored.installation_generation
-      && instance.version === stored.version
+      && instance.package_digest === stored.package_digest
       && instance.manifest_digest === stored.manifest_digest) {
       return {
         ...stored,
@@ -462,7 +460,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
       }
       local.set(record.install_id, {
         installation_generation: record.installation_generation,
-        version: record.version,
+        package_digest: record.package_digest,
         manifest_digest: record.manifest_digest,
         state: record.state,
         recovery_count: record.recovery_count,

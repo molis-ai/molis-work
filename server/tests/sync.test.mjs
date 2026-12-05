@@ -6,7 +6,7 @@ import { openWorker } from '../../scripts/bench-personal-sync/worker.mjs';
 
 const origin = 'https://auth.example.test';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const selection = { plugin_id: 'test', publisher_id: 'publisher', publisher_signature: 'sig', collection_id: 'files', schema_version: 1 };
+const selection = { plugin_id: 'test', collection_id: 'files', schema_version: 1 };
 const namespace = JSON.stringify(Object.values(selection));
 const space = user => 'space_' + hash(JSON.stringify([origin, 'work', user]));
 const item = (key, value = key) => ({namespace, policyRevision: 1, mutation: {operationId: key, key, base: 0, value}, attachments: []});

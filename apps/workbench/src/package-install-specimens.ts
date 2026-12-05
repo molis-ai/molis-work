@@ -16,8 +16,8 @@ const row = (permission: string, reason: string, more: Partial<PackageInstallPer
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
-  return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
-    runtime_scope: "project", publisher: { label: "molis-samples", local: true },
+  return { preview_id: "specimen", already_installed: false, kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
+    runtime_scope: "project", publisher: { label: "molis-samples" },
     permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
     jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], ...more };
 }
@@ -42,7 +42,7 @@ export function renderPackageInstallSection(readText: Say): string {
     row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
   const nothing = sample({ permissions: [], jobs: [] });
-  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")] });
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples") }, permissions: [row("storage:private", "")] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],

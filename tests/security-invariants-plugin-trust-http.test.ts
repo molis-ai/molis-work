@@ -4,8 +4,8 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
@@ -30,7 +30,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
 
 test("RAC-407 the plugin routes need the control token, take only the steps they name, and drop a body that says who the person is", { timeout: 240_000 }, async t => {
   const env = await setup(t);
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   const control = ["installed/disable", "installed/enable", "installed/uninstall"];
   for (const step of ["install/preview", "install/confirm", ...control]) {
     assert.equal((await env.send(`/api/plugin-trust/${step}`, { body: { bundle }, headers: { "x-molis-work-control-token": undefined } })).status >= 400, true, `${step} without the control token`);
@@ -55,7 +55,7 @@ test("RAC-407 the plugin routes need the control token, take only the steps they
 
 test("RAC-408 a package is previewed (nothing is written), then installed once the person consents, and the overview lists it with what it asked for", mac, async t => {
   const env = await setup(t);
-  const publisher = newPublisher(), bundle = signedPackage(publisher);
+  const publisher = packageAuthor(), bundle = codeBundle(publisher);
   const before = await env.overview();
   const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
@@ -70,14 +70,14 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   assert.equal(installed.status, 200, JSON.stringify(installed.body));
   const after = await env.overview();
   const plugin = after.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
-  assert.deepEqual([plugin.trust, plugin.publisher_signature, plugin.manifest_available, plugin.permissions.map(item => item.permission)], ["pinned", publisher.identity, true, ["storage:private"]]);
-  assert.equal(after.plugins.some(item => item.trust === "host"), true, "the plugins that ship with Molis Work are listed too, as such");
+  assert.deepEqual([plugin.plugin_id, plugin.manifest_available, plugin.permissions.map(item => item.permission)], [PACKAGE_PLUGIN_ID, true, ["storage:private"]]);
+  assert.equal(after.plugins.some(item => item.plugin_id !== PACKAGE_PLUGIN_ID), true, "the plugins that ship with Molis Work are listed too, as such");
 });
 
 test("BL910-03 S-103 the person's install preview explains why an installed package cannot open a terminal and changes nothing", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const before = await env.overview();
-  const bundle = signedPackage(newPublisher(), (_files, manifest) => {
+  const bundle = codeBundle(packageAuthor(), (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "terminal:run", reason: "Open a terminal" }];
   });
   const rejected = await env.send<{ code: string; error: string; preview_id?: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
@@ -91,7 +91,7 @@ test("BL910-03 S-103 the person's install preview explains why an installed pack
 
 test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview", mac, async t => {
   const env = await setup(t);
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: preview.body.preview_id, consent: true } })).status, 200);
   const row = async () => (await env.overview()).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
@@ -113,11 +113,11 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
 
 test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", mac, async t => {
   const env = await setup(t);
-  const publisher = newPublisher();
-  const preview = await env.send("/api/plugin-trust/install/preview", { body: { bundle: signedPackage(publisher) } });
+  const publisher = packageAuthor();
+  const preview = await env.send("/api/plugin-trust/install/preview", { body: { bundle: codeBundle(publisher) } });
   await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: (preview.body as { preview_id: string }).preview_id, consent: true } });
   const ledger = new HomeConsentLedger(env.home);
-  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: publisher.identity, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-10-25T00:00:00.000Z" });
+  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-10-25T00:00:00.000Z" });
   const listed = (await env.overview()).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
   assert.deepEqual(listed.consents.map(item => [item.consent_id, item.revoked_at]), [[given!.consent_id, null]]);
   // The page takes an agreement back through the Host's settings door, the only one `plugins.consents.revoke@1` accepts (S-77).
@@ -139,7 +139,7 @@ test("RAC-406 the project's settings has a 插件 page, in the directory and as 
 });
 
 test("SKC-10 S-skill-import disconnecting plugin confirmation cancels the real action before installation", { timeout: 240_000 }, async t => {
-  const env = await setup(t), publisher = newPublisher(), bundle = signedPackage(publisher);
+  const env = await setup(t), publisher = packageAuthor(), bundle = codeBundle(publisher);
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
   let entered!: () => void, resume!: () => void, observed!: () => void, settled!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });

@@ -12,7 +12,7 @@ export interface DirectorySource {
   enabledPluginIds(): readonly string[];
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;
   state(pluginId: string): { readonly status: string } | null;
-  manifest(pluginId: string): (DirectoryWordSource & { readonly publisher: { readonly signature: string } }) | undefined;
+  manifest(pluginId: string): DirectoryWordSource | undefined;
 }
 
 /**
@@ -33,15 +33,14 @@ export function runningPluginDirectory(source: DirectorySource): PluginDirectory
     const producer = running?.manifest.plugin_uuid === pluginId ? running : null;
     const manifest = producer ? producer.manifest : source.manifest(pluginId);
     if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
-    const registration = builtinPluginByManifestId(manifest.plugin_uuid);
-    const builtin = registration?.manifest.publisher.signature === manifest.publisher.signature ? registration : undefined;
+    const builtin = builtinPluginByManifestId(manifest.plugin_uuid);
     return [{ id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
       chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}), ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null)) }];
   });
 }
 
-function hostedPart(manifest: { readonly plugin_uuid: string; readonly publisher: { readonly signature: string } }): boolean {
-  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid && surface.manifest.publisher.signature === manifest.publisher.signature);
+function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
+  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
 function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
@@ -67,7 +66,7 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
 export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
   if (!host) return [];
   try {
-    // Every signed package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
+    // Every package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
     return runningPluginDirectory((await host.ready()).supervisor)
       .map(entry => entry.chosen ? entry : { ...entry, home: true as const });
   }

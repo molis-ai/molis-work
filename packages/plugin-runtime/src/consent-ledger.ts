@@ -6,10 +6,7 @@ import type { PluginConsentGrant, PluginConsentGranter, PluginConsentRecord } fr
 import type { PluginRuntimeDatabase } from "./repository.js";
 import { consentGranter } from "./consent-rules.js";
 
-// The consent ledger (ac-trust T1, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.3). One row per consent,
-// written once and revoked by `revoked_at`, never rewritten or deleted. The table is Home-wide: a project's installs are its own, but
-// what a person agreed to is one answer for the Home. There is no publisher table: a plugin's standing is never read from who signed it
-// (decision 70, batch 113 X-1a). Plugin Runtime owns the table; anything else reads it through this port.
+// Plugin Runtime owns the Home-wide consent ledger, keyed by plugin UUID, kind and declaration.
 
 /**
  * The table as one current schema; the Host composes it into the Home Runtime store's baseline.
@@ -18,7 +15,6 @@ export const PLUGIN_CONSENT_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS plugin_consents (
       consent_id TEXT PRIMARY KEY,
       plugin_id TEXT NOT NULL,
-      publisher_signature TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('default_wiring', 'default_group', 'local_directory')),
       subject TEXT NOT NULL,
       manifest_digest TEXT NOT NULL,
@@ -26,14 +22,13 @@ export const PLUGIN_CONSENT_SCHEMA_SQL = `
       granted_by TEXT NOT NULL CHECK (granted_by IN ('user', 'host_build')),
       revoked_at TEXT
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS plugin_consents_active ON plugin_consents (plugin_id, publisher_signature, kind, subject) WHERE revoked_at IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS plugin_consents_active ON plugin_consents (plugin_id, kind, subject) WHERE revoked_at IS NULL;
     CREATE INDEX IF NOT EXISTS plugin_consents_plugin ON plugin_consents (plugin_id);
 `;
 
 /** What one install gives the ledger: the consents for the Manifest it installed. */
 export interface PluginConsentEntry {
   readonly plugin_id: string;
-  readonly publisher_signature: string;
   readonly manifest_digest: string;
   readonly granted_by: PluginConsentGranter;
   readonly grants: readonly PluginConsentGrant[];
@@ -43,7 +38,7 @@ export interface PluginConsentEntry {
 export interface PluginConsentLedger {
   /**
    * Writes the consents the entry gives, and answers the rows it wrote. A consent a person already holds (not revoked) for the same
-   * plugin, publisher and subject is not written again. A `host_build` consent is not written when any row for it exists, revoked
+   * plugin UUID, kind and subject is not written again. A `host_build` consent is not written when any row for it exists, revoked
    * or not: the Host agreeing again at the next start must not undo a person's revocation. A person's own consent after a
    * revocation is a new row.
    */
@@ -59,8 +54,8 @@ export interface PluginConsentLedger {
   revoke(consentId: string, at: string): PluginConsentRecord | null;
 }
 
-const key = (row: { plugin_id: string; publisher_signature: string; kind: string; subject: string }) =>
-  JSON.stringify([row.plugin_id, row.publisher_signature, row.kind, row.subject]);
+const key = (row: { plugin_id: string; kind: string; subject: string }) =>
+  JSON.stringify([row.plugin_id, row.kind, row.subject]);
 
 const copyConsent = (row: PluginConsentRecord): PluginConsentRecord => ({ ...row });
 
@@ -83,7 +78,7 @@ function newRows(entry: PluginConsentEntry, existing: readonly PluginConsentReco
     // through the protected settings entry (specs/batch-06-shared-tools §3, 默认同意的切换与恢复); a renamed source never inherits.
     if (entry.granted_by === "host_build" && grant.kind === "default_wiring" && defaultWiringReadsSystemSource(grant.subject) && existing.length > 0) continue;
     if (rows.some(row => key(row) === key({ ...entry, ...grant }))) continue;
-    rows.push({ consent_id: randomUUID(), plugin_id: entry.plugin_id, publisher_signature: entry.publisher_signature, kind: grant.kind, subject: grant.subject,
+    rows.push({ consent_id: randomUUID(), plugin_id: entry.plugin_id, kind: grant.kind, subject: grant.subject,
       manifest_digest: entry.manifest_digest, granted_at: entry.at, granted_by: entry.granted_by, revoked_at: null });
   }
   return rows;
@@ -110,7 +105,7 @@ export class MemoryPluginConsentLedger implements PluginConsentLedger {
   }
 }
 
-interface ConsentRow { consent_id: string; plugin_id: string; publisher_signature: string; kind: PluginConsentRecord["kind"]; subject: string; manifest_digest: string;
+interface ConsentRow { consent_id: string; plugin_id: string; kind: PluginConsentRecord["kind"]; subject: string; manifest_digest: string;
   granted_at: string; granted_by: PluginConsentGranter; revoked_at: string | null }
 
 function consentFromRow(row: ConsentRow): PluginConsentRecord {
@@ -136,8 +131,8 @@ export class SqlitePluginConsentLedger implements PluginConsentLedger {
     return this.transaction(written);
   }
   private insert(row: PluginConsentRecord): void {
-    this.db.prepare(`INSERT INTO plugin_consents (consent_id, plugin_id, publisher_signature, kind, subject, manifest_digest, granted_at, granted_by, revoked_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`).run(row.consent_id, row.plugin_id, row.publisher_signature, row.kind, row.subject,
+    this.db.prepare(`INSERT INTO plugin_consents (consent_id, plugin_id, kind, subject, manifest_digest, granted_at, granted_by, revoked_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`).run(row.consent_id, row.plugin_id, row.kind, row.subject,
       row.manifest_digest, row.granted_at, row.granted_by);
   }
   private transaction<T>(written: () => T): T {
@@ -169,5 +164,5 @@ export class SqlitePluginConsentLedger implements PluginConsentLedger {
  */
 export function recordInstallConsents(ledger: PluginConsentLedger | undefined, record: PluginInstanceRecord, owner: boolean, grants: readonly PluginConsentGrant[], at: string): void {
   if (!ledger || grants.length === 0) return;
-  ledger.record({ plugin_id: record.plugin_id, publisher_signature: record.publisher_signature, manifest_digest: record.manifest_digest, granted_by: consentGranter(owner), grants, at });
+  ledger.record({ plugin_id: record.plugin_id, manifest_digest: record.manifest_digest, granted_by: consentGranter(owner), grants, at });
 }

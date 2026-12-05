@@ -43,8 +43,6 @@ export interface PluginSyncDeclaration {
 
 export interface PluginSyncIdentity {
   readonly plugin_id: string;
-  readonly publisher_id: string;
-  readonly publisher_signature: string;
 }
 
 /** Delivered by an active installation; identity and authorization come from the Host, not the payload. */

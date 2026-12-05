@@ -55,5 +55,5 @@ export function homeLibraryFor(definition: PluginDefinition, given: HomePluginDa
   if (record === null || record.plugin_id !== id) {
     throw pluginErrors.declaration_invalid(`插件 ${id} 声明了 Home 库，但没有它的安装记录：库的归属取自安装记录`);
   }
-  return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, declared), plugin_uuid: record.plugin_id, installed: { plugin_id: record.plugin_id, publisher_signature: record.publisher_signature } };
+  return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, declared), plugin_uuid: record.plugin_id, installed: { plugin_id: record.plugin_id } };
 }

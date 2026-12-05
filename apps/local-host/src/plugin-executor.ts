@@ -50,7 +50,7 @@ export interface PluginHostExecutorOptions {
    * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
    * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
    * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
-   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
+   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner UUID taken
    * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
    * refused in a project's platform before this is asked. Needs `home`.
    */
@@ -143,10 +143,7 @@ export class PluginHostExecutor implements PluginExecutor {
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when this installation is its owner
-    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, in the Home and every partition it may have written in, whoever
-    // else is installed under the UUID, and never for another publisher's package that runs beside it declaring none. One that keeps its data stays
-    // the folder's owner: a package of another publisher that declares files, at install or at a version change, is refused while it is.
+    // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {
       if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).

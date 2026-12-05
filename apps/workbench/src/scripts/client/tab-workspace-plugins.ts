@@ -339,7 +339,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (typeof result.producer !== "string") return null;
     const proof = JSON.parse(result.producer), installation = result.installation;
     if (!Array.isArray(proof) || [installation.scope, installation.install_id, installation.installation_generation, installation.version,
-      installation.manifest_digest].some((value, index) => value !== proof[index])) return null;
+      installation.manifest_digest, installation.package_digest ?? null].some((value, index) => value !== proof[index])) return null;
     return [mount, ...mount.querySelectorAll("[data-plugin-producer]")].find(node => node.dataset.pluginOwner === result.owner_plugin_id
       && node.dataset.pluginProducer === result.producer && node.dataset.pluginSlot === "workbench.main") || null;
   };

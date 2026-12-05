@@ -24,7 +24,7 @@ export const pptManifest: PluginManifest = {
   name: "PPT",
   summary: "写大纲，放映或导出 PowerPoint。", summary_text: { key: "ppt.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-ppt-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),
   databases: { partition: PPT_DATABASE },

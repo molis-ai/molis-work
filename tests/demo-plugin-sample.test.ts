@@ -4,8 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { mkdirSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, DEMO_CORE_ARTIFACT_ID, LocalProjectDatabase, openProjectVersionStores, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -104,7 +102,7 @@ async function assertDemoPluginFacts(input: {
       signature: capture.producer_binding_signature, versions: query.listArtifactVersions(input.projectId, capture.artifact_id).length,
     }));
     assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid, version: feedManifest.version,
-      signature: feedManifest.publisher.signature, versions: 1 }]);
+      signature: feedManifest.plugin_uuid, versions: 1 }]);
   } finally {
     store.close();
   }

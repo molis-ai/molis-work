@@ -7,7 +7,7 @@ export const BUILDER_PROJECT_PLUGIN_ID='plugin-builder';
 export const BUILDER_UI_ID="io.molis.work.plugin-builder.ui.v1";
 export const builderManifest:PluginManifest={
  plugin_uuid:BUILDER_PLUGIN_ID,version:"0.1.0",name:'插件创作工作台',name_text: { key: "plugin-builder.directory.name" },summary:'用自然语言设计、构建并使用自己的插件。', summary_text: { key: "plugin-builder.directory.summary" },kind:'app',
- publisher:{publisher_id:'molis',signature:'official-plugin-builder-binding'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],
+ publisher:{publisher_id:'molis'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],
  permissions:[{permission:'storage:private',reason:'保存创作草稿、已发布定义和隔离的试用数据'}],
  capabilities:{provides:[],consumes:[agent.listRuntimes,agent.createSession,agent.readSession,agent.startRun,agent.readRun,agent.controlRun,projectDirectoryActions.get].map(x=>x.capability_id)},
  artifacts:{produces:[],consumes:[]},

@@ -18,7 +18,7 @@ import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rul
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
-import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, withStage, type PackageFiles } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -299,7 +299,7 @@ export default {
 };
 `;
 
-function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle {
+function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle {
   const kind = { kind: "sandbox_card", title: "Sandbox card", glyph: "bookmark" };
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
   const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
@@ -324,7 +324,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: standing("settings.read"), version: 1, title: "Read the greeting", description: "Read the greeting setting.", permissions: ["storage:private"] },
     write: { capability_id: standing("settings.write"), version: 1, title: "Change the greeting", description: "Change the greeting setting.", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
+  return codeBundle(publisher, (files: PackageFiles, manifest: PluginManifest) => {
     Object.assign(manifest, {
       name: "Signed Sandbox Standing",
       permissions: [
@@ -372,7 +372,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     })),
   );
 
-  const publisher = fixturePublisher("PSD-03");
+  const publisher = packageAuthor("PSD-03");
   const projectClient = home.host.actionClient(project.reference);
   const installCaller = { ...sandboxPerson(), project_id: project.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
@@ -535,8 +535,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real entry, opens its page and answers its calls", { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
-  const publisher = fixturePublisher("PSD-04a");
-  const ordinary = signedPackage(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
+  const publisher = packageAuthor("PSD-04a");
+  const ordinary = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
   for (const bundle of [ordinary]) {
     const pluginId = bundle.payload.manifest.plugin_uuid;
     assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
@@ -564,7 +564,7 @@ function partitionSettingsPackage() {
   const settings = defineSettingsActions({ scope: "project",
     read: { capability_id: "fixture.settings.read", version: 1, title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
     write: { capability_id: "fixture.settings.write", version: 1, title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
-  return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
+  return codeBundle(packageAuthor("partition-settings"), (files, manifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
     files["index.mjs"] = PACKAGE_CODE.replace("return { kind: \"app\", views: [], actions: [", `const initial = ${JSON.stringify(example)};
     const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));

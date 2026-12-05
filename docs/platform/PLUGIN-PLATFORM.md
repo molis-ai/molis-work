@@ -2,12 +2,12 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：100% 删除运行期发布者签名/信任分级/吊销与插件版本号，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`（`A1`）与按需懒加载 `srcdoc` iframe（`A2`），以 `S01..S22` Opt-In Manifest 接入平台协作，合并 Artifact/ProcessItem，取消 `capabilities.consumes` 二次白名单改为同域 `via: "scope_default"` 默认放行（`UnifiedPermissionService`）。
-> 本文中涉及发布者签名绑定、内置 vs 生成插件双标、`capabilities.consumes`、`process_items.produces` 与 `artifact_type_id + schema_version` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+> 本文中涉及内置 vs 生成插件双标、`capabilities.consumes`、`process_items.produces` 与 `artifact_type_id + schema_version` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
 
 ## 1. 三个组成部分
 
 - `packages/kernel`：Capability 注册、选择、权限判定和生命周期骨架。
-- `packages/plugin-runtime`：Plugin 身份、Manifest、签名、安装、grant、隔离、升级/回滚与 Local/Server entrypoint 生命周期。
+- `packages/plugin-runtime`：Plugin 身份、Manifest、包内容校验、安装、grant、隔离、升级/回滚与 Local/Server entrypoint 生命周期。
 - `packages/plugin-sdk`：Plugin 作者可使用的稳定 Contract、UI Extension API、测试 fixture 和开发工具接线。
 
 ## 2. 身份与安装
@@ -15,7 +15,7 @@
 - 官方可安装生态由官方发布并审核；第三方源码由用户自行构建和安装。
 - 本地 Plugin 默认个人安装、个人数据、不同步。Team 共享是后续方向（Team/Server 目前没有正式实现，见 [SSOT](../SSOT-MATRIX.md)），届时也须用户在 Plugin 内明确选择 Team Project。
 - Team Plugin 将由 Team 决定在 Server 上安装和授权；它不能远程安装用户本地 Plugin 或取得个人权限。
-- Plugin 身份由发布者签名绑定。签名变化视为新 Plugin，旧 grant、Store 和 Provider Binding 不继承。
+- 每个插件以 UUID 识别。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
 
 ## 3. 能力与内容交换
 
@@ -77,7 +77,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 ## 5. Native 与 Integration Plugin
 
-Native Plugin 是一级产品入口，组合 Module API 和 UI；它不吸收 Module implementation。所有内置插件都由 molis 发布、带官方签名；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
+Native Plugin 是一级产品入口，组合 Module API 和 UI；它不吸收 Module implementation。所有内置插件都由应用清单登记；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
 
 Integration Plugin 把 Provider 的 Manifest、Local/Server entry、设置 UI、Connector/Listener/Signal/Action Adapter 放在一起。Host 只看 Contract 和 Receipt，不包含 GitHub/Gmail 等 provider 条件分支。
 
@@ -102,7 +102,7 @@ Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块�
 
 当前参考链路是：Host 安装官方 Manifest → 用户/官方安装流程授予 Manifest 范围内的 grant → Runtime 启动 Plugin → Plugin 返回 Connector Driver 和 Signal Adapter → Listener Host 可靠投递 → Signals Module 保存正式 Signal。
 
-- 安装身份使用 `plugin_id + publisher signature`；记录和引用始终保留 `plugin_id + version`。签名变化产生新安装身份，不继承旧 grant。
+- 安装以插件 UUID 寻址，安装记录的整包摘要选择当前运行的内容。
 - 同一 `plugin_id + version + signature` 的 Manifest 内容不能静默变化；代码变化必须由 Plugin 自己递增 version。
 - Runtime 不理解 GitHub/Gmail payload，也不拥有 Source、Signal、Feed 或 Attention 数据。
 - Plugin crash 会撤销当前 contribution，可在上限内恢复；uninstall 撤销代码 contribution，但不删除已经形成的 Signal。

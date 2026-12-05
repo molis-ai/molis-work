@@ -6,11 +6,11 @@ import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/service
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-kit-catalog (specs/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
 // by the gatherer, never believed; listing it connects nothing; export and bringing prompt edits back are the person's, through guarded doors.
@@ -183,11 +183,11 @@ test("S-kit-catalog 10: a plugin's page cannot reach the kit page's routes", { t
 });
 
 test("S-kit-catalog 11: a third party's content package exports exactly as kept, with its own signer", { timeout: 120_000 }, async t => {
-  const h = await kitHost(t), publisher = newPublisher(), bundle = signedContentPackage(publisher);
+  const h = await kitHost(t), publisher = packageAuthor(), bundle = contentBundle(publisher);
   await h.install(bundle);
   const installId = (await h.kit()).packs.find(pack => pack.source?.plugin_id === CONTENT_PLUGIN_ID)!.source!.install_id;
   const file = await h.invoke<PluginPackageExport>(pluginPackageExport, { install_id: installId });
-  assert.equal(file.publisher_key_id, publisher.identity);
+  assert.equal(JSON.parse(file.content).payload.manifest.plugin_uuid, file.plugin_id);
   assert.deepEqual(JSON.parse(file.content), bundle);
 });
 

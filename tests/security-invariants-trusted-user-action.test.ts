@@ -131,7 +131,7 @@ function routeProbe() {
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { reference: { type: "object" } } } } };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "r7route", kind: "app",
-    publisher: { publisher_id: "example", signature: "r7-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Run its own action" },
       { permission: "actions:delegate", reason: "Call a target as the person" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],

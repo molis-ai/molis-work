@@ -1,8 +1,7 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
-import path from "node:path";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SKILL_TABLES_SQL, SkillSettingsStore } from "./skill-settings.js";
@@ -224,8 +223,9 @@ export class AgentDefinitions {
     const view = (owner: AgentDefinitionRegistration, method: AgentSkillRegistration, install_id?: string): AgentSkillView => ({ key: keyOf(owner.owner_id, method.skill_id),
       owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary,
       tools: [...method.tools], ...(install_id ? { install_id } : {}) });
-    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedPackage(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
-    const perInstallation = installationScopes(this.scopes).filter(([, owner]) => signedPackage(owner));
+    const perInstallation = installationScopes(this.scopes);
+    const installed = new Set(perInstallation.map(([, owner]) => owner.owner_id));
+    const native = [...this.owners.values()].filter(owner => offering(owner) && !installed.has(owner.owner_id)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
     return [...native, ...perInstallation.flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
   }
 
@@ -493,7 +493,7 @@ export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource;
 const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
 
 /** A language preview may inspect an already opened register; it must never create its stores. */
-export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(path.resolve(homeDirectory));
+export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(resolveHomeDirectory(homeDirectory));
 
 /** Whether an owner's methods are offered: not while its plugin does not run (a remembered declaration, PG-051 RAC-196). */
 const offering = (owner: AgentDefinitionRegistration) => owner.source.kind !== "plugin" || owner.source.state !== "disabled";
@@ -502,15 +502,13 @@ function selectedBody<T extends { body: string; body_by_locale?: Readonly<Record
   return { ...selected, body: agentBodyIn({ body: selected.body, body_by_locale }, locale) };
 }
 
-/** A signed package's Skills are listed per installation, since the Skill catalog's `SkillRef` names one; the system's and other Plugins' once. */
-const signedPackage = ({ source }: AgentDefinitionRegistration): boolean => source.kind === "plugin" && Boolean(source.publisher_signature);
 /** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
 const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
   [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
 export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
-  const home = path.resolve(homeDirectory);
+  const home = resolveHomeDirectory(homeDirectory);
   let opened = declarations.get(home);
   if (!opened) { opened = AgentDeclarations.open(home); declarations.set(home, opened); }
   return opened;
@@ -521,7 +519,7 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
  * remembered declaration as not running until the installation starts again.
  */
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
-  const home = path.resolve(homeDirectory);
+  const home = resolveHomeDirectory(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {
     registry = new AgentDefinitions(openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE));

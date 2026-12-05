@@ -52,7 +52,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (other.query.latestArtifactVersion(project_id, artifactId)) throw pluginArtifactErrors.plugin_incompatible(`这个 ID 已用于${what}`);
   };
   const fixed = <T extends PluginArtifactActionInput<"record">>(value: T, author = input.author?.() ?? actor_id) => ({ ...value, project_id, actor_id: author,
-    producer: { plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, binding_signature: manifest.publisher.signature },
+    producer: { plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, binding_signature: manifest.plugin_uuid },
     scope: "personal" as const });
   const ownProcess = (value: ProcessItemRecord | null) => {
     if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("这条过程项不是这个插件和用户的");
@@ -179,7 +179,7 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
  */
 function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
   manifest: Pick<PluginManifest, "plugin_uuid" | "publisher">, actor: string | null): boolean {
-  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.publisher.signature
+  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.plugin_uuid
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }
 

@@ -187,8 +187,6 @@ export interface PluginManifest {
   kind: PluginKind;
   publisher: {
     publisher_id: string;
-    /** Signature identity. A changed value creates a different Plugin identity. */
-    signature: string;
   };
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
   summary?: string;

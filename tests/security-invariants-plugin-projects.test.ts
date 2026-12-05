@@ -1,4 +1,4 @@
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,7 +13,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle } from "./fixtures/code-package.js";
 import { mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -47,14 +47,14 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
 }
 
 const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", version: "1.0.0", name: "projectsunit", kind: "app",
-  publisher: { publisher_id: "example", signature: "projects-unit" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
 const gate = { assertActive() {}, requireGrant() {} };
 
 /** The fixture code package, whose list action answers what `services.projects` says for `ids` (or the input's), or the code of its refusal. */
 function projectsPackage(ids: readonly string[]) {
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     manifest.permissions.push({ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" });
     const list = manifest.actions!.find(action => action.capability_id === PACKAGE_ACTIONS.list)!;
     (list.action as { input_schema: unknown }).input_schema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [] };
@@ -278,7 +278,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
     platforms.push(platform);
     let context: PluginStartContext | undefined;
-    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
+    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example" } },
       async start(value) { context = value; return { kind: "app", actions: [] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]);
     assert.deepEqual(report.failed, []);

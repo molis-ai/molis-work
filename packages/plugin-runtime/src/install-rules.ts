@@ -68,7 +68,7 @@ function prepareNewInstall(executor: PluginExecutor, installId: string): void {
 }
 
 /**
- * A signed package lifecycle can stage an explicit discard before the candidate row is saved, then restore it if starting fails.
+ * A package lifecycle can stage an explicit discard before the candidate row is saved, then restore it if starting fails.
  * A standalone Runtime runs its executor's synchronous cleanup before returning the installation.
  */
 export function saveInstalled(repository: PluginRuntimeRepository, executor: PluginExecutor, record: PluginInstanceRecord, replaced: PluginInstanceRecord | null, discard: boolean,
@@ -118,7 +118,7 @@ export function hostBuildGrants(manifest: PluginManifest): string[] {
 export function defaultGrants(manifest: PluginManifest, installs: readonly PluginInstanceRecord[]): string[] {
   const declared = new Set(declaredPermissions(manifest));
   const held = installs.find(record => record.plugin_id === manifest.plugin_uuid
-    && record.publisher_signature === manifest.publisher.signature && record.state !== "uninstalled")?.grants;
+    && record.state !== "uninstalled")?.grants;
   return held && held.every(permission => declared.has(permission)) ? [...held] : [...declared];
 }
 
@@ -198,7 +198,6 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   if (manifest.presentation === undefined) return;
   if (!admit) throw pluginErrors.declaration_invalid("这个宿主核对不了完整的呈现动作目录");
   if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_uuid
-    && retained.publisher_id === manifest.publisher.publisher_id && retained.publisher_signature === manifest.publisher.signature
     && retained.version === manifest.version && retained.manifest_digest === pluginManifestDigest(manifest)) return;
   return admit(manifest, rollback);
 }
@@ -238,7 +237,7 @@ function declarationClaimRefusal(manifest: PluginManifest, owners: readonly Decl
 /** The same installation and edition still hold their declarations, including while disabled or recovering. */
 export function holdsInstalledEdition(current: PluginInstanceRecord | null, expected: PluginInstanceRecord): boolean {
   return current !== null && current.state !== "uninstalled" && current.install_id === expected.install_id
-    && current.installation_generation === expected.installation_generation && current.version === expected.version
+    && current.installation_generation === expected.installation_generation && current.package_digest === expected.package_digest
     && current.manifest_digest === expected.manifest_digest;
 }
 
@@ -246,8 +245,7 @@ export function versionChangeRecord(stopped: PluginInstanceRecord, target: Plugi
   deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
 }): PluginInstanceRecord {
   return {
-    ...stopped, version: target.version, publisher_id: target.publisher.publisher_id, publisher_signature: target.publisher.signature,
-    manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...stopped, version: target.version, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }

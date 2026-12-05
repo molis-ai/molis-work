@@ -33,7 +33,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     const read: ActionDefinition = { capability_id: name + ".installations", version: 1, operation: "query", action: { title: "Installations", description: "Read public installation metadata", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" } } };
     let context: PluginStartContext, borrowed: PluginInstallationClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: declare ? [{ permission: "plugins:read", reason: "Read installations in this project" }] : [],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
       async start(value) { context = value; return { kind: "app", actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },

@@ -405,7 +405,7 @@ interface PluginLibraryUpgradeOptions {
 }
 
 export function upgradePluginProjectTables(connection: PluginRuntimeDatabase,
-  owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
+  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
   inspector: PluginUpgradeInspector, options: PluginLibraryUpgradeOptions & { readonly platformSchema?: string; readonly platformPrelude?: string }): PluginUpgradeResult | undefined {
   const { declaration } = owner, found = pluginProjectTablesVersion(connection, owner.plugin_id), to = declaration.version;
   if (found === undefined || found === to) return found === undefined ? undefined : { from: to, to };
@@ -422,9 +422,9 @@ export function upgradePluginProjectTables(connection: PluginRuntimeDatabase,
   runSteps(connection, {
     ...label, steps, target, technical, checkIntegrity: options.beforeCommit !== undefined, beforeSteps: options.beforeSteps, preparePlatform: options.preparePlatform,
     start: db => {
-      const row = db.prepare("SELECT publisher_signature, version, tables_json FROM plugin_project_databases WHERE plugin_id = ?").get(owner.plugin_id) as
-        { publisher_signature: string; version: number; tables_json: string } | undefined;
-      if (row?.publisher_signature !== owner.publisher_signature) throw pluginProjectDatabaseErrors.publisher_mismatch(`${where} 是另一个发布者建的`);
+      const row = db.prepare("SELECT version, tables_json FROM plugin_project_databases WHERE plugin_id = ?").get(owner.plugin_id) as
+        { version: number; tables_json: string } | undefined;
+      if (!row) throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 缺少库登记`);
       if (Number(row.version) !== found) throw failure(label, "version_changed");
       let recorded: unknown;
       try { recorded = JSON.parse(row.tables_json); } catch { recorded = undefined; }

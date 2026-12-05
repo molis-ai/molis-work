@@ -5,9 +5,9 @@ import { ActionError, bindActionClient, defineSubjectContextAction } from "@moli
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
-import { caller as visitor, installedPackageHost, mac } from "./fixtures/signed-package-host.js";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
+import { caller as visitor, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
 
 // S-sandbox-presentation: an installed code package declares the platform's fixed read protocols in its Manifest like any plugin, and
 // `parsePluginManifest` holds every one of them to the platform's shape; the same package installs, composes and keeps corrections.
@@ -53,13 +53,13 @@ export default {
   },
 };\n`;
 
-function presentationPackage(publisher = newPublisher()) {
-  const built = packageFiles(publisher.identity, (files: PackageFiles, manifest) => {
+function presentationPackage(publisher = packageAuthor()) {
+  const built = packageFiles(publisher.label, (files: PackageFiles, manifest) => {
     files["index.mjs"] = code;
     return presentationManifest(manifest);
   });
-  const signed = signPluginPackage({ payload: payloadOf(built.manifest, built.files), signature: null, publisher_key: null }, publisher.signer);
-  return { ...built, publisher, bundle: verifyPluginPackageSignature(signed).bundle };
+  const signed = { payload: payloadOf(built.manifest, built.files) };
+  return { ...built, publisher, bundle: parsePluginPackage(signed) };
 }
 
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>

@@ -23,7 +23,7 @@ export const datasetManifest: PluginManifest = {
   name: "Dataset",
   summary: "做表格，导入 CSV，可回到旧版。", summary_text: { key: "dataset.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-dataset-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机数据表库" },

@@ -9,13 +9,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PACKAGE_ACTIONS, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-type Installation = { install_id: string; plugin_id: string; version: string; state: string; execution: string; publisher: string };
-type CliResult = { code: number; out: { installed: boolean | { plugin_id: string; version: string; publisher_key_id: string } } };
+type Installation = { install_id: string; plugin_id: string; version: string; state: string; execution: string };
+type CliResult = { code: number; out: { installed: boolean | { plugin_id: string; version: string } } };
 type Result = { id: string; ok: boolean; status?: string; error?: string; steps: {
-  load: { plugin_id: string; version: string; publisher?: string } | null;
+  load: { plugin_id: string; version: string } | null;
   uninstalled?: { actions: unknown[]; installations: unknown[] } | null;
   preview?: { result: CliResult; actions: unknown[]; installations: unknown[] } | null;
   install?: { result: CliResult; record: Installation } | null;
@@ -32,7 +32,7 @@ function replay(...args: string[]) {
 test("RAC-790 every sample of the replay corpus loads, runs, upgrades by upgrade_compatibility and runs again", { timeout: 300_000 }, () => {
   const { status, report, stderr } = replay();
   assert.equal(status, 0, JSON.stringify(report, null, 2) + stderr);
-  // The model-generated samples were packages of the old sandbox format (X-2a); the signed-package path is replayed below.
+  // The model-generated samples were packages of the old sandbox format (X-2a); the package path is replayed below.
   assert.deepEqual(report.results.map(result => result.id), ["plugin-sample", "diff-packed"]);
   for (const result of report.results) {
     assert.equal(result.ok, true, JSON.stringify(result, null, 2));
@@ -52,7 +52,7 @@ test("RAC-791 a sample that declares badly, offers no such action or answers dif
 
 const MECHANICAL_ID = "044f0f57-3bc2-413f-b684-bb7f4a24aaef";
 const NOTE = "机械 runner note";
-/** Handwritten test material, never a model-generated corpus sample. Only the temporary packages are signed. A code package's list
+/** Handwritten test material, never a model-generated corpus sample. A code package's list
  * answers `{ items: [{ id, text, created_at }] }`; its actions carry the local ids the replay names. */
 function mechanicalList(files: PackageFiles, manifest: PluginManifest): PluginManifest {
   const row = { type: "object", required: ["id", "text", "created_at"], properties: { id: { type: "string" }, text: { type: "string" }, created_at: { type: "string" } } };
@@ -74,24 +74,25 @@ export default {
   return { ...manifest, actions };
 }
 
-function signedCorpus() {
-  const scratch = mkdtempSync(path.join(tmpdir(), "replay-mechanical-test-")), publisher = newPublisher();
+function packageCorpus() {
+  const scratch = mkdtempSync(path.join(tmpdir(), "replay-mechanical-test-")), publisher = packageAuthor();
   const packageFile = (name: string, version: string, compatible: boolean) => {
     const file = path.join(scratch, name);
-    writeFileSync(file, JSON.stringify(signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
+    writeFileSync(file, JSON.stringify(codeBundle(publisher, (files: PackageFiles, manifest: PluginManifest) => {
       const listed = mechanicalList(files, manifest);
       return compatible ? { ...listed, upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : listed;
     }, { pluginId: MECHANICAL_ID, version })));
     return file;
   };
   const v1 = packageFile("v1.json", "1.0.0", false), v2 = packageFile("v2.json", "1.0.1", true);
-  const incompatible = packageFile("incompatible-v2.json", "1.0.1", false);
+  const incompatible = path.join(scratch, "other-id.json");
+  writeFileSync(incompatible, JSON.stringify(codeBundle(publisher, mechanicalList, { pluginId: "ea23e0ce-749d-4599-98c6-4f79075b8278", version: "1.0.1" })));
   const sample = {
-    id: "signed-mechanical-list", source: { kind: "signed-package", path: v1, upgrade_path: v2 },
+    id: "mechanical-list", source: { kind: "package", path: v1, upgrade_path: v2 },
     action: { operation_id: "notes.list", version: 1, input: {}, initial_expect: { items: [] }, expect_texts: [NOTE] },
     write: { operation_id: "notes.add", version: 1, input: { text: NOTE }, expect: true },
   };
-  return { scratch, publisher: publisher.identity, sample, incompatible,
+  return { scratch, sample, incompatible,
     corpus(samples: unknown[]) { const file = path.join(scratch, "corpus.json"); writeFileSync(file, JSON.stringify({ about: "Mechanical runner tests; not model-generated samples", samples })); return file; },
     close() { rmSync(scratch, { recursive: true, force: true }); },
   };
@@ -104,8 +105,8 @@ function unsupported(result: Result) {
   assert.ok(Object.values(result.steps).every(step => step === null), JSON.stringify(result));
 }
 
-test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
-  const fixture = signedCorpus();
+test("RAC-790 W4-01 package replay uses CLI preview/confirm, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
+  const fixture = packageCorpus();
   try {
     const original = JSON.parse(readFileSync(path.join(root, "tests/fixtures/replay-plugins/corpus.json"), "utf8")).samples;
     for (const sample of original) if (sample.source.kind === "directory") sample.source.path = path.resolve(root, "tests/fixtures/replay-plugins", sample.source.path);
@@ -121,7 +122,7 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, t
     assert.equal(steps.preview!.result.out.installed, false);
     assert.deepEqual([steps.preview!.actions, steps.preview!.installations], [[], []]);
     assert.equal(steps.install!.result.code, 0);
-    assert.deepEqual(steps.install!.result.out.installed, { plugin_id: MECHANICAL_ID, version: "1.0.0", publisher_key_id: fixture.publisher });
+    assert.deepEqual(steps.install!.result.out.installed, { plugin_id: MECHANICAL_ID, version: "1.0.0" });
     assert.deepEqual(steps.before, { initial: { items: [] }, write: true });
     const rows = (steps.run as { items: Array<{ id: string; text: string; created_at: string }> }).items;
     assert.equal(rows.length, 1);
@@ -129,7 +130,7 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, t
     assert.ok(rows[0]!.id && Number.isFinite(Date.parse(rows[0]!.created_at)));
     assert.deepEqual([steps.upgrade!.from, steps.upgrade!.to], ["1.0.0", "1.0.1"]);
     const installed = steps.install!.record;
-    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", execution: "sandbox", publisher: fixture.publisher });
+    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", execution: "sandbox" });
     assert.ok(installed.install_id);
     assert.deepEqual(steps.upgrade!.record, { ...installed, version: "1.0.1" });
     assert.deepEqual(steps.upgrade!.preview_read, steps.run);
@@ -140,8 +141,8 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, t
   } finally { fixture.close(); }
 });
 
-test("RAC-791 W4-01 a signed incompatible upgrade or wrong fixed oracle fails the package replay and leaves later steps unrun", { timeout: 300_000 }, () => {
-  const fixture = signedCorpus();
+test("RAC-791 W4-01 an upgrade with a different UUID or wrong fixed oracle fails the package replay and leaves later steps unrun", { timeout: 300_000 }, () => {
+  const fixture = packageCorpus();
   try {
     const { status, report } = replay("--corpus", fixture.corpus([
       { ...fixture.sample, id: "incompatible-package", source: { ...fixture.sample.source, upgrade_path: fixture.incompatible } },
@@ -151,11 +152,9 @@ test("RAC-791 W4-01 a signed incompatible upgrade or wrong fixed oracle fails th
     assert.deepEqual(report.results.map(result => result.ok), [false, false]);
     if (process.platform !== "darwin") { report.results.forEach(unsupported); return; }
     const [badPackage, badOracle] = report.results;
-    assert.match(badPackage!.error!, /plugin\.upgrade_required|upgrade_compatibility/);
+    assert.match(badPackage!.error!, /upgrade package changes the plugin UUID/);
     assert.match(badOracle!.error!, /expected.*wrong fixed value/);
-    assert.equal(badPackage!.steps.upgrade!.preview!.code, 0);
-    assert.equal(badPackage!.steps.upgrade!.result!.code, 1, "the resident Host refused the real upgrade confirmation");
-    assert.deepEqual(badPackage!.steps.upgrade!.record, badPackage!.steps.install!.record, "the refused package left the original installation running");
+    assert.equal(badPackage!.steps.upgrade, null, "a different plugin cannot be replayed as the installed one");
     assert.equal(badOracle!.steps.upgrade, null);
     for (const result of report.results) {
       assert.ok(result.steps.install && result.steps.run, JSON.stringify(result));

@@ -42,7 +42,7 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
     const artifactOwner = (record: PluginInstanceRecord) => !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_uuid;
     try {
       return [...shipped, ...heldInstalls(home, current, undefined, record => artifactOwner(record)).map(item => {
-        // Signed packages keep their manifest in their verified bundle, including before their supervisor starts.
+        // Packages keep their manifest in their verified bundle, including before their supervisor starts.
         const readable = item.manifest ?? (sameInstallScope(item.scope, current.scope) ? exactDefinition(running(item.record.plugin_id), item.record) : undefined)
           ?? exactDefinition(packages?.installedManifest(item.record), item.record) ?? exactDefinition(given(item.record), item.record);
         if (!readable) throw unreadable(item.record);

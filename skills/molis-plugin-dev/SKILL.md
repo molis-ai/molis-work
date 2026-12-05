@@ -20,6 +20,9 @@ description: The single standard for building Molis Work plugins, hand-written o
 
 命令原文、MCP 登记细则、动作四问判例与打包格式：仓库 `docs/platform/PLUGIN-DEVELOPMENT.md`。合同第一次可用的批次同步更新对应作者章节与 SDK 用例，写清谁能调用、成功结果和拒绝条件。命令、打包机制变动在手册维护；插件创作台读同一份 Skill，不另维护章节清单。
 
+
+Packages carry a UUID, an author display label and files. Review changed bytes under the existing UUID before replacement. Use the installation’s package digest for repair and recovery.
+
 ## 读哪份
 
 | 要做的 | 读 |

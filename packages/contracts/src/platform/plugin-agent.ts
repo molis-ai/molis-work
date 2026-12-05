@@ -214,7 +214,7 @@ export interface AgentSkillDeclaration {
   argument_hint?: string;
   /** methods only: this Skill requires a local Agent; the signed reason survives import and restart (1–512 characters). */
   native_only_reason?: string;
-  /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a signed package. */
+  /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a package. */
   body?: string;
   /**
    * `methods` only: the languages this Skill's body is also written in, each at `skills/<skill_id>/SKILL.<locale>.md` beside the

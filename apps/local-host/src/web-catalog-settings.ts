@@ -64,7 +64,7 @@ function updateView(home: string) {
   return { point: readRollbackPoint(home), held: held ? { held_version: held.held_version, rolled_back_from: held.rolled_back_from.version } : null };
 }
 
-/** Every platform an open project's plugins run on now, its signed packages' included; starts none. */
+/** Every platform an open project's plugins run on now, its packages' included; starts none. */
 async function projectPlatforms(store: Parameters<typeof runningProjectPluginPlatforms>[0], projectId: string) {
   const installed = currentInstalledPluginHost(store, projectId)?.platform;
   return [...await runningProjectPluginPlatforms(store, projectId), ...installed ? [installed] : []];
@@ -74,7 +74,7 @@ async function projectPlatforms(store: Parameters<typeof runningProjectPluginPla
 async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
-    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its signed packages'.
+    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
     return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
@@ -249,7 +249,7 @@ function renderDynamicPluginSettingsHtml(
       <div class="settings-row-control">${current?.state === "ok" ? `<form data-plugin-setting-editor aria-label="${escapeValue(title)}"><label><span class="sr-only">${escapeValue(title)}</span>${field}</label><button type="submit" class="mw-btn mw-btn--secondary">${escapeValue(readText("workbench.settings.apply"))}</button><output aria-live="polite"></output></form>` : `<span data-plugin-setting-value>${escapeValue(valueText)}</span>`}</div>
     </div>`;
   }).join("");
-  return `<section class="settings-section" data-dynamic-plugin-settings="${escapeValue(plugin.plugin_id)}" data-plugin-install-id="${escapeValue(plugin.record.install_id)}" data-manifest-digest="${escapeValue(plugin.record.manifest_digest)}" data-installation-generation="${escapeValue(plugin.record.installation_generation)}" data-plugin-scope="${plugin.scope}" data-dynamic-plugin-project="${escapeValue(projectId ?? "")}">
+  return `<section class="settings-section" data-dynamic-plugin-settings="${escapeValue(plugin.plugin_id)}" data-plugin-install-id="${escapeValue(plugin.record.install_id)}" data-manifest-digest="${escapeValue(plugin.record.manifest_digest)}" data-package-digest="${escapeValue(plugin.record.package_digest ?? "")}" data-installation-generation="${escapeValue(plugin.record.installation_generation)}" data-plugin-scope="${plugin.scope}" data-dynamic-plugin-project="${escapeValue(projectId ?? "")}">
     <header class="settings-section-header"><h1>${escapeValue(plugin.label)}</h1></header>
     <div class="settings-card">${rows}</div>
   </section>`;
@@ -342,7 +342,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const contextProject = projectId ? projects.find(p => p.project_id === projectId) ?? null : null;
       const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject));
       const target = dynamicPlugins.find(item => item.plugin_id === pluginId && item.scope === body.scope
-        && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest);
+        && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest && item.record.package_digest === body.package_digest);
       if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "这份插件设置已变化，请重新打开");
       const projectRef = target.scope === "project" && contextProject
         ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id })

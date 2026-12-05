@@ -1,6 +1,6 @@
 /**
- * What a person can do to a plugin installed from a signed package, in a project or in the Home: install, upgrade, switch off and on,
- * uninstall. A plugin the studio made is installed from its signed package like any other (PG-083). Plugin Runtime owns the installation facts, including
+ * What a person can do to a plugin installed from a package, in a project or in the Home: install, upgrade, switch off and on,
+ * uninstall. A plugin the studio made is installed from its package like any other (PG-083). Plugin Runtime owns the installation facts, including
  * the permissions the person confirmed; this adds what only the Host knows around them: the data an uninstall kept, the prompts and the actions
  * the plugin shows. An action that does not finish leaves none of that behind.
  */
@@ -16,14 +16,13 @@ import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInst
 import { readHolders } from './plugin-holders.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
-import { assertUpgradeOf } from './package-upgrade.js';
 import { installIdentity, UNINSTALL_PENDING } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade' | 'rollback'>;
-/** `release` is one read from a signed package (`packaged`); the Runtime's row says what is installed. */
+/** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import { changeInstalledVersion } from './installed-plugin-version.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
@@ -66,7 +65,7 @@ export interface InstalledLifecycleContext {
   withdraw(pluginId: string): void;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   /** Reminders and scheduled operations of one installation stop with it. */
-  /** What the Host remembers of an uninstalled installation: its prompts and its code. */
+  /** What the Host remembers of an uninstallation: its prompts and its code. */
   forget(pluginId: string, installId: string): void | Promise<void>;
 }
 
@@ -97,7 +96,7 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     return current;
   };
   check();
-  if (enable && record.state !== 'disabled') throw pluginErrors.state_invalid('只能启用已停用的项目签名插件');
+  if (enable && record.state !== 'disabled') throw pluginErrors.state_invalid('只能启用已停用的项目插件');
   const installed: InstalledRelease = enable ? release : c.releaseFor(pluginId) ?? release;
   // Restore the verified definition for a cold entry. An exact enable uses the existing record and its current grants.
   if ((!enable && record.state !== 'running') || !platform.supervisor.manifest(pluginId)) {
@@ -214,13 +213,13 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const install = async (release: InstalledRelease, grants: Grants) => {
     const pluginId = release.pluginId, packaged = release.packaged;
-    if (!packaged) throw pluginErrors.definition_conflict('只能安装签名的安装包');
+    if (!packaged) throw pluginErrors.definition_conflict('只能安装插件包');
     // Install means grant (user decision 2026-11-28): the person's one consent gives every permission its Manifest declares, named here so
     // the supervisor sees a consent and not a default.
     const definition = c.definition(release);
     const declared = definition.manifest.permissions.map(item => item.permission);
     const entry = { definition, grants: [...new Set(declared)] };
-    const found = platform.runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === entry.definition.manifest.publisher.signature);
+    const found = platform.runtime.list().find(item => item.plugin_id === pluginId);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     if (grants.expectedKeptGeneration !== undefined && (!kept || earlier?.installation_generation !== grants.expectedKeptGeneration))
       throw pluginErrors.preview_unknown('卸载时保留的数据已经变化，请重新查看安装包');
@@ -332,7 +331,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     }
   };
   /**
-   * A signed package is replaced by a newer package of the same plugin and publisher, and by nothing else (BL-623). The person's confirmation approves exactly
+   * A person can confirm different package content for the same UUID (BL-623). Their confirmation approves exactly
    * the permissions the new package asks for. A switched-off installation is not registered with the Supervisor after a restart; the version moves under the new
    * definition all the same and never starts it, as for any switched-off plugin.
    */
@@ -342,8 +341,6 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
     const installed = c.releaseFor(pluginId);
     if (!installed?.packaged) throw new Error(c.recoveryErrors.get(pluginId) ?? '找不到已安装版本的包，不能升级');
-    const next = release.packaged.manifest;
-    assertUpgradeOf(next, record.version);
     return changeInstalledVersion(c, release, record, grants);
   };
   return async (action, release, input) => {
@@ -415,9 +412,9 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
-  if (!record || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从签名的包装进来的这个插件');
+  if (!record || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
-  if (target && (target.install_id !== record.install_id || target.installation_generation !== record.installation_generation || target.version !== record.version || target.manifest_digest !== record.manifest_digest)) {
+  if (target && (target.install_id !== record.install_id || target.installation_generation !== record.installation_generation || target.package_digest !== record.package_digest || target.manifest_digest !== record.manifest_digest)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');
   }
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);

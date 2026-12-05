@@ -17,7 +17,8 @@ export interface PackageInstallPermission { permission: string; reason: string; 
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
   runtime_scope: "home" | "project";
-  publisher: { label: string; local: boolean };
+  publisher: { label: string };
+  already_installed: boolean;
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
 }
 /** What the markup reads. */
@@ -70,10 +71,10 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
-  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
+  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version !== null ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
   const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
-  const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
+  const news = sheet.from_version !== null && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
 
@@ -86,7 +87,7 @@ export function packageInstallSummary(say: Say, view: PackageInstallView): strin
 const STEP_STATES = ["idle", "doing", "done", "failed"] as const;
 /** The three steps (检查安装包 → 装进项目 → 启动), each with its ring: the 三步进度 part. */
 export function packageInstallSteps(say: Say, sheet: PackageInstallSheet | null, at: number, state: "doing" | "done" | "failed"): string {
-  const middle = !sheet ? say("workbench.package-install-card.install") : sheet.from_version ? say("workbench.package-install-card.switch-to-version", { version: sheet.version })
+  const middle = !sheet ? say("workbench.package-install-card.install") : sheet.from_version !== null ? (sheet.version ? say("workbench.package-install-card.switch-to-version", { version: sheet.version }) : say("workbench.settings-plugins.replace-content"))
     : sheet.runtime_scope === "home" ? say("workbench.package-install-card.install-in-personal-space") : say("workbench.package-install-card.install-in-project");
   const names = [say("workbench.package-install-card.check-package"), middle, say("workbench.package-install-card.start")];
   return `<ol class="install-steps" aria-label="${escape(say("workbench.package-install-card.progress"))}">${names.map((name, index) => {
@@ -100,7 +101,7 @@ const chip = (name: string, text: string, tone = "") => `<span class="install-ch
 
 /** The sheet's markup, one stage at a time. `owner` is the page's plugin as the shell lists it. */
 export function packageInstallHtml(say: Say, owner: string, view: PackageInstallView): string {
-  const t = say, sheet = view.sheet, upgrade = Boolean(sheet?.from_version);
+  const t = say, sheet = view.sheet, upgrade = !!sheet && sheet.from_version !== null;
   const button = (name: string, label: string, variant = "secondary") => `<button type="button" class="mw-btn mw-btn--md mw-btn--${variant}" data-slot="button" data-framed-control="${name}">${escape(label)}</button>`;
   if (view.stage === "line") return `<div class="${PART}line" data-framed-area-head data-framed-area-foot><p role="status" tabindex="-1">${escape(view.line ?? "")}</p></div>`;
   const band = `<header class="${PART}band" data-framed-area-head><span class="${PART}by">${icon("shield")}<strong>${escape(t("workbench.package-install-card.molis-work-install-confirmation"))}</strong></span>`
@@ -122,19 +123,19 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
   if (view.stage === "done") {
     const chips = chip("shield", packageInstallSummary(t, view));
-    return result("ok", upgrade ? t("workbench.package-install-card.upgraded-to-version", { version: sheet.version }) : t("workbench.package-install-card.installed"),
+    return result("ok", upgrade && sheet.version ? t("workbench.package-install-card.upgraded-to-version", { version: sheet.version }) : t("workbench.package-install-card.installed"),
       view.cleanupIncomplete ? t("workbench.package-install-card.cleanup-incomplete") : upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
       `<div class="${PART}chips" data-center>${chips}</div>`,
       button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
-  const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
+  const versions = !sheet.version ? "" : upgrade && sheet.from_version && sheet.from_version !== sheet.version ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
   const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
-    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
+    + `<div class="${PART}chips">${chip("user", t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
     + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div></div></div>`;
   const fresh = sheet.permissions.filter(row => row.fresh).length;
-  const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version, count: fresh }))}</span></p>` : "";
+  const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version || sheet.name, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
   const tile = (row: PackageInstallPermission) => {
     const w = words(t, sheet, row), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")

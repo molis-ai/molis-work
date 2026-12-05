@@ -18,28 +18,19 @@ export interface PluginAgentBody {
   body_by_locale?: Readonly<Record<string, string>>;
 }
 
+/** A content pack being assembled before its manifest file is written. */
+export interface ContentPackageDraft {
+  readonly manifest: Record<string, unknown>;
+  readonly files: readonly PluginPackageFile[];
+}
+
 export interface PluginPackagePayload {
-  manifest: PluginManifest;
+  manifest: Omit<PluginManifest, "version"> & { version?: string };
   files: PluginPackageFile[];
 }
 
 export interface PluginPackageBundle {
   payload: PluginPackagePayload;
-  signature: null | { algorithm: "ed25519"; value_base64: string };
-  /**
-   * The public key that checks `signature`, as DER SPKI in base64. The Host never takes it on the package's word: it must hash to the
-   * Manifest's `publisher.signature` and to a publisher the person pinned (ac-trust). Null exactly when `signature` is null; the
-   * signed bytes cover the payload only.
-   */
-  publisher_key: null | { algorithm: "ed25519"; spki_base64: string };
-}
-
-/** Implemented by the trusted publishing environment, never by Plugin application code. */
-export interface PluginPackageSigner {
-  readonly publisher_identity: string;
-  /** The public half of the signing key, DER SPKI in base64: it goes into the signed package so the Host can check the signature. */
-  readonly public_key_spki_base64: string;
-  sign(payload: Uint8Array): Uint8Array;
 }
 
 /**
@@ -63,7 +54,7 @@ export const PLUGIN_PACKAGE_FILES = {
  * The content package format: the package of a plugin with only declarations (Manifest `kind: "content"`,
  * specs/skill-packs/contract-design.md §3). `payload.files` hold exactly `manifest.json` and the bodies and resources the Manifest's
  * `methods` declare, no more and no fewer, each at a relative path without `..`; there is no code, contract, interface or prompts
- * file. The Host picks the content or the code package reading by the Manifest's `kind` and checks the signature the same way for both.
+ * file. The Host picks the content or the code package reading by the Manifest's `kind`.
  */
 export const CONTENT_PACKAGE_FILES = {
   /** The Manifest, the same object as `payload.manifest`. */

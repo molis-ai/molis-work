@@ -1,5 +1,5 @@
 {
-  "about": "W4-01 replay corpus: public SDK sample and packed built-in. A signed code package's replay (CLI install, upgrade and Host restart, macOS) is exercised by tests/replay-plugins.test.ts with a temporary signed package.",
+  "about": "W4-01 replay corpus: public SDK sample and packed built-in. A code package's replay (CLI install, upgrade and Host restart, macOS) is exercised by tests/replay-plugins.test.ts with a temporary code package.",
   "samples": [
     {
       "id": "plugin-sample",

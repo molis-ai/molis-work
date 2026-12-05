@@ -34,6 +34,6 @@ export function createWorkBriefPlugin(): PluginDefinition {
     const ports: BriefPorts = { ...stores, now: () => new Date().toISOString(), newId: newBriefId,
       directory: () => directory ?? missing() };
     return { kind: "app", views: [workBriefUiContribution], sync: workBriefSyncBindings(context), actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
-      ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.publisher.signature) : [])] };
+      ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.plugin_uuid) : [])] };
   } };
 }

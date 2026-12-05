@@ -37,7 +37,7 @@ test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/
  const {job:started}=await actions[0].invoke(imagesActions.start,{request_id:'only-click',connection_id:connection.id,prompt:'Saved picture'});
  let job;const deadline=Date.now()+5000;do{job=(await actions[0].invoke(imagesActions.get,{id:started.id})).job;if(job.status==='running')await setTimeout(10);}while(job.status==='running'&&Date.now()<deadline);
  assert.equal(job.status,'succeeded');assert.equal(executions,1);
- const selection={plugin_id:imagesManifest.plugin_uuid,publisher_id:imagesManifest.publisher.publisher_id,publisher_signature:imagesManifest.publisher.signature,collection_id:imagesManifest.sync.collections[0].id,schema_version:imagesManifest.sync.collections[0].schema_version};
+ const selection={plugin_id:imagesManifest.plugin_uuid,collection_id:imagesManifest.sync.collections[0].id,schema_version:imagesManifest.sync.collections[0].schema_version};
  const clients=runtimes.map(runtime=>runtime.sync);await clients[0].run();await clients[1].run();
  await clients[0].save({spaceId:space.spaceId,revision:0,selections:[selection]});await clients[0].run();await clients[1].run();clients.forEach(c=>assert.equal(c.status().error,null));
  const restored=(await actions[1].invoke(imagesActions.get,{id:job.id})).job;assert.equal(restored.prompt,job.prompt);assert.equal(restored.connection_id,'');assert.equal(restored.status,'succeeded');
@@ -48,7 +48,7 @@ test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/
  // Owner edit versus remote edit: both versions retained, compare then resolve with an observed revision.
  const edit=(index,prompt)=>{const db=new DatabaseSync(library(index));try{db.prepare('UPDATE jobs SET prompt=? WHERE id=?').run(prompt,job.id);}finally{db.close();}};
  edit(0,'source edit');edit(1,'other edit');await clients[0].run();await clients[1].run();const collection=clients[1].status().collections.find(c=>c.selection.plugin_id===selection.plugin_id&&c.selection.collection_id===selection.collection_id);assert.equal(collection.conflicts.length,1);
- const key=collection.conflicts[0].key,ns=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
+ const key=collection.conflicts[0].key,ns=JSON.stringify([selection.plugin_id,selection.collection_id,selection.schema_version]);
  const seen=clients[1].inspectConflict(ns,key);assert.equal(seen.local.value.record.prompt,'other edit');assert.equal(seen.remote.value.record.prompt,'source edit');await clients[1].resolve(ns,key,'remote',seen.revision,seen.state);assert.equal(clients[1].recoveries(ns).length,1);
  const count=(await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;await clients[0].run();await clients[1].run();assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,count,'receipts prevent echo');
  await actions[0].invoke(imagesActions.delete,{id:job.id});await clients[0].run();await clients[1].run();await assert.rejects(actions[1].invoke(imagesActions.get,{id:job.id}),{code:'images.not_found'});assert.equal(executions,1);

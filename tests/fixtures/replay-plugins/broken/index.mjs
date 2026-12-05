@@ -4,7 +4,7 @@ const action = { capability_id: "com.example.broken.read", version: 1, operation
   input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
 export default {
   manifest: { schema_version: 1, host_api_version: 1, plugin_uuid: "d6a9e730-9e41-4175-ac5a-0497c9a06aa7", version: "1.0.0", name: "Broken sample", kind: "app",
-    publisher: { publisher_id: "local-developer", signature: "local-development-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    publisher: { publisher_id: "local-developer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
   async start() { return { kind: "app", views: [], actions: [{ ...action, handle: () => ({}) }] }; },
 };

@@ -20,7 +20,7 @@ export function declarationManifest(parts: Readonly<Record<string, unknown>> = {
     version: "1.0.0",
     name: "Declaration rules",
     kind: "native",
-    publisher: { publisher_id: "molis", signature: "declaration-rules-binding" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
     capabilities: { provides: [], consumes: [] },

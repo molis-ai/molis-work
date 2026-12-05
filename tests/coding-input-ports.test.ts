@@ -18,7 +18,7 @@ import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contra
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { fakeGoalDirectory } from "./fixtures/plugin-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -41,7 +41,7 @@ const at = "2026-10-21T00:00:00Z";
 function modelReader() {
   let client: PluginModelClient | undefined;
   const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", version: "1.0.0", name: "modelreader", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-modelreader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
   const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
@@ -207,7 +207,7 @@ async function consumers() {
   const contexts = new Map<string, PluginStartContext>();
   const plugin = (name: string, consumes: string[]): PluginDefinition => ({
     manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
-      publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [], consumes },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
     async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });

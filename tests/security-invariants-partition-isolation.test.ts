@@ -158,7 +158,7 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 function partitionNotes(): PluginDefinition {
   return {
     manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
-      publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
@@ -823,7 +823,7 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   // ② Another device recycled it: the personal catalog registration receives it through the lifecycle service the Host gives it.
   const lifecycle = new ProjectDeletionService(catalog.withCatalog, { isPanelAlive: () => false,
     isProjectBusy: databasePath => f.host.synchronization.isProjectBusy(databasePath), releaseProject: async databasePath => { await f.host.closeProject(databasePath); } });
-  const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, "molis", { service: lifecycle, assertChildrenSettled() {} });
+  const registration = createPersonalCatalogRegistration(f.home, owner.spaceId, "alice", () => {}, catalog.withCatalog, { service: lifecycle, assertChildrenSettled() {} });
   await registration.refresh();
   let revision = 0; const base = new Map<string, number>();
   for (let next = registration.withReplica(r => r.next()); next; next = registration.withReplica(r => r.next())) {
@@ -881,13 +881,12 @@ test("UPP-21 batch 107 an instance read as enabled and switched off before it st
 }));
 
 const SIGNED = "5e5e9806-508b-4f51-9917-045b1670c363";
-const SIGNED_KEY = `ed25519:sha256:${"c".repeat(64)}`;
 function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): PluginDefinition {
   const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { plugin_uuid: SIGNED, version, name: "Signed partition notes", kind: "app",
-      publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
@@ -912,7 +911,7 @@ test("UPP-21 batch 107 a signed package with a library in each partition install
     try {
       assert.equal(instance.platform.supervisor.state(SIGNED)?.status, "running");
       const homeRows = new SqlitePluginRuntimeRepository(installs.db);
-      assert.equal(homeRows.get(scope.install_id)?.publisher_trust, "unsigned", "installed once, in the Home's install table, as code the Host's build does not own");
+      assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the Home row retains the plugin execution boundary");
       // The upgrade drops a setting the old version declared: what the old version declared is read from the Home install table, where its build is.
       const state = await instance.platform.upgrade(SIGNED, next);
       assert.equal(state?.status, "running");
@@ -1131,7 +1130,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const projDef: PluginDefinition = {
     manifest: {
       plugin_uuid: "ee026aed-7932-416d-8406-34027162ad58", version: "1.0.0", name: "PItems", kind: "app",
-      publisher: { publisher_id: "example", signature: "pitems-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
         { permission: "pitems:read", reason: "read" },
@@ -1189,7 +1188,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     return {
       manifest: {
         kind: "app", plugin_uuid: pluginId, name: pluginId, version,
-        publisher: { publisher_id: "example", signature: `sig-${pluginId}` },
+        publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
           { permission: "storage:private", reason: "db" },
@@ -1456,7 +1455,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
     plugin_uuid: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
-    publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "third" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     databases: { partition: thirdPartyDecl }, overview_projection: { kinds: ["task"] },
@@ -1468,9 +1467,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
     const releasesRepo = new SqlitePluginRuntimeReleaseArtifactRepository(homeStore.db);
     installsRepo.save({
       install_id: thirdInstallId, plugin_id: thirdPartyId, version: "1.0.0", deployment: "local", selected_entrypoint: "./index.js",
-      execution: "sandbox", state: "installed", publisher_id: "third", publisher_signature: "third-sig",
-      manifest_digest: pluginManifestDigest(thirdPartyManifest), publisher_trust: "unsigned",
-      grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
+      execution: "sandbox", state: "installed", publisher_id: "third", manifest_digest: pluginManifestDigest(thirdPartyManifest), grants: ["storage:private", "dormant:read", "dormant:write"], installed_at: "2026-11-26T00:00:00.000Z", updated_at: "2026-11-26T00:00:00.000Z",
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
     });
     releasesRepo.save(createPluginRuntimeReleaseArtifact(thirdPartyManifest, "export {};"));

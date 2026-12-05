@@ -55,7 +55,7 @@ export interface CodingExecutionReport extends CodingReport {
 /** Read only a genuine fixed Coding report; its source identity must agree with the exact Artifact. */
 export function codingReportPreview(artifact: FixedVersionRecord | null) {
   if (!artifact || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
-    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8" || artifact.producer_binding_signature !== "official-coding-binding"
+    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
     || artifact.content_kind !== "inline" || artifact.availability !== "available") return null;
   const report = artifact.payload as unknown as Partial<CodingExecutionReport> | null;
   if (!report || typeof report.title !== "string" || typeof report.body_markdown !== "string"

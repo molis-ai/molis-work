@@ -20,7 +20,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
     input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", effect: "local_write", permissions: ["notes:write"] } };
   const plugin = definePlugin({ manifest: { plugin_uuid: "0e200ea6-9e96-4597-8dfe-06c27e6e9648", version: "1.0.0", name: "校验笔记插件", kind: "app",
-    publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
     async start() { return { kind: "app", actions: [read, write].map(def => ({ ...def, handle: () => "原笔记" })) }; } });

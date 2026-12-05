@@ -33,7 +33,7 @@ function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRe
   // A partition keeps no installation of its own: its installations, and the builds they ran, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
   for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate?.version === record.version) return candidate; }
-  return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest)?.manifest;
+  return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.manifest_digest)?.manifest;
 }
 
 /** Every installation of a project that has not been uninstalled, each with the Manifest it was installed with (undefined when that cannot be read). */

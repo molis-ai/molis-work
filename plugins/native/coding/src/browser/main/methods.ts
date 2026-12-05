@@ -1,4 +1,3 @@
-import { CODING_PUBLISHER_BINDING } from "../../identity.js";
 import { el } from "../dom.js";
 import { shut } from "./composer-state.js";
 import type { Page } from "./page.js";
@@ -82,7 +81,7 @@ const BUILTIN_METHOD_WORDS: Readonly<Record<string, { version: number; name: str
 
 function methodWords(page: Page, skill: SkillChoice) {
   const { source, skill_id, version } = skill.ref;
-  const copy = source.plugin_id === page.host.pluginId && source.publisher_signature === CODING_PUBLISHER_BINDING
+  const copy = source.plugin_id === page.host.pluginId
     ? BUILTIN_METHOD_WORDS[skill_id] : undefined;
   return copy?.version === version ? { name: page.readText(copy.name), description: page.readText(copy.description), fixed: true }
     : { name: skill.name, description: skill.description, fixed: false };

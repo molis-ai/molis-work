@@ -21,7 +21,7 @@ export async function persistReleaseArtifact(entry: PluginSupervisorEntry, owns:
   if (!repository) throw Object.assign(new Error("Native 插件 Runtime 发行物存储未装配"), { code: "plugin.release_store_unavailable" });
   const manifest = entry.definition.manifest;
   const digest = pluginManifestDigest(manifest);
-  if (repository.get(manifest.plugin_uuid, manifest.publisher.signature, manifest.version, digest)) return;
+  if (repository.get(manifest.plugin_uuid, digest)) return;
   const source = owns(entry.definition) ? undefined : await entry.releaseArtifact.capture();
   assertCurrent?.();
   repository.save(createPluginRuntimeReleaseArtifact(manifest, source));
@@ -31,25 +31,25 @@ export async function persistReleaseArtifact(entry: PluginSupervisorEntry, owns:
  * The Host agrees to read a default wiring only from code its build owns, the platform's own producers included: any other source is a
  * person's to agree to. Whether a platform source is agreed to on its own is the ledger's rule (`newRows`).
  */
-const ownedSourceSignature = (entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) =>
-  (pluginId: string): string | undefined => {
+const ownedSource = (entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) =>
+  (pluginId: string): boolean => {
     const system = systemOutputSource(pluginId);
-    if (system) return system.signature;
+    if (system) return true;
     const source = entries.get(pluginId);
-    return source && owns(source.definition) ? source.definition.manifest.publisher.signature : undefined;
+    return !!source && owns(source.definition);
   };
 
 /**
  * What a start installs an entry with: its own grants, or `defaultGrants`. Code the Host's build owns holds every permission its Manifest
  * declares (`hostBuildGrants`), and the Host agrees, on its build's behalf, to every declaration of the Manifest that asks for consent
- * (`entries` name the publisher signature of a default wiring's source among the start list's plugins).
+ * (`entries` identify enabled sources of default wiring by UUID).
  */
 export function startInstallInput(entry: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
   entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) {
   const manifest = entry.definition.manifest;
   const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
   if (!owns(entry.definition)) return input;
-  return { ...input, consents: ownerBuildConsents(manifest, ownedSourceSignature(entries, owns)) };
+  return { ...input, consents: ownerBuildConsents(manifest, ownedSource(entries, owns)) };
 }
 
 function codedError(code: string, message: string): Error & { code: string } {
@@ -61,7 +61,6 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   repository: PluginRuntimeReleaseArtifactRepository | undefined, assertCurrent?: () => void): Promise<PluginSupervisorEntry> {
   const manifest = candidate.definition.manifest;
   const installed = installs.find(record => record.plugin_id === manifest.plugin_uuid
-    && record.publisher_signature === manifest.publisher.signature
     && record.state !== "uninstalled");
   if (!installed || !candidate.releaseArtifact) return candidate;
 
@@ -73,7 +72,7 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   if (!repository) {
     throw codedError("plugin.release_store_unavailable", "Native 插件需要恢复已安装版本，但 Runtime 发行物存储未装配");
   }
-  const artifacts = repository.list(manifest.plugin_uuid, manifest.publisher.signature);
+  const artifacts = repository.list(manifest.plugin_uuid);
   const exact = artifacts.filter(artifact => artifact.version === installed.version
     && artifact.manifest_digest === installed.manifest_digest);
   const compatible = artifacts.filter(artifact => artifact.version !== installed.version
@@ -84,13 +83,11 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   for (const artifact of [...exact, ...compatible]) {
     try {
       if (artifact.plugin_id !== manifest.plugin_uuid
-        || artifact.publisher_signature !== manifest.publisher.signature
         || artifact.manifest.version !== artifact.version
         || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)
         || !artifact.module_source?.trim()) continue;
       const definition = await candidate.releaseArtifact.restore(artifact.module_source);
       if (definition.manifest.plugin_uuid !== artifact.plugin_id
-        || definition.manifest.publisher.signature !== artifact.publisher_signature
         || definition.manifest.version !== artifact.version
         || pluginManifestDigest(definition.manifest) !== artifact.manifest_digest) continue;
       const host = { ...candidate, definition: platformDefinition(definition) };

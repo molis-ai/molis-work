@@ -67,8 +67,7 @@ export function recoverHomeLibraryTransactions(home: string, owner: StorageOwner
       if (!manifest || file.partitionId !== id
         // A per-partition plugin's installation is the Home's (batch 107): its record is in the Home install table, not the project's.
         || !homeInstallRecords().some(record => record.execution === "host" && record.state !== "uninstalled"
-        && record.plugin_id === manifest.plugin_uuid && record.publisher_id === manifest.publisher.publisher_id
-        && record.publisher_signature === manifest.publisher.signature)) throw pendingSqliteRecovery();
+        && record.plugin_id === manifest.plugin_uuid)) throw pendingSqliteRecovery();
     } };
   });
   recoverSqliteRollbackJournals(lock, [...projects, ...libraries], sidecars);
@@ -94,7 +93,7 @@ export function assertNoPendingArtifactRows(home: string, owner: StorageOwner): 
     if (!lstatSync(file, { throwIfNoEntry: false })) continue;
     assertSqliteLibraryReady(file);
     const ids = readUpgradeStore(file, db => {
-      // Retained for third-party signed plugin upgrades (and future 1.0 releases; pre-dev built-in libraries stay at v1 with empty `upgrades`):
+      // Retained for plugin library schema changes (and future 1.0 releases; pre-dev built-in libraries stay at v1 with empty `upgrades`):
       // an older plugin library whose declared steps reach `library.version` may still hold pending pins from the prior version, read here
       // before the upgrade below moves the library forward. Too-new, unversioned, or broken-chain libraries are left untouched here so
       // ensureHomeUpgraded isolates only that plugin instead of crashing the entire Home.

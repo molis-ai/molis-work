@@ -43,7 +43,7 @@ export type { PluginProjectsPort, PluginProjectsGate } from "./projects.js";
 export type { PluginModelDispatch, PluginModelGate, PluginModelPort } from "./model-service.js";
 export { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 export { NativePluginExecutor } from "./native-executor.js";
-export { pluginManifestDigest } from "./identity.js";
+export { pluginPackageDigest, pluginManifestDigest } from "./identity.js";
 export { assertIdUnowned, assertOwnedNames, ownsDefinition, resolveActionProviderId, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./development-loader.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./locale-packs.js";
@@ -85,6 +85,6 @@ export type {
   PluginResolutionDiagnosticCode,
   PluginResolutionInput,
 } from "./resolution.js";
-export { pluginPublisherIdentity, assertPluginPackagePath, parsePluginPackage, pluginPackageSigningBytes, signPluginPackage, verifyPluginPackage, verifyPluginPackageSignature } from "./package-verification.js";
+export { assertPluginPackagePath, parsePluginPackage } from "./package-verification.js";
 export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded } from "./lifecycle-machine.js";
 export { projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts, type StateMachineRegistrySources, type StateMachineRegistryStore } from "./state-machine-registry.js";

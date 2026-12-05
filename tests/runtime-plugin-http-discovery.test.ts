@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
@@ -174,7 +174,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   let starts = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example", signature: "runtime-http-discovery" },
+      kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
@@ -264,7 +264,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.ok(started.platform);
     const definition: PluginDefinition = {
       manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example", signature: "web-note-example" },
+        kind: "app", publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
         capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },

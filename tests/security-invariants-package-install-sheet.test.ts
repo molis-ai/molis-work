@@ -7,7 +7,7 @@ import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac, person } from "./fixtures/home-sandbox.js";
 import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
 // (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a signed package, and the shell previews and
@@ -92,7 +92,7 @@ test("S-package-install-sheet PBU-47-2 a used preview is not confirmed twice", m
 });
 
 test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page whose sheet showed it, with only what it offered", { timeout: 120_000 }, async t => {
-  const c = await sheetHome(t), publisher = newPublisher();
+  const c = await sheetHome(t), publisher = packageAuthor();
   const page = await c.open(), elsewhere = await c.open(c.second.id), before = await c.state();
   const first = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
   assert.deepEqual(first.publisher, { label: "example", local: false });
@@ -113,7 +113,7 @@ test("S-package-install-sheet PBU-47-3 a preview is confirmed only by the page w
 });
 
 test("S-package-install-sheet PBU-47-4 the person's one consent installs with every permission the package asks for; an upgrade keeps them all", mac, async t => {
-  const c = await sheetHome(t), publisher = newPublisher();
+  const c = await sheetHome(t), publisher = packageAuthor();
   const page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher) }));
   const confirmed = await c.sheet(page, { operation: "confirm", preview_id: view.preview_id });
@@ -121,7 +121,7 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   assert.equal(confirmed.status, 200, text);
   // What the page may hear is the plugin and its version; where it opens (`open_surface`) is for the shell's own 「打开」.
   const { open_surface: _open, ...done } = JSON.parse(text) as Record<string, unknown>;
-  assert.deepEqual(done, { plugin_id: ID, version: "1.0.0", publisher_key_id: publisher.identity });
+  assert.deepEqual(done, { plugin_id: ID, version: "1.0.0", publisher_key_id: publisher.label });
   const granted = async () => [...(await partitionInstallation(c.f.host, c.project, ID)).install.grants].sort();
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 
@@ -132,7 +132,7 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   const upgraded = await c.sheet(page, { operation: "confirm", preview_id: next.preview_id });
   assert.equal(upgraded.status, 200, await upgraded.clone().text());
   const { open_surface: _again, ...moved } = await upgraded.json() as Record<string, unknown>;
-  assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0", publisher_key_id: publisher.identity });
+  assert.deepEqual(moved, { plugin_id: ID, version: "1.1.0", publisher_key_id: publisher.label });
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
   assert.equal((await c.overview()).plugins.find(row => row.plugin_id === ID)!.version, "1.1.0");
 });

@@ -23,7 +23,7 @@ export const tracking = (table: string, schemaVersion = 1): NonNullable<PluginMa
 export function probeManifest(project: PluginDatabaseDeclaration, options: { readonly id?: string; readonly sync?: PluginManifest["sync"]; readonly home?: PluginDatabaseDeclaration } = {}): PluginManifest {
   const id = options.id ?? PROBE_ID;
   return { plugin_uuid: id, version: `1.0.${project.version}`, name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { project, ...(options.home ? { home: options.home } : {}) }, ...(options.sync ? { sync: options.sync } : {}) };
 }

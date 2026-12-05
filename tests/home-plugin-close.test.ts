@@ -166,7 +166,7 @@ test("RAC-2181 a Home plugin with an older uninstalled record is still stopped k
   editRecords(home, db => {
     const record = JSON.parse((db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").get(current.install) as { record_json: string }).record_json);
     db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)")
-      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled", publisher_signature: "home-closetwo-before" }));
+      .run(older.install, JSON.stringify({ ...record, install_id: older.install, state: "uninstalled" }));
   });
   assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === two.id).map(record => record.install_id), [older.install, current.install]);
   const stopsOf = recordStops(platform);

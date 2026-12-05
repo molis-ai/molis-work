@@ -22,8 +22,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
   const same = (expected: PluginInstanceRecord, requireState = true) => {
     const current = c.recordFor(pluginId);
-    return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state)
-      && current.publisher_id === expected.publisher_id && current.publisher_signature === expected.publisher_signature;
+    return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state);
   };
   if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
   const previousManifest = earlier?.packaged?.manifest;
@@ -60,11 +59,11 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;
   try {
-    const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest,
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest, grants: next.manifest.permissions.map(item => item.permission),
       assertCommitted: databaseVersionChanged ? assertScope : undefined });
     const current = c.recordFor(pluginId);
     if (ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
-      && current.version === next.manifest.version && current.manifest_digest === pluginManifestDigest(next.manifest)) moved = current;
+      && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)) moved = current;
     if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
       if (databaseVersionChanged && state?.status === 'failed' && state.code) throw new ActionError(state.code, state.message ?? verb + '没有完成', { details: { install_phase: state.code === 'plugin.upgrade_activation_failed' ? 'start' : 'install' } });
       throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
@@ -85,10 +84,10 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
     // The Supervisor can reject authority after the Runtime saved this candidate, before returning its receipt.
     const current = c.recordFor(pluginId);
     if (!moved && ownsScope() && current?.install_id === record.install_id
-      && current.installation_generation === record.installation_generation && current.version === next.manifest.version
+      && current.installation_generation === record.installation_generation && current.package_digest === release.digest
       && current.manifest_digest === pluginManifestDigest(next.manifest)) moved = current;
     if (!moved || !same(moved)) {
-      if (databaseVersionChanged && current?.last_error_code && (current.state === 'disabled' || current.state === 'crashed') && current.manifest_digest === record.manifest_digest) {
+      if (databaseVersionChanged && current?.last_error_code && (current.state === 'disabled' || current.state === 'crashed') && sameInstalledRelease(record, current)) {
         c.withdraw(pluginId);
         if (earlier) c.registerPrompts(earlier, 'disabled');
         c.recoveryErrors.set(pluginId, error);
@@ -118,7 +117,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
         }, () => c.platform.rollback(pluginId, original));
         const restored = c.recordFor(pluginId);
         if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
-          || restored.version !== record.version || restored.manifest_digest !== record.manifest_digest || restored.state !== (off ? 'disabled' : 'running')
+          || !sameInstalledRelease(record, restored) || restored.state !== (off ? 'disabled' : 'running')
           || (!off && state?.status !== 'running')) throw new Error('原插件版本尚未恢复，请核对当前安装');
         if (!off) await c.expose(earlier, 'caller');
         if (!same(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');

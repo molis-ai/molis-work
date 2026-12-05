@@ -2,7 +2,7 @@
 // Plugin replay (docs/system/CONTRACT-CHANGES.md §4 item 7, W4-01): after a change to a contract or the runtime, the plugins
 // already out there must still load, upgrade and run. Each sample of the corpus (tests/fixtures/replay-plugins/corpus.json) is
 // loaded and its Manifest checked as every plugin's is, then started in a one-off Home as a plugin the Host does not ship
-// (unsigned, the same entry as an installed one), one declared action is invoked, the plugin is upgraded to a next version that
+// through the installed plugin entry. One declared action is invoked, the plugin is upgraded to a next version that
 // names the current one in `upgrade_compatibility`, and the action is invoked again. Run it on the built workspace (`pnpm build`).
 //
 //   node scripts/replay-plugins.mjs                 replay the corpus, one line per sample; exit 1 if any sample fails
@@ -11,7 +11,7 @@
 //
 // A packed sample is the package as `pnpm pack` ships it, unpacked next to a link to the workspace's dependencies; a built-in one
 // (`built_in`) is enabled in the project, checked to be the version the Host ships, and its packed code comes in as the upgrade.
-// A directory sample is imported where it is. A signed-package source names `path` (v1) and `upgrade_path` (v2), relative to the
+// A directory sample is imported where it is. A package source names `path` (v1) and `upgrade_path` (v2), relative to the
 // corpus. Its action names the installed operation_id, not a fabricated generated capability id. An optional `write` runs once,
 // after action.initial_expect and before action.expect (or the brief's fixed expect_texts projection of { items: [...] }). The
 // package is installed/upgraded by the resident Host's CLI and read again after a real Host restart; it never uses pluginFixtures.
@@ -31,28 +31,28 @@ const json = args.includes("--json");
 const { parsePluginManifest } = await import("@molis-ai/molis-work-plugin-sdk");
 const { MolisWorkLocalHost, molisWorkHostProjectReference, registerHostCode, runningProjectPlatform } = await import("@molis-ai/molis-work-app-local-host");
 const { withMolisWorkProjectCatalog, openMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
-const { verifyPluginPackageSignature } = await import("@molis-ai/molis-work-plugin-runtime");
-const { expectAnswer, installedPluginSession, residentHost } = await import("./replay-plugins/signed-session.mjs");
+const { parsePluginPackage } = await import("@molis-ai/molis-work-plugin-runtime");
+const { expectAnswer, installedPluginSession, residentHost } = await import("./replay-plugins/package-session.mjs");
 const FRESH_KEYS = { MOLIS_WORK_SECRET_BACKEND: "file", MOLIS_WORK_ENCRYPTION_KEY: "" };
 
 async function replayPackage(sample) {
   const steps = { load: null, uninstalled: null, preview: null, install: null, before: null, run: null, upgrade: null, run_after_upgrade: null, restart: null, restarted_read: null };
-  if (process.platform !== "darwin") return { id: sample.id, ok: false, status: "unsupported", steps, error: "signed-package replay requires the macOS sandbox" };
-  const scratch = mkdtempSync(path.join(realpathSync(tmpdir()), "replay-signed-package-")), home = path.join(scratch, "home");
+  if (process.platform !== "darwin") return { id: sample.id, ok: false, status: "unsupported", steps, error: "package replay requires the macOS sandbox" };
+  const scratch = mkdtempSync(path.join(realpathSync(tmpdir()), "replay-package-")), home = path.join(scratch, "home");
   const isolated = { MOLIS_WORK_HOME: home, MOLIS_WORK_SECRET_BACKEND: "file", MOLIS_WORK_ENCRYPTION_KEY: "" };
   const earlier = Object.fromEntries(Object.keys(isolated).map(key => [key, process.env[key]]));
   Object.assign(process.env, isolated);
   let env;
   try {
     const file = path.resolve(path.dirname(corpusFile), sample.source.path), upgradedFile = path.resolve(path.dirname(corpusFile), sample.source.upgrade_path);
-    const { bundle } = verifyPluginPackageSignature(JSON.parse(readFileSync(file, "utf8")));
-    const manifest = bundle.payload.manifest, pluginId = manifest.plugin_uuid, publisher = manifest.publisher.signature;
-    steps.load = { plugin_id: pluginId, version: manifest.version, publisher };
+    const bundle = parsePluginPackage(JSON.parse(readFileSync(file, "utf8")));
+    const manifest = bundle.payload.manifest, pluginId = manifest.plugin_uuid;
+    steps.load = { plugin_id: pluginId, version: manifest.version };
     mkdirSync(home);
     const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: `Replay ${sample.id}`, actor_id: "owner" }));
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     env = await residentHost(root, home, FRESH_KEYS);
-    const { discovered, records, installed, invoke } = installedPluginSession(() => env.host, { ref, projectId: project.project_id, pluginId, publisher });
+    const { discovered, records, installed, invoke } = installedPluginSession(() => env.host, { ref, projectId: project.project_id, pluginId });
     steps.uninstalled = { actions: (await discovered()).map(view => view.capability_id), installations: await records() };
     if (steps.uninstalled.actions.length || steps.uninstalled.installations.length) throw new Error("the package is already present before installation");
     const preview = await env.cli(file, project.project_id);
@@ -71,9 +71,9 @@ async function replayPackage(sample) {
     }
     steps.run = await invoke(sample.action);
     expectAnswer(sample.action, steps.run);
-    const { bundle: upgradeBundle } = verifyPluginPackageSignature(JSON.parse(readFileSync(upgradedFile, "utf8")));
+    const upgradeBundle = parsePluginPackage(JSON.parse(readFileSync(upgradedFile, "utf8")));
     const next = upgradeBundle.payload.manifest;
-    if (next.plugin_uuid !== pluginId || next.publisher.signature !== publisher) throw new Error("the upgrade package changes plugin or publisher");
+    if (next.plugin_uuid !== pluginId) throw new Error("the upgrade package changes the plugin UUID");
     const upgradePreview = await env.cli(upgradedFile, project.project_id);
     steps.upgrade = { from: manifest.version, to: next.version, preview: upgradePreview, preview_read: null, result: null, record: null };
     if (upgradePreview.code !== 0) throw new Error(`package upgrade preview failed: ${JSON.stringify(upgradePreview.out)}`);
@@ -199,7 +199,7 @@ async function replay(sample) {
 
 const corpus = JSON.parse(readFileSync(corpusFile, "utf8"));
 const results = [];
-for (const sample of corpus.samples) results.push(await (sample.source.kind === "signed-package" ? replayPackage(sample) : replay(sample)));
+for (const sample of corpus.samples) results.push(await (sample.source.kind === "package" ? replayPackage(sample) : replay(sample)));
 if (json) process.stdout.write(`${JSON.stringify({ corpus: path.relative(root, corpusFile), results })}\n`);
 else for (const result of results) process.stdout.write(`${result.ok ? "ok  " : "FAIL"} ${result.id}${result.ok ? ` (${result.steps.upgrade.from} → ${result.steps.upgrade.to})` : `: ${result.error}`}\n`);
 process.exitCode = results.every(result => result.ok) ? 0 : 1;

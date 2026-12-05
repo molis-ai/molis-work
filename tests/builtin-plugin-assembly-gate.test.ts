@@ -304,7 +304,7 @@ test("RAC-571 a project's Runtime installs every registration's project_runtime,
       const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === id)!.manifest, pluginId = manifest.plugin_uuid;
       const installed = (manifest.databases?.partition ? homeRecords : records).filter(record => record.plugin_id === pluginId && record.state !== "uninstalled");
       assert.equal(installed.length, 1, `${id} (${packageName}) is installed once in the project`);
-      assert.equal(installed[0]!.publisher_trust, "host", `${id} ships with the Host`);
+      assert.equal(installed[0]!.plugin_id, id, `${id} ships with the Host`);
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

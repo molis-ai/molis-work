@@ -23,7 +23,7 @@ import { describeSqliteBaseline, describeSqliteSchema, listSqliteObjects } from 
 // project directory owns it) and its key points at the project's root row.
 
 const PATH = "/home/projects/p-1/molis-work.db";
-const OWNER = { plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature, declaration: GOALS_PROJECT_DATABASE };
+const OWNER = { plugin_id: GOALS_PLUGIN_ID, declaration: GOALS_PROJECT_DATABASE };
 
 /** Every table Goals and Governance keep in a project's library. */
 const GOALS_TABLES = [

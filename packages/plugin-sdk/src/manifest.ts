@@ -55,8 +55,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const publisher = record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || !text(manifest.version) || !SEMVER.test(manifest.version)
-    || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
+    || (manifest.version !== undefined && typeof manifest.version !== "string")
+    || !text(manifest.name) || !text(publisher.publisher_id)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
   }
@@ -156,7 +156,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
-  return readManifestRefreshFields(manifest) as PluginManifest;
+  const effective = readManifestRefreshFields(manifest) as PluginManifest;
+  if (effective.version !== undefined && Object.keys(effective.publisher).length === 1) return effective;
+  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id }, version: effective.version ?? "" };
 }
 
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {

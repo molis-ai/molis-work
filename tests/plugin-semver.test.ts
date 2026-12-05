@@ -29,7 +29,7 @@ test("W1-18-SEMVER-01 Runtime upgrades a hyphenated prerelease and refuses an un
   const definition = (version: string, from?: string): PluginDefinition => ({
     manifest: {
       plugin_uuid: "903ac1fd-b5fc-4d44-b643-171aa6277c27", version, name: "SemVer probe", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "semver-probe-binding" },
+      publisher: { publisher_id: "fixture" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...(from ? { upgrade_compatibility: { compatible_from_versions: [from] } } : {}),

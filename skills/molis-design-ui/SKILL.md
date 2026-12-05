@@ -5,6 +5,9 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 # Molis Work 设计与前端工程 Skill（写完即过线）
 
+Plugin installation reviews show the author label and requested permissions. An identical installed package closes the review. Changed content opens the replacement review, including when the display version is unchanged.
+
+
 本 Skill 是 Molis Work **所有界面表面**（工作台外壳、到达/引导、设置全集、[内置插件](../../apps/local-host/src/plugin-registry.generated.ts)、创作台与外部插件、侧栏、IM、独立/导出页、桌面壳、组件板 `/__ui/catalog` 与 `docs/design/` 原型）的**统一执行手册**。所有插件（官方、创作台与外部安装）共用同一按需懒加载 `srcdoc` iframe 容器（无限分屏仅挂载当前可见 N 格，仅展示层可带可选官方标签，无官方同源 vs 第三方双轨）。
 完整规范见根目录 [`DESIGN.md`](../../DESIGN.md)，生产标本见组件板 `/__ui/catalog`；插件平台协议另读 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)，模型与 Agent 另读 [`molis-prologue-ai`](../molis-prologue-ai/SKILL.md)。
 

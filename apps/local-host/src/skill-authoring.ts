@@ -1,7 +1,6 @@
 /**
  * Writing Skills of one's own in settings (specs/prologue-strategies/skill.md §10, batch 41 item 2; 定样 docs/design/skill-authoring, scheme
- * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the packer an import uses, signed by
- * `plugins.local_packages.sign` with this Home's publisher identity and installed through the install service's own preview and
+ * B). A scope's own Skills are one content package (`SKILL_AUTHORED_PLUGIN_UUIDS`), made by the same packer as an import and installed through the install service's own preview and
  * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
  * with every other Skill as it was; taking the last one away takes the package off. Only text: no resources, no scripts.
  */
@@ -32,11 +31,9 @@ interface Who { project_id: string; actor_id: string }
 /** What a save writes: the fields, in a scope, as a new Skill or the next version of one of the person's own. */
 type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
 
-export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'publisherKeyId' | 'readSealedPublisherKeyId' | 'retained' | 'retainedOf' | 'sign' | 'install' | 'activeScenes'> {
+export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'retainedOf' | 'preview' | 'install' | 'activeScenes'> {
   /** Takes the scope's package of own Skills off, as the settings door's uninstall does; the caller has asked that door's entry. */
   uninstall(scope: SkillScope, who: Who, caller: ActionExecutionContext): Promise<void>;
-  /** The publisher signature the scope's installed package of own Skills is recorded under; absent when none is installed. */
-  installedPublisher(scope: SkillScope, projectId: string): Promise<string | undefined>;
 }
 
 /**
@@ -95,7 +92,8 @@ export class SkillAuthoringService {
   constructor(private readonly ports: SkillAuthoringPorts) {}
 
   /** The scope's own Skills as kept, read back from the installed package; none when the scope has no such package. */
-  private held(installed: Packaged | undefined): FolderSkill[] {
+  private held(installed: Awaited<ReturnType<SkillImportPorts['installed']>>): FolderSkill[] {
+    if (installed && !installed.localSkillSource) throw skillErrors.authored_unknown('这个包是导入的，请到插件设置里管理');
     return (installed?.manifest.methods ?? []).map(method => {
       const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === method.skill_id)?.body;
       if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是在设置里写的，不能在这里改；请到插件设置里处理它');
@@ -103,29 +101,16 @@ export class SkillAuthoringService {
     });
   }
 
-  /** The package holding `skills` at the scope's next version, as it would be signed. */
+  /** The package holding `skills` at the scope's next version, as it will be installed. */
   private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined,
     retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope])) {
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
       version: nextVersion(installed ? [...retained, installed] : retained), skills });
   }
 
-  /**
-   * Only a package this Home signed is the person's to rewrite or take off here: one of the same id from another publisher is an
-   * installed plugin like any other. It is the installed record's publisher that is compared, not a version this Home also signed once.
-   */
-  private async assertOwn(installed: Packaged | undefined, scope: SkillScope, who: Who, draft: ReturnType<typeof contentPackageDraft>, caller: ActionExecutionContext): Promise<void> {
-    if (!installed) return;
-    const keyId = this.ports.publisherKeyId() ?? await this.ports.readSealedPublisherKeyId(draft, caller);
-    if (!keyId || await this.ports.installedPublisher(scope, who.project_id) !== keyId) {
-      throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是这台电脑签名的，不能在这里改；请到插件设置里处理它');
-    }
-  }
-
-  /** Signs the package holding `skills` at its next version and installs it over the installed one. */
-  private async publish(draft: ReturnType<typeof contentPackageDraft>, scope: SkillScope, installed: Packaged | undefined, who: Who, caller: ActionExecutionContext, complete?: () => void) {
-    await this.assertOwn(installed, scope, who, draft, caller);
-    const { preview_id } = await this.ports.sign(draft, caller);
+  /** Commit the chosen Skills through the ordinary install preview. */
+  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, complete?: () => void) {
+    const { preview_id } = await this.ports.preview(draft, who, caller);
     return this.ports.install.confirm({ preview_id, consent: true }, who, caller, complete);
   }
 
@@ -154,7 +139,7 @@ export class SkillAuthoringService {
         ...retained.flatMap(pkg => (pkg.manifest.methods ?? []).map(method => method.skill_id)),
       ])), 1, fields);
     const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed, retained);
-    const result = await this.publish(draft, input.scope, installed, who, caller,
+    const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id, skill_version: declaration.version };
   }
@@ -167,8 +152,8 @@ export class SkillAuthoringService {
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     if (current.version !== input.expected_version) throw skillErrors.authored_conflict('这个技能已经有更新的版本，请重新打开再删', { version: current.version });
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), input.scope, installed, who, caller);
-    else { await this.assertOwn(installed, input.scope, who, this.draftOf(held, input.scope, installed), caller); await this.ports.uninstall(input.scope, who, caller); }
+    if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), who, caller);
+    else await this.ports.uninstall(input.scope, who, caller);
     return { skill_id: input.skill_id, remaining: rest.length };
   }
 }

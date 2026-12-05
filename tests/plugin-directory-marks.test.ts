@@ -22,24 +22,23 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
   assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, ["inbox"]);
 });
 
-test("RAC-711 a running plugin gets the marks only when it is the built-in itself: same plugin id and the same publisher", () => {
+test("RAC-711 a running plugin gets the marks from the application registration for its UUID", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map([
     [feed.manifest.plugin_uuid, feed.manifest],
-    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { signature: "unsigned:io.example" }, ui: { views: [] } }],
+    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { publisher_id: "Example" }, ui: { views: [] } }],
   ]);
-  const source = (signature: string): DirectorySource => ({
+  const source = (author: string): DirectorySource => ({
     enabledPluginIds: () => [...manifests.keys()],
     state: () => ({ status: "running" }),
-    manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { signature } } : manifests.get(id),
+    manifest: id => id === feed.manifest.plugin_uuid ? { ...feed.manifest, publisher: { publisher_id: author } } : manifests.get(id),
   });
-  const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.signature));
+  const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.publisher_id));
   assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
   assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
-  // A package that takes a built-in's plugin id under another publisher is not that built-in: keyed by its own id, no marks.
-  const [impostor] = runningPluginDirectory(source("unsigned:io.example"));
-  assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_uuid, false, false]);
+  const [renamed] = runningPluginDirectory(source("Another author"));
+  assert.deepEqual([renamed!.id, renamed!.chosen, renamed!.companions], ["feed", true, ["inbox"]]);
 });
 
 test("RAC-710 forged marks are dropped: changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {

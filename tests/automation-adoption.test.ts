@@ -12,9 +12,9 @@ import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-service-automation-recommender";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage";
 
@@ -110,7 +110,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await attachAutomationWorkspace(fixture, project, folder);
   await homeConnectorDirectory(fixture.home);
   const longTitle = "📚".repeat(251);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] }, (files, manifest) => {
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] }, (files, manifest) => {
     manifest.ui.locales = { default: "zh", available: ["zh"], text_prefix: "review-tools" };
     files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale: "zh",
       messages: { "review-tools.skill.review-tests.name": longTitle } });
@@ -333,14 +333,14 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
 });
 
 /** One publisher for the sample pack: the Home's one install table holds one installation of a plugin id, shared by the projects that enable it (batch 109-3). */
-const samplePublisher = newPublisher();
+const samplePublisher = packageAuthor();
 
 async function adoptionSample(fixture: TestHome, project: TestProject) {
   const folder = join(fixture.home, `workspace-${project.project_id}`);
   await mkdir(folder);
   await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: "*" }, dependencies: { "@linear/sdk": "*" } }));
   await attachAutomationWorkspace(fixture, project, folder);
-  const bundle = signedContentPackage(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
+  const bundle = contentBundle(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const plugin = base(project) + "/api/plugin-trust/install";
   const preview = await fixture.web.post<{ preview_id: string }>(plugin + "/preview", { bundle });
   await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true });
@@ -374,7 +374,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
     version: "1.0.0",
     name: "CLI Only Fixture",
     kind: "integration",
-    publisher: { publisher_id: "example", signature: newPublisher().identity },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [],
     capabilities: { provides: [], consumes: [] },
@@ -445,7 +445,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   assert.equal(placedCards, 0);
 
   // 2. Install a skill pack at Home scope (not project scope), then offer & adopt in project: succeeds and stays isolated to this project.
-  const homeBundle = signedContentPackage(newPublisher(), { scope: "home", skills: [{ id: "home-review-tests" }] });
+  const homeBundle = contentBundle(packageAuthor(), { scope: "home", skills: [{ id: "home-review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: homeBundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_uuid);

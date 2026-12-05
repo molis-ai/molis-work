@@ -26,7 +26,7 @@ test('PCSYNC-03/25 each declared collection resolves its own explicit factory, i
  ]}},sync:{documents,attachments,undeclared:factory('must not advertise')}};
  const bindings=builtinSyncBindings([custom]);assert.deepEqual(calls,[],'discovery does not read, upload or grant consent');
  assert.deepEqual(bindings.map(row=>row.collection.id),['attachments','documents']);assert.equal(bindings[0]!.binding,attachments);assert.equal(bindings[1]!.binding,documents);
- assert.deepEqual(bindings[0]!.dependencies.map(s=>s.collection_id),['documents']);assert.equal(bindings[0]!.dependencies[0]!.publisher_signature,custom.manifest.publisher.signature);assert.deepEqual(bindings[1]!.dependencies,[]);
+ assert.deepEqual(bindings[0]!.dependencies.map(s=>s.collection_id),['documents']);assert.equal(bindings[0]!.dependencies[0]!.plugin_id,custom.manifest.plugin_uuid);assert.deepEqual(bindings[1]!.dependencies,[]);
  for(const {binding} of bindings){assert.equal(binding.scope,'home');if(binding.scope==='home')binding.open('unused','owner').close();}
  assert.deepEqual(calls,['attachments','documents']);
  const reordered={...custom,manifest:{...custom.manifest,sync:{...custom.manifest.sync!,collections:[...custom.manifest.sync!.collections].reverse()}}};

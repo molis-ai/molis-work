@@ -17,7 +17,7 @@ const DIFF = "c89263ad-d611-448e-8308-21121ba1a216";
 function consumerManifest(port = "before"): PluginManifest {
   return {
     plugin_uuid: DIFF, version: "1.0.0", name: "Reader", kind: "app",
-    publisher: { publisher_id: "fixture", signature: "fixture-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "Read the snapshot" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ports: { inputs: [{ port: "before", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION,
@@ -70,10 +70,10 @@ test("BSH-05 a binding reads system.materials; a version on its output that anot
 });
 
 test("BSH-06 the Host agrees for its build to read system.materials by default only on the target's first install in this Home", () => {
-  const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" }, SYSTEM_MATERIALS_SOURCE.signature);
+  const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
   const grant = { kind: "default_wiring" as const, subject };
   const entry = (plugin_id: string, grants: readonly { kind: "default_wiring"; subject: string }[]) =>
-    ({ plugin_id, publisher_signature: "fixture-reader", manifest_digest: "digest", granted_by: "host_build" as const, grants, at: "2026-11-11T00:00:00.000Z" });
+    ({ plugin_id, manifest_digest: "digest", granted_by: "host_build" as const, grants, at: "2026-11-11T00:00:00.000Z" });
   const fresh = new MemoryPluginConsentLedger();
   assert.equal(fresh.record(entry(DIFF, [grant])).length, 1, "a first install in a Home with no record of the target is agreed for");
   const upgraded = new MemoryPluginConsentLedger();
@@ -91,7 +91,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
   const grant = (input: unknown) => f.web.post<{ consent: { subject: string; granted_by: string; revoked_at: string | null } }>("/api/settings/plugin-consents/grant-default-source", input);
-  const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" }, SYSTEM_MATERIALS_SOURCE.signature);
+  const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
   const { consent } = await grant({ plugin_id: DIFF_ID, port: "before" });
   assert.deepEqual([consent.subject, consent.granted_by, consent.revoked_at], [subject, "user", null]);
   assert.ok(new HomeConsentLedger(f.home).consents(DIFF_ID).some(row => row.subject === subject && row.granted_by === "user" && row.revoked_at === null));
@@ -123,7 +123,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
   assert.deepEqual(await pending(), [], "a true first install was agreed by the Host's build");
   // The person takes one back, as after an upgrade the Host never agrees again: that port is offered for the person's own agreement.
   const ledger = new HomeConsentLedger(f.home);
-  const before = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" }, SYSTEM_MATERIALS_SOURCE.signature);
+  const before = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
   const row = ledger.consents(DIFF_ID).find(item => item.subject === before && item.revoked_at === null)!;
   await f.web.post("/api/settings/plugin-consents/revoke", { consent_id: row.consent_id });
   assert.deepEqual(await pending(), [{ port: "before", source_plugin_id: MATERIALS_PROVIDER_ID, source_name: SYSTEM_MATERIALS_SOURCE.name, source_port: "before" }]);

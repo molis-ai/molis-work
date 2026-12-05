@@ -1,5 +1,6 @@
 export { skillErrors } from "./skill-errors.js";
 
+import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
@@ -282,7 +283,6 @@ export interface SkillImportConfirmRequest {
 export interface SkillImportConfirmResult {
   plugin_id: string;
   version: string;
-  publisher_key_id: string;
 }
 
 /**
@@ -637,12 +637,12 @@ export const skillImportActions = {
         runs_scripts: { type: "boolean" }, change: { enum: ["new", "upgrade"] } },
         ["skill_id", "name", "description", "file_count", "bytes", "importable", "compatibility", "runs_scripts", "change"]) },
       scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA } }, ["preview_id", "package", "applies_to", "candidates"]) } } as ActionDefinition<SkillImportPreviewRequest, SkillImportPreview>,
-  confirm: { capability_id: "skills.import.confirm", version: 1, operation: "command", action: { ...person,
-    title: "确认从本机导入技能", description: "把预览里选中的技能做成一个包（SKILL.md 没写给谁用的，按本人在 applies_to 里为它选的；写了的照它自己的，不能改），用这个 Home 的发布身份签名，装进这个项目（scope 为 project）或个人空间（home）。导入的是此刻的固定拷贝，原目录之后的改动不影响它；装上不等于启用。预览用过一次就作废。",
+  confirm: { capability_id: "skills.import.confirm", version: 1, operation: "command", action: { ...person, permissions: [...person.permissions, PLUGIN_INSTALL_WRITE],
+    title: "确认从本机导入技能", description: "把预览里选中的技能做成一个包（SKILL.md 没写给谁用的，按本人在 applies_to 里为它选的；写了的照它自己的，不能改），装进这个项目（scope 为 project）或个人空间（home）。导入的是此刻的固定拷贝，原目录之后的改动不影响它；装上不等于启用。预览用过一次就作废。",
     input_schema: inputSchemaFor<SkillImportConfirmRequest>()(object({ preview_id: { type: "string", minLength: 1, maxLength: 80 },
       skill_ids: { type: "array", minItems: 1, maxItems: SKILL_LIMITS.skillsPerPackage, uniqueItems: true, items: id }, scope,
       applies_to: { type: "array", maxItems: SKILL_LIMITS.skillsPerPackage, items: object({ skill_id: id, applies_to: appliesTo }) } }, ["preview_id", "skill_ids", "scope"])),
-    output_schema: object({ plugin_id: text, version: text, publisher_key_id: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
+    output_schema: object({ plugin_id: text, version: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
 };
 
 const authoredFields = { name: { type: "string", minLength: 1, maxLength: 80 }, description: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.descriptionChars },
@@ -740,8 +740,8 @@ export const skillDraftActions = {
   adopt: { capability_id: "skills.drafts.adopt", version: 1, operation: "command", action: { ...person,
     title: "采用技能草稿", description: "本人把一份草稿采用为技能：按读到的 expected_revision 检查字段，有已知答案的草稿要先回放过这一修订，回放和已知答案有出入时要带 accept_differences；然后做成这个范围里「我的技能」包的下一个版本，用这个 Home 的发布身份签名并安装。新技能是关着的；改的是已有技能时，下一次用到它时用新版，进行中的那一轮不变。草稿采用后就关上。",
     input_schema: inputSchemaFor<SkillDraftAdoptRequest>()(object({ draft_id: draftId, expected_revision: revision, accept_differences: { type: "boolean" } }, ["draft_id", "expected_revision"])),
-    output_schema: object({ plugin_id: text, version: text, publisher_key_id: text, skill_id: skillIdText, skill_version: skillVersion, source: sourceRef },
-      ["plugin_id", "version", "publisher_key_id", "skill_id", "skill_version"]) } } as ActionDefinition<SkillDraftAdoptRequest, SkillDraftAdoptResult>,
+    output_schema: object({ plugin_id: text, version: text, skill_id: skillIdText, skill_version: skillVersion, source: sourceRef },
+      ["plugin_id", "version", "skill_id", "skill_version"]) } } as ActionDefinition<SkillDraftAdoptRequest, SkillDraftAdoptResult>,
   putCase: { capability_id: "skills.cases.put", version: 1, operation: "command", action: { ...personDraft,
     title: "写技能草稿的已知答案", description: `本人给草稿加一个已知答案（任务、材料、认可的结果），或改其中一个；一份草稿至多 ${SKILL_CASES_MAX} 个。`,
     input_schema: inputSchemaFor<SkillCasePutRequest>()(object({ ...caseFields, draft_id: draftId, case_id: draftId }, [...caseRequired, "draft_id"])),

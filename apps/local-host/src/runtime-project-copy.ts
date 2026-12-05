@@ -39,7 +39,7 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       const binding=await bindRuntimeSyncCollection(input.platform.supervisor,pluginId,collection.id,{authorize:check,record:id=>input.platform.runtime.get(id)},{activeOnly:input.direction==='source'});
       check();if(!binding?.copy)continue;
       if(byPlugin.has(pluginId))throw new ActionError('actions.input_invalid','同一插件的复制集合尚需统一业务入口');
-      const expected:PluginSyncCollectionIdentity={plugin_id:binding.plugin_id,publisher_id:binding.publisher_id,publisher_signature:binding.publisher_signature,collection_id:binding.collection.id,schema_version:binding.collection.schema_version};
+      const expected:PluginSyncCollectionIdentity={plugin_id:binding.plugin_id,collection_id:binding.collection.id,schema_version:binding.collection.schema_version};
       const context={...input.context,authorize:check,project:input.context.project.bind(input.context),canUploadProject:input.context.canUploadProject.bind(input.context),hasArtifact:input.context.hasArtifact.bind(input.context),...(input.context.hasReference?{hasReference:input.context.hasReference.bind(input.context)}:{})};
       const authority={home:input.home,context,assertCollection(identity:PluginSyncCollectionIdentity){
         check();if(Object.keys(expected).some(key=>Reflect.get(expected,key)!==Reflect.get(identity,key))||!binding.available())throw new ActionError('actions.forbidden','复制插件身份或安装已变化');

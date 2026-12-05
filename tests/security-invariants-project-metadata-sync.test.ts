@@ -139,13 +139,13 @@ test('PCSYNC-01 local-space Project edits remain local and cannot register for p
   const f=homes(t),home=join(f.root,'local');
   await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
   const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get()!.n,0);}finally{db.close();}
-  assert.throws(()=>createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis'),/不属于当前个人空间/);
+  assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
 });
 
 for(const [label,sql] of [['journal state','DELETE FROM project_catalog_replica_state'],['owner table','DROP TABLE project_portable_plugins']] as const)test(`PCSYNC-20 current catalog missing ${label} is unavailable, never rebuilt or a successful empty collection`,async t=>{
   const f=homes(t),home=f.make('corrupt');await withMolisWorkProjectCatalog({homeDirectory:home},()=>{});const file=join(home,'projects','catalog.db');
   const db=openTestSqlite(file);db.exec(sql);db.close();const bytes=readFileSync(file);
-  const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');await registration.refresh();
+  const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
   assert.equal(registration.available!(),false);assert.throws(()=>registration.withReplica(r=>r.counts()),/暂不可用/);assert.deepEqual(readFileSync(file),bytes,'no owner table or device identity is regenerated');
 });
 
@@ -195,7 +195,7 @@ test('PCSYNC-MCP-RECONNECT-02 readonly inspection cannot release another connect
 test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-trip rename without source paths or automatic activation',async t=>{
   const f=homes(t),a=f.make('a'),b=f.make('b');
   const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
-  const registration=(home:string)=>createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');
+  const registration=(home:string)=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);
   const ar=registration(a),br=registration(b);await ar.refresh();await br.refresh();
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
   await br.prepare(event);br.withReplica(r=>r.receive(event));ar.withReplica(r=>r.acknowledge(mutation.key,mutation.operationId,1));
@@ -229,18 +229,18 @@ test('PCSYNC-20 SQLD-04 a busy catalog is a retry, not an unavailable one, by th
   assert.equal(sqliteErrorName(failure),'SQLITE_BUSY');
   holder.exec('ROLLBACK');
   const failing=async():Promise<never>=>{throw failure;};
-  const busy=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},failing,'molis');
+  const busy=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, failing);
   await assert.rejects(busy.refresh(),(error:unknown)=>error===failure);
   assert.equal(busy.available(),true);
   const unreadable=async():Promise<never>=>{throw Object.assign(new Error('file is not a database'),{code:'ERR_SQLITE_ERROR',errcode:26});};
-  const gone=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},unreadable,'molis');
+  const gone=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, unreadable);
   await gone.refresh();
   assert.equal(gone.available(),false);
 });
 
 test('PCSYNC-20 stale project events cannot provision ghosts before receive; explicit deferred retry can prepare a missing project',async t=>{
   const f=homes(t),home=f.make('stale-prepare');
-  const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');await registration.refresh();
+  const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
   const event={key:'project-11111111-1111-1111-1111-111111111111',operationId:'remote:old',base:0,revision:1,value:{...value('project-11111111-1111-1111-1111-111111111111'),spaceId:f.space.spaceId}};
   // A later unrelated event has already advanced this collection. Its owner rejection is retained as a conflict.
   registration.withReplica(r=>r.receive({key:'later-project',operationId:'remote:new',base:0,revision:2,value:null}));
@@ -259,7 +259,7 @@ test('PCSYNC-20 actual project registration admits delete and restore through th
  const service=new ProjectDeletionService(withMolisWorkProjectCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>false,async releaseProject(){releases++;}});
  const p=await withMolisWorkProjectCatalog({homeDirectory:home},c=>c.createProject({display_name:'Keep bytes',actor_id:'alice'}));
  const bytes=readFileSync(p.database_path);
- const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis',{service,assertChildrenSettled(){if(dirty)throw new Error('CHILD_DIRTY');}});
+ const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog, {service,assertChildrenSettled(){if(dirty)throw new Error('CHILD_DIRTY');}});
  await registration.refresh();const initial=registration.withReplica(r=>r.next())!;registration.withReplica(r=>r.acknowledge(initial.key,initial.operationId,1));
  const deletion={key:p.project_id,operationId:'remote-delete',base:1,revision:2,value:null};
  await registration.prepare(deletion);dirty=true;

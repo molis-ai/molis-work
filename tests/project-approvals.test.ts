@@ -25,11 +25,11 @@ const original = { kind: "trusted-decision", project_id: "p1", scope: "project",
 const request: TrustedReviewCommand = { reference: { owner: original, id: "proposal-choice-1", version: "v4" },
   choice_id: "accept", request_key: "actual-click" };
 const frozen = { title: "Only these words", version: 4 };
-const coverage = { publisher_signature: "fixture-note-publisher", review: {
+const coverage = { review: {
   target: { owner: { kind: "plugin", scope: "project", project_id: "p1", plugin_id: original.plugin_id,
     install_id: original.install_id, installation_generation: original.installation_generation, provider_id: "note-provider" },
   subject: { kind: "note", id: "n1" }, version: "4" }, requirements: [],
-} } satisfies Pick<ProjectTrustedDecision, "publisher_signature" | "review">;
+} } satisfies Pick<ProjectTrustedDecision, "review">;
 const current = { beforeEffect: async () => undefined, assertCurrent() {} };
 
 function projectLibrary(t: TestContext) {
@@ -133,7 +133,7 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
   const project = { kind: "project_default" } as const;
   let policy = await make(project, true, first.revision);
   await assert.rejects(make(project, false, first.revision), { code: "actions.conflict" });
-  const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", publisher_signature: "publisher-a" } as const;
+  const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
   policy = await make(object, false, policy.revision);
   assert.equal(approvalRequiresPerson(policy, object), true);
@@ -142,7 +142,7 @@ test("APR-19: project rules keep history and revision, cannot be weakened by an 
   policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true, policy.revision);
   assert.equal(approvalRequiresPerson(policy, object, [parent]), true);
   assert.equal(approvalRequiresPerson(policy, object), false);
-  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, publisher_signature: "another" } }, [parent]), false);
+  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } }, [parent]), false);
   assert.equal(approvalRequiresPerson(p2.read()), false);
   const ancestor = policy.rules.find(rule => rule.scope.kind === "ancestor_minimum")!;
   await p1.change({ kind: "withdraw", id: ancestor.id, expected_revision: policy.revision, reason: "user removed" }, person.actor_id, at, current);
@@ -216,7 +216,6 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
     request_key: "system-acceptance-click",
   };
   const systemReview = {
-    publisher_signature: "system:system.acceptance",
     review: {
       target: {
         owner: { kind: "system", scope: "project", project_id: "p1", provider_id: "system.acceptance" },
@@ -225,7 +224,7 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
       },
       requirements: [],
     },
-  } satisfies Pick<ProjectTrustedDecision, "publisher_signature" | "review">;
+  } satisfies Pick<ProjectTrustedDecision, "review">;
   const committed = from.transaction(() =>
     projectReviewDecisions(from, "p1").commit(systemCommand, person, frozen, systemReview, at, current.assertCurrent).record,
   ).immediate();
@@ -235,7 +234,7 @@ test("APR-19: platform sync replicates system.acceptance trusted decisions and r
   assert.deepEqual(projectReviewDecisions(to, "p1").read(committed.decision_id), committed);
 
   for (const mutate of [
-    (record: Record<string, unknown>) => ({ ...record, publisher_signature: "system:other.provider" }),
+    (record: Record<string, unknown>) => ({ ...record, reference: { ...(record.reference as object), owner: { ...systemOwner, provider_id: "system.other" } } }),
     (record: Record<string, unknown>) => ({
       ...record,
       reference: { ...(record.reference as object), owner: { ...systemOwner, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" } },

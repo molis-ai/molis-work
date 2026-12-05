@@ -17,7 +17,7 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 - integration → `kind: "integration"` + `bind(binding)`，返回这个来源的 `{ connector_driver, signal_adapter }`（`definePollingIntegrationPlugin` 替你写好）
 - app → `kind: "app"` + 兑现 Manifest 声明的 views/routes/actions（每个声明的动作都要有处理器，否则启动失败）；有订阅再兑现 `onEvent`；有输入口再兑现 `onUpstreamReady` / `onUpstreamUnavailable`
 
-`PluginStartContext`：`requireGrant(permission)`；插件以唯一 UUID 识别身份（决定 70 起收敛取消 `install_id` 签名哈希与 `installation_generation` 随机世代）；`services` 仅在应用 Host 里有：
+`PluginStartContext`：`requireGrant(permission)`；插件以唯一 UUID 识别身份，安装记录用 `installation_generation` 让旧实例的授权在重装后失效；`services` 仅在应用 Host 里有：
 
 | services | 何时有 | 做什么 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ MOLIS_WORK_HOME="$plugin_dev_dir/home" MOLIS_WORK_SECRET_BACKEND=file \
 
 `dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。状态目录必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
 
-空 grant `""` 应被拒。运行期与安装期已全面取消插件签名仪式（决定 70），不再需要 `--allow-unsigned-development` 或本机自签绑定；生产环境下所有插件统一运行在独立单扩展进程（ExtensionHost）中，密钥、数据库与权限全部留在宿主进程（守住 `C-02`）。
+空 grant `""` 应被拒。从目录执行本地开发源码的 `dev` 命令需要显式 `--allow-unsigned-development`。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
 
 ### 从源码树构建
 
@@ -100,6 +100,8 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 ## 打包与分发（运行期零签名）
 
 `molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+
+同一 UUID 的相同内容复用已有安装。更换其中任一文件时，用户确认一次替换预览。Manifest 的 `publisher.publisher_id` 是作者展示文字，可省略显示版本。
 
 **彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
 

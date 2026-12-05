@@ -7,8 +7,8 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 
 test("SKC-05 the explicit dedicated browser accepts a CI wrapper and refuses personal Chrome or fallback", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis08-browser-selection-")), previous = process.env.MOLIS_WORK_TEST_CHROME;
@@ -51,7 +51,7 @@ test("SKP-01 SKP-08 SKP-10: Skill installation and settings work through the act
   };
   await go(`/projects/${project.project_id}/settings/plugins`);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
-  const bundle = signedContentPackage(newPublisher()), file = join(directory, "skills.json");
+  const bundle = contentBundle(packageAuthor()), file = join(directory, "skills.json");
   await writeFile(file, JSON.stringify(bundle));
   const doc = await page.command<{ root: { nodeId: number } }>("DOM.getDocument");
   const input = await page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "[data-plugin-trust-pick]" });
@@ -176,7 +176,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   // 1. Install a real signed third-party sandbox package declaring `memory_scene: "field-notes"` through `/settings/plugins`.
   await go(`/projects/${project.project_id}/settings/plugins`);
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
-  const bundle = signedPackage(newPublisher(), undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
+  const bundle = codeBundle(packageAuthor(), undefined, { pluginId: "9f39a651-249d-4fcb-9915-0b25dec581b8", name: "Field Notes", memoryScene: "field-notes" });
   const file = join(directory, "field-notes.json");
   await writeFile(file, JSON.stringify(bundle));
   const doc = await page.command<{ root: { nodeId: number } }>("DOM.getDocument");

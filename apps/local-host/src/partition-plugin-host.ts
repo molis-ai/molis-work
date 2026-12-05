@@ -243,7 +243,7 @@ export class PartitionPluginHost {
   private readonly open = new Map<string, { ports: ProjectPluginPorts; leases: Map<string, PartitionPluginLease>; off: Map<string, () => void> }>();
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
   private readonly failures = new Map<string, { reason: string; code: string | null }>();
-  /** Signed packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
+  /** Packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
   private readonly signed = new Map<string, { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance }>();
   private installs: ReturnType<typeof openHomePluginStore> | undefined;
   private opener: PartitionOpener | undefined;
@@ -460,7 +460,7 @@ export class PartitionPluginHost {
   }
 
   /**
-   * A signed package's own (package, partition) instance when it keeps a library in each partition (ruling (b), batch 109-3): opened bare while
+   * A package's own (package, partition) instance when it keeps a library in each partition (ruling (b), batch 109-3): opened bare while
    * its partition is open, for the partition's installed-plugin host to install, restore and upgrade the package on; never in the main-library
    * group. It stops with its partition, when the package comes off there, and when the Host closes.
    */
@@ -494,12 +494,12 @@ export class PartitionPluginHost {
     return entry.current.platform;
   }
 
-  /** The signed package's own instance in this partition while it runs; never starts one. */
+  /** The package's own instance in this partition while it runs; never starts one. */
   signedPlatform(pluginId: string, partitionId: string): PluginPlatform | undefined {
     return this.signed.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
   }
 
-  /** Stops a signed package's own instances, in one partition or in all of them (but `except`). */
+  /** Stops a package's own instances, in one partition or in all of them (but `except`). */
   async stopSigned(pluginId: string | undefined, partitionId?: string, except?: string): Promise<void> {
     const failures: unknown[] = [];
     for (const [key, entry] of [...this.signed]) {
@@ -511,7 +511,7 @@ export class PartitionPluginHost {
       try { await instance.stop(); } catch (error) { failures.push(error); }
     }
     if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "签名插件实例停止失败");
+    if (failures.length) throw new AggregateError(failures, "插件实例停止失败");
   }
 
   /** The partition's main-library group instance's platform while it runs; never starts it. */
@@ -519,7 +519,7 @@ export class PartitionPluginHost {
     return this.assembly.started(PARTITION_MAIN_GROUP, partitionId)?.platform;
   }
 
-  /** Every (plugin, partition) instance running in this partition, signed packages' own among them; the main-library group's is `groupPlatform`. */
+  /** Every (plugin, partition) instance running in this partition, packages' own among them; the main-library group's is `groupPlatform`. */
   platforms(partitionId: string): PluginPlatform[] {
     return [...this.plugins().flatMap(pluginId => this.assembly.started(pluginId, partitionId)?.platform ?? []),
       ...[...this.signed].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];

@@ -9,7 +9,7 @@ export interface ProjectReviewCommit {
   readonly decisionId: string;
   readonly frozenChoice: unknown;
   readonly rulesRevision: string;
-  readonly review: Pick<ProjectTrustedDecision, "publisher_signature" | "review" | "presentation">;
+  readonly review: Pick<ProjectTrustedDecision, "review" | "presentation">;
   readonly actor_id: string;
   readonly entry: ProjectTrustedDecision["source"]["entry"];
   readonly deadline?: number;

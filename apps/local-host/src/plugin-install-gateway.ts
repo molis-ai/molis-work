@@ -17,7 +17,7 @@ const MAX_BODY = 24 * 1024 * 1024;
 const ref = (action: { capability_id: string; version: number }): ActionReference => ({ capability_id: action.capability_id, version: action.version });
 
 /**
- * The command line's way to install a signed package: the person's own act at this computer, made to the resident Host (the one process
+ * The command line's way to install a package: the person's own act at this computer, made to the resident Host (the one process
  * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses. Without `confirm`
  * the Host only previews; with it the Host previews and confirms in this one call, so what was confirmed is what was checked.
  * Mounted only after the resident service's Origin/token/one-time-key gate.
@@ -47,7 +47,11 @@ export async function handlePluginInstallHttp(request: IncomingMessage, response
     const person = (step: string) => ({ ...context,
       user_action: { source: "management" as const, conversation_ref: `management:${reference.project_id}`, message_ref: `management:plugin-install:${step}` } });
     const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
-    if (body.confirm !== true) { sendJson(response, 200, { preview }); return true; }
+    if (body.confirm !== true) {
+      const { plugin_id, version } = preview.preview;
+      sendJson(response, 200, preview.already_installed_here ? { preview, installed: { plugin_id, version } } : { preview });
+      return true;
+    }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
       { preview_id: preview.preview_id, consent: true });
     sendJson(response, 200, { preview, installed });

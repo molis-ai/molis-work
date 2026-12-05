@@ -38,7 +38,7 @@ export const gitManifest: PluginManifest = {
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-git-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },

@@ -38,7 +38,7 @@ export interface SkillRef {
 /** Who a definition comes from. */
 export type AgentDefinitionSource =
   | { kind: "system"; module: string; title: string }
-  | { kind: "plugin"; plugin_id: string; plugin_version: string; title: string; publisher_signature?: string;
+  | { kind: "plugin"; plugin_id: string; plugin_version: string; title: string;
       /** An installed Plugin the person has stopped: its prompts stay visible and editable, but nothing calls them. */
       state?: "enabled" | "disabled" };
 

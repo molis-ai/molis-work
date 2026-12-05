@@ -46,7 +46,7 @@ function probe() {
   const given: { interaction?: PluginInteractionClient } = {};
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: PROBE, version: "1.0.0", name: "Interaction probe", kind: "app",
-      publisher: { publisher_id: "example", signature: "interaction-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, actions: [draw], artifacts: { produces: [], consumes: [] }, ui: { contributions: [], views: [] } },
     async start(context) {
       given.interaction = context.services?.interaction;

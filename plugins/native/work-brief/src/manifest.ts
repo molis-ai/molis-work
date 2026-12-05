@@ -24,7 +24,7 @@ export const workBriefManifest: PluginManifest = {
   name: "Work Brief",
   summary: "项目此刻怎么样、要你处理什么、下一步做什么，每句话都能核对来源。", summary_text: { key: "work-brief.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-work-brief-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "work-brief:read", reason: "读取简报、历史版本与引用依据", reason_text: { key: "work-brief.permission.work-brief-read.reason" } },

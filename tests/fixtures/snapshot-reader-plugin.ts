@@ -26,7 +26,7 @@ export const snapshotReaderState = {
  */
 export const snapshotReaderManifest: PluginManifest = {
   plugin_uuid: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
-  publisher: { publisher_id: "molis", signature: "probe-snapshot-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [], consumes: [] },
   actions: [snapshotReaderState], artifacts: { produces: [], consumes: [] },
   process_items: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },

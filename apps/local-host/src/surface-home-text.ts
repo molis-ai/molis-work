@@ -35,7 +35,7 @@ function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): Sour
   const add = (owner: string, installation: SurfaceInstallationRef | undefined, position: string, shown: unknown) => {
     if (!installation) return;
     // One real source can share its key set; two of one owner (a dual plugin's halves, a reinstall) never do.
-    const id = JSON.stringify([owner, installation.scope, installation.install_id, installation.installation_generation, installation.manifest_digest]);
+    const id = JSON.stringify([owner, installation.scope, installation.install_id, installation.installation_generation, installation.manifest_digest, installation.package_digest]);
     const source = sources.get(id) ?? { owner, installation, positions: [], keys: new Set<string>() };
     sources.set(id, source);
     source.positions.push(position);

@@ -25,7 +25,7 @@ export const riskManifest: PluginManifest = {
   name: "风险", name_text: { key: "risk.directory.name" },
   summary: "记下项目的风险，按状态看全局，到点复查。", summary_text: { key: "risk.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-risk-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),

@@ -15,8 +15,6 @@ export type StoredMcpConfiguration = McpConfiguration | LocalMcpConfiguration;
 export interface McpSourcePin {
   readonly plugin_id: string;
   readonly install_id: string;
-  readonly publisher_id: string;
-  readonly publisher_signature: string;
   readonly declaration: string;
   readonly endpoint: string;
   readonly mode: McpConfiguration["mode"];
@@ -91,13 +89,12 @@ export function mcpDeclarationFingerprint(method: PluginMcpMethodDeclaration): s
 }
 
 export function mcpSourcePin(owner: McpServiceOwner, endpoint: string, mode: McpConfiguration["mode"]): McpSourcePin {
-  return { plugin_id: owner.plugin_id, install_id: owner.install_id, publisher_id: owner.publisher_id,
-    publisher_signature: owner.publisher_signature, declaration: mcpDeclarationFingerprint(owner.method), endpoint, mode };
+  return { plugin_id: owner.plugin_id, install_id: owner.install_id,
+    declaration: mcpDeclarationFingerprint(owner.method), endpoint, mode };
 }
 
 function samePin(left: McpSourcePin | undefined, right: McpSourcePin): boolean {
-  return Boolean(left && left.plugin_id === right.plugin_id && left.install_id === right.install_id && left.publisher_id === right.publisher_id &&
-    left.publisher_signature === right.publisher_signature && left.declaration === right.declaration && left.endpoint === right.endpoint && left.mode === right.mode);
+  return Boolean(left && left.plugin_id === right.plugin_id && left.install_id === right.install_id && left.declaration === right.declaration && left.endpoint === right.endpoint && left.mode === right.mode);
 }
 
 /** Checks the same captured generation after every wait; a new running instance cannot revive an old operation. */
@@ -123,7 +120,7 @@ export function mcpSourceCheck(registry: IntegrationRegistry): McpSourceCheck {
   return (config, snapshot) => assertMcpSource(registry, config, snapshot);
 }
 
-type OriginalMcpContribution = Pick<McpServiceOwner, "plugin_id" | "publisher_id" | "publisher_signature"> & { readonly declaration: string };
+type OriginalMcpContribution = Pick<McpServiceOwner, "plugin_id"> & { readonly declaration: string };
 let originalMcpContributions: ReadonlyMap<string, OriginalMcpContribution> | undefined;
 
 /** Derived once from this Host build's original Manifests, never from the Home's current claimant. */
@@ -133,14 +130,13 @@ export function productMcpClientEligible(serviceId: string, owner: McpServiceOwn
     const contributions = new Map<string, OriginalMcpContribution>();
     for (const { manifest } of builtinIntegrationDefinitions()) for (const service of manifest.connection_services ?? []) {
       const method = service.auth.methods.find(declaredMcpMethod);
-      if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id,
-        publisher_signature: manifest.publisher.signature, declaration: mcpDeclarationFingerprint(method) });
+      if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid,
+        declaration: mcpDeclarationFingerprint(method) });
     }
     originalMcpContributions = contributions;
   }
   const original = originalMcpContributions.get(serviceId);
-  return Boolean(original && owner.plugin_id === original.plugin_id && owner.publisher_id === original.publisher_id &&
-    owner.publisher_signature === original.publisher_signature && mcpDeclarationFingerprint(owner.method) === original.declaration);
+  return Boolean(original && owner.plugin_id === original.plugin_id && mcpDeclarationFingerprint(owner.method) === original.declaration);
 }
 
 /** Protocol owner validates remote addresses and local launch configurations on their separate paths. */

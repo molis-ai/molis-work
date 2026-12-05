@@ -11,10 +11,10 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_DRAFT_PERMISSION, SKILLS_PERMISSION
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { caller, mac } from "./fixtures/signed-package-host.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { caller, mac } from "./fixtures/installed-package-host.js";
 import { observed } from "./fixtures/observation-block.js";
 
 // Batch 42 (specs/skill-packs/authoring-path-design.md; 定样 docs/design/skill-improvement, scheme B): making a Skill better. Every
@@ -395,8 +395,8 @@ test("PWA-14 PWA-105 every version of one's own Skill is listed from the signed 
 test("BL-166 SKP-11 a copy of a general Skill remembers its source and the placeholders it replaced; the source's newer version is told, brought into a draft with the replacements, or left", mac, async () => {
   const h = await harness(null);
   try {
-    const publisher = newPublisher(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
-    await h.install(signedContentPackage(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }));
+    const publisher = packageAuthor(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
+    await h.install(contentBundle(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }));
     const general = (await h.catalog()).find(skill => skill.pack.plugin_id === pluginId)!;
     const copy = await h.draft({ scope: "project", target: { kind: "custom", ref: general.ref } });
     assert.deepEqual(copy.target, { kind: "custom", source: { install_id: general.ref.install_id, plugin_id: pluginId, skill_id: "weekly", version: 1, name: "周报" } });
@@ -410,7 +410,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     assert.deepEqual((await own()).based_on, { source: copy.target.kind === "custom" ? copy.target.source : undefined });
 
     // The source's next version: the copy stays as it is and says so; a draft brings the new version in with the copy's replacements.
-    await h.install(signedContentPackage(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
+    await h.install(contentBundle(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
       skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
     assert.equal((await own()).based_on?.newer_version, 2);
     assert.equal((await own()).ref.version, 1, "the copy in use is not changed");

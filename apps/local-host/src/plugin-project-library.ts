@@ -64,7 +64,7 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
       ? projectJournalBinding({ ...library.journal, reader: storage }, authorize, instance, manifest.plugin_uuid) : noJournal;
     const rules = projectId && library.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_approval_rules'").get()
       ? projectApprovalRules(library.db as SqliteDatabase, projectId) : undefined;
-    const ruleOwner = { kind: "plugin", plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature } as const;
+    const ruleOwner = { kind: "plugin", plugin_id: manifest.plugin_uuid } as const;
     const checkRead = () => {
       if (closed) throw new ActionError("actions.plugin_unavailable", "插件数据库已关闭");
       authorize("storage:private"); authorize(declaration.read_permission); assertPluginReadCurrent(instance);

@@ -112,7 +112,7 @@ const scratch = (t: TestContext) => {
 };
 const ledger = (file: string) => {
   const db = new DatabaseSync(file, { readOnly: true });
-  try { return db.prepare("SELECT plugin_id, publisher_signature, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })) as Array<{ plugin_id: string; version: number; tables_json: string }>; } finally { db.close(); }
+  try { return db.prepare("SELECT plugin_id, version, tables_json FROM plugin_project_databases ORDER BY plugin_id").all().map(row => ({ ...row })) as Array<{ plugin_id: string; version: number; tables_json: string }>; } finally { db.close(); }
 };
 
 test("RAC-2360 RAC-496 a new library uses the current baseline, creates Feed's thirteen declared tables and records the current declaration", t => {
@@ -153,7 +153,7 @@ test("RAC-2361 RAC-496 a noncurrent library is refused by the Host without rewri
 test("RAC-497 when the library refuses Feed's declaration only Feed stops: the library opens, Goals' tables are there and nothing is repaired", t => {
   const file = scratch(t);
   new LocalProjectDatabase(file).close();
-  const edit = new DatabaseSync(file); edit.exec(`UPDATE plugin_project_databases SET publisher_signature = 'someone-else' WHERE plugin_id = '${FEED_PLUGIN_ID}'`); edit.close();
+  const edit = new DatabaseSync(file); edit.exec(`UPDATE plugin_project_databases SET version = 99 WHERE plugin_id = '${FEED_PLUGIN_ID}'`); edit.close();
   const before = ledger(file);
 
   const opened = new LocalProjectDatabase(file);

@@ -1,6 +1,6 @@
 /**
  * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
- * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the signed package (its
+ * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
  * Manifest, its methods' and roles' bodies); the plugin's code is loaded when an instance starts, one worker per running instance, so
  * stopping an instance in one partition drops everything the Host handed it there (C-09).
  *

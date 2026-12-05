@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
+import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
-import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
+import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 
 // The AI kit (specs/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
@@ -18,7 +18,7 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pack.source?.plugin_id === pluginId)!;
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
-const entriesOf = (kit: KitCatalog, pack: KitPack, keys: readonly string[]) => keys.map(key => entry(kit, key));
+const entriesOf = (kit: KitCatalog, keys: readonly string[]) => keys.map(key => entry(kit, key));
 
 test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; each with roles and their prompts, Skills and tools, stamped by owner", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
@@ -32,8 +32,8 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.equal(assistant.pack, "system:builtin");
   const assistantRow = builtin.roles.find(row => row.role === assistant.key)!;
   assert.ok(assistantRow.prompts.length > 0, "the assistant's own prompts hang under it");
-  assert.deepEqual(entriesOf(kit, builtin, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), AGENT_TOOLS.map(tool => tool.name).sort());
-  assert.ok(entriesOf(kit, builtin, builtin.tools).every(tool => tool.pack === "system:builtin" && tool.usage.kind === "not_counted"));
+  assert.deepEqual(entriesOf(kit, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), AGENT_TOOLS.map(tool => tool.name).sort());
+  assert.ok(entriesOf(kit, builtin.tools).every(tool => tool.pack === "system:builtin" && tool.usage.kind === "not_counted"));
   // Coding's pack: its roles, each with the prompts it names, and the tools its roles name; stamped from its install record.
   const coding = packOf(kit, CODING);
   assert.equal(coding.kind, "plugin");
@@ -49,48 +49,46 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   }
   // The personal assistant's row refers to Molis Work's own pack: its tools are not Coding's.
   const named = new Set(coding.roles.flatMap(row => { const role = entry(kit, row.role); return role.kind === "role" && role.pack === coding.pack_id ? role.role.host_tools : []; }));
-  assert.deepEqual(entriesOf(kit, coding, coding.tools).map(tool => tool.kind === "tool" ? tool.ref.tool : "").sort(), [...named].filter(name => AGENT_TOOLS.some(tool => tool.name === name)).sort());
+  assert.deepEqual(entriesOf(kit, coding.tools).map(tool => tool.kind === "tool" ? tool.ref.tool : "").sort(), [...named].filter(name => AGENT_TOOLS.some(tool => tool.name === name)).sort());
   // The content package's pack: its Skill entries are the catalog's own, field by field (CPK-01), with the same ref and pack version (CPK-02).
   const content = packOf(kit, CONTENT_PLUGIN_ID);
   assert.equal("trust" in content.source!, false);
   assert.equal(content.export.package, true);
   assert.ok(content.skills.length > 0);
-  assert.ok(entriesOf(kit, content, content.skills).every(skill => skill.export === "package"));
+  assert.ok(entriesOf(kit, content.skills).every(skill => skill.export === "package"));
   assert.equal(coding.export.package, false);
   const { skills } = await h.invoke<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {});
   const fromCatalog = skills.filter(skill => skill.pack.plugin_id === CONTENT_PLUGIN_ID);
-  assert.deepEqual(entriesOf(kit, content, content.skills).map(row => row.kind === "skill" && row.skill), fromCatalog);
-  assert.ok(entriesOf(kit, content, content.skills).every(row => row.source.kind === "plugin" && row.source.install_id === fromCatalog[0]!.ref.install_id && row.reporter.provider_id === "system.skills"));
+  assert.deepEqual(entriesOf(kit, content.skills).map(row => row.kind === "skill" && row.skill), fromCatalog);
+  assert.ok(entriesOf(kit, content.skills).every(row => row.source.kind === "plugin" && row.source.install_id === fromCatalog[0]!.ref.install_id && row.reporter.provider_id === "system.skills"));
   // CPK-02: every entry says which version it is; the two kinds of difference are covered by the tests below and in the connector MCP
   // test (an upgraded sandbox pack, and a connection's last discovery).
   assert.ok(kit.entries.every(row => row.version.label.length > 0), "every entry names its version");
 });
 
-test("CPK-02: the store reports each kept release of this publisher's plugin and when it was kept, and nothing else", { timeout: 120_000 }, async t => {
-  const h = await kitHost(t), publisher = newPublisher();
-  await h.install(signedContentPackage(publisher, { version: "1.0.0" }));
+test("CPK-02: the store reports each kept release of the installed UUID and when it was kept, and nothing else", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t), publisher = packageAuthor();
+  await h.install(contentBundle(publisher, { version: "1.0.0" }));
   // The earlier release stays kept as it was signed, so 「上次升级」 can be read without the install record or a store-format version
   // (contract-design §10, user 2026-11-11: no version bump).
-  await h.install(signedContentPackage(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const store = new PluginPackageStore(h.f.home), retained = store.retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
-  assert.deepEqual(retained.map(entry => entry.version).sort(), ["1.0.0", "1.1.0"], "every kept release of this plugin and publisher");
+  await h.install(contentBundle(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
+  const store = new PluginPackageStore(h.f.home), retained = store.retainedVersions(CONTENT_PLUGIN_ID);
+  assert.deepEqual(retained.map(entry => entry.version).sort(), ["1.1.0"], "only the installed package remains");
   assert.ok(retained.every(entry => /^\d{4}-\d{2}-\d{2}T/u.test(entry.saved_at)), "each says when it was kept");
-  assert.deepEqual(store.retainedVersions(CONTENT_PLUGIN_ID, newPublisher().identity), [], "another publisher's releases are not this plugin's");
-  assert.deepEqual(store.retainedVersions("82769f95-2838-4355-b026-709991ea6622", publisher.identity), [], "an uninstalled plugin keeps nothing");
+  assert.deepEqual(store.retainedVersions("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
 });
 
 test("CPK-02: a pack says which retained version it upgraded from; a first install says nothing", { timeout: 120_000 }, async t => {
-  const h = await kitHost(t), publisher = newPublisher();
+  const h = await kitHost(t), publisher = packageAuthor();
   // The version it started at: a pack with no release below it has no upgrade to show.
-  await h.install(signedContentPackage(publisher, { version: "1.0.0" }));
+  await h.install(contentBundle(publisher, { version: "1.0.0" }));
   assert.equal(packOf(await h.kit(), CONTENT_PLUGIN_ID).upgraded, undefined, "a first install has no earlier release");
-  await h.install(signedContentPackage(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const retained = new PluginPackageStore(h.f.home).retainedVersions(CONTENT_PLUGIN_ID, publisher.identity);
+  await h.install(contentBundle(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
   const { upgraded } = packOf(await h.kit(), CONTENT_PLUGIN_ID);
   assert.deepEqual(upgraded && Object.keys(upgraded).sort(), ["at", "from", "to"]);
   assert.equal(upgraded?.from, "1.0.0");
   assert.equal(upgraded?.to, "1.1.0");
-  assert.equal(upgraded?.at, retained.find(entry => entry.version === "1.1.0")!.saved_at, "「at」 is when the current release was kept");
+  assert.ok(upgraded && Number.isFinite(Date.parse(upgraded.at)), "the replacement receipt records when it happened");
 });
 
 test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and what it holds", { timeout: 120_000 }, async t => {
@@ -131,7 +129,7 @@ test("CPK-13: an instruction naming a role its owner does not declare refuses th
 
 test("CPK-14: a Skill whose requirement is not met puts its pack in attention pointing at it; a tool two packs' roles name is one entry in both", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
-  await h.install(signedContentPackage(newPublisher(), { requires: [{ capability_id: "nowhere.connection", version: 1, optional: false, reason: "需要一个连接" }] }));
+  await h.install(contentBundle(packageAuthor(), { requires: [{ capability_id: "nowhere.connection", version: 1, optional: false, reason: "需要一个连接" }] }));
   const kit = await h.kit(), content = packOf(kit, CONTENT_PLUGIN_ID);
   assert.equal(content.state.kind, "attention");
   assert.deepEqual(content.state.kind === "attention" && content.state.items.map(item => item.entry), content.skills);

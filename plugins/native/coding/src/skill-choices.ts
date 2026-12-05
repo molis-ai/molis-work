@@ -29,7 +29,7 @@ export interface CodingSkillChoice {
  * its record when a round starts (specs/capability-pack/contract-design.md §3.1). They are not in the catalog's three states.
  */
 export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "version" | "install_id" | "installation_generation">): Array<{ ref: SkillRef; skill: (typeof codingSkills)[number] }> {
-  const source = { kind: "plugin" as const, plugin_id: context.plugin_id, plugin_version: context.version, publisher_signature: codingManifest.publisher.signature };
+  const source = { kind: "plugin" as const, plugin_id: context.plugin_id, plugin_version: context.version, publisher_signature: codingManifest.plugin_uuid };
   return codingSkills.map(skill => ({ skill, ref: { source, skill_id: skill.skill_id, version: skill.version, install_id: context.install_id, installation_generation: context.installation_generation } }));
 }
 

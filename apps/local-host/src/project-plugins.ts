@@ -322,7 +322,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (entries.some(entry => assembledPerPartition(entry.definition.manifest))) throw new Error("分区独立库插件不进分区主库组");
     return startGroupInstance(ports, entries, installDatabase);
   }
-  // A signed package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
+  // A package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
     const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports);

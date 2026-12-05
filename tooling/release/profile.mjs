@@ -149,10 +149,6 @@ function run(args) {
   }
 }
 
-export function publisherKeyReference(name) {
-  return releaseProfile(name).publisherKeyRef;
-}
-
 export { releaseMacOS };
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) run(process.argv.slice(2));

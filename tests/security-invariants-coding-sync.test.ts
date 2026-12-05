@@ -10,7 +10,6 @@ import test,{type TestContext} from 'node:test';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
 import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplication} from '@molis-ai/molis-work-storage';
@@ -108,7 +107,7 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
  const f=await fixture(t);(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Complete saved input'}));const event={...f.replicas[0]!.next()!,revision:1};
  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';
  t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;});
- const collection=codingManifest.sync!.collections[0]!,selection={plugin_id:codingManifest.plugin_uuid,publisher_id:codingManifest.publisher.publisher_id,publisher_signature:codingManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+ const collection=codingManifest.sync!.collections[0]!,selection={plugin_id:codingManifest.plugin_uuid,collection_id:collection.id,schema_version:collection.schema_version};
  let incoming:unknown=null;
  t.mock.method(globalThis,'fetch',async(input:URL|string)=>{const url=new URL(String(input));
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:f.space.spaceId,revision:1,selections:[selection]},(incoming as {revision:number}|null)?.revision??0);

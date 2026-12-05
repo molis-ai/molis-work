@@ -7,7 +7,7 @@ import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac } from "./fixtures/signed-package-host.js";
+import { mac } from "./fixtures/installed-package-host.js";
 import { runtimeStore } from "./fixtures/home-sandbox.js";
 
 const fields = { name: "采用期间的草稿", description: "整理任务时使用。", applies_to: "assistant", body: "# 原来批准的正文" };

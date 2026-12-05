@@ -11,10 +11,10 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContex
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // BL-715 (PG-011, S-94; specs/archive/repository-anti-corruption/slices/bl628-sandboxed-home-plugins.md): what the settings page tells the person about the
@@ -33,7 +33,7 @@ function dropKeptPackage(home: string, pluginId: string): void {
 }
 
 /** The fixture package for a partition: its `notes.add` keeps notes that `notes.list` reads back. */
-const notesPackage = (): PluginPackageBundle => signedPackage(newPublisher());
+const notesPackage = (): PluginPackageBundle => codeBundle(packageAuthor());
 
 /** A Host on a temporary Home whose catalog holds the personal space, which can be closed and opened again over the same Home. */
 async function personalSpaceHost(t: TestContext) {
@@ -65,7 +65,7 @@ async function personalSpaceHost(t: TestContext) {
 
 test("RAC-2601 the personal space's installed list says why a package is not running: none while it runs, and the reason once its kept package is gone", mac, async t => {
   const h = await personalSpaceHost(t);
-  await h.install(signedPackage(newPublisher()));
+  await h.install(codeBundle(packageAuthor()));
   const before = await h.list();
   assert.deepEqual([before?.state, before?.recovery_error], ["running", null]);
   await h.host.close();
@@ -147,9 +147,9 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
   const home = await openTestHome(t);
   const one = await home.createProject("一");
   // A package only in project one, one in the personal space, and a personal Skill pack confirmed from project one (a member of every partition).
-  await partitionDoor(home, one.project_id).install(signedPackage(newPublisher()));
-  await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(signedPackage(newPublisher(), undefined, { pluginId: SECOND_PLUGIN_ID }));
-  await partitionDoor(home, one.project_id).install(signedContentPackage(newPublisher(), { scope: "home" }));
+  await partitionDoor(home, one.project_id).install(codeBundle(packageAuthor()));
+  await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(codeBundle(packageAuthor(), undefined, { pluginId: SECOND_PLUGIN_ID }));
+  await partitionDoor(home, one.project_id).install(contentBundle(packageAuthor(), { scope: "home" }));
   const listed = (await home.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.map(item => item.plugin_id);
   assert.equal(listed.includes(PACKAGE_PLUGIN_ID), false, "a package installed only in project one is that project's, not the personal space's");
   assert.equal(listed.includes(SECOND_PLUGIN_ID), true, "a package in the personal partition is listed");
@@ -162,8 +162,8 @@ test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 
 
 test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", mac, async t => {
   const h = await fixture(t);
-  await h.install(signedPackage(newPublisher()));
-  await h.install(signedPackage(newPublisher(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));
+  await h.install(codeBundle(packageAuthor()));
+  await h.install(codeBundle(packageAuthor(), (files, manifest) => withActionNamespace(files, manifest, "fixture.second-notes"), { pluginId: SECOND_PLUGIN_ID }));
   const list = async () => ((await h.projectClient().invoke(person(), ref(pluginInstallActions.installed), {})) as { plugins: PluginInstalledView[] }).plugins;
   const running = (await list()).filter(item => item.plugin_id === PACKAGE_PLUGIN_ID || item.plugin_id === SECOND_PLUGIN_ID);
   assert.deepEqual(running.map(item => item.recovery_error), [null, null], "running ones have none");

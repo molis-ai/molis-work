@@ -2,6 +2,8 @@
 
 状态：现行规范（2026-11-13）；第 20 批公共合同、SDK 校验与必要接入已实现；唯一 [PR #2000](https://github.com/molis-ai/molis-work/pull/2000) 已完成最终验证并合入 main `6df7285c31c34bb6261cbf2e48c3ef4e67a1038a`（候选 `b5789885a837c130b07a506d8f4200371da763f8`，tree `217c31661fb1929f7d00cc35624133abda3b3c1e`；合入树与候选树相同），以下为交付与证据记录。首次 Full 的四份持续失败已修复；产品头 `f5da16b304` 的本机验证已通过，后续覆盖核账发现的 macOS 测试夹具缺口已在 `580256f6c6` 修复，11 项原用例补验及两路代码增量审查通过。随后 `1f6` 普通 CI 的 RAC-390 状态观察断言失败，`8b87087269` 已仅在测试中修正为撤权祖先的因果断言，原文件 3 项及正反交错验证通过。旧 Full 的失败、取消与缺失汇总记录均保留；最终普通 CI／Full／合并队列与文档头绑定已完成（32 分片+汇总、1,883／1,883 文件，3 份仅既定重试后通过；见[第 20 批记录](../post-anticorruption-roadmap/reference/batches/20.md#最终-cifull-结算与合入2026-11-09)）。原金样首败、视觉失败及用户仅对本轮两处具体像素差异的豁免分别保留，不扩大授权（批准记录见 PR #2000 评论 [6740376438](https://github.com/molis-ai/molis-work/pull/2000#issuecomment-6740376438)、[6745182388](https://github.com/molis-ai/molis-work/pull/2000#issuecomment-6745182388)，逐像素复核见 [6742161422](https://github.com/molis-ai/molis-work/pull/2000#issuecomment-6742161422)；后续比较若仍出现同类差异需用户另行决定是否延续）。完整证据见[第 20 批整批记录](../post-anticorruption-roadmap/reference/batches/20.md#batch-20-validation)。第 08 批 #1984、第 36 批提前合同 #1995 均已合入并消费。按用户确定的分工，20 交公共合同、SDK 共用校验及必要现有接入；36 接角色服务，37 接页面运行与真实安全，45 接引导采用与另存，52 接场景成品。签名沙箱设置执行及本人体验分别见 [BL-settings-sandbox-execution](../backlog/BL-settings-sandbox-execution.md)、[BL-batch20-membership-acceptance](../backlog/BL-batch20-membership-acceptance.md)。
 
+2026-12-05 更新：现行的内容包安装与技能导入见第 6.6 节。本文后部的第 20／45 批交付和评审记录保留当时的验收结果。
+
 
 > [!IMPORTANT]
 > **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（V6）：本规范 P-3a 规划的项目插件成员动作 `projects.plugins.set@1` 扩展为分区级 `partitions.plugins.set@1`（涵盖保留分区 `personal` 与各项目，带成员 revision），在 [`106`](../post-anticorruption-roadmap/reference/batches/106.md)（UPP-A）落地，供场景包采用与助理配置插件共同调用。
@@ -32,8 +34,8 @@
 | 要表达的 | 复用 |
 | --- | --- |
 | 依赖哪种能力 | Manifest 的 `requires`（`PluginRequirementDeclaration`，含 `optional`） |
-| 只有声明的插件、签名的内容包、随包带上未装 | 08 的 `kind: "content"`、内容包、`plugins.bundled.list@1` |
-| 安装与信任 | `plugins.install.preview`、`plugins.install.confirm`、`verifyPluginPackageSignature`、这个 Home 现有的发布身份（`apps/local-host/src/installed-plugin-publisher.ts`） |
+| 只有声明的插件、内容包、随包带上未装 | 08 的 `kind: "content"`、内容包、`plugins.bundled.list@1` |
+| 安装预览与确认 | `plugins.install.preview`、`plugins.install.confirm`，按 UUID 和整包摘要确定安装内容 |
 | Skill 的精确引用与启用 | 08 的 `SkillRef`、`skills.settings.set@1` |
 | 角色 | `modules/characters` 的 `CharacterDraft`、`characters.create@1` 等；层次与生效按 36 |
 | 页面隔离 | 不透明框架 `apps/workbench/src/browser/plugin-frame/`（S-47：固定脚本清单、`connect-src none`、动作走页面网关） |
@@ -75,13 +77,11 @@
 
 **三种来路，一个形状。**
 
-| 来路 | 存在哪 | 签名 |
+| 来路 | 保存位置 | 安装方式 |
 | --- | --- | --- |
-| 官方场景包 | 随安装包带上的内容包（08），Manifest 的 `blueprint` 键（第 2 项加进内容包白名单） | Molis Work 发布者（第 26 批） |
-| 个人场景包（另存下来的） | 同上，由「另存」生成的内容包 | 这个 Home 的发布身份 |
-| 草稿（AI 按目的生成、访谈里成形、改到一半的） | 场景服务的草稿表（第 7 节），没装、不签名 | 不签名；草稿只是数据，采用时它要装的新 Skill 打成签名的内容包（生成页面不打包，存进首页服务） |
-
-草稿采用时**不必先装成包**：只配置已有主人（角色、设置、已装插件）的草稿，采用就是逐项写给主人。只有要装新东西时才打包签名：草稿里的新 Skill 打成内容包，用这个 Home 的发布身份签名，走同一个安装确认；新首页不打包，是首页服务自己的内容（第 6 节）。合同台 2026-11-04 核过，符合统筹裁定第 3 条（第 13 节第 2 条）。
+| 官方场景包 | 随应用提供的内容包 | 从应用内清单选中对应 UUID 和摘要后预览 |
+| 个人场景包 | 「另存」生成的内容包 | 走同一安装预览与本人确认 |
+| 草稿 | 场景服务的草稿表 | 采用时把新 Skill 组装为内容包；角色与设置交给现有主人，首页写入首页服务 |
 
 **形状**（`packages/contracts/src/platform/blueprints.ts`，新子路径）：
 
@@ -134,7 +134,7 @@ type BlueprintProposal =
 
 ### 3.1 场景包声明与内容去向（20-2）
 
-Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Blueprint。键存在就要求默认文件 `blueprint.json`；译文只列在 `locales` 中，路径是 `blueprint.<语言>.json`。所有文件都由现有内容包签名与文件清单覆盖。`kind: "content"` 的 `methods` 非空或 `blueprint` 存在至少满足一个；纯场景包可没有 Skill。只扩现有 `inspectContentPlugin` 白名单与 `parseContentPackage` 的文件清单／返回值，继续拒绝入口、权限、动作、数据库及 UI 贡献；不借场景包放开 `agent` 或运行代码。
+Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Blueprint。键存在就要求默认文件 `blueprint.json`；译文只列在 `locales` 中，路径是 `blueprint.<语言>.json`。所有文件都由内容包摘要与文件清单覆盖。`kind: "content"` 的 `methods` 非空或 `blueprint` 存在至少满足一个；纯场景包可没有 Skill。只扩现有 `inspectContentPlugin` 白名单与 `parseContentPackage` 的文件清单／返回值，继续拒绝入口、权限、动作、数据库及 UI 贡献；不借场景包放开 `agent` 或运行代码。
 
 | ONB §3.8 内容 | 唯一表达位置 | 采用后的主人／边界 |
 | --- | --- | --- |
@@ -162,17 +162,17 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 
 采用记录与草稿记 `locale`，正文和标题等按采用时语言选定；回退按 14／08 既定规则。包身份只认 `BlueprintSource` 的 `plugin_id`（插件的 `plugin_uuid`；插件不设版本号，决定 70），不在 Blueprint 再加版本或安装身份。场景升级沿第 7 节按稳定 `part_id` 比「旧版建议、新版建议、主人当前值」，并保持采用语言：用户修改默认保留，新增／删除／依赖变化明确列出；包升级不等于重新采用，拒绝升级继续使用原采用。步骤与示范任务变化也展示，但它们不写业务数据。移除仍按 SPC-07／16 保留用户内容与共享依赖。
 
-`packs.save` 将 literal 转为稳定键，生成草稿语言的单语言词表与 `blueprint.json`；不自动翻译用户内容。内容包只放宽 14 已允许的标记字符，占位符规则不变。遇到 `{foo bar}`、`{pr-number}` 或旧复数写法时，在保存前拒绝，错误指出场景标题／字段及问题片段，并给「改成 `‹foo bar›` 或 `[foo bar]` 后再保存」；不自动改字，不把 `ui.locale_placeholder`／`ui.locale_old_plural` 当用户文案。`{file}` 仍按共用规则处理。校验失败不签名、不写包、不改采用记录。存包服务与用户界面由第 45 批消费这份规则；本批用共用校验与打包边界证明可检测、可定位（20 批不实现产品措辞与场景字段映射；45 的 `packs.save` 须给出哪个标题哪段、问题片段与上述替换建议）。
+`packs.save` 将 literal 转为稳定键，生成草稿语言的单语言词表与 `blueprint.json`；不自动翻译用户内容。内容包只放宽 14 已允许的标记字符，占位符规则不变。遇到 `{foo bar}`、`{pr-number}` 或旧复数写法时，在保存前拒绝，错误指出场景标题／字段及问题片段，并给「改成 `‹foo bar›` 或 `[foo bar]` 后再保存」；不自动改字，不把 `ui.locale_placeholder`／`ui.locale_old_plural` 当用户文案。`{file}` 仍按共用规则处理。校验失败不写包、不改采用记录。存包服务与用户界面由第 45 批消费这份规则；本批用共用校验与打包边界证明可检测、可定位（20 批不实现产品措辞与场景字段映射；45 的 `packs.save` 须给出哪个标题哪段、问题片段与上述替换建议）。
 
 ### 3.4 随包带上、尚未安装
 
-沿 08 的 `plugins.bundled.list@1` 读取已验签包的身份、名称与说明；未安装的场景正文从同一份验证过的内容包读，不另建场景登记库。包版校验的 `owner` 来自该包验签后通过解析的 `manifest.plugin_id`。以 `tryOwnedTextRef` 绑定引用，再经 `createTextReader` 按调用语言解析，HTML 不用 `.text`。这里只列候选，不能把 bundled 当 install_id、项目成员、启用或授权。尚未选用时不登记 Skill、不出现在工作台／项目，不起进程；选中才走普通安装预览、本人确认、项目启用与场景采用。离线挑选不等于所有依赖离线可用。发布者密钥、签包和安装包资源由第 26 批处理，本批不碰凭据、不制作官方发行包。
+沿 08 的 `plugins.bundled.list@1` 读取随应用包的 UUID、名称与说明；未安装的场景正文从同一份验证过的内容包读，不另建场景登记库。包版校验的 `owner` 来自该包已解析的 `manifest.plugin_uuid`。以 `tryOwnedTextRef` 绑定引用，再经 `createTextReader` 按调用语言解析，HTML 不用 `.text`。这里只列候选，不能把 bundled 当 install_id、项目成员、启用或授权。尚未选用时不登记 Skill、不出现在工作台／项目，不起进程；选中才走普通安装预览、本人确认、项目启用与场景采用。离线挑选不等于所有依赖离线可用。发布者密钥、签包和安装包资源由第 26 批处理，本批不碰凭据、不制作官方发行包。
 
 ### 3.5 P-3b 静态实施设计
 
 `contracts/platform/blueprints` 导出 §3 的四种类型和 `BLUEPRINT_LIMITS`（`parts`、`steps` 各 128）。`BlueprintProposal` 使用 §5.1 的 `RoleTemplate`、现有 `PluginRequirementDeclaration`、`TextRef` 和 `SandboxJson`。上文的 `BlueprintSource` 展示来源形状，实际定义与 schema 复用第 36 批提前合同的 `platform/blueprint-source.ts`，交接后从本子路径转出。校验模式和包版文字主人均由外层给出。正文不带来源、包版本、安装、操作者或项目身份，因此静态校验无需等 P-2b 或 36 的角色服务。
 
-SDK 入口为 `inspectBlueprint(value: unknown, options: { source: "draft" } | { source: "package"; owner: string }): readonly PluginDeclarationProblem[]`。包读取调用方给已解析 Manifest 的 `plugin_id`，运行时按 §3.4 取已验签包。空数组表示通过。先查对象、数组及上限，再查引用。所有有明确定义字段的对象均闭合，必填字段按 §3 的形状，包括建议分支、目的、步骤与示范任务。每个部分的 `required` 必须为布尔值，`layer` 只收 `personal`／`project`。`setting.value`、`content.body` 按现有 SDK `sandbox-schema.ts` 的 `assertJson` 核对有界 JSON，值里的字段交给主人。问题路径用 `$.parts[2].proposal.requires.optional` 这类实际字段位置，包读取附文件路径，经 `refuseDeclarations` 整包拒绝，保留 `plugin.declaration_invalid`。
+SDK 入口为 `inspectBlueprint(value: unknown, options: { source: "draft" } | { source: "package"; owner: string }): readonly PluginDeclarationProblem[]`。包读取调用方给已解析 Manifest 的 `plugin_id`，运行时按 §3.4 取已核对内容的包。空数组表示通过。先查对象、数组及上限，再查引用。所有有明确定义字段的对象均闭合，必填字段按 §3 的形状，包括建议分支、目的、步骤与示范任务。每个部分的 `required` 必须为布尔值，`layer` 只收 `personal`／`project`。`setting.value`、`content.body` 按现有 SDK `sandbox-schema.ts` 的 `assertJson` 核对有界 JSON，值里的字段交给主人。问题路径用 `$.parts[2].proposal.requires.optional` 这类实际字段位置，包读取附文件路径，经 `refuseDeclarations` 整包拒绝，保留 `plugin.declaration_invalid`。
 
 | 建议 | 静态检查 |
 | --- | --- |
@@ -463,21 +463,11 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 
 `platform/actions` 导出区分 `home-page`／`home-page-preview` 的可信主体类型，含项目和固定页面版本。动作仍按 `plugin` 受众核对，试用沿现有 `query_only`。本片不接受主体字段进入动作业务输入，也不把主体接进现有调用链。`files.read` 仅供可信外壳调用，`adopt`／`restore` 还要求本人的直接确认。`audiences: ["user"]` 只表达受众。外壳来源、嵌套拒绝、有效版本、运行期摘要核对与 CSP 内联后的实际哈希均由第 37 批接入和验收。
 
-### 6.6 平台签名入口（只给内容包）
+### 6.6 内容包的安装预览
 
-`plugins.local_packages.sign@1` 只签内容包，统一登记在宿主的 `plugin-install`（合同台 2026-11-04 定）。P-3c 先交公共合同。这是只给 `user` 的命令，收闭合的 `{ manifest, files }`，文件项沿 `{ path, content_base64 }`，返回普通安装预览的 `{ preview_id }`。调用方在本人明确发布的操作里嵌套调用。动作的 Home scope 表达发布身份归属。本批要求可信的发起项目和 `plugin-install:write`，以便同一项目的普通确认消费预览。宿主复用已有 Home 发布身份和内容包签名。私钥由宿主签名函数持有，安装预览展示验签后的发布者信息，安装和发布者固定仍走 S-84 的确认入口。
+本人确认导入技能后，宿主使用发起项目及本人的授权，在内存中把选定的 Manifest、正文、资源和清单副本组装为普通内容包。安装服务在任何持久写入前检查路径、声明的资源、Base64 和内容包形状。随应用提供的包按应用目录保存的 UUID 和整包摘要识别。
 
-输入的 `manifest` 是待签内容声明，`files` 只收声明的正文和资源。签名入口拒绝调用方传入 `publisher` 或 `manifest.json`。经 `beforeEffect()` 和同步授权尾检后，宿主按现有规则取得或首次创建 Home 发布身份，写入真实的 `publisher` 并生成唯一匹配的 `manifest.json`。成包后沿现有内容包解析、签名和验签预览。SDK 从现有 `contentPackagePayload` 提取共用组包步骤供 08 导入使用，内容校验统一走 `parseContentPackage`。
-
-**实现与拒绝顺序。** 待签声明不能自报发布者或提供 `manifest.json`。共同预检只在内存中填检查用的发布者，经 `parseContentPackage` 和 Runtime 的 `parsePluginPackage` 拒绝错误路径、缺正文或资源、超限与非规范 Base64，检查用身份不落盘、不签名。之后才经 `beforeEffect()` 和同步尾检取得真实身份，生成唯一镜像、签名并调用普通安装预览。预览完成所有异步读取后再次核授权，在清理、驱逐及保存预览前执行尾检。安装服务在原预览记录里保存普通视图，内部 `readPreview(id, who)` 按本人、原项目和有效期只读回取，不消费或续期；确认仍消费一次并复查当前发布者固定状态。
-
-导入通过当前项目的动作客户端调用确切 `plugin-install` 提供方，沿 `retainActionAuthority` 保留原 `skills.import.confirm@1` 的本人、授权、取消信号与尾检。包安装到 Home 不改变发起项目绑定。导入只拿发布者公钥指纹读取留存版本，不持有签名器。公钥元数据缺失时，先对最终选中内容做同一预检。试用声明若带 `compatible_from`，版本高于已装版本。导入确认和签名授权均有效时，原身份 owner 只从已封存的密钥取得公钥指纹，未有密钥便返回空。导入用这个指纹读取留存版本并确定最终包和技能版本。签名命令用真实指纹的长度预检最终稿，再沿原发布流程补回公钥元数据或首次建钥，并签名。
-
-本批先接 08 的真实导入。`apps/local-host/src/skill-import.ts` 组包后，通过 `skills.import.confirm@1` 的本人发布调用进入签名命令。宿主复用 `apps/local-host/src/installed-plugin-publisher.ts` 的签名函数和普通安装预览。原导入控制器沿「同意并导入」已取得的本人确认，持预览 ID 调同一安装服务完成安装。验收覆盖缺少本人发布确认、撤权及取消后的签名拒绝。
-
-**合入 #1997 后的在途撤销。** Skill 正文和附带文件按 S-skill-catalog、SKC-08／09 核当前发布者。即使安装状态尚未更新，在目录检查等待期间已撤销的发布者也不再给出正文或附带文件。先完成异步准备，再读一次同意账本，并在同一个同步步骤投影目录、检查安装及设置和读取内容。一次读取多个引用复用这一份发布者快照。状态写入和使用回执仍在 `beforeEffect()` 后另取一次当前发布者快照，核对原安装与信任再写。验收用实际已签包的两个公开读取动作，暂停目录检查，真实撤销后再放行，并核对 20 个引用共用一次账本读取。
-
-第 45 批的场景主人接入 `blueprints.packs.save@1` 时，按确切草稿 revision 或采用快照组包并调用签名命令。个人另存从同一安装服务按本人、原作用域和有效期只读回取预览，沿实际个人空间或 Home 上下文完成本人确认。无项目的 Home 另存和确认入口由第 45 批接入。SPC-15 按 08 导入和 45 另存的真实路径验收，公共合同的静态验证单独记证据。
+`apps/local-host/src/plugin-trust-actions.ts` 把包交给同一安装预览。预览只供原项目及发起人回取或确认；宿主在提交前核对本次确认、取消与权限。同一插件 UUID 上相同内容复用原安装，已确认的不同内容才替换旧包。原包和替换包的展示作者都来自各自的 `publisher.publisher_id`。实际安装合同以 [按 UUID 安装插件](../plugin-uuid-install/spec.md) 为准。
 
 ## 7. 保存与恢复
 
@@ -499,7 +489,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
 | `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
 | `blueprints.adoption.remove@1` | user | command | 从项目移除一个已采用的场景包（ONB-56）：同 `revert` 的规则，解除它拥有的配置与绑定；插件只在没有别的场景包和你自己用着时才撤出项目；稿件、待办、代码改动、你的角色都不动 |
-| `blueprints.packs.save@1` | user | command | 把一份草稿或一次采用另存为个人场景包：组好内容包的 Manifest 与文件，交给平台签名入口（第 6.6 节）签名，返回 `plugins.install.preview` 的 `preview_id`，装仍由本人在安装确认里点。场景服务不碰私钥 |
+| `blueprints.packs.save@1` | user | command | 把一份草稿或一次采用另存为个人场景包：组好内容包的 Manifest 与文件，交给普通安装预览（第 6.6 节），返回 `plugins.install.preview` 的 `preview_id`，装仍由本人在安装确认里点。场景服务不碰私钥 |
 
 **采用不转交本人的同意。**
 
@@ -693,7 +683,7 @@ W6-02 生命周期测试的项目权限和工作目录读取复用 `tests/fixtur
 | 差异 | 04 现在 | 交给 |
 | --- | --- | --- |
 | 有效值的来源（本次、本项目、个人默认、默认） | 来源标记按「让版面说话」去掉了 | 44 的完整路径定样：来源仍要能看到（§3.11），放进「?」或展开处，由 44 定 |
-| 采用中途停在「要先安装」：转到普通的安装确认（验签名、本人确认），装好回到采用接着做 | 只画了「缺一个插件、挡哪一步」 | 44 的挑官方场景包两种入口定样 |
+| 采用中途停在「要先安装」：转到普通的安装确认（检查内容、本人确认），装好回到采用接着做 | 只画了「缺一个插件、挡哪一步」 | 44 的挑官方场景包两种入口定样 |
 | 撤销、移除场景包、官方场景包升级的差异 | 没画 | 44 |
 | 页面采用、恢复上一版、回到基础首页 | 首页是占位 | 37 的「页面采用／恢复」定样 |
 

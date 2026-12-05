@@ -1,5 +1,8 @@
 # Plugin 作者接口
 
+Author a package with `plugin_uuid` and `publisher.publisher_id`. The latter is an author label. The package may omit its display version. Supply the same authored manifest in the payload and in `manifest.json`.
+
+
 帮助 Plugin 作者声明 Manifest、生命周期和 UI/Artifact 接口，用公共协议对接 Molis Work。
 
 包名：`@molis-ai/molis-work-plugin-sdk`。工作区内部包，通过仓库构建和 Host 装配使用。

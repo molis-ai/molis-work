@@ -1,5 +1,8 @@
 # 第二步：系统性代码与架构防腐整理
 
+When reviewing plugin installs, check the full package digest, the single UUID installation row, the personal confirmation of changed bytes and recovery through the recorded bytes. Check real directory, permission and cancellation boundaries.
+
+
 第一步（全部需求合入后的功能审查、合并缺陷修复与 spec 梳理）完成之后做这一步：按仓库系统整理要求和上一轮《Molis Work 代码与架构防腐体检报告》，对全仓的代码与架构做防腐处理，**完成必要的修复、重构、清理、验证和规范沉淀**。只出报告不算完成。
 
 ## 目标

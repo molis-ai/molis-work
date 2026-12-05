@@ -158,7 +158,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const { db: writer } = openHomePluginStore(home);
   try {
     writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-1", JSON.stringify({
-      install_id: "install-1", plugin_id: "plugin-1", publisher_signature: "sig-1", version: "1.0.0", manifest_digest: "digest", state: "active",
+      install_id: "install-1", plugin_id: "plugin-1", version: "1.0.0", manifest_digest: "digest", state: "active",
     }));
   } finally { writer.close(); }
   assert.deepEqual(observed(), ["install-1"]);

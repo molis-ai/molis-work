@@ -14,10 +14,10 @@ import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@moli
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withOwnerFiles, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, withStage } from "./fixtures/code-package.js";
 import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { installedPackageHost, projectInstallation } from "./fixtures/signed-package-host.js";
+import { installedPackageHost, projectInstallation } from "./fixtures/installed-package-host.js";
 
 // BL-915, S-94: a signed sandbox installation comes off from its trusted row alone. Its package is not read, so one that is gone or altered is
 // taken off from the project's settings door like any other (B27-UN-01); the request names the row's installation and nothing newer is touched
@@ -83,7 +83,7 @@ async function projectRig(t: TestContext) {
 for (const damage of ["missing", "altered"] as const) {
   test(`B27-UN-01 S-94 a package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, mac, async t => {
     const r = await projectRig(t);
-    await r.install(signedPackage(newPublisher()));
+    await r.install(codeBundle(packageAuthor()));
     await r.add("before the damage");
     const installId = (await r.row())!.install_id;
     assert.notDeepEqual(await r.data(installId), []);
@@ -123,7 +123,7 @@ for (const damage of ["missing", "altered"] as const) {
 test("B27-UN-01 S-94 a project package whose kept package is gone is listed with its code and comes off at the project settings door, its data kept", mac, async () => {
   const h = await installedPackageHost();
   try {
-    await h.install(signedPackage(newPublisher()));
+    await h.install(codeBundle(packageAuthor()));
     const { install_id } = (await h.plugins())[0]!;
     const caller = { ...h.person };
     const views = async () => (await h.client.discover(caller)).filter(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID);
@@ -145,11 +145,11 @@ test("B27-UN-01 S-94 a project package whose kept package is gone is listed with
 });
 
 test("B27-UN-03 S-94 an old request does not take off the installation that replaced it, and a plugin's page cannot take one off", mac, async t => {
-  const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher));
+  const r = await projectRig(t), publisher = packageAuthor();
+  await r.install(codeBundle(publisher));
   const first = (await r.row())!.uninstall_target!;
   await r.uninstall({ keep_data: true, target: first });
-  await r.install(signedPackage(publisher));
+  await r.install(codeBundle(publisher));
   await r.add("the new installation's");
   const second = (await r.row())!.uninstall_target!;
   assert.equal(second.install_id, first.install_id, "kept data: the same install id");
@@ -171,8 +171,8 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
 });
 
 test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
-  const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher, withOwnerFiles));
+  const r = await projectRig(t), publisher = packageAuthor();
+  await r.install(codeBundle(publisher, withOwnerFiles));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
   // The plugin declares its own files, so its clean-up removes their folder (S-64); that folder (keyed by its UUID) resolves outside the
@@ -193,8 +193,8 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
 
   await assert.rejects(r.uninstall({ keep_data: true, target: pending.uninstall_target }), failsWith("plugin.state_invalid"), "the other choice is not a retry");
   await assert.rejects(r.enable(), (error: Failure) => error.status !== 500 && error.code !== undefined);
-  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
-  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
+  await assert.rejects(r.install(codeBundle(publisher, withOwnerFiles)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
+  await assert.rejects(r.install(codeBundle(publisher, withOwnerFiles, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
   assert.deepEqual(r.record(installId), record, "none of those changed the row");
 
   unlinkSync(parent); if (moved) renameSync(held, parent);
@@ -206,13 +206,13 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.equal(await r.row(), undefined);
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
   assert.equal(r.record(installId).last_error_code, null);
-  await r.install(signedPackage(publisher, withOwnerFiles));
+  await r.install(codeBundle(publisher, withOwnerFiles));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 
 test("B27-UN-04 S-94 a package that declares no files: while its clean-up has not finished, a reinstall and an upgrade are refused too; the retry finishes it", mac, async t => {
-  const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher));
+  const r = await projectRig(t), publisher = packageAuthor();
+  await r.install(codeBundle(publisher));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
   // It declares no files, so its clean-up never opens a folder under `plugin-files/` (S-64); it does read the Home's connection store for the
@@ -234,8 +234,8 @@ test("B27-UN-04 S-94 a package that declares no files: while its clean-up has no
   assert.deepEqual([record.state, record.last_error_code], ["uninstalled", "plugin.uninstall_cleanup_pending"]);
   assert.notDeepEqual(await r.data(installId), [], "nothing was taken");
 
-  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "a reinstall is refused");
-  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "and an upgrade");
+  await assert.rejects(r.install(codeBundle(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "a reinstall is refused");
+  await assert.rejects(r.install(codeBundle(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "and an upgrade");
   assert.deepEqual(r.record(installId), record, "neither changed the row");
 
   const finished = await r.uninstall({ keep_data: false, target: pending.uninstall_target });
@@ -243,13 +243,13 @@ test("B27-UN-04 S-94 a package that declares no files: while its clean-up has no
   assert.equal(await r.row(), undefined);
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
   assert.equal(r.record(installId).last_error_code, null);
-  await r.install(signedPackage(publisher));
+  await r.install(codeBundle(publisher));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 
 // A signed package with code is installed into a project's partition only (batch 109-3): the Home door's repair has no such package to repair.
 for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, mac, async t => {
-  const root = await openTestHome(t), publisher = newPublisher();
+  const root = await openTestHome(t), publisher = packageAuthor();
   const project = await root.createProject("Package recovery");
   let host = root.host, served = root;
   const reopen = async () => {
@@ -264,7 +264,7 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     ? await served.web.post<{ plugins: PluginInstalledView[] }>(homeDoor + "/list", {})
     : await served.web.get<{ plugins: PluginInstalledView[] }>(settings + "/overview")).plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
   try {
-    const bundle = scope === "home" ? homePackage(publisher) : signedPackage(publisher, withStage);
+    const bundle = scope === "home" ? homePackage(publisher) : codeBundle(publisher, withStage);
     const caller = person(project.project_id), client = () => host.actionClient(project.reference);
     const operation = async (name: string, input: Record<string, unknown>) => operate(client(), caller, await operationsOf(client(), caller), name, input);
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
@@ -272,7 +272,7 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     if (scope === "home") await addProjectPlugin(served.web, project.project_id, PACKAGE_PLUGIN_ID);
     await operation("notes.add", { text: "kept in place" });
     const approved = (await getRow())!.permissions;
-    const before = new PluginPackageStore(root.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0");
+    const before = new PluginPackageStore(root.home).load(PACKAGE_PLUGIN_ID);
     await served.close();
     await host.close();
     const needsFile = scope === "home", entry = join(before.directory, PLUGIN_PACKAGE_FILES.entry);
@@ -287,10 +287,10 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const html = await (await fetch(new URL(prefix + "/", served.origin), { headers: { "accept-language": "zh" } })).text();
     assert.match(html, /装回这一版/);
     assert.ok(html.includes('data-package-repair="' + scope + '"'));
-    const outside = newPublisher(), other = scope === "home" ? homePackage(outside) : signedPackage(outside, withStage);
+    const outside = packageAuthor(), other = scope === "home" ? homePackage(outside) : codeBundle(outside, withStage);
     if (scope === "project") await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
     await assert.rejects(repair({ target: { ...target, version: "2.0.0" }, bundle }), failsWith("plugin.install_replaced"));
-    await assert.rejects(repair({ bundle: other }), failsWith("plugin.signer_mismatch"));
+    await assert.rejects(repair({ bundle: other }), failsWith("plugin.package_invalid"));
     assert.equal(existsSync(entry), false, "a refused repair wrote no entrypoint");
     const browser = await ChromeHarness.start(root.home, { executable: requiredHeadlessTestBrowser() });
     try {

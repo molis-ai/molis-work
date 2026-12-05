@@ -1,8 +1,10 @@
 import { request } from "node:https";
+import { pinnedHttpOptions } from "./pinned-http.js";
 import { BlockList, isIP } from "node:net";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 
@@ -10,6 +12,13 @@ import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
 const HOST = "api.anysearch.com";
 const MAX_REQUEST = 65_536, MAX_RESPONSE = 1_048_576;
+
+export interface AnySearchTransportControl {
+  beforeDispatch?: () => Promise<void>;
+  assertCurrent?: () => void;
+  /** SEL normalizes transport exceptions. Keep the local configuration error for the caller of this search. */
+  onProxyError?: (error: ActionError) => void;
+}
 
 function unavailable(): SearchError {
   return new SearchError({ code: "provider_unavailable", retryable: false, sideEffectState: "none", recoveryAction: "none" });
@@ -21,10 +30,10 @@ function tooLarge(): SearchError {
 /**
  * The one way Molis Work reaches AnySearch (Feed's web search uses it): a public SEL Host
  * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so a fake-IP
- * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is verified over public DNS; every address is
- * still checked to be public and the socket's peer must be the pinned address.
+ * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
+ * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.
  */
-export function createAnySearchTransport(control?: { beforeDispatch?: () => Promise<void>; assertCurrent?: () => void }): SearchHostTransportPort {
+export function createAnySearchTransport(control?: AnySearchTransportControl): SearchHostTransportPort {
   const shutdown = new AbortController();
   const active = new Set<Promise<unknown>>();
   const sockets = new Set<Promise<void>>();
@@ -43,7 +52,7 @@ export function createAnySearchTransport(control?: { beforeDispatch?: () => Prom
   };
 }
 
-async function execute(call: SearchHostTransportCall, signal: AbortSignal, sockets: Set<Promise<void>>, control?: { beforeDispatch?: () => Promise<void>; assertCurrent?: () => void }): Promise<SearchProviderExecutionResponse> {
+async function execute(call: SearchHostTransportCall, signal: AbortSignal, sockets: Set<Promise<void>>, control?: AnySearchTransportControl): Promise<SearchProviderExecutionResponse> {
   signal.throwIfAborted();
   if (call.appId !== "molis-work" || call.binding.providerId !== "anysearch" || call.request.providerId !== "anysearch"
     || call.binding.transportProfileId !== ANYSEARCH_TRANSPORT_PROFILE_ID || call.binding.credentialRef !== undefined
@@ -64,6 +73,12 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   await control?.beforeDispatch?.();
   control?.assertCurrent?.();
   signal.throwIfAborted();
+  let route: ReturnType<typeof pinnedHttpOptions>;
+  try { route = pinnedHttpOptions(new URL(`https://${HOST}/mcp`), pinned); }
+  catch (error) {
+    if (error instanceof ActionError) control?.onProxyError?.(error);
+    throw error;
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: unknown, response?: SearchProviderExecutionResponse) => {
@@ -73,15 +88,10 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     };
     const abort = () => finish(signal.reason ?? unavailable());
     const req = request({
-      protocol: "https:", hostname: HOST, port: 443, path: "/mcp", method: "POST", family,
-      lookup(hostname, lookupOptions, callback) {
-        if (hostname !== HOST) { callback(unavailable(), "", family); return; }
-        if (lookupOptions.all) callback(null, [{ address: pinned, family }]);
-        else callback(null, pinned, family);
-      },
-      servername: HOST, rejectUnauthorized: true, agent: false, maxHeaderSize: 16_384,
+      protocol: "https:", hostname: HOST, port: 443, path: "/mcp", method: "POST", ...route,
+      servername: HOST, rejectUnauthorized: true, maxHeaderSize: 16_384,
       checkServerIdentity: (hostname, certificate) => hostname === HOST ? checkServerIdentity(HOST, certificate) : unavailable(),
-      headers: { Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
+      headers: { Host: HOST, Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
         "Content-Length": String(body.byteLength), "X-Anysearch-Client": "skill/3.0.1" },
     });
     let closed!: Promise<void>;
@@ -91,15 +101,19 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     }));
     sockets.add(closed);
     req.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
-    req.once("socket", socket => (socket as TLSSocket).once("secureConnect", () => {
+    req.once("socket", socket => {
       const tls = socket as TLSSocket;
-      if (settled) return;
-      if (signal.aborted) { abort(); return; }
-      if (!tls.authorized || !tls.remoteAddress || !peer.check(tls.remoteAddress, family === 4 ? "ipv4" : "ipv6")) {
-        finish(unavailable()); return;
-      }
-      try { control?.assertCurrent?.(); req.end(body); } catch (error) { finish(error); }
-    }));
+      const send = () => {
+        if (settled) return;
+        if (signal.aborted) { abort(); return; }
+        if (!tls.authorized || (route.agent === false && (!tls.remoteAddress || !peer.check(tls.remoteAddress, family === 4 ? "ipv4" : "ipv6")))) {
+          finish(unavailable()); return;
+        }
+        try { control?.assertCurrent?.(); req.end(body); } catch (error) { finish(error); }
+      };
+      // Node hands out the tunneled TLS socket after its handshake. Direct connections emit secureConnect on this socket.
+      if (route.agent === false) tls.once("secureConnect", send); else send();
+    });
     req.once("response", response => {
       const status = response.statusCode ?? 0;
       if ((status >= 300 && status < 400) || response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") {

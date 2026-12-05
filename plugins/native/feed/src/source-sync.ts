@@ -1,5 +1,6 @@
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedApplication } from "./application.js";
@@ -142,6 +143,7 @@ export class PublicSourceSync {
           if (fault) this.recordRssSourceFault(failedSource, errorCode, fault, updatedAt);
         }
       });
+      if (isMaterialProxyConfigurationError(error)) throw error;
       throw feedErrors.source_sync_interrupted(interruptedMessage(errorCode));
     }
   }

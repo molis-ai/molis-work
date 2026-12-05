@@ -1,3 +1,4 @@
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import type { FrameAnswer, FrameFetch, FrameRequest, FrameScope } from "./types.js";
 
 interface Pending {
@@ -93,7 +94,7 @@ function dispatchPluginAnnouncement(stage: PresentationStage, method: string, ur
 }
 
 export function frameRequests(port: MessagePort, pageId: string, scope: FrameScope,
-  stage: PresentationStage) {
+  stage: PresentationStage, takePasted?: (text: string) => boolean) {
   const active = new Map<number, Active>();
   const send = (message: FrameAnswer, transfer: Transferable[] = []) => port.postMessage(message, transfer);
   const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: error instanceof Error ? error.message : "Request failed" }); };
@@ -127,15 +128,20 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       if (url.origin !== location.origin || url.username || url.password || !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new Error("Request refused");
       const headers: Record<string, string> = { "x-molis-plugin-page": pageId };
       let key: string | undefined;
-      let contentType: string | undefined;
+      let contentType: string | undefined, pastedField: string | undefined;
       for (const [name, value] of message.headers || []) {
         const lower = name.toLowerCase();
         if (lower === "accept" || lower === "last-event-id" && value.length <= 1024) headers[name] = value;
         else if (lower === "x-molis-work-idempotency-key" && value.length <= 128) key = pageId + ":" + value;
+        else if (lower === MATERIAL_PASTED_FIELD_HEADER) pastedField = value;
         else if (lower === "content-type" && value.length <= 256 && !/[\r\n]/.test(value)) contentType = value;
       }
       const entry: Active = { controller: new AbortController(), reading: false }; active.set(id, entry);
       const payload = frameRequestPayload(message.body, method === "GET" ? undefined : contentType);
+      if (method === "POST" && pastedField && payload.body && typeof payload.body === "object" && Object.hasOwn(payload.body, pastedField)) {
+        const value = (payload.body as Record<string, unknown>)[pastedField];
+        if (typeof value === "string" && takePasted?.(value.trim())) headers[MATERIAL_PASTED_FIELD_HEADER] = pastedField;
+      }
       const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
         ...payload, key, as: "response", signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
       scope.assertCurrent();

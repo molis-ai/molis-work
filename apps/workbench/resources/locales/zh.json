@@ -3,6 +3,12 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
+    "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的宿主事件。",
+    "common.plugin-refresh.undeclared-refresh-action": "在 actions 里找不到这个刷新动作。可以填写本插件动作的 capability_id，或省略 refresh.action，让界面直接重读。",
+    "common.plugin-refresh.short-refresh-interval": "当前刷新间隔小于 1 秒。如果数据变化没这么快，可以试试 1 秒或更长的间隔。",
+    "common.plugin-refresh.invalidate-without-receiver": "这里调用了 invalidate。要让界面收到刷新通知，可以在清单里声明一个视图或要刷新的聚合面。",
+    "common.plugin-refresh.unknown-invalidate-topic": "刷新时会跳过这个主题。可以填写 self、home、overview、search、mainline、badges，或在视图 ID 前加上 view:。如果所有主题都被跳过，就不会刷新。",
     "workbench.owner-unavailable.structure-mismatch": "数据结构与当前版本不符，原文件已保留。请先备份，再用匹配的版本打开。如需从空白开始，请移走旧库，再重新启动。",
     "workbench.material.article-text": "提取公开网页正文，未读取嵌入音视频和图片",
     "workbench.material.video-note-text": "视频不转写，只读取笔记正文",

@@ -37,8 +37,8 @@ test("W2-18-SETTINGS-LATE-01: a delayed failed settings load cannot replace anot
 
 test("F-20: a settings address that names no page says so and offers the settings' first page, not a retry", { timeout: 120_000 }, async t => {
   const browser = await openAuditBrowser(t); if (!browser) return;
-  // A capability address whose page is not there: the library section asks the Host for it and gets 404.
-  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: '/settings/no-such-page' } }))");
+  // A page under 全部能力 that is not there: the 能力包 section asks the Host for it and gets 404.
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: '/settings/library/no-such-page' } }))");
   await browser.waitFor("document.querySelector('[data-settings-loading] strong')?.textContent === '没有这个设置页'", 15_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-loading] button').textContent"), "回到设置首页");
   await browser.click("[data-settings-loading] button");

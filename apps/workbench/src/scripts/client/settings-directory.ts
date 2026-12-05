@@ -13,11 +13,11 @@
  * - `loadSection (nested pages)`: A page inside the section (one method's detail) is kept only until the section itself is asked for.
  * - `loadSection (failure)`: The reason and a way to try again, where the section would be.
  * - `bindGlobal`: A plugin that renders its settings page into this workbench marks it; that page is shown in place.
- * - `globalSectionFromPath (能力)`: 能力: its four pages, and the rules editor inside the library.
+ * - `globalSectionFromPath (pages without a row)`: 全部能力, 提示词, 判断规则 and 调用记录 open under the row they sit under.
  * - `globalSectionFromPath (projects)`: Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
  * - `reopen`: History and the bar reopen a settings cover on the section it last showed. A place is "<section>" or "<section> <address>" (a nested page such as one role's prompts).
  * - `openGlobalSettingsFromUrl`: A project page draws root links under its own prefix; a global page named there is still the global page.
- * - `openGlobalSettingsFromUrl (moved pages)`: MCP, connectors and Functions moved to 能力; their old settings addresses open the 能力 page.
+ * - `openGlobalSettingsFromUrl (moved pages)`: A settings address that moved opens the page it moved to.
  * - `molis-work:model-ready` (models): `modelSaved` below sends it, when the model settings page reports the first model that can run, after the return trip on these settings (settings-return.ts) was read and, when met, settled and taken back. What it means, who hears it and how it reaches other tabs is written once, in that event's entry in `packages/contracts/src/platform/dom-events.ts`, not here.
  * - `returns`: the window's return trips (specs/draft-and-return). A request or a link from outside the settings opens one; a page inside them reports a save through `saved`.
  * - `molis-work:open-settings-section`: A plugin whose page lives in settings (角色) is opened there, from search, a link or an old tab.

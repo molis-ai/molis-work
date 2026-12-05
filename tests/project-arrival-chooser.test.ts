@@ -29,7 +29,7 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
   assert.match(html, /<header class="arrival-titlebar" data-region="titlebar">/);
   assert.match(html, /role="img" aria-label="Molis Work"/, "the wordmark");
   assert.match(html, /class="mw-caption"/, "the chooser carries the caption");
-  assert.match(html, /href="\/settings\/library"[^>]*>[\s\S]*?能力/);
+  assert.match(html, /href="\/settings\/kit"[^>]*>[\s\S]*?能力/);
   assert.match(html, /href="\/settings\/appearance"[^>]*>[\s\S]*?设置/);
   assert.match(html, /<div class="workbench-bar arrival-bar" data-dock data-bar="chooser"/);
   assert.match(html, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");

@@ -14,11 +14,12 @@ const ANSWER_MS = 30_000;
 
 /**
  * What a plugin that declares `local_tools` is given (PG-112): the Host looks for the declared file names in `PATH` and the declared
- * directories, with file-system queries only. It starts no process and reads no file. An installed code package is not given it (S-79).
+ * directories, with file-system queries only. It starts no process and reads no file. An installed code package is given it
+ * the same way (总规范 §5.9 item 69): its Manifest declares it, and installing grants `local-tools:read`.
  */
 export function pluginLocalToolsFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): PluginLocalToolsClient | undefined {
   const declaration = definition.manifest.local_tools;
-  if (!declaration || definition.execution === "sandbox") return undefined;
+  if (!declaration) return undefined;
   return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(),
     { assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
 }

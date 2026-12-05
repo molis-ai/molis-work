@@ -74,18 +74,18 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   assert.equal(after.plugins.some(item => item.trust === "host"), true, "the plugins that ship with Molis Work are listed too, as such");
 });
 
-test("BL910-03 S-103 the person's install preview explains why an installed package cannot open a terminal and changes nothing", { timeout: 240_000 }, async t => {
+test("BL910-03 S-103 the person's install preview lists an installed package's terminal as its own row, in the platform's words, and changes nothing", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const before = await env.overview();
   const bundle = signedPackage(newPublisher(), (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "terminal:run", reason: "Open a terminal" }];
   });
-  const rejected = await env.send<{ code: string; error: string; preview_id?: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
-  assert.equal(rejected.status, 400);
-  assert.equal(rejected.body.code, "plugin.declaration_invalid");
-  assert.match(rejected.body.error, /不能打开终端.*系统权限.*插件进程之外/);
-  assert.equal(rejected.body.preview_id, undefined);
-  assert.deepEqual(await env.overview(), before, "no installed plugin");
+  const shown = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
+  assert.equal(shown.status, 200, JSON.stringify(shown.body));
+  const row = shown.body.preview.permissions.find(item => item.permission === "terminal:run");
+  assert.equal(row?.reason, "Open a terminal");
+  assert.match(row?.meaning ?? "", /终端.*运行程序/u);
+  assert.deepEqual(await env.overview(), before, "a preview installs nothing");
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 

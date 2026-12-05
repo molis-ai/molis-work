@@ -8422,6 +8422,8 @@
     "workbench.package-install-card.work-in-background": "バックグラウンドで実行",
     "workbench.package-install-card.use-connected-accounts": "連携済みアカウントを使用",
     "workbench.package-install-card.use-your-model": "あなたのモデルを使用",
+    "workbench.package-install-card.run-programs-on-your-computer": "このコンピュータでプログラムを実行します",
+    "workbench.package-install-card.see-installed-tools": "このコンピュータに入っているツールを確認",
     "workbench.package-install-card.install": "インストール",
     "workbench.package-install-card.switch-to-version": "{version}に切り替え",
     "workbench.package-install-card.install-in-personal-space": "個人スペースに追加",

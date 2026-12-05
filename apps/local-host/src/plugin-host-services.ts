@@ -157,7 +157,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // The terminal may open in the instance's own declared files.
-    terminal = pluginTerminalFor({ home: options.home?.directory, manifest, execution: definition.execution, context, ownerFiles: ownerFiles?.client, assertActive });
+    terminal = pluginTerminalFor({ home: options.home?.directory, manifest, context, ownerFiles: ownerFiles?.client, assertActive });
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,

@@ -8587,6 +8587,8 @@
     "workbench.package-install-card.work-in-background": "在后台运行",
     "workbench.package-install-card.use-connected-accounts": "用你连好的账号",
     "workbench.package-install-card.use-your-model": "用你的模型",
+    "workbench.package-install-card.run-programs-on-your-computer": "会在你电脑上运行程序",
+    "workbench.package-install-card.see-installed-tools": "查看你电脑上装了哪些工具",
     "workbench.package-install-card.install": "安装",
     "workbench.package-install-card.switch-to-version": "换上 {version}",
     "workbench.package-install-card.install-in-personal-space": "装进个人空间",

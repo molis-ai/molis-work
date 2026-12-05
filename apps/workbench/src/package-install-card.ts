@@ -51,6 +51,9 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };
   if (kind === "background") return { icon: "clock", tint: "plain", name: t("workbench.package-install-card.work-in-background"), note: said };
   if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
+  // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
+  if (row.permission === "terminal:run") return { icon: "terminal", tint: "amber", name: t("workbench.package-install-card.run-programs-on-your-computer"), note: said };
+  if (row.permission === "local-tools:read") return { icon: "search", tint: "plain", name: t("workbench.package-install-card.see-installed-tools"), note: said };
   if (kind === "model") return { icon: "sparkles", tint: "accent", name: t("workbench.package-install-card.use-your-model"), note: said };
   return { icon: "shield", tint: "plain", name: row.permission, note: said };
 }

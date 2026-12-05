@@ -491,18 +491,19 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
   }
 });
 
-test("RAC-2557 S-103 an installed code package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
+test("RAC-2557 S-103 an installed code package that asks for terminal:run starts like the Host's own plugin, and where the Host reaches a Home is given the terminal service", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  // Code that runs in the ExtensionHost is refused terminal:run when its package is read (BL910-01), and again when it starts, whatever Runtime holds it.
+  // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): the Manifest declares it, installing grants it, and the service's own
+  // checks (this installation's user command, its grant at the call) are the only ones; no list of runtimes that may not have it.
   const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
     ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
-  const started: string[] = [];
+  const given = new Map<string, boolean>();
   const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
-    async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
-  // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
+    async start(context) { given.set(context.plugin_id, context.services?.terminal !== undefined); return { kind: "app" }; } });
+  // Install means grant: a package that declares terminal:run holds it from install.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
 
   const project = { project_id: "board", storage_key: join(home, "project.sqlite") };
@@ -520,13 +521,14 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run is sto
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
-      await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
-      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "plugin.declaration_invalid" },
-        `${where}: declared terminal:run`);
+      const plugin = testPluginUuid(`${id}:${where}`);
+      const { install } = target.install({ definition: sandboxed(plugin, where === "Home"), deployment: "local", grants: [...grants] });
+      await target.start(install.install_id);
+      assert.equal(target.get(install.install_id).state, "running", `${where}: declared terminal:run`);
+      // This project's executor reaches no Home, so no plugin there has a terminal; the Home's does.
+      assert.equal(given.get(plugin), where === "Home", `${where}: the terminal service`);
     }
   }
-  assert.deepEqual(started, [], "no code package's code ran");
 });
 
 test("RAC-2564 S-103 a command is an absolute path or a bare name on the platform's PATH, anything else is refused and a missing name is unavailable; the terminal gets the platform's variables and, without a named workspace, the output directory; a runtime resumes the session it names as one argument, and a session with a space or `;`, or with a command, is refused", { timeout: 60_000 }, async t => {

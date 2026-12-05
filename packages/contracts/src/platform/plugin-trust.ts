@@ -229,6 +229,8 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "surface:browser": "在侧栏浏览器里打开它声明的网站",
       "materials:fetch": "读取任何公开网页上的文字，不限网站",
       "connections:use": "通过你绑定的服务账号发请求",
+      "terminal:run": "在你电脑上打开终端运行程序，程序有你这个账户的权限",
+      "local-tools:read": "查看你电脑上装了哪些它声明的工具，不运行它们",
     },
     prefixes: {
       "network:": "连接到这个网站：",
@@ -244,6 +246,8 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "surface:browser": "Open the websites it declares in the sidebar browser",
       "materials:fetch": "Read the text of any public web page, on any site",
       "connections:use": "Send requests through the service accounts you bound",
+      "terminal:run": "Open a terminal on your computer and run programs there, with your account's rights",
+      "local-tools:read": "Check which of the tools it names are installed on your computer, without running them",
     },
     prefixes: {
       "network:": "Connect to this site: ",
@@ -259,6 +263,8 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "surface:browser": "宣言されたウェブサイトをサイドバーブラウザで開きます",
       "materials:fetch": "公開されているウェブページの文字を、サイトを問わず読み取ります",
       "connections:use": "紐付けたサービスアカウント経由でリクエストを送信します",
+      "terminal:run": "このコンピュータでターミナルを開いてプログラムを実行します（あなたのアカウントの権限で動きます）",
+      "local-tools:read": "宣言したツールがこのコンピュータに入っているかを確認します（実行はしません）",
     },
     prefixes: {
       "network:": "このサイトに接続：",

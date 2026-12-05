@@ -4,13 +4,12 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginDefinition, PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel,
+  PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import { refuseTerminalDeclaration } from "./plugin-package.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
@@ -45,12 +44,9 @@ interface TerminalRequest {
  * owner files (a partition instance's own). Each terminal is recorded in the catalog under those four and its key, so the same key reopens
  * it (attached while it runs, started again with the same program when it does not) and nobody else lists or closes it.
  */
-export function pluginTerminalFor(options: { home: string | undefined; manifest: PluginManifest; execution: PluginDefinition["execution"]; context: PluginStartContext; ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {
+export function pluginTerminalFor(options: { home: string | undefined; manifest: PluginManifest; context: PluginStartContext; ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {
   const { home, manifest, context, ownerFiles, assertActive } = options;
   if (!manifest.permissions.some(item => item.permission === TERMINAL_RUN_PERMISSION)) return undefined;
-  // Code that runs in the ExtensionHost does not get a terminal yet (S-103): refused when its package is read, and again here, before its code
-  // starts, whether or not this platform reaches a Home.
-  if (options.execution === "sandbox") refuseTerminalDeclaration(manifest);
   if (home === undefined) return undefined;
   const panels = new Map<string, MolisWorkPtyHost>();
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */

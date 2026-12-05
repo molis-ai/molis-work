@@ -9364,6 +9364,8 @@
     "workbench.package-install-card.work-in-background": "Work in the background",
     "workbench.package-install-card.use-connected-accounts": "Use accounts you connected",
     "workbench.package-install-card.use-your-model": "Use your model",
+    "workbench.package-install-card.run-programs-on-your-computer": "Runs programs on your computer",
+    "workbench.package-install-card.see-installed-tools": "See which tools are installed on your computer",
     "workbench.package-install-card.install": "Install",
     "workbench.package-install-card.switch-to-version": "Switch to {version}",
     "workbench.package-install-card.install-in-personal-space": "Install",

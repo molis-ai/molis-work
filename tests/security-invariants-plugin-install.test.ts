@@ -284,61 +284,27 @@ function replaceSignedFile(bundle: PluginPackageBundle, path: string, contents: 
   file.content_base64 = Buffer.from(contents).toString("base64");
 }
 
-test("BL910-01 S-103 installed packages that declare terminal:run are refused at preview with the reason and no writes", async t => {
+test("BL910-01 S-103 an installed package that declares terminal:run previews with it on the sheet, writes nothing until the person agrees, and installs on agreement", async t => {
   const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);
-  const stopped = async (bundle: PluginPackageBundle) => {
-    await assert.rejects(h.service.preview({ bundle }, who), {
-      code: "plugin.declaration_invalid", kind: "invalid", message: /不能打开终端.*系统权限.*插件进程之外/,
-    });
+  // A code package installs into a project (a Home-scope one is refused at the preview for that reason alone, RAC-961), so the project
+  // app is the one that reaches the sheet here; the sheet's row is the same code for every package.
+  // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): one declaration, one row on the sheet, one consent; no list of
+  // packages that may not ask.
+  const listed = async (bundle: PluginPackageBundle) => {
+    const { preview, preview_id } = await h.service.preview({ bundle }, who);
+    const row = preview.permissions.find(item => item.permission === "terminal:run");
+    assert.ok(row, "the terminal is its own row");
+    assert.equal(row.reason, "Open a terminal");
+    assert.match(row.meaning ?? "", /终端.*运行程序/u, "the platform says what it is, beside the package's reason");
     h.nothingWritten();
+    return preview_id;
   };
-  for (const scope of ["project", "home"] as const) {
-    await t.test(`${scope} app`, async () => {
-      await stopped(signedPackage(publisher, (_files, manifest) => {
-        if (scope === "home") manifest.runtime = { scope };
-        manifest.permissions = [...manifest.permissions, terminalPermission()];
-      }));
-    });
-  }
-  await t.test("Home integration", async () => {
-    const bundle = integrationPackage(publisher), { manifest } = bundle.payload;
-    manifest.permissions = [...manifest.permissions, terminalPermission()];
-    replaceSignedFile(bundle, "manifest.json", JSON.stringify(manifest));
-    await stopped(signPluginPackage({ payload: bundle.payload, signature: null, publisher_key: null }, publisher.signer));
-  });
-  const ordinary = await h.service.preview({ bundle: signedPackage(publisher) }, who);
-  assert.deepEqual(ordinary.preview.permissions.map(item => item.permission), ["storage:private"]);
-  h.nothingWritten();
-});
-
-test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key or package Manifest checks", async t => {
-  const h = await harness(), publisher = newPublisher();
-  t.after(h.done);
   const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission()]; });
-  const tampered = structuredClone(bundle);
-  replaceSignedFile(tampered, PLUGIN_PACKAGE_FILES.entry, "export const operations = {};\n");
-  const mismatched = structuredClone(bundle);
-  replaceSignedFile(mismatched, "manifest.json", JSON.stringify({ ...mismatched.payload.manifest, name: "Different inside" }));
-  // The normal signer refuses inconsistent Manifests; construct the Ed25519 signature over these exact bytes.
-  mismatched.signature = { algorithm: "ed25519", value_base64: Buffer.from(publisher.signer.sign(pluginPackageSigningBytes(mismatched.payload))).toString("base64") };
-  const other = newPublisher();
-  for (const [candidate, code, message] of [
-    [{ ...bundle, signature: null, publisher_key: null }, "plugin.signature_invalid", /未签名/],
-    [tampered, "plugin.signature_invalid", /内容或签名已改变/],
-    [{ ...bundle, publisher_key: { algorithm: "ed25519", spki_base64: other.signer.public_key_spki_base64 } }, "plugin.signer_mismatch", /公钥/],
-    [mismatched, "plugin.package_invalid", /manifest\.json 不一致/],
-  ] as const) {
-    await assert.rejects(h.service.preview({ bundle: candidate }, who), { code, message });
-    h.nothingWritten();
-  }
-  const unrelated = signedPackage(publisher, (_files, manifest) => {
-    manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "Read network" }];
-  });
-  // Another permission is not the terminal's: the package previews, with the permission shown for the person's consent.
-  const previewed = await h.service.preview({ bundle: unrelated }, who);
-  assert.ok(previewed.preview.permissions.some(item => item.permission === "network:any"));
+  await assert.rejects(h.service.confirm({ preview_id: await listed(bundle), consent: false }, who), refused("plugin.consent_required"));
   h.nothingWritten();
+  await h.service.confirm({ preview_id: await listed(bundle), consent: true }, who);
+  assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
 });
 
 test("RAC-383 S-84 an unknown runtime scope is refused before signing with plugin.manifest_invalid, before anything is written", async () => {

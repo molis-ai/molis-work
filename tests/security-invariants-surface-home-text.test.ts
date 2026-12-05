@@ -5,7 +5,7 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { replaceHomeSlice } from "../apps/workbench/src/browser/home-slice.ts";
+import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";

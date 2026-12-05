@@ -17,6 +17,8 @@ export function subscribeShellEvents(reader: Reader, path = "/api/events", accou
     const channel = account !== null && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel(key) : undefined;
     let lease: AbortController | undefined, connection: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
+    const project = () => document.querySelector<HTMLElement>(".chooser")?.dataset.selected || document.body.dataset.projectId || null;
+    let goneProject: string | null | undefined;
     const status = (value: Status) => { for (const item of readers) item.status?.(value); };
     const receive = (frame: ShellEventFrame) => {
       if (!frame || !Number.isSafeInteger(frame.seq) || (frame.kind !== "reset" && last !== undefined && frame.seq <= last)) return;
@@ -26,13 +28,21 @@ export function subscribeShellEvents(reader: Reader, path = "/api/events", accou
     if (channel) channel.onmessage = ({ data }) => {
       if (data === "lost") status("lost");
       else if (data === "open") status("open");
+      else if (data?.status === "gone") gone(data.project);
       else receive(data);
     };
     const release = () => { clearTimeout(retry); connection?.abort(); connection = undefined; lease?.abort(); lease = undefined; };
+    const gone = (id: string | null) => {
+      if (id !== project()) return;
+      goneProject = id;
+      release();
+      status("gone");
+    };
     const connect = async (holding: AbortSignal) => {
       if (holding.aborted) return;
       const controller = new AbortController();
       connection = controller;
+      const openingProject = project();
       const signal = AbortSignal.any([holding, controller.signal]);
       let heard = false;
       try {
@@ -42,15 +52,19 @@ export function subscribeShellEvents(reader: Reader, path = "/api/events", accou
           const saved = localStorage.getItem(key);
           if (saved !== null && Number.isSafeInteger(Number(saved))) cursor = Number(saved);
         } catch { /* in-memory cursor still works */ }
-        const response = await molisWorkRequest<Response>(path, { as: "response", signal, headers: {
+        const response = await molisWorkRequest<Response>(path, { as: "response", control: true, signal, headers: {
           accept: "text/event-stream", ...(cursor === undefined ? {} : { "last-event-id": String(cursor) }),
         } });
         if (signal.aborted) return;
         if (response.status === 404 && (await response.json().catch(() => null))?.code === "catalog.project_not_found") {
-          release(); status("gone"); return;
+          if (!signal.aborted) {
+            channel?.postMessage({ status: "gone", project: openingProject });
+            gone(openingProject);
+          }
+          return;
         }
         if (!response.ok || !response.body) throw new Error("Stream unavailable");
-        status("open"); channel?.postMessage("open");
+        channel?.postMessage("open"); status("open");
         const stream = response.body.getReader(), decoder = new TextDecoder();
         let buffer = "";
         while (!signal.aborted) {
@@ -79,7 +93,7 @@ export function subscribeShellEvents(reader: Reader, path = "/api/events", accou
       }
     };
     const start = () => {
-      if (document.hidden) { release(); return; }
+      if (document.hidden || goneProject === project()) { release(); return; }
       if (lease) return;
       const held = new AbortController(); lease = held;
       const lead = async () => {

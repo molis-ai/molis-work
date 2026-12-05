@@ -1,3 +1,4 @@
+import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,6 +15,36 @@ export interface RefreshOwner {
   current(): boolean;
 }
 
+// At most 4 MiB of serialized subject metadata across the 256 retained frames.
+const SUBJECT_BYTES = 16 * 1024;
+function frameSubjects(subjects: NonNullable<InvalidateTarget["subjects"]>, budget = SUBJECT_BYTES): InvalidateTarget["subjects"] {
+  const result = [];
+  let bytes = 2; // JSON array brackets
+  if (budget < bytes) return undefined;
+  for (const { kind, id } of subjects) {
+    if (kind.length + id.length > budget - bytes) return undefined;
+    const subject = { kind, id };
+    bytes += Buffer.byteLength(JSON.stringify(subject)) + (result.length ? 1 : 0);
+    if (bytes > budget) return undefined;
+    result.push(subject);
+  }
+  return result;
+}
+
+/** The service port has no HTTP body reader. Bound the same wire metadata before copying it into a queued notification. */
+function subjectBudget(topics?: readonly string[], revision?: string, reason?: string): number {
+  let minimum = (topics?.length ?? 0) + (revision?.length ?? 0) + (reason?.length ?? 0);
+  for (const topic of topics ?? []) {
+    minimum += topic.length;
+    if (minimum > LOCAL_WEB_BODY_BYTES) break;
+  }
+  // Check a lower bound before serializing escaped strings, so even an oversize in-process call has bounded allocations.
+  const bytes = minimum > LOCAL_WEB_BODY_BYTES ? minimum : Buffer.byteLength(JSON.stringify({ topics, revision, reason }));
+  if (bytes > LOCAL_WEB_BODY_BYTES) throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
+  const propertyBytes = bytes === 2 ? '"subjects":'.length : ',"subjects":'.length;
+  return Math.min(SUBJECT_BYTES, LOCAL_WEB_BODY_BYTES - bytes - propertyBytes);
+}
+
 export function invalidationTarget(input: unknown): InvalidateTarget {
   if (input === undefined) return {};
   if (input && typeof input === "object" && !Array.isArray(input)) {
@@ -22,13 +53,14 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
     if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
       && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
       && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
-      return { topics, subjects: subjects?.map(({ kind, id }) => ({ kind, id })), revision };
+      const budget = subjectBudget(topics, revision, reason);
+      return { topics: topics && [...topics], subjects: subjects && frameSubjects(subjects, budget), revision };
     }
   }
   throw new ActionError("actions.input_invalid", "刷新目标无效");
 }
 
-/** One Home's transport history. 256 ordinary 0.5–1 KiB metadata frames take roughly 128–256 KiB. Subjects remain intact. */
+/** One Home's transport history. Oversize subject lists invalidate the entire matching topic. */
 export class ShellEvents {
   readonly slices = new AggregateSlices();
   private readonly history: { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner> }[] = [];
@@ -54,7 +86,7 @@ export class ShellEvents {
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
 
-  invalidate(owner: RefreshOwner, input?: InvalidateTarget, origin?: string, onlyIfChanged = false): void {
+  invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);
     if (!owner.current() || target.topics?.length === 0) return;
     const revision = target.revision;
@@ -75,7 +107,11 @@ export class ShellEvents {
   private queue(owner: RefreshOwner, target: InvalidateTarget, origin?: string, onlyIfChanged = false): void {
     const byPage = this.pending.get(owner) ?? new Map<string | undefined, PendingChange>();
     const previous = byPage.get(origin);
-    byPage.set(origin, previous ? { target: mergeInvalidateTargets(previous.target, target), onlyIfChanged: previous.onlyIfChanged && onlyIfChanged } : { target, onlyIfChanged });
+    if (previous) {
+      target = mergeInvalidateTargets(previous.target, target);
+      if (target.subjects) target = { ...target, subjects: frameSubjects(target.subjects) };
+    }
+    byPage.set(origin, { target, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
     this.pending.set(owner, byPage);
     if (!this.scheduled) {
       this.scheduled = true;

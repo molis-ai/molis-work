@@ -98,12 +98,13 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const ui = createPluginUiClient(options.ui, context, definition.manifest,
     { invalidate: target => {
       assertPluginActionCurrent(context);
+      if (options.record && options.record(context.install_id)?.state !== "running") return;
       if (options.home) {
         const pages = pluginPagesFor(options.home.directory);
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
-        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {})?.origin_page);
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-      options.invalidateView?.(context.plugin_id);
+      if (definition.manifest.ui.views?.length) options.invalidateView?.(context.plugin_id);
     }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;

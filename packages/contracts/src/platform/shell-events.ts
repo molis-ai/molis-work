@@ -43,5 +43,6 @@ export interface PageRefreshScope {
   readonly activation: string;
   readonly partition_id: string | null;
   readonly embedded: readonly string[];
-  readonly views: readonly { readonly view_id: string; readonly contribution_id?: string; readonly action?: { readonly capability_id: string; readonly version: number }; readonly refresh?: PluginRefreshPolicy }[];
+  /** The specific manifest view rendered by this grant. A page without one still receives self. */
+  readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string; readonly version: number }; readonly refresh?: PluginRefreshPolicy };
 }

@@ -20,7 +20,7 @@
  * (`molis-work:attention-unreachable`, as of the last read) and connected again, twice as long after each loss (up to two minutes);
  * a hidden page keeps no stream (N54).
  */
-import { rankWorkLineEvents, placeWorkLineEvents, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
 import { pageSessionScope } from "../../account-cache-key.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -155,7 +155,9 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
         const sources = new Set(rows.map(ref));
         const replace = (before, next) => [...before.filter(item => !sources.has(ref(item.source))), ...next.filter(item => sources.has(ref(item.source)))];
         const table = { tasks: replace(base.line.table.tasks, reply.line.table.tasks), issues: replace(base.line.table.issues, reply.line.table.issues) };
-        const events = (${rankWorkLineEvents.toString()})((${placeWorkLineEvents.toString()})(replace(base.line.events, reply.line.events), table, ${JSON.stringify(WORK_LINE_UNDER_WAY_STATES)}));
+        const bySubject = (${workLineTasksBySubject.toString()})(table);
+        const place = (${placedWorkLineEvent.toString()});
+        const events = (${rankWorkLineEvents.toString()})(replace(base.line.events, reply.line.events).map(event => place(event, bySubject, ${JSON.stringify(WORK_LINE_UNDER_WAY_STATES)})));
         const line = { ...base.line, events, table, issues: replace(base.line.issues, reply.line.issues),
           slices: [...base.line.slices.filter(slice => slice.plugin_uuid !== frame.plugin_uuid || slice.partition_id !== frame.partition_id), ...reply.line.slices ?? []] };
         dirtyLine.delete(key);
@@ -215,6 +217,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
       status(state) {
         if (state === "gone") { gone.add(route("/api/attention")); discardRead(); close(); }
         else if (state === "lost") unreachable();
+        else if (state === "open" && lost) { lost = false; void read(true); }
       },
     }, eventsPath, account);
     void read(true);

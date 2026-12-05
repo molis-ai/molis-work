@@ -15,7 +15,7 @@ import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-wo
 import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
@@ -252,7 +252,7 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
 
 /** The stream route alone over loopback: `open` reads its `changed` words as they come. */
 async function serveAttentionStream(t: TestContext, events: Parameters<typeof serveShellEvents>[2]) {
-  const server = createServer((request, response) => serveShellEvents(request, response, events));
+  const server = createServer((request, response) => serveShellEvents(request, response, events, () => true));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
   const address = server.address();
@@ -294,6 +294,10 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   const project = await home.createProject("Attention Gone");
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   await home.web.get(`${base}/api/attention`);
+  const live = home.origin + base + "/api/events";
+  assert.equal((await fetch(live, { redirect: "manual" })).status, 403);
+  const canonical = await fetch(live, { redirect: "manual", headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken } });
+  assert.deepEqual([canonical.status, canonical.headers.get("location")], [307, "/api/events"]);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/delete`, { delete_confirmed: true, idempotency_key: "bl-attention-404-by-code" });
   for (const path of [`${base}/api/attention`, `${base}/api/events`, "/projects/never-was/api/attention", "/projects/never-was/api/events"]) {
     await assert.rejects(home.web.get(path), (error: { status?: number; code?: string }) => {
@@ -305,9 +309,46 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   assert.ok(Array.isArray((await home.web.get<Attention>("/api/attention")).notices));
 });
 
+test("X1-02 C-11 the shell sends only readable partitions on replay and after a live access change", { timeout: 60_000 }, async t => {
+  const allowed = new Set<string>();
+  const home = await openTestHome(t, { host: { overviewProjectAccess: (caller, id) => caller.actor_id === LOCAL_PERSON_ACTOR_ID && allowed.has(id) } });
+  const first = (await home.createProject("First")).project_id, second = (await home.createProject("Second")).project_id;
+  const bus = pluginPagesFor(home.home).events;
+  let seq = 0;
+  const stop = bus.subscribe(undefined, frame => { seq = frame.seq; });
+  t.after(stop);
+  allowed.add(first);
+  const cursor = seq;
+  bus.directory(second); bus.directory(first);
+  const replay = seq;
+  const control = new AbortController(); t.after(() => control.abort());
+  const response = await fetch(home.origin + "/api/events", { signal: control.signal,
+    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": String(cursor) } });
+  assert.equal(response.status, 200);
+  allowed.clear(); allowed.add(second);
+  bus.directory(first); bus.directory(second);
+  const live = seq, seen: { seq: number; partition: string }[] = [];
+  const reader = response.body!.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  while (!seen.some(frame => frame.seq === live)) {
+    const chunk = await reader.read();
+    assert.equal(chunk.done, false);
+    buffer += decoder.decode(chunk.value, { stream: true });
+    for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
+      const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+      const data = block.split("\n").find(line => line.startsWith("data: "));
+      if (data) {
+        const frame = JSON.parse(data.slice(6));
+        if (frame.kind === "directory") seen.push({ seq: frame.seq, partition: frame.partition_id });
+      }
+    }
+  }
+  assert.deepEqual(seen, [{ seq: replay, partition: first }, { seq: live, partition: second }]);
+});
+
 test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
   const server = createServer((request, response) => {
-    serveShellEvents(request, response, { subscribe: () => () => {} });
+    serveShellEvents(request, response, { subscribe: () => () => {} }, () => true);
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));

@@ -9,7 +9,7 @@ import { realpathSync } from "node:fs";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginImageGenerationDeclaration, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -28,6 +28,7 @@ interface PageSelection {
   readonly installation_generation: string;
   readonly project_id: string | null;
   readonly project_key?: string;
+  readonly view_id?: string;
   /** The exact signed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
@@ -46,7 +47,7 @@ export function installedPageSelection(record: PluginInstanceRecord, project_id:
     contribution_id: descriptor.contribution_id, surface: mount.surface_id, target_slot_id: mount.target_slot_id,
     producer: owner.producer, slots: descriptor.slots, installation: owner.installation,
   } : undefined;
-  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, surfaceSlotSource, assertCurrent() {
+  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: stageOpeningView(owner.entry.manifest)?.view_id, surfaceSlotSource, assertCurrent() {
     const now = current();
     if (now?.state !== "running" || !sameInstalledRelease(release, now)) throw refused();
     owner.assertCurrent();
@@ -213,7 +214,7 @@ export class PluginPageAuthority {
     };
   }
 
-  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection): { page_id: string; storage_scope: string; refresh: PageRefreshScope } {
+  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
@@ -223,6 +224,13 @@ export class PluginPageAuthority {
     if (!activation || activation.manifest.plugin_uuid !== pluginId || activation.actor_id !== actorId) throw refused();
     selected?.assertCurrent();
     activation.assertCurrent();
+    const manifest = activation.manifest, views = manifest.ui.views ?? [];
+    const boundView = selected && "view_id" in selected;
+    const viewId = boundView ? selected.view_id : requestedViewId;
+    const view = viewId !== undefined ? views.find(item => item.view_id === viewId)
+      : boundView ? undefined : stageOpeningView(manifest) ?? (views.length === 1 ? views[0] : undefined);
+    if (requestedViewId !== undefined && view?.view_id !== requestedViewId) throw refused();
+    const action = view?.refresh?.action && manifest.actions?.find(item => item.capability_id === view.refresh!.action);
     const embedded = capturedEmbedded(this.activations, activation, selected);
     this.expire();
     if (this.pages.size + this.texts.size >= OPEN_LIMIT) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
@@ -231,10 +239,7 @@ export class PluginPageAuthority {
     this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), sessionCurrent: captureWebSessionAuthority(), expiresAt: Date.now() + PAGE_IDLE_MS,
       match: pluginRouteMatcher(activation.manifest), assertScope, selection: selected });
     return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
-      views: (activation.manifest.ui.views ?? []).map(({ view_id, contribution_id, refresh }) => {
-        const action = activation.manifest.actions?.find(item => item.capability_id === refresh?.action);
-        return { view_id, contribution_id, refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) };
-      }) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
+      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */

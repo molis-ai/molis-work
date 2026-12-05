@@ -928,6 +928,32 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   await received.promise;
   assert.deepEqual(frames.map(frame => ({ ...frame, seq: 0 })), [{ seq: 0, kind: "invalidate", topics: ["search"],
     plugin_uuid: one.id, partition_id: f.space.project_id, origin_page: refresh.origin_page }]);
+  const wide = Promise.withResolvers<Extract<(typeof frames)[number], { kind: "invalidate" }>>();
+  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
+  assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
+  const broad = await wide.promise;
+  assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
+  const oversized = await invalidate(one.id, { topics: ["search"], reason: "x".repeat(256000) }, headers);
+  assert.equal((await oversized.json()).code, "actions.input_too_large");
+
+});
+
+test("X1-04 a page grant identifies its mounted view when several views share the contribution", t => {
+  const home = mkdtempSync(join(tmpdir(), "refresh-views-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const probe = partitionProbe("sharedviews"), pages = pluginPagesFor(home), manifest = probe.definition.manifest;
+  const shared = { contribution_id: probe.id + ".list", title: "List" };
+  const views = [{ ...shared, slot: "navigator" as const, view_id: "directory" },
+    { ...shared, slot: "stage" as const, view_id: "items", refresh: { revalidate_on_visible: true } },
+    { ...shared, slot: "side" as const, view_id: "capture" }];
+  const activation = { manifest: { ...manifest, ui: { ...manifest.ui, views } },
+    install_id: "shared", project_id: "p", actor_id: "reader", assertCurrent() {} };
+  t.after(pages.connect(activation));
+  const stage = pages.open(probe.id, "p", "reader");
+  assert.deepEqual(stage.refresh.view, { view_id: "items", refresh: { revalidate_on_visible: true } });
+  const side = pages.open(probe.id, "p", "reader", undefined, undefined, "capture");
+  assert.equal(side.refresh.view?.view_id, "capture");
+  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
 });
 
 test("X1-06 C-09 revocation aborts a running page refresh and refuses its late output and queued calls", async t => {

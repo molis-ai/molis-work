@@ -89,7 +89,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装或启用�
 
 ### 1. Refresh and invalidation
 
-Declare `refresh` on a view, the home slice, a search source, the overview projection, the mainline slice or badges. Each policy field is optional. A surface with an `onRefresh` handler can receive its plugin’s invalidations even without a policy.
+Declare `refresh` on a view, the home slice, a search source, the overview projection, the mainline slice or badges. Each policy field is optional. A surface with an `onRefresh` handler can receive its plugin’s invalidations even without a policy. A containing page can also receive the object `kind` and `id` from a captured embedded installation in the same partition. Use these references to read changes with the current page’s permissions.
 
 ```ts
 const refresh: PluginRefreshPolicy = {

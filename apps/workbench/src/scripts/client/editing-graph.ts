@@ -142,9 +142,29 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
       localPathname, uiStorageKey, navigationVersion: desktopNavigationStateVersion,
       openEntryItem: (...args) => openDirectorySurface(...args), surfaceScroll: (surface) => desktopSurfaceScroll[surface],
     };
-    for (const [plugin, factory] of ${pluginPageClientScript()}) {
+    for (const [plugin, factory, pluginId] of ${pluginPageClientScript()}) {
       try {
-        const page = factory(pageHost);
+        let opening;
+        const failed = error => { if (!isAbortError(error)) showToast(molisWorkRequest.text(error), true); };
+        const refresh = () => opening ??= Promise.resolve().then(async () => {
+          const root = document.querySelector('[data-work-surface="' + CSS.escape(plugin) + '"]');
+          if (!root || !pluginId) throw new DOMException("View closed", "AbortError");
+          await deferredClients.frameAssets(root);
+          pageLifetime.assertCurrent();
+          const scope = mountPluginClient(root);
+          if (!scope) throw new DOMException("View closed", "AbortError");
+          scope.own(() => { opening = undefined; });
+          try { return await globalThis.molisPluginFrames.pageRefresh(root, scope, pluginId, route, failed); }
+          catch (error) { scope.dispose(); throw error; }
+        }).catch(error => { opening = undefined; throw error; });
+        const page = factory({ ...pageHost,
+          onRefresh(handler) {
+            let subscribed = true, release;
+            void refresh().then(port => { if (subscribed) release = port.onRefresh(handler); }).catch(failed);
+            return () => { subscribed = false; release?.(); };
+          },
+          invalidate(target) { void refresh().then(port => port.invalidate(target)).catch(failed); },
+        });
         if (page) pages.push(page);
       } catch (error) {
         console.warn("Molis Work page client failed to start", plugin, error);

@@ -74,7 +74,8 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
 }
 
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
-export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">): void {
+export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
+  canReadPartition: (id: string) => boolean): void {
   if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
   }
@@ -85,7 +86,10 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
   const cursor = request.headers["last-event-id"];
   const end = () => response.end();
   const stop = events.subscribe(cursor === undefined ? undefined : Number(cursor), frame => {
-    try { current(); } catch { end(); return; }
+    try {
+      current();
+      if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
+    } catch { end(); return; }
     if (!response.writableEnded) response.write(`id: ${frame.seq}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
   });
   session?.addEventListener("abort", end, { once: true });

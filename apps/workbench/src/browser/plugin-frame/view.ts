@@ -1,5 +1,5 @@
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -174,25 +174,23 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
 
 type Notice = Omit<RefreshEvent, "signal">;
 
-export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, view: string | undefined, visible: boolean): Notice | undefined {
+export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean): Notice | undefined {
   if (frame.kind === "reset") return visible ? { trigger: "invalidated" } : undefined;
   if (frame.kind !== "invalidate" || frame.partition_id !== grant.partition_id || frame.origin_page === grant.origin_page) return;
   const own = frame.plugin_uuid === plugin;
   if (!own && !grant.embedded.includes(frame.plugin_uuid)) return;
-  const topics = frame.topics.filter(topic => topic === "self" || (own ? view !== undefined && topic === "view:" + view : topic.startsWith("view:")));
+  const topics = frame.topics.filter(topic => topic === "self" || (own ? grant.view !== undefined && topic === "view:" + grant.view.view_id : topic.startsWith("view:")));
   if (!topics.length) return;
   const { subjects, revision } = frame;
   return { trigger: "invalidated", target: { topics, ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}) } };
 }
 
-export function frameRefresh(root: HTMLElement, port: MessagePort, scope: FrameScope, pack: FramePack,
-  grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean, failed: (error: unknown) => void) {
+export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugin: string,
+  grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean,
+  post: (event: Notice) => void, revoke: () => void, failed: (error: unknown) => void) {
   let stop: (() => void) | undefined;
   const permissions = grant.refresh;
-  const side = document.body.dataset.sideView?.split("/").at(-1);
-  const view = permissions?.views.find(item => (item.contribution_id ?? pack.plugin_id + "." + item.view_id) === root.dataset.pluginContribution)
-    ?? permissions?.views.find(item => item.view_id === (side ?? pack.id));
-  const post = (detail: Notice) => port.postMessage({ type: "refresh", ...detail });
+  const view = permissions?.view;
   const headers = { "x-molis-plugin-page": grant.page_id };
   const dispatch = (detail: Notice) => root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail }));
   let revision: string | undefined;
@@ -216,7 +214,7 @@ export function frameRefresh(root: HTMLElement, port: MessagePort, scope: FrameS
         revision = answer.revision;
         if (answer.invalidated_topics && !answer.invalidated_topics.some(item => item === "self" || item === topic)) return;
       } else if (target) revision = target.revision;
-      const embedded = batch.filter(id => id !== pack.plugin_id);
+      const embedded = batch.filter(id => id !== plugin);
       const checks = await Promise.allSettled(embedded.map(verify));
       if (checks.some(check => check.status === "rejected")) {
         if (target && trigger === "invalidated" && embedded.length === batch.length && checks.every(check => check.status === "rejected")) return;
@@ -234,11 +232,11 @@ export function frameRefresh(root: HTMLElement, port: MessagePort, scope: FrameS
     const stream = subscribeShellEvents({ frame(frame) {
       if (frame.kind === "directory" && frame.partition_id === permissions.partition_id) {
         void verify().catch((error: { status?: number }) => {
-          if (error.status === 403 && scope.alive && !signal.aborted) { port.postMessage({ type: "refresh-revoke" }); stop?.(); }
+          if (error.status === 403 && scope.alive && !signal.aborted) { revoke(); stop?.(); }
         });
         return;
       }
-      const notice = viewRefreshNotice(frame, permissions, pack.plugin_id, view?.view_id, visible());
+      const notice = viewRefreshNotice(frame, permissions, plugin, visible());
       if (!notice) return;
       delivery = delivery.then(async () => {
         await verify(frame.kind === "invalidate" ? frame.plugin_uuid : undefined);
@@ -260,8 +258,10 @@ export function frameRefresh(root: HTMLElement, port: MessagePort, scope: FrameS
     stop = () => { lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
   };
   scope.own(() => stop?.());
-  return (message: Extract<FrameUp, { type: "refresh-subscribe" | "invalidate" }>) => {
-    if (message.type === "refresh-subscribe") { if (message.active) listen(); else stop?.(); return; }
-    void molisWorkRequest(route(pluginRouteBase(pack.plugin_id) + "/invalidate"), { scope, headers, body: message.target ?? {} }).catch(failed);
+  return {
+    subscribe(active: boolean) { if (active) listen(); else stop?.(); },
+    invalidate(target?: InvalidateTarget) {
+      void molisWorkRequest(route(pluginRouteBase(plugin) + "/invalidate"), { scope, headers, body: target ?? {} }).catch(failed);
+    },
   };
 }

@@ -10,9 +10,9 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ## Refresh delivery
 
-The trusted shell shares one authenticated `/api/events` stream across tabs. Plugin frames register `host.onRefresh` on their existing port. The page grant binds an invalidation to the sending installation, partition and page. The sender reads its own change immediately. Other pages of that installation receive matching topics. A captured embedded installation can notify its containing page within the same partition. Other plugins coordinate through their declared event subscriptions and refresh triggers.
+The trusted shell shares one authenticated `/api/events` stream across tabs. Frames and shell-rendered pages register `host.onRefresh` on their page port. The host checks each reader’s partition access on live delivery and replay. The page grant binds an invalidation to the sending installation, partition and page. The sender reads its own change immediately. Other pages of that installation receive matching topics. A captured embedded installation can send object references (`kind` and `id`) to its containing page within the same partition. A large subject list becomes a whole-topic invalidation. Other plugins coordinate through their declared event subscriptions and refresh triggers.
 
-A successful command defaults to `["self"]`; an explicit empty list suppresses the notification. Scheduled commands wait for the accepted receipt. A running plugin without views can call `services.ui.invalidate()` silently. Stopping a plugin or revoking its authority aborts in-flight refreshes and discards pending output.
+A successful command defaults to `["self"]`. An explicit empty list suppresses the notification. Only the command directly invoked by the page carries its echo identifier. A committed sync change invalidates the affected installation and partition. Scheduled commands wait for the accepted receipt. A running plugin without views can call `services.ui.invalidate()` silently. Stopping a plugin or revoking its authority aborts in-flight refreshes and discards pending output.
 
 ## 内置插件：经 Plugin Runtime 装配
 

@@ -4,6 +4,7 @@ import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refre
 import { createRefreshHandlers, durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
@@ -1020,22 +1021,23 @@ test("the steady-press fixture's steady time and floor are the framed area's own
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
-  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, view: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
+  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
     runInNewContext(script + "; RefreshPort.viewRefreshNotice");
-  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], views: [] };
+  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], view: { view_id: "list" } };
   const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
-  assert.equal(notice(frame, grant, "owner", "list", true), undefined);
-  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", "list", true), undefined);
-  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", "list", true), undefined);
+  assert.equal(notice(frame, grant, "owner", true), undefined);
+  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
+  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", true), undefined);
   const own = { ...frame, partition_id: "personal" };
-  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", "list", true), undefined);
-  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", "list", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", "list", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", "list", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", "list", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", "list", true), undefined);
-  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", "list", false), undefined);
-  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", "list", true))), { trigger: "invalidated" });
+  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", true), undefined);
+  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
 });
 
 test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {
@@ -1061,4 +1063,43 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
   handlers.onRefresh(() => assert.fail("a revoked activation cannot subscribe again"));
   handlers.receive({ trigger: "manual" });
   assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
+});
+
+test("X1-04 a shell-rendered page uses its grant to refresh, invalidate and abort an active handler on unmount", async () => {
+  const script = readFileSync(new URL("../apps/workbench/dist/plugin-frame-client.js", import.meta.url), "utf8");
+  const controller = new AbortController(), owned: (() => void)[] = [];
+  const root = Object.assign(new EventTarget(), { dataset: {}, closest: () => null });
+  const window = new EventTarget(), document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+  const grant = { page_id: "page-proof", refresh: { origin_page: "echo", activation: "active", partition_id: "project", embedded: [], view: { view_id: "list" } } };
+  const invalidated = Promise.withResolvers<unknown>(), closed = Promise.withResolvers<void>();
+  const request = async (path: string, options: { method?: string; body?: unknown; headers?: Record<string, string> }) => {
+    if (path === "/api/host/plugin-pages") { assert.deepEqual(JSON.parse(JSON.stringify(options.body)), { plugin_id: "owner" }); return grant; }
+    if (path === "/api/host/plugin-pages/page-proof" && options.method === "DELETE") { closed.resolve(); return; }
+    assert.equal(options.headers?.["x-molis-plugin-page"], grant.page_id);
+    if (path === "/api/plugins/owner/invalidate") invalidated.resolve(options.body);
+    else assert.equal(path, "/api/host/plugin-page-check");
+  };
+  const mount = runInNewContext(script + "; globalThis.molisPluginFrames.pageRefresh", { window, parent: window, document, molisWorkRequest: request,
+    AbortController, AbortSignal, CustomEvent, URL, setTimeout, clearTimeout, setInterval, clearInterval });
+  const scope = { signal: controller.signal, visible: true, alive: true, assertCurrent: () => controller.signal.throwIfAborted(),
+    own: (clean: () => void) => owned.push(clean),
+    listen(target: EventTarget, name: string, handler: EventListener) {
+      target.addEventListener(name, handler, { signal: controller.signal });
+      return () => target.removeEventListener(name, handler);
+    },
+    whenVisible(run: () => () => void) { const stop = run(); owned.push(stop); return stop; },
+  };
+  const port = await mount(root, scope, "owner", (path: string) => path, (error: unknown) => assert.fail(String(error)));
+  const receipt = Promise.withResolvers<RefreshEvent>();
+  port.onRefresh((event: RefreshEvent) => receipt.resolve(event));
+  root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: { trigger: "manual" } }));
+  const delivered = await receipt.promise;
+  assert.equal(delivered.trigger, "manual");
+  const target = { topics: ["search"], revision: "two" };
+  port.invalidate(target);
+  assert.deepEqual(await invalidated.promise, target);
+  controller.abort();
+  for (const clean of owned) clean();
+  await closed.promise;
+  assert.equal(delivered.signal.aborted, true);
 });

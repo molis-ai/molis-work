@@ -274,7 +274,10 @@ export function authorizeLocalWebRequest(
   if (request.headers["x-molis-work-page-session"] !== undefined && !webRequestAuthenticated(request, controlToken)) return refuse(response, locale);
   if (!request.method || ["GET", "HEAD"].includes(request.method)) {
     if (request.headers["sec-fetch-site"] !== undefined && isGuardedMutationPath(url.pathname) && !webBrowserReadAuthenticated(request, controlToken)) return refuse(response, locale);
-    const allowed = /^(?:\/projects\/[^/]+)?\/api\/events$/u.test(url.pathname) || url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
+    // Resolve the project first. A missing project has its catalog 404; a live one goes through the canonical stream guard.
+    const projectEvents = /^\/projects\/[^/]+\/api\/events$/u.test(url.pathname);
+    if (request.method === "GET" && projectEvents) return true;
+    const allowed = projectEvents || url.pathname === "/api/events" || url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
       ? authorizePrivateRead(request, response, host, controlToken) : true;
     if (allowed) renewWebSession(request, response);
     return allowed;
@@ -351,18 +354,29 @@ export function authorizeLocalWebRequest(
   return true;
 }
 
+/** The live project's stream address redirects to the one Home bus only for an authenticated shell. */
+export function redirectProjectShellEvents(request: IncomingMessage, response: ServerResponse, controlToken: string): void {
+  const host = requestHost(request);
+  if (!host) { refuse(response, requestRefusalLocale(request)); return; }
+  if (!authorizePrivateRead(request, response, host, controlToken)) return;
+  response.writeHead(307, { location: "/api/events", "cache-control": "no-store" });
+  response.end();
+}
+
+export const LOCAL_WEB_BODY_BYTES = 256_000;
+
 /**
  * A platform route's JSON body: an object, or `{}` when empty. Anything else (`null`, an array, a number, a string) is an input error,
  * refused like JSON that does not parse, before the route's handler reads a field of it.
  */
-export async function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_000): Promise<Record<string, unknown>> {
+export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
   return body as Record<string, unknown>;
 }
 
 /** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
-export function readLocalWebJson(request: IncomingMessage, maximumBytes = 256_000): Promise<unknown> {
+export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_WEB_BODY_BYTES): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "", bytes = 0, rejected = false;
     request.setEncoding("utf8");

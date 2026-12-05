@@ -41,7 +41,7 @@ export interface FrameHost {
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
 }
-export interface FramePack { id: string; plugin_id: string; bundle: string; assets: string[];
+export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
   projection?: string;
@@ -211,7 +211,7 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { pageRefresh: typeof import("./parent.js").mountShellPageRefresh; assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

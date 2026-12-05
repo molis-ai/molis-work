@@ -1,4 +1,4 @@
-import { rankWorkLineEvents, placeWorkLineEvents, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
@@ -320,12 +320,13 @@ export async function readWorkLine(caller: ActionCallContext, client: ActionClie
   const issues: MainlineIssue[] = answers.flatMap(answer => !answer.failure || answer.failure.code === "actions.plugin_disabled" ? [] : [{ source: answer.source, title: answer.view.action.title, code: answer.failure.code }]);
   const gathered = answers.flatMap(answer => answer.events ?? []).filter(event => !scope || inScope(scope, event.subject));
   if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
-  const events = placeWorkLineEvents(gathered.map((event): WorkLineEvent => ({
+  const bySubject = workLineTasksBySubject(table);
+  const events = gathered.map(event => placedWorkLineEvent({
     ...event, wing: "now", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] },
-  })), table, WORK_LINE_UNDER_WAY_STATES);
+  }, bySubject, WORK_LINE_UNDER_WAY_STATES));
   if (scope?.next) events.push(suggestionOf(scope, window, events));
   const revisions = new Map(answers.map(answer => [answer.view, answer.revision]));
-  const slices = selected.flatMap(view => view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
+  const slices = selected.flatMap(view => view.availability.available && view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
     ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
     ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }),
   }] : []);

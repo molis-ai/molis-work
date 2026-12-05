@@ -96,9 +96,10 @@ export class HomePluginExecutor implements PluginExecutor {
     const ui = createPluginUiClient(new UiHost(), context, manifest,
       { invalidate: target => {
         assertPluginActionCurrent(context);
+        if (activeRecord().state !== "running") return;
         const pages = pluginPagesFor(this.options.home), live = pages.refreshOwner(manifest.plugin_uuid, null);
-        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {})?.origin_page);
-        this.options.invalidateView(manifest.plugin_uuid);
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
+        if (manifest.ui.views?.length) this.options.invalidateView(manifest.plugin_uuid);
       }, active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
     let database: ReturnType<typeof openPluginDatabase> | undefined;
     let background: ReturnType<typeof pluginBackgroundFor>;

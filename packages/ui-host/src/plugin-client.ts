@@ -56,7 +56,13 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
       invalidate(target) {
         // Its own pages only, so no permission: the plugin id is the activation's, and every page reads again as its reader.
         if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Plugin 已停止，不能再让页面重新读取");
-        if (manifest.ui.views?.length) views.invalidate(target);
+        if (manifest.ui.views?.length) {
+          views.invalidate(target);
+        } else if (target?.topics?.length) {
+          // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again.
+          const topics = target.topics.filter(topic => topic !== "self" && !topic.startsWith("view:"));
+          if (topics.length) views.invalidate({ ...target, topics });
+        }
       },
     },
     dispose() {

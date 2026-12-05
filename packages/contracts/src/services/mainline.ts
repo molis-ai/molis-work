@@ -449,26 +449,29 @@ export const mainlineItemActions = {
 
 export const WORK_LINE_UNDER_WAY_STATES = STATE_RING_FAMILIES.filter(family => ["running", "waiting", "syncing", "retrying"].includes(family.key)).flatMap(family => [...family.states]);
 
-/** Recompute placement against the combined table: a task may serve an event reported by another provider. */
-export function placeWorkLineEvents(events: WorkLineEvent[], table: BackgroundTasksReadResult, underway: readonly string[]): WorkLineEvent[] {
+/** Task rows indexed by the exact object they serve, including tasks reported by a different provider. */
+export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
   const bySubject = new Map<string, BackgroundTaskRow[]>();
-  const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   for (const task of table.tasks) for (const served of task.serves) {
-    const id = key(served), tasks = bySubject.get(id) ?? [];
-    tasks.push(task); bySubject.set(id, tasks);
+    const key = JSON.stringify([served.kind, served.id]);
+    const rows = bySubject.get(key) ?? [];
+    rows.push(task);
+    bySubject.set(key, rows);
   }
+  return bySubject;
+}
+
+/** Project one event against its subject's tasks in the current table. */
+export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent {
+  if (event.suggestion) return event;
+  const tasks = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
+  const waiting = tasks.filter(task => task.waiting).length;
+  const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
   const wing = { occurred: "done", active: "now", today: "next" } as const;
-  for (const event of events) {
-    if (event.suggestion) continue;
-    const tasks = bySubject.get(key(event.subject)) ?? [];
-    const waiting = tasks.filter(task => task.waiting).length, running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
-    event.wing = waiting || running ? "now" : wing[event.placement];
-    const state = waiting ? "answer" : running ? "running" : event.state;
-    if (state) event.line_state = state; else delete event.line_state;
-    event.waiting = event.needs_attention || waiting > 0;
-    event.tasks = { running, waiting, refs: tasks.map(task => task.subject) };
-  }
-  return events;
+  const { line_state: _prior, ...source } = event;
+  const state = waiting ? "answer" : running ? "running" : event.state;
+  return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
+    waiting: event.needs_attention || waiting > 0, tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
 }
 
 /** Keep a partial line in the same order as a complete read. */

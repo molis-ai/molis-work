@@ -1,4 +1,5 @@
 import { serveShellEvents } from "./attention-http.js";
+import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
@@ -11,7 +12,7 @@ import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
 import { handleAgentDefinitionsHttp } from "./agent-definitions/agent-definitions-http.js";
 import { PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
-import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localWebActionContext } from "./local-web-actions.js";
+import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
 import { arriveAtProjectPage } from "./web-settings-arrival.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-display-words.js";
@@ -23,7 +24,7 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions, ProjectScheduleRuntime, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
 import { t as uiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
@@ -86,7 +87,9 @@ export async function handleMolisWorkWebRequest(
     const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, webViewCache, projectSchedules,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
     if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
-      serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events);
+      const reader = localPersonCaller(undefined, [], webSurfaceSession());
+      serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events,
+        partition => localHost.overviewReadable(reader, [partition]).includes(partition));
       return;
     }
     if (await homePluginsRoute.handle(context)) return;
@@ -106,7 +109,12 @@ export async function handleMolisWorkWebRequest(
       sendProjectNotFound(response, resolved.gone === true);
       return;
     }
+    const scopedStream = url.pathname !== resolved.pathname && resolved.pathname === "/api/events";
     url.pathname = resolved.pathname;
+    if (request.method === "GET" && scopedStream) {
+      redirectProjectShellEvents(request, response, controlToken);
+      return;
+    }
     await withOwnerUnavailablePage(context, resolved.options.project?.project_id ?? null, async () => {
       await refuseUnreadablePluginLedger(context);
       await dispatchWebRoutes(PROJECT_ROUTES, projectRequestContext(context, resolved.options));

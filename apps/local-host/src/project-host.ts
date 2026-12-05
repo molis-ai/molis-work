@@ -810,7 +810,7 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
     // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
     // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
-    const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller, false);
+    const provider = action.provider_id, projectId = caller.project_id, askedByPage = caller.user_action && commandFromPluginPage(caller, action.plugin?.uuid);
     if (outcome.ok && action.operation === "command" && provider) {
       // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
       // (plugin-scheduler-owner.ts); every other command that succeeded tells them.

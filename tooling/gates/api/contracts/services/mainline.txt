@@ -1328,6 +1328,8 @@ export declare const mainlineItemActions: {
     holdsCreate: ActionDefinition<import("platform/placement").PlacementRelationCreateInput, import("platform/placement").PlacementRelationResult>;
 };
 
-export declare function placeWorkLineEvents(events: WorkLineEvent[], table: BackgroundTasksReadResult, underway: readonly string[]): WorkLineEvent[];
+export declare function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent;
 
 export declare function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[];
+
+export declare function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]>;

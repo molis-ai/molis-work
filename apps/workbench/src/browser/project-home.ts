@@ -294,9 +294,7 @@ export function mountHome(host: HomeHost) {
     if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
     if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
     pendingSlices.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame);
-    if (visible()) root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail: {
-      trigger: "invalidated", target: { topics: ["home"], subjects: frame.subjects, revision: frame.revision },
-    } }));
+    void applySlices();
   } });
 
   async function sync(invalidate = false) {

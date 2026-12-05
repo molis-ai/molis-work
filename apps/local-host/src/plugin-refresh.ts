@@ -6,7 +6,6 @@ import type { CallDescription, CallObservation } from "@molis-ai/molis-work-kern
 import { commandFromPluginPage } from "./plugin-actions-client.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
 import { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
-import { invalidationTarget } from "./shell-events.js";
 
 export function refreshCapability(manifest: PluginManifest, capability: string): boolean {
   return [manifest.home, manifest.overview_projection, manifest.mainline, manifest.badges,
@@ -18,11 +17,11 @@ export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionC
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
   const definition = live?.manifest.actions?.find(item => item.capability_id === action.capability_id && item.version === action.version);
   if (!live || !definition) return;
-  const origin = commandFromPluginPage(caller)?.origin_page;
+  const origin = commandFromPluginPage(caller, action.plugin.uuid)?.origin_page;
   if (refreshCapability(live.manifest, action.capability_id)) {
     const input = observation.input as PluginRefreshInput | undefined, output = observation.result as PluginRefreshOutput | undefined;
     if (output?.changed !== true || !Array.isArray(input?.topics)) return;
-    const target = invalidationTarget({ topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision });
+    const target = { topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision };
     refreshAfterScheduledAction(caller, action, () => pages.events.invalidate(live.owner, target, origin, true), "invalidate");
   } else if (action.operation === "command") {
     const subject = actionResultSubject(definition.action, observation.input, observation.result)?.subject;

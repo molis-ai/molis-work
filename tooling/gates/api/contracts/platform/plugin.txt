@@ -587,6 +587,7 @@ export interface ActionInvokeTransport {
 export type ActionLocale = UiLanguageTag;
 
 export interface ActionMetadata {
+    readonly invalidates?: readonly InvalidateTopic[];
     readonly agent_scenario?: AgentActionScenario;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -1193,6 +1194,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
         };
         tasks: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1211,6 +1213,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                         readonly required: readonly ["kind", "id"];
                     };
                     title: {
+                        maxLength: number;
                         type: string;
                     };
                     state: {
@@ -1220,6 +1223,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                         type: string;
                         properties: {
                             text: {
+                                maxLength: number;
                                 minLength: number;
                                 type: string;
                             };
@@ -1228,10 +1232,12 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     details: {
                         type: string;
+                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 text: {
+                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
@@ -1244,14 +1250,14 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     started_at: {
                         format: string;
-                        maxLength: number;
                         minLength: number;
+                        maxLength: number;
                         type: string;
                     };
                     updated_at: {
                         format: string;
-                        maxLength: number;
                         minLength: number;
+                        maxLength: number;
                         type: string;
                     };
                     executor: {
@@ -1261,6 +1267,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 enum: string[];
                             };
                             label: {
+                                maxLength: number;
                                 minLength: number;
                                 type: string;
                             };
@@ -1269,6 +1276,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     serves: {
                         type: string;
+                        maxItems: number;
                         items: {
                             readonly type: "object";
                             readonly properties: {
@@ -1289,6 +1297,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     commands: {
                         type: string;
+                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
@@ -1317,6 +1326,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                     type: string;
                                 };
                                 summary: {
+                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -1325,12 +1335,13 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                     decisions: {
                         type: string;
+                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 id: {
-                                    maxLength: number;
                                     minLength: number;
+                                    maxLength: number;
                                     type: string;
                                 };
                                 reference: {
@@ -1439,23 +1450,28 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                     readonly required: readonly ["owner", "id", "version"];
                                 };
                                 ask: {
+                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 why: {
+                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 changes: {
                                     type: string;
+                                    maxItems: number;
                                     items: {
                                         type: string;
                                         properties: {
                                             label: {
+                                                maxLength: number;
                                                 minLength: number;
                                                 type: string;
                                             };
                                             value: {
+                                                maxLength: number;
                                                 type: string;
                                             };
                                         };
@@ -1464,6 +1480,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                                 answers: {
                                     type: string;
+                                    maxItems: number;
                                     items: {
                                         type: string;
                                         properties: {
@@ -1492,6 +1509,7 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                 type: string;
                                             };
                                             summary: {
+                                                maxLength: number;
                                                 type: string;
                                             };
                                         };
@@ -1513,9 +1531,10 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             ids: {
                                 type: string;
                                 minItems: number;
+                                maxItems: number;
                                 items: {
-                                    maxLength: number;
                                     minLength: number;
+                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -1587,8 +1606,8 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
     type: string;
     properties: {
         id: {
-            maxLength: number;
             minLength: number;
+            maxLength: number;
             type: string;
         };
         reference: {
@@ -1697,23 +1716,28 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
             readonly required: readonly ["owner", "id", "version"];
         };
         ask: {
+            maxLength: number;
             minLength: number;
             type: string;
         };
         why: {
+            maxLength: number;
             minLength: number;
             type: string;
         };
         changes: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     label: {
+                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     value: {
+                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1722,6 +1746,7 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
         };
         answers: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1750,6 +1775,7 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                         type: string;
                     };
                     summary: {
+                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1761,6 +1787,8 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
 };
 
 export declare const BACKGROUND_TASK_DONE_STATES: ReadonlySet<StateRingState>;
+
+export declare const BACKGROUND_TASK_MAX_HELD_REVIEWS = 10;
 
 export declare const BACKGROUND_TASK_SCHEMA: {
     type: string;
@@ -1780,6 +1808,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         title: {
+            maxLength: number;
             type: string;
         };
         state: {
@@ -1789,6 +1818,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
             type: string;
             properties: {
                 text: {
+                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -1797,10 +1827,12 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         details: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     text: {
+                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
@@ -1813,14 +1845,14 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         started_at: {
             format: string;
-            maxLength: number;
             minLength: number;
+            maxLength: number;
             type: string;
         };
         updated_at: {
             format: string;
-            maxLength: number;
             minLength: number;
+            maxLength: number;
             type: string;
         };
         executor: {
@@ -1830,6 +1862,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     enum: string[];
                 };
                 label: {
+                    maxLength: number;
                     minLength: number;
                     type: string;
                 };
@@ -1838,6 +1871,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         serves: {
             type: string;
+            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -1858,6 +1892,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         commands: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -1886,6 +1921,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                         type: string;
                     };
                     summary: {
+                        maxLength: number;
                         type: string;
                     };
                 };
@@ -1894,12 +1930,13 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
         decisions: {
             type: string;
+            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     id: {
-                        maxLength: number;
                         minLength: number;
+                        maxLength: number;
                         type: string;
                     };
                     reference: {
@@ -2008,23 +2045,28 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                         readonly required: readonly ["owner", "id", "version"];
                     };
                     ask: {
+                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     why: {
+                        maxLength: number;
                         minLength: number;
                         type: string;
                     };
                     changes: {
                         type: string;
+                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
                                 label: {
+                                    maxLength: number;
                                     minLength: number;
                                     type: string;
                                 };
                                 value: {
+                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -2033,6 +2075,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                     answers: {
                         type: string;
+                        maxItems: number;
                         items: {
                             type: string;
                             properties: {
@@ -2061,6 +2104,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                     type: string;
                                 };
                                 summary: {
+                                    maxLength: number;
                                     type: string;
                                 };
                             };
@@ -2082,9 +2126,10 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 ids: {
                     type: string;
                     minItems: number;
+                    maxItems: number;
                     items: {
-                        maxLength: number;
                         minLength: number;
+                        maxLength: number;
                         type: string;
                     };
                 };
@@ -5160,6 +5205,21 @@ export interface PluginManifest {
     upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
     databases?: import("platform/plugin-database").PluginManifestDatabases;
     overview_projection?: import("platform/plugin-overview").PluginOverviewProjectionDeclaration;
+    home?: {
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    search?: {
+        readonly sources: readonly SearchSourceDeclaration[];
+    };
+    mainline?: {
+        readonly events_action?: string;
+        readonly tasks_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    badges?: {
+        readonly query_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
@@ -5378,6 +5438,7 @@ export interface PluginOverviewClient {
 
 export interface PluginOverviewProjectionDeclaration {
     readonly kinds: readonly OverviewKind[];
+    readonly refresh?: PluginRefreshPolicy;
     readonly rolling_window?: true;
     readonly title_text?: TextRef;
 }
@@ -5981,7 +6042,7 @@ export type PluginTerminalProgram = {
 export interface PluginUiClient {
     register<TModel>(contribution: UiContribution<TModel>): void;
     unregister(contributionId: string): void;
-    invalidate(): void;
+    invalidate(target?: InvalidateTarget): void;
 }
 
 export interface PluginUpgradeCompatibilityDeclaration {
@@ -7261,6 +7322,9 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
+    readonly list_action?: string;
+    readonly query_action?: string;
+    readonly refresh?: PluginRefreshPolicy;
 }
 
 export interface SearchSourceKind {
@@ -9069,6 +9133,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare const isSkillAppliesTo: (value: unknown) => value is SkillAppliesTo;
 
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
@@ -9233,6 +9299,8 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly upgrade_validation_failed: "invalid";
     readonly upgrade_validation_missing: "invalid";
 }>;
+
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
 
 export declare function pluginRouteBase(pluginId: string): string;
 

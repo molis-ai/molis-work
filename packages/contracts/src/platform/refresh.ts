@@ -1,61 +1,70 @@
-/**
- * The unified refresh, precise invalidation and paging primitives (batch 113, specs/slimming-and-unified-permissions §5.7.1,
- * contract-identity-design §2.5). A plugin opts in: one that declares nothing is never woken, polled or refreshed by the platform. Whether
- * it refreshes, how (manual, on an event, on its own interval, by push) and whether a refresh rereads locally or reaches out is the plugin's
- * call. The service and frame methods that carry these shapes (`services.ui.invalidate`, `host.onRefresh`) arrive with the wave 3 contracts.
- */
 import type { ActionSubject } from "./action-subject.js";
 
-/**
- * A refresh policy, declared on a view, presentation, home card, search source or badge. `interval_ms` is the plugin's own and applies only
- * to `interval`; the platform pauses it while the page is hidden. Nothing rereads on visibility or focus unless the plugin asks.
- */
-export interface PluginRefreshPolicy {
-  readonly mode: "manual" | "event" | "interval" | "push";
-  readonly interval_ms?: number;
-  readonly revalidate_on_visible?: boolean;
-  readonly revalidate_on_focus?: boolean;
-  /** Invalidation topics it listens to, such as `workspace.changed`, `connection.changed` or `plugin:<uuid>:<topic>`. */
-  readonly triggers?: readonly string[];
-}
-
-/** The surfaces an invalidation reaches: the plugin's own pages, an aggregate surface, or one named view. */
+/** "self" reaches this plugin's views in the calling partition. Other topics name one view or the plugin's slice of an aggregate. */
 export type InvalidateTopic = "self" | "home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`;
 
-/** The input of the one refresh action a plugin declares when it takes part in a surface's refresh. */
+export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";
+
+/** Extra refresh triggers for a view or aggregate slice. A listening surface receives its own invalidations even without a policy. */
+export interface PluginRefreshPolicy {
+  /** Milliseconds between refreshes while visible. Only the JavaScript timer ceiling (2^31 - 1 ms) applies. */
+  readonly interval_ms?: number;
+  /** Refresh on becoming visible. Defaults to false. */
+  readonly revalidate_on_visible?: boolean;
+  /** Refresh on gaining focus. Defaults to false. */
+  readonly revalidate_on_focus?: boolean;
+  /** Event types already in events.subscribes, or host events from HOST_EVENT_TYPES. Uses the existing subscription. */
+  readonly triggers?: readonly string[];
+  /** This plugin's refresh capability_id. When omitted the host rereads the slice or notifies the view directly. */
+  readonly action?: string;
+}
+
+/** ActionService calls the refresh action for these topics. Delivery of its own invalidation only rereads the surface. */
 export interface PluginRefreshInput {
-  readonly scope: "home" | "overview" | "view" | "search" | "all";
-  readonly view_id?: string;
+  readonly topics: readonly InvalidateTopic[];
   readonly subjects?: readonly ActionSubject[];
-  /** `manual`: the person pressed refresh (the plugin decides whether to reach out); the rest are light rechecks. */
-  readonly trigger: "manual" | "revalidate" | "scheduled" | "event";
+  readonly trigger: Exclude<RefreshTrigger, "invalidated">;
 }
 
 export interface PluginRefreshOutput {
+  /** False reuses the cached slice and skips invalidation. */
   readonly changed: boolean;
-  /** Unchanged revisions let the platform keep its per-plugin cached slice and skip the redraw. */
+  /** Opaque plugin revision. A match with the cached revision also skips rereading and delivery. */
   readonly revision?: string;
+  /** ISO timestamp of the refresh, for display. */
   readonly refreshed_at: string;
-  /** Only the aggregate surfaces this refresh affects; the rest are left alone. */
-  readonly invalidated_topics?: readonly Exclude<InvalidateTopic, "self">[];
+  /** Defaults to the input topics. */
+  readonly invalidated_topics?: readonly InvalidateTopic[];
 }
 
-/** A precise invalidation: which surfaces and which objects changed, carried on the one shared push stream. Left empty, it means the plugin's own pages. */
+/** The host takes the plugin and partition exclusively from the caller's context (C-11). */
 export interface InvalidateTarget {
+  /** Defaults to ["self"]. */
   readonly topics?: readonly InvalidateTopic[];
+  /** When omitted the receiver rereads the whole topic. */
   readonly subjects?: readonly ActionSubject[];
   readonly revision?: string;
+  /** For diagnostics and observation only. */
   readonly reason?: string;
 }
 
-/** A cursor page request. The page size is the plugin's; the platform sets no business limit on it. */
+export interface RefreshEvent {
+  readonly trigger: RefreshTrigger;
+  /** Omit for a whole-surface reread, including replay recovery after a disconnect. */
+  readonly target?: InvalidateTarget;
+  /** Aborted when the receiving surface or its authority goes away. */
+  readonly signal: AbortSignal;
+}
+
+/** The plugin chooses the page size. An absent or null cursor starts at the first page. */
 export interface PageRequest {
-  readonly cursor?: string;
+  readonly cursor?: string | null;
   readonly page_size?: number;
 }
 
-/** One page; `next_cursor` is null on the last one. */
 export interface Page<T> {
   readonly items: readonly T[];
+  /** Null on the last page. */
   readonly next_cursor: string | null;
+  readonly total?: number;
 }

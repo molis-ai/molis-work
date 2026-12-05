@@ -2,7 +2,9 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
+  PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
   type PluginReviewRecord, type PluginReviewRequest, type PluginReviewsClient, type PluginReviewTicket,
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -123,7 +125,8 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("审查要带 check 与 execute");
       const request = structuredClone(given);
       const declaration = kindOf(request?.kind);
-      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined));
+      const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
+      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined, grant));
       // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
       const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
       let preparing = true;

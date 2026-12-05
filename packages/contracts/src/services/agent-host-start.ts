@@ -448,12 +448,12 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }): Promise<AgentDelegatedWork>;
+  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string): Promise<AgentDelegatedWork>;
-  stop(workId: string): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 
 /**
@@ -509,7 +509,7 @@ export interface AgentActionClient {
   /** Authorized memory tools for the person (see AgentMemoryTools). Absent: this round has no memory tools. */
   memory?: AgentMemoryTools;
   /** Record a proposal for the person; validated against the current capability. Absent: this caller takes none. */
-  offer?(offer: AgentActionOffer): Promise<{ offer_id: string }>;
+  offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */

@@ -92,7 +92,7 @@ Coding 页面 → plugins/native/coding/src/routes.ts
   ← agent.run.wait@1 长轮询把运行视图推给页面；agent.run.control 暂停/继续/停止/追加指令
 ```
 
-普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。SDK 挂载文本不限份数。宿主在记录发送前按 UTF-8 核对实际文本和来源头，每份至多 32 MiB，合计至多 128 MiB，仍须能装入模型窗口。容量不足时以当前界面语言提示分批、缩小选段或等候共用空间释放。
+普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。SDK 挂载文本不限份数。宿主在记录发送前按 UTF-8 核对实际文本和来源头，每份至多 32 MiB。计入 128 MiB 整批预算时，每份至少计 4 KiB，以覆盖独立资源文件及记录的开销，仍须能装入模型窗口。容量不足时以当前界面语言提示分批、缩小选段或等候共用空间释放。
 
 **每一轮带一个调用编号**（W3-01 E；见 [调用链](../system/CALL-CHAINS.md) §1 第 5 条）：一轮（助理、Coding 等 Agent、定时任务到点跑的 Agent）开始时，宿主给它一个调用编号。启动权限的 `call_id`（`AgentStartAuthority`）经 `AgentHost.start` 交给适配器，适配器写进这一轮的冻结记录（`AgentRunView.frozen.call_id`，和角色、提示词版本、工具一起冻结，读回时原样）；这一轮每次工具调用的上下文也带同一个编号，所以按编号能从调用记录找到这一轮走过的每一步。编号只记在 Molis Work 自己的冻结记录里，不交给 Prologue（用户 2026-10-10 决定），Prologue 的运行元数据没有它。编号只由宿主给：适配器只读启动权限，不读 `agent.run.start` 的请求体，插件在里面写的 `call_id` 不会成为一轮的编号。有界推理（`hostTextGeneration`、`hostCompleteText`）没有运行记录可挂，不带编号，它所在的那个动作的调用记录行带着。`frozen.call_id` 与 `AgentToolActivity.call_id`（Prologue 给一次工具调用的 id）是两回事。
 
@@ -225,7 +225,7 @@ Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: Mate
 - **补充没有单独的处理说明工具**（第 113 批换包随上游 PS-14 / D-53 删去 `acknowledge-inputs`）：一轮中途进来的补充直接进上下文由模型处理，回执只写运行账上的事实（送达、读到、没读到、撤回、为它问的问题）；做没做看工具回执与步骤板。
 - **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（`read` / `local_write` / `exec` / `external_send` / `destructive`）决定是否要审查、是否对生成插件开放：后两类（`isIrreversible`）默认要问。
 - **审查与提问**。写操作经 `AgentReviewQueue` 等待决定，`ask-user` 等待用户回答。两种等待都没有倒计时。取消、撤权或停用后，执行方复核原授权，阻止迟到的写入。执行结果以回执为准。
-- **动作执行时限**。固定工具和网关调用都遵守所选动作的 `execution.timeout_ms`。未声明时可以一直运行到结束或取消。停止后，读取立即退出，已派出的写入保留原调用以核对迟到回执，禁止自动重发。
+- **动作执行时限**。固定工具和网关调用都遵守所选动作的 `execution.timeout_ms`。未声明时可以一直运行到结束或取消。动作正常返回时解除计时。停止后读取立即退出，已发出的动作、委托、记忆、交付和建议卡写入须按原调用核对结果，禁止自动重发。
 - **预算**：`AgentRunBudget`（`max_turns`、`max_output_tokens`、`max_total_tokens`、`max_duration_ms`），在 SDK 里真实执行（`tests/agent-budget-prologue.test.ts`）。
 - **用量**：来自 SDK 的 `usage-recorded` 回执；供应商没报就显示未知，不填 0，也不按请求推断模型名（`reportedModels` 可为空）。
 

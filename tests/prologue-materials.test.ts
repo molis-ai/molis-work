@@ -125,4 +125,10 @@ test("RAC-2920 a batch exceeding the UTF-8 byte budget leaves no sent round", as
     role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } },
     { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
+  // P1AH4-03: the UTF-8 envelope of each entry fits easily, but each creates a separate resource file and record.
+  const tiny = Array.from({ length: 32_769 }, (_, i) => ({ material_id: String(i), title: "t", text: "x" }));
+  await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: tiny,
+    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } },
+    { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", kind: "too_large" });
+  assert.equal((await adapter.readSession(session)).latest_run, null);
 });

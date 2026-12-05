@@ -30,7 +30,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { hostErrorResponse } from "./fixtures/host-error-response.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -53,19 +53,6 @@ const POOL_FULL_LOOKALIKES = [
   "RESOURCE_LIMIT_EXCEEDED: An intake batch may hold at most 50 items.",
   "RESOURCE_LIMIT_EXCEEDED: The model response is over the 8388608-byte ceiling; nothing was kept.",
 ];
-
-test("RAC-2920 material size refusals tell the person how to continue in the requested language", () => {
-  const cases = [
-    ["agent.material_too_large", [/较小|片段/u, /smaller excerpt/u, /必要な部分/u]],
-    ["agent.material_batch_too_large", [/分几次/u, /separate messages/u, /何回かに分けて/u]],
-    ["agent.material_capacity_full", [/腾出空间/u, /work in progress finishes/u, /空きができ/u]],
-  ] as const;
-  for (const [code, words] of cases) for (const [i, locale] of ["zh", "en", "ja"].entries()) {
-    const { status, body } = localizeActionErrorResponse(new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);
-    assert.equal(status, 413); assert.equal(body.code, code);
-    assert.match(body.error, words[i]!);
-  }
-});
 
 test("every kind answers one status, and no two kinds share one", () => {
   assert.equal(new Set(Object.values(STATUS)).size, Object.keys(STATUS).length);
@@ -534,6 +521,20 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     }
   } finally {
     await server.close();
+  }
+});
+
+test("RAC-2920 material size refusals tell the person how to continue in the requested language", t => {
+  installHostUiText();
+  const cases = [
+    ["agent.material_too_large", [/较小|片段/u, /smaller excerpt/u, /必要な部分/u]],
+    ["agent.material_batch_too_large", [/分几次/u, /separate messages/u, /何回かに分けて/u]],
+    ["agent.material_capacity_full", [/腾出空间/u, /work in progress finishes/u, /空きができ/u]],
+  ] as const;
+  for (const [code, words] of cases) for (const [i, locale] of (["zh", "en", "ja"] as const).entries()) {
+    const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);
+    assert.equal(status, 413); assert.equal(body.code, code);
+    assert.match(body.error, words[i]!);
   }
 });
 

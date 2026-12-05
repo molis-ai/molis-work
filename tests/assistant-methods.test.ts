@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -13,9 +13,10 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
-import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
+import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -24,6 +25,8 @@ import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+
+installHostUiText();
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -225,7 +228,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
-test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async () => {
+test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {
   const skills = Array.from({ length: 37 }, (_, index) => ({
     ...entry(index),
     ref: { ...entry(index).ref, skill_id: index >= 30 ? `work-skill-${index}` : index >= 24 ? `overlay-skill-${index}` : `domain-skill-${index}` },
@@ -296,8 +299,25 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
   assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
-  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => e instanceof ActionError && e.code === "assistant.invalid",
-    "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
+  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
+    assert.ok(e instanceof ActionError);
+    assert.deepEqual([e.code, e.kind], ["agent.material_too_large", "too_large"]);
+    for (const [locale, advice] of [["zh", /片段/u], ["en", /smaller excerpt/u], ["ja", /必要な部分/u]] as const) {
+      const { status, body } = hostErrorResponse(t, e, locale);
+      assert.equal(status, 413);
+      assert.match(body.error, advice);
+    }
+    return true;
+  }, "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  await assert.rejects(roundMaterials([role("")]), (e: unknown) => {
+    assert.ok(e instanceof ActionError);
+    assert.deepEqual([e.code, e.text_key], ["assistant.invalid", "workbench.brought-text.empty-role"]);
+    for (const [locale, advice] of [["zh", /没有正文/u], ["en", /no instructions/u], ["ja", /指示がありません/u]] as const) {
+      assert.match(hostErrorResponse(t, e, locale).body.error, advice);
+    }
+    return true;
+  });
 
   // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
@@ -437,7 +457,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   }
 });
 
-test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person undid, and every chosen material", { timeout: 60_000 }, async t => {
+test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person undid, and every chosen material", { timeout: 60_000 }, t => withObservedSdk(t, import.meta.url, async sdk => {
   const home = await mkdtemp(join(tmpdir(), "assistant-round-materials-"));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const longLine = "说明内容".repeat(120);
@@ -577,9 +597,10 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     const send = { work_id: work.work_id, text: "读取材料", request_id: "refused-text-stage", materials: [
       { material_id: "source", kind: "text" as const, title: "来源", text: "材料正文", explicit: true, object: { kind: "note", id: "source", title: "来源" } },
     ] };
-    const refuse = t.mock.method(agentHost, "start", async (_runtime: string, _request: unknown, authority: AgentStartAuthority) => {
-      authority.handing?.();
-      throw markDispatchRefusal(new ActionError("agent.material_capacity_full", "Resource staging failed", { kind: "too_large" }));
+    const resources = sdk().resources, stage = resources.stage.bind(resources);
+    const refuse = t.mock.method(resources, "stage", (declaration: Parameters<typeof stage>[0]) => {
+      if (declaration.label === "agent-material") throw Object.assign(new Error("Resource staging failed"), { code: "RESOURCE_CAPACITY_FULL" });
+      return stage(declaration);
     });
     await assert.rejects(service.send(send, {}), { code: "agent.material_capacity_full" });
     assert.equal(store.get("web-user", work.work_id).draft, send.text);
@@ -593,4 +614,4 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }
-});
+}));

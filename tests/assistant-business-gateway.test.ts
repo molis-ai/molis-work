@@ -5,7 +5,7 @@ import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
@@ -17,22 +17,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
-import { AssistantStore, type StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
-import { AssistantService, presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { actionKey, assistantAuthority, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-authority.js";
-import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, prologueActionGateway, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
-import { createRoundState } from "@molis-ai/molis-work-service-agent-host/testing";
-import { roundGateway } from "../horizontal/agent-host/dist/adapters/prologue-round-gateway.js";
-import { prologueActionTools } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
+import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { actionKey, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-authority.js";
+import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
@@ -1297,20 +1294,54 @@ test("a capability's fields put beside its identity are refused with its contrac
   } finally { await f.close(); }
 });
 
-test("a round registers the runtime timeout for gateway tools and honours a fixed action's own timeout", () => {
-  const runtime = { tools: { limits: { maxTimeoutMs: 180_000 } }, hooks: { register() {} } };
+type RegisteredTool = NonNullable<NonNullable<Parameters<ObservedSdk["sessions"]["open"]>[1]>["tools"]>[number];
+
+/** Pause the SDK when the adapter hands it the round's tools. Refusing the open tears down that same round. */
+async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "gateway" | "fixed", view: ActionView, client: AgentActionClient) {
+  const root = await mkdtemp(join(tmpdir(), "registered-round-action-"));
+  const queue = new AgentReviewQueue();
+  const adapter = await createPrologueNodeAdapter({ storageRoot: root, app: { appId: "molis.test.round-tools", appVersion: "1.0.0" },
+    boardPermission: sameProjectBoards, reviewQueue: queue, modelConfiguration: async () => ({
+      protocol: "anthropic-compatible", endpoint: "http://127.0.0.1", model: "fixture", credential_ref: "fixture",
+    }) });
+  const release = Promise.withResolvers<void>();
+  t.after(async () => { release.resolve(); try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
+  const owner = { actor_id: "person", project_id: "board", plugin_id: "notes", install_id: "original" };
+  const place = mode === "gateway" ? { workspace: "business" as const } : { directory: { canonical_path: root, realpath_verified: true as const } };
+  const session = await adapter.createSession({ ...owner, ...place, role_id: "writer", title: "Round tools" });
+  const sessions = sdk().sessions, open = sessions.open.bind(sessions);
+  const registered = Promise.withResolvers<RegisteredTool>();
+  const stopped = new Error("test stopped the round at session open");
+  t.mock.method(sessions, "open", async (...args: Parameters<typeof open>) => {
+    const tools = args[1]?.tools;
+    if (!tools) return open(...args);
+    const tool = tools.find(({ registration: { name } }) => mode === "fixed" ? name.startsWith("molis-action-")
+      : name === (view.operation === "query" ? "read-capability" : "change-capability"));
+    assert.ok(tool, `SDK did not receive the ${mode} ${view.operation} tool`);
+    registered.resolve(tool);
+    await release.promise;
+    throw stopped;
+  });
+  const binding = mode === "gateway" ? { workspace: "business" as const, execution: "operate" as const, action_gateway: { client, operate: true } }
+    : { execution: "workspace-write" as const, actions: { tools: [view], client } };
+  const finished = assert.rejects(adapter.start({ ...owner, ...place, session, task: "Use the notes tool", role_id: "writer",
+    role: { role_id: "writer", version: 1, host_tools: [], prompts: [], ...binding } }), error => error === stopped);
+  const stop = () => { release.resolve(); return finished; };
+  // A startup refusal must fail immediately, even if the SDK never receives a tool.
+  const tool = await Promise.race([registered.promise, finished.then(() => assert.fail("round ended before tool registration"))]);
+  return { session, tool, stop };
+}
+
+test("a round registers the runtime timeout for gateway tools and honours a fixed action's own timeout", t => withObservedSdk(t, import.meta.url, async sdk => {
   const view = { ...write, action: { ...write.action, execution: { timeout_ms: 120_000 } },
     provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
   const client = { discover: async () => [view], invoke: async () => ({ saved: true }) };
   for (const [mode, milliseconds] of [["gateway", 180_000], ["fixed", 120_000]] as const) {
-    const actionInput = mode === "gateway" ? { action_gateway: { client, operate: true } } : { actions: { tools: [view], client } };
-    const round = roundGateway({ state: createRoundState(), runtime, options: {} } as never,
-      { ...actionInput, character: { tools: [] }, session_id: mode } as never, false, () => false, undefined, undefined);
-    const tool = round.actionTools?.pack.tools?.find(item => mode === "gateway"
-      ? item.registration.name === "change-capability" : item.registration.name.startsWith("molis-action-"));
-    assert.equal(tool?.registration.timeoutMs, milliseconds);
+    const { tool, stop } = await registeredAction(t, sdk, mode, view, client);
+    try { assert.equal(tool.registration.timeoutMs, milliseconds); }
+    finally { await stop(); }
   }
-});
+}, 180_000));
 
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -1336,7 +1367,7 @@ test("a dispatched change still waits after a minute and reports an unknown outc
 });
 
 for (const mode of ["gateway", "fixed"] as const) {
-  for (const definition of [count, write]) test(`C-08/C-09 ${mode} stops waiting for an uncooperative ${definition.operation} and observes its late failure`, async () => {
+  for (const definition of [count, write]) test(`C-08/C-09 ${mode} stops waiting for an uncooperative ${definition.operation} and observes its late failure`, t => withObservedSdk(t, import.meta.url, async sdk => {
     const read = definition.operation === "query";
     const view: ActionView = { ...definition, provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, availability: { available: true } };
     const called = Promise.withResolvers<AbortSignal>(), late = Promise.withResolvers<unknown>();
@@ -1344,24 +1375,79 @@ for (const mode of ["gateway", "fixed"] as const) {
     const client = { discover: async () => [view], invoke: (_ref: unknown, _input: unknown, signal?: AbortSignal) => {
       attempts++; called.resolve(signal!); return late.promise;
     } };
-    const stop = new AbortController();
     const input = read ? {} : { text: "once" };
     const gatewayArgs = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, input };
-    const tools = mode === "gateway" ? prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER, stop.signal)
-      : prologueActionTools({ tools: [view], client }, Number.MAX_SAFE_INTEGER, stop.signal);
-    const name = mode === "gateway" ? (read ? "read-capability" : "change-capability") : Object.keys(tools.executors)[0]!;
-    const result = tools.executors[name]!({ args: mode === "gateway" ? gatewayArgs : input } as never);
-    const original = await called.promise;
-    stop.abort();
-    await assert.rejects(result, (error: Error & { code?: string }) => read ? error.code === "CANCELLED"
+    const { session, tool, stop } = await registeredAction(t, sdk, mode, view, client);
+    const args = mode === "gateway" ? gatewayArgs : input;
+    const origin = { session: session.session_id, run: "fixture-run", toolCall: "fixture-call" };
+    const before = await sdk().hooks.fire({ event: "tool-before", toolName: tool.registration.name, input: args, origin },
+      { outcome: "allow", reason: "rule-allow" });
+    assert.equal(before.outcome, "allow", JSON.stringify(before.notes));
+    const result = tool.run({ registration: tool.registration, args, callId: origin.toolCall });
+    const refused = assert.rejects(result, (error: Error & { code?: string }) => read ? error.code === "CANCELLED"
       : error.code === "EFFECT_RECONCILE_REQUIRED" && /Do not submit it again/.test(error.message));
+    const original = await Promise.race([called.promise, refused.then(() => assert.fail("tool refused before dispatch"))]);
+    await stop();
+    await refused;
     assert.equal(original.aborted, true);
     // No receipt handler is installed. Node's test runner reports any unhandled rejection from this original promise.
     late.reject(new Error("the owner failed after the round stopped"));
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(attempts, 1);
-  });
+  }));
 }
+
+test("P1AH4-01 each dispatched Host write keeps an unknown outcome when its round stops", async () => {
+  const view: ActionView = { ...write, provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, availability: { available: true } };
+  const cases = [
+    ["delegate-work", { title: "Draft", brief: "Write a note", acceptance: "A note" }],
+    ["follow-up-delegated-work", { work_id: "child", text: "Add the date" }],
+    ["stop-delegated-work", { work_id: "child" }],
+    ["remember", { scope: "personal", text: "Uses metric units", said: "Uses metric units" }],
+    ["forget-memory", { memory_id: "metric" }],
+    ["suggest-memory", { scope: "personal", text: "Uses metric units", why: "Recurring preference", applies: "Reports" }],
+    ["report-delivery", { summary: "Drafted", checks: [{ requirement_id: "r1", verdict: "supports", method: "Read", observed: "One note" }] }],
+    ["suggest-action", { capability_id: view.capability_id, version: 1, provider_id: "notes", input: { text: "Draft" }, title: "Save", summary: "Save the draft" }],
+  ] as const;
+  for (const [name, args] of cases) {
+    const entered = Promise.withResolvers<AbortSignal | undefined>(), original = Promise.withResolvers<never>();
+    let calls = 0;
+    const dispatch = (signal?: AbortSignal) => { calls++; entered.resolve(signal); return original.promise; };
+    const client: AgentActionClient = { discover: async () => [view], invoke: async () => assert.fail("unexpected capability invocation"),
+      delegate: { start: (_input, signal) => dispatch(signal), follow_up: (_id, _text, signal) => dispatch(signal),
+        stop: (_id, signal) => dispatch(signal), status: async () => [] },
+      memory: { remember: (_input, control) => dispatch(control.signal), forget: (_id, control) => dispatch(control.signal),
+        propose: (_input, control) => dispatch(control.signal), list: async () => [] },
+      deliver: { report: (_input, signal) => dispatch(signal) }, offer: (_input, signal) => dispatch(signal) };
+    const round = new AbortController();
+    const gateway = prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER, round.signal);
+    const result = gateway.executors[name]!({ args } as never);
+    const ownerSignal = await entered.promise;
+    round.abort();
+    try {
+      await assert.rejects(result, { code: "EFFECT_RECONCILE_REQUIRED", message: /Do not submit it again/ }, name);
+      assert.equal(ownerSignal?.aborted, true, name);
+      assert.equal(calls, 1, name);
+    } finally { original.reject(new Error("late owner failure")); }
+  }
+});
+
+test("P1AH4-02 a completed action disarms its deadline and its returned stream still follows a real stop", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const view: ActionView = { ...count, action: { ...count.action, execution: { timeout_ms: 500 } },
+    provider: { provider_id: "reader", kind: "plugin", title: "Reader" }, availability: { available: true } };
+  let stream: AbortSignal | undefined;
+  const client: AgentActionClient = { discover: async () => [view], invoke: async (_ref, _input, signal) => { stream = signal; return "opened"; } };
+  const round = new AbortController();
+  const gateway = prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER, round.signal);
+  const result = await gateway.executors["read-capability"]!({ args: { capability_id: view.capability_id, version: 1, provider_id: "reader", input: {} } } as never);
+  assert.equal(result, JSON.stringify("opened"));
+  assert.equal(stream?.aborted, false);
+  t.mock.timers.tick(501);
+  assert.equal(stream?.aborted, false);
+  round.abort();
+  assert.equal(stream?.aborted, true);
+});
 
 test("the gateway applies only the selected provider's declared time limit", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -1840,6 +1926,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
   const host = createMolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
     removed && action.capability_id.startsWith("goals.") ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从这个项目移除" } : { available: true } });
   const project_ref = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId: "assistant-guided" });
+  type StoredWork = ReturnType<AssistantStore["get"]>;
   const work = { work_id: "work", project_ref } as StoredWork;
   try {
     await ensureProjectRoot(host, project_ref);

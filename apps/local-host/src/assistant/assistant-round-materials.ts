@@ -1,9 +1,8 @@
-import { readWorkbenchText } from "../ui-error-words.js";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { signedRoleData, SIGNED_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-signed-materials.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -64,9 +63,8 @@ export function assertSignedRoleMaterials(materials: readonly AssistantMaterial[
  */
 function signedPart(material: AssistantMaterial): AgentTextMaterial {
   const part = { material_id: `signed-${material.material_id}`, title: material.title, text: material.text ?? "" };
-  const header = JSON.stringify({ title: part.title, material_id: part.material_id });
-  if (!part.text) throw assistantErrors.invalid(readWorkbenchText("workbench.brought-text.empty-role"));
-  if (header.length + 2 + part.text.length > AGENT_TEXT_MATERIAL_CHARS) throw assistantErrors.invalid(readWorkbenchText("common.error.agent-material-too-large"));
+  if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
+  agentTextMaterialContent(part);
   return part;
 }
 

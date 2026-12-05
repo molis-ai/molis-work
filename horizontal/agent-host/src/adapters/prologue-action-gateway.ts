@@ -83,7 +83,7 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", `This work has no ${tool} tool (a work handed to you by another work cannot keep or forget memories); tell the person or the work that handed it to you that nothing was kept or forgotten.`); };
   const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`); return value.trim(); };
   return {
-    [MEMORY_TOOLS.remember]: guarded(async (args, { signal }, operation_id) => {
+    [MEMORY_TOOLS.remember]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", "\"scope\" must be personal, project or character.");
       const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
@@ -92,19 +92,22 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
         throw new ActionError("actions.reference_invalid", "\"expires_at\" must be a future ISO 8601 time with its offset, e.g. the end of today in the person's time zone.");
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
-      return JSON.stringify(await remember({ text: text(args.text, "text", 400), scope, said: text(args.said, "said", 400),
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text", 400), scope, said: text(args.said, "said", 400),
         ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces", 200) } : {}),
-        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
+        ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id })));
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
     [MEMORY_TOOLS.list]: guarded(async (_args, { signal }, operation_id) => JSON.stringify(listed(await available().list({ signal, operation_id })))),
-    [MEMORY_TOOLS.forget]: guarded(async (args, { signal }, operation_id) => { const forget = available().forget ?? without(MEMORY_TOOLS.forget); return JSON.stringify(await forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })); }),
-    [MEMORY_TOOLS.propose]: guarded(async (args, { signal }, operation_id) => {
+    [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
+      const forget = available().forget ?? without(MEMORY_TOOLS.forget);
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })));
+    }),
+    [MEMORY_TOOLS.propose]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", "\"scope\" must be personal or project.");
       const propose = available().propose;
       if (!propose) throw new ActionError("actions.forbidden", "The person has not allowed suggestions to keep things; do not suggest, and do not say you kept anything.");
-      return JSON.stringify(await propose({ text: text(args.text, "text", 400), scope, why: text(args.why, "why", 300), applies: text(args.applies, "applies", 200) }, { signal, operation_id }));
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text", 400), scope, why: text(args.why, "why", 300), applies: text(args.applies, "applies", 200) }, { signal, operation_id })));
     }),
   };
 }
@@ -445,7 +448,7 @@ export function prologueActionGateway(
       return invokeGatewayAction(gateway.client, parsed, await current(parsed, false), execution, undefined, pinnedRevisions);
     }),
     // A proposal for the person: recorded by the caller, checked against the capability as it is now; runs nothing.
-    [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal }) => {
+    [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
       if (!gateway.client.offer) throw new ActionError("actions.forbidden", "This round cannot offer actions.");
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
@@ -453,9 +456,8 @@ export function prologueActionGateway(
       const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, version: parsed.version, provider_id: parsed.provider_id });
       if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.missing", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
       try {
-        signal.throwIfAborted();
-        const recorded = await gateway.client.offer!({ ...offerWords(args),
-          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) });
+        const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args),
+          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
         return JSON.stringify({ offered: recorded.offer_id, note: "Shown to the person as a button; nothing has run. Do not call change-capability for the same thing unless they ask you to." });
       } catch (error) { throw await inputRefusal(error, view.action.input_schema, fitsContract(gateway.client, view, parsed)); }
     }),
@@ -531,7 +533,7 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
     return value.map((item, index) => text(item, `${field}[${index}]`, 200));
   };
   return {
-    [DELIVERY_TOOLS.report]: guarded(async (args, { signal }) => {
+    [DELIVERY_TOOLS.report]: guarded(async (args, { signal, dispatchWrite }) => {
       if (!given) throw new ActionError("actions.forbidden", "This work was handed no requirements to report against; say what you did in your reply.");
       // The object, the version and the round are the Host's to name (S-assistant-delivery-own-object): the tool's declared input has no
       // field for any of them, the runtime refuses a call that carries one, and nothing below reads one.
@@ -549,7 +551,7 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
           ...(item.hands_on === true ? { hands_on: true } : {}), ...(artifacts?.length ? { artifacts } : {}), ...(calls?.length ? { command_call_ids: calls } : {}) };
       });
       const touched = ids(args.touched, "touched");
-      return JSON.stringify({ delivery: await given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal) });
+      return JSON.stringify({ delivery: await dispatchWrite(DELIVERY_TOOLS.report, () => given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal)) });
     }),
   };
 }
@@ -564,7 +566,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
     return value.trim();
   };
   return {
-    [DELEGATION_TOOLS.start]: guarded(async args => {
+    [DELEGATION_TOOLS.start]: guarded(async (args, { signal, dispatchWrite }) => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
@@ -577,8 +579,8 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: text(item.statement, `requirements[${index}].statement`, 1000), ...(item.expected === undefined ? {} : { expected: text(item.expected, `requirements[${index}].expected`, 1000) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
-        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) });
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
+        ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
       return JSON.stringify({ delegated: started, note: "It runs in the background now and you will be told when it ends or needs the person: answer the person now and end this round; do not wait for it with check-delegated-work, and do not redo its part yourself meanwhile." });
     }),
     [DELEGATION_TOOLS.check]: guarded(async (args, { signal }) => {
@@ -586,8 +588,10 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });
     }),
-    [DELEGATION_TOOLS.follow]: guarded(async args => JSON.stringify({ work: await delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000)) })),
-    [DELEGATION_TOOLS.stop]: guarded(async args => JSON.stringify({ work: await delegate.stop(text(args.work_id, "work_id", 200)) })),
+    [DELEGATION_TOOLS.follow]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.follow,
+      () => delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000), signal)) })),
+    [DELEGATION_TOOLS.stop]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.stop,
+      () => delegate.stop(text(args.work_id, "work_id", 200), signal)) })),
   };
 }
 

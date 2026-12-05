@@ -8,6 +8,7 @@ import { actionReads } from "./prologue-gateway-declared.js";
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
 export interface ActionToolExecution {
   signal: AbortSignal;
+  dispatchWrite<T>(name: string, send: () => Promise<T>, review?: HeldReview): Promise<T>;
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<unknown>;
 }
 
@@ -17,30 +18,41 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   const controller = new AbortController();
   const stop = () => controller.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
   const unsubscribe = call.abort?.subscribe(stop);
-  call.signal?.addEventListener("abort", stop, { once: true });
-  runSignal?.addEventListener("abort", stop, { once: true });
-  if (call.signal?.aborted || runSignal?.aborted || call.abort?.requested()) stop();
-  const signal = controller.signal;
+  if (call.abort?.requested()) stop();
+  const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
   const lifetime = createExecutionLifetime({ signal });
-  let write: { view: ActionView; result: Promise<unknown>; review?: HeldReview } | undefined;
+  let write: { name: string; result?: Promise<unknown>; review?: HeldReview } | undefined;
+  const dispatchWrite: ActionToolExecution["dispatchWrite"] = <T>(name: string, send: () => Promise<T>, review?: HeldReview) => {
+    signal.throwIfAborted();
+    write = { name, review };
+    const result = send();
+    write.result = result;
+    return result;
+  };
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
-      ? createExecutionLifetime({ signal, timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "The action reached its declared time limit.") } })
+      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "The action reached its declared time limit.") } })
       : undefined;
+    const expire = () => controller.abort(deadline!.signal.reason);
+    deadline?.signal.addEventListener("abort", expire, { once: true });
     try {
-      const result = client.invoke(reference, input, deadline?.signal ?? signal, undefined, review?.control);
-      if (!actionReads(view)) write = { view, result, review };
+      const send = () => client.invoke(reference, input, signal, undefined, review?.control);
+      const result = actionReads(view) ? send() : dispatchWrite(`${view.provider.title} · ${view.action.title}`, send, review);
       // Both continuations stay attached to the original call, including when it aborts synchronously inside invoke.
-      return await (deadline ?? lifetime).wait(result);
-    } finally { deadline?.dispose(); }
+      return await lifetime.wait(result);
+    } finally {
+      // Disarming the timer must not abort a stream or BlobHandle returned by the owner.
+      deadline?.signal.removeEventListener("abort", expire);
+      deadline?.dispose();
+    }
   };
   try {
     signal.throwIfAborted();
-    const value = await lifetime.wait(run({ signal, invoke }));
+    const value = await lifetime.wait(run({ signal, dispatchWrite, invoke }));
     signal.throwIfAborted();
     return value;
   } catch (error) {
@@ -49,17 +61,15 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${error.message}`);
     }
     if (write && (signal.aborted || code === "actions.timeout" || code === "actions.output_invalid_after_effect")) {
-      if (signal.aborted || code === "actions.timeout") write.review?.keepLateResult?.(write.result);
+      if (write.result && (signal.aborted || code === "actions.timeout")) write.review?.keepLateResult?.(write.result);
       const reason = code === "actions.output_invalid_after_effect" ? "its result was invalid" : "it was stopped or reached its declared time limit";
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.view.provider.title} · ${write.view.action.title}" was sent but did not finish (${reason}); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: "${write.name}" was sent but did not finish (${reason}); it may or may not have taken effect. Do not submit it again: first check the original result or read the object back and tell the person what happened.`);
     }
-    if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.message);
+    if (signal.aborted) throw createPrologueError("CANCELLED", "The action was cancelled.");
     throw error;
   } finally {
     lifetime.dispose();
     unsubscribe?.();
-    call.signal?.removeEventListener("abort", stop);
-    runSignal?.removeEventListener("abort", stop);
   }
 }

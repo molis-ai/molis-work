@@ -1,6 +1,6 @@
 import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
-import { sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
@@ -138,8 +138,7 @@ export class SystemFunctionsActions {
           }));
           return { targets: targets.flat() };
         } },
-        { ...functionContextActions.configure, handle: async (caller, input) => {
-          const args = input as { id: string; scene_id: string; scene_version: number; provider_id: string; binding_id: string; expected_revision: string | null; enabled: boolean };
+        bindActionHandler(functionContextActions.configure, async (args, caller) => {
           const record = this.ports.read(service => service.get(args.id));
           const { actions, scenes } = context(caller);
           const nested = retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID });
@@ -148,9 +147,10 @@ export class SystemFunctionsActions {
           if (!scene) throw new ActionError("actions.binding_missing", "原配置位置已不存在或不可访问");
           const configuration = sceneConfigurationActions(scene.definition);
           await actions.invoke(nested, { ...(args.enabled ? configuration.enable : configuration.disable), provider_id: args.provider_id },
-            { binding_id: args.binding_id, expected_revision: args.expected_revision, judgment: ruleFunctionReference(record) });
+            { binding_id: args.binding_id, judgment: ruleFunctionReference(record),
+              ...(args.expected_revision !== undefined ? { expected_revision: args.expected_revision } : {}) });
           return { ok: true };
-        } },
+        }),
         { ...functionContextActions.catalog, handle: async caller => {
           const { actions, scenes } = context(caller);
           const [directory, consumers] = await Promise.all([actions.discover(caller), scenes.discoverScenes(caller)]);

@@ -3,6 +3,7 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "common.plugin-manifest.unknown-agent-field": "The agent ignores this field. Check its name if you intended to use it.",
     "common.plugin-refresh.query-invalidates": "Queries do not refresh views on success. Put invalidates on the command that changes the data.",
     "common.plugin-refresh.unsubscribed-trigger": "This event won’t trigger a refresh. Add it to events.subscribes or choose a host event from HOST_EVENT_TYPES.",
     "common.plugin-refresh.undeclared-refresh-action": "This refresh action is missing from actions. Use a capability_id declared by this plugin, or omit refresh.action to let the surface reread its data.",

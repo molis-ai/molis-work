@@ -19,7 +19,7 @@ import { typeSafeConfiguration, typeSafeCredential } from "../typesafe-connectio
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
-import { createChosen, undoCreated } from "./contextual-create.js";
+import { createChosen, dismissCreatedUndo, undoCreated } from "./contextual-create.js";
 import { draftRequest } from "./contextual-draft.js";
 import { contextualErrors, invalid, readJudgeRequest, readString } from "./contextual-request.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -45,6 +45,8 @@ export interface ContextualHttpPorts {
   readonly scope: string;
   /** The person whose authority `actions()` carries: an undo kept for them is theirs only (S-40). */
   readonly actor_id: string;
+  /** Ends outstanding undos with the issuing page session or its local Web server. */
+  readonly undoLifetime?: AbortSignal;
   /** The local person's authority in this project, bound for this request. */
   actions(): ContextualActions;
   /** Whether each object is still one the person may use in this project, read from its owner now (H3); absent refuses 「放进左边」. */
@@ -195,8 +197,9 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
   }
   const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|undo)$/u.exec(url.pathname);
   if (!match) return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
   const route = match[1]!;
+  const dismissUndo = route === "undo" && request.method === "DELETE";
+  if (request.method !== "POST" && !dismissUndo) { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
   const service = serviceFor(ports.homeDirectory);
   try {
     const body = await readBody(request);
@@ -219,14 +222,18 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
         const views = await actions.discover();
         const key = body.intake_id === undefined ? readString(body.key, "key", 80) : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id", 80));
         return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id", 120),
-          { actions, ports: draftPorts(ports.homeDirectory), signal });
+          { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
       }));
       return true;
     }
     // The page only hands back the token: a body that names anything else (an undo, its input) is refused (S-40).
     if (route === "undo") {
       if (Object.keys(body).some(field => field !== "undo_token")) throw invalid("撤销请求");
-      sendJson(response, 200, await undoCreated({ project: ports.scope, actor: ports.actor_id }, readString(body.undo_token, "undo_token", 80), ports.actions()));
+      const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token", 80);
+      if (dismissUndo) {
+        dismissCreatedUndo(owner, token);
+        sendJson(response, 200, {});
+      } else sendJson(response, 200, await undoCreated(owner, token, ports.actions()));
       return true;
     }
     const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id", 80)}`;

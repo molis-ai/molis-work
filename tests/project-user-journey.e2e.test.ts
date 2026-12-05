@@ -48,8 +48,7 @@ for (const [width,height] of [[1440,900],[390,640]]) {
       await b.reloadPage();
       await waitFor("document.querySelector('[data-goal-frame-surface]')?.hidden===false && document.querySelector('[data-goal-frame-surface]').dataset.frameGoal==="+JSON.stringify(goalId));
     }
-    await click('[data-frame-goal-work]');
-    if(await evaluate("document.querySelector('[data-goal-details-toggle]').getAttribute('aria-expanded')==='false'"))await click('[data-goal-details-toggle]');
+    await b.openGoalWork(goalId);
     await click('[data-record-menu] > summary');await click('[data-record-menu] [data-event-form-open=note]');
     await fill('[data-event-form=note] [name=note]','已经从项目主页创建目标，接下来核对信息处理路径。');
     await click('[data-event-form=note] button[type=submit]');

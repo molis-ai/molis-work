@@ -225,14 +225,11 @@ export const GOALS_MOMENTUM_STYLES = `
   }
 
   @media (min-width: 761px) {
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui[data-navigator-view="graph"] .goal-momentum .graph-direction-note { display: none; }
     .workspace > .goal-momentum { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; }
-    .workspace[data-workspace-mode="focus"] > .goal-momentum,
-    .workspace[data-workspace-mode="runtime"] > .goal-momentum { display: none !important; }
+    .workspace[data-workspace-mode="focus"] > .goal-momentum { display: none !important; }
     .workspace[data-workspace-mode="graph"] > .goal-momentum { display: grid; grid-row: 1 / -1; }
     body[data-desktop-shell="true"] .workspace[data-workspace-mode="graph"] .goal-momentum .graph-toolbar-copy { display: none; }
     .tree-pane[data-navigator-view="graph"] .goal-list-view { display: block; }
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui[data-navigator-view="graph"] .goal-momentum .graph-direction-note { display: flex; }
   }
 
   @media (max-width: 760px) {

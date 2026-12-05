@@ -15,7 +15,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (key.repeat || key.isComposing || key.defaultPrevented) return;
     const mac = isMacPlatform();
     const mod = mac ? (key.metaKey && !key.ctrlKey) : (key.ctrlKey !== key.metaKey);
-    const inTerminal = key.target instanceof Element && Boolean(key.target.closest("[data-tui-pane],.xterm"));
+    const inTerminal = key.target instanceof Element && Boolean(key.target.closest(".xterm"));
     if (!inTerminal && !document.querySelector("dialog[open],:popover-open") && mod && !key.shiftKey && !key.altKey && key.key === ".") {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       key.preventDefault(); send({ type: "context-key" });

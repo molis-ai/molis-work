@@ -112,18 +112,6 @@ export type { ArtifactReferrer } from "@molis-ai/molis-work-contracts/platform/a
 export type { ArtifactReferrersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactReferrersResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-
-export interface AttentionEntriesWriter {
-    get(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-    run(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-}
-
-export type AttentionEntryCheck = {
-    readonly entry: AttentionOwnedEntry;
-} | {
-    readonly problem: string;
-};
-
 export type { BackgroundTask } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -674,8 +662,6 @@ export type { UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui
 export type { UiTerminalMountOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 export type { UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 export { WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PATH } from "@molis-ai/molis-work-contracts/platform/actions";
-export { WORK_TERMINAL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -692,10 +678,6 @@ export type { WorkItemNextResult } from "@molis-ai/molis-work-contracts/platform
 export type { WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalObjectDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptInput } from "@molis-ai/molis-work-contracts/platform/actions";
-export type { WorkTerminalPromptView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function actionCardRunInFlight(key: string): boolean;
 
@@ -727,19 +709,6 @@ export declare function arraySchema<const I>(items: I): {
     items: I;
 };
 
-export declare function assembleWorkTerminalPrompt(input: {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-    readonly project_guidance_prefix?: string;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-    readonly source_context?: string;
-}): string;
-
-export declare function assertAttentionEntryInput(input: object): void;
-
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function assertJson(value: unknown, fail: JsonSchemaFailure): asserts value is JsonValue;
@@ -752,9 +721,6 @@ export declare function assertManifest(manifest: PluginManifest): void;
 
 export { assertRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTransaction, declaration: PluginAttentionDeclaration | undefined): PluginAttentionEntriesWriter;
-
 export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactContinue } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -790,8 +756,6 @@ export declare function cardSubject(view: Pick<ActionView, "action" | "operation
     kind: string;
     id: string;
 } | null;
-
-export declare function checkAttentionEntry(row: unknown, declaration: PluginAttentionDeclaration | undefined): AttentionEntryCheck;
 
 export declare function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck;
 
@@ -887,7 +851,6 @@ export { defineTaskServesAction } from "@molis-ai/molis-work-contracts/platform/
 export { defineWorkEventsAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorActions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function dismissActionCard<Card extends ActionCard>(card: Card, store: CardStore<Card>): Card;
@@ -957,8 +920,6 @@ export declare function isProjectReadQuery(definition: {
 export declare function isRecord(value: unknown): value is Record<string, unknown>;
 
 export declare function isTimeZone(value: string): boolean;
-
-export { isWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function joinLines(lines: readonly DiffLine[]): string;
 
@@ -1213,14 +1174,6 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-export { workTerminalActions } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function workTerminalDeclarationFor(manifest: PluginManifest, kind: string): {
-    readonly declaration: WorkTerminalObjectDeclaration;
-    readonly action: ActionDefinition;
-} | undefined;
-
-export declare function workTerminalDeclarationProblems(parsed: PluginManifest): string[];
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;

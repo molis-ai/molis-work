@@ -45,7 +45,7 @@ test("W4-2-13 Proposal UI preserves other drafts during forced refresh, retries 
     await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
     await command("Page.bringToFront", {}, sessionId);
     await waitFor("document.querySelector('[data-goal-view=" + JSON.stringify(goalId) + "]')");
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await browser.openGoalWork();
     await waitFor(dom(formSelector) + "?.getBoundingClientRect().width > 0");
   };
   await openGoal("browser-adopt-root", adoptForm);

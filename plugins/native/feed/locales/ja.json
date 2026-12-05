@@ -555,6 +555,7 @@
     "feed.dependency.inbox.reason": "Feed は対応する価値のあるメッセージを受信トレイに入れます",
     "feed.rule-authoring.choose-rule": "ルールを選んでください。",
     "feed.ui.reuse-rule-preview-its-results-here": "保存済みの判定ルールを再利用し、ここで結果を確認できます。",
+    "feed.ui.choose-a-rule": "判定ルールを選ぶ",
     "feed.ui.rechoose-rule": "ルールを選び直す",
     "feed.ui.rechoose-rule-label": "代わりに使う判定ルール",
     "feed.ui.use-this-rule": "このルールを使う",

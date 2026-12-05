@@ -563,6 +563,7 @@
     "feed.dependency.inbox.reason": "Feed puts messages worth handling into your Inbox",
     "feed.rule-authoring.choose-rule": "Choose a rule.",
     "feed.ui.reuse-rule-preview-its-results-here": "Reuse a saved rule and preview its results here.",
+    "feed.ui.choose-a-rule": "Choose a rule",
     "feed.ui.rechoose-rule": "Choose another rule",
     "feed.ui.rechoose-rule-label": "Rule to use instead",
     "feed.ui.use-this-rule": "Use this rule",

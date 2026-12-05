@@ -41,7 +41,7 @@ export function feedRules(page: FeedPage) {
         const stuck = usage.enabled && !usage.availability.available; row.dataset.attention = String(stuck);
         const open = q<HTMLButtonElement>("[data-feed-out-rule-rechoose]", row), form = q("[data-feed-out-rule-rechoose-form]", row), pick = q<HTMLSelectElement>("[data-feed-out-rule-rechoose-select]", row);
         if (open && form) { if (!stuck) form.hidden = true; open.hidden = !stuck || !form.hidden; }
-        if (pick) { const kept = pick.value; pick.replaceChildren(new Option(uiText.text("feed.ui.choose-judgment"), ""), ...usable.map(choice => new Option(choice.title, JSON.stringify(choice.reference)))); pick.value = usable.some(choice => JSON.stringify(choice.reference) === kept) ? kept : ""; pick.disabled = !usable.length; }
+        if (pick) { const kept = pick.value; pick.replaceChildren(new Option(uiText.text("feed.ui.choose-a-rule"), ""), ...usable.map(choice => new Option(choice.title, JSON.stringify(choice.reference)))); pick.value = usable.some(choice => JSON.stringify(choice.reference) === kept) ? kept : ""; pick.disabled = !usable.length; }
         const empty = q("[data-feed-out-rule-rechoose-empty]", row); if (empty) empty.hidden = usable.length > 0;
       });
     } catch (error) { try { check(); status(section, error); } catch { /* Old editor. */ } }

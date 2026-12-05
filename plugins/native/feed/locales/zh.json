@@ -515,6 +515,7 @@
     "feed.dependency.inbox.reason": "Feed 把值得处理的消息放进收件箱",
     "feed.rule-authoring.choose-rule": "请选择一条判断规则。",
     "feed.ui.reuse-rule-preview-its-results-here": "使用已有的判断规则，仍可在这里预览结果。",
+    "feed.ui.choose-a-rule": "选一条判断规则",
     "feed.ui.rechoose-rule": "重新选规则",
     "feed.ui.rechoose-rule-label": "改用哪条判断规则",
     "feed.ui.use-this-rule": "改用这条",

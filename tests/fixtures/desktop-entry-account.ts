@@ -6,10 +6,10 @@ import type {TestContext} from 'node:test';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,WEB_CONTROL_TOKEN_RELATIVE_PATH} from '@molis-ai/molis-work-app-local-host';
-import {v2AccountPeer} from './v2-account-peer.js';
+import {accountPeer} from './account-peer.js';
 import {completeInstallationLogin} from './installation-login.js';
 export async function desktopEntryAccount(t:TestContext){
- const userId='desktop-shutdown-person',peer=v2AccountPeer(()=>userId);
+ const userId='desktop-shutdown-person',peer=accountPeer(()=>userId);
  await new Promise<void>(r=>peer.server.listen(0,'127.0.0.1',r));t.after(()=>new Promise<void>(r=>peer.server.close(()=>r())));
  const address=peer.server.address();assert.ok(address&&typeof address==='object');const authOrigin='http://127.0.0.1:'+address.port;
  const reserve=createServer();await new Promise<void>(r=>reserve.listen(0,'127.0.0.1',r));const web=reserve.address();assert.ok(web&&typeof web==='object');const webPort=web.port;await new Promise<void>(r=>reserve.close(()=>r()));

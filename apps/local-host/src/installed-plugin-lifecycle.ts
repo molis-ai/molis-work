@@ -10,6 +10,7 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { stageOwnerFiles } from "@molis-ai/molis-work-storage";
 import { checkedOwnerFilesRoots } from './plugin-sandbox-owner-files.js';
+import { discardPartitionLibraries, stagePartitionLibraries } from './partition-plugin-assembly.js';
 import { stagePluginImageBindings } from './plugin-image-generation-service.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { readHolders } from './plugin-holders.js';
@@ -31,6 +32,14 @@ import type { RecoveryErrors } from './installed-recovery-errors.js';
 export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
   item.execution === 'sandbox' && item.state === 'uninstalled' && item.last_error_code === UNINSTALL_PENDING;
 
+/**
+ * Whether another publisher's installation under the same UUID is installed or kept its data. A package that declares no store may run beside one
+ * that does (Plugin Runtime `assertUuidStoresFree`), so what is named for the UUID (its library in every partition) is not this one's to take while
+ * that one holds it: the last installation under the UUID to let go takes it (S-91).
+ */
+const uuidHeldByAnother = (records: readonly PluginInstanceRecord[], record: PluginInstanceRecord): boolean => records.some(item =>
+  item.plugin_id === record.plugin_id && item.publisher_signature !== record.publisher_signature && (item.state !== 'uninstalled' || item.retain_private_data));
+
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
 export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
 
@@ -42,8 +51,6 @@ export interface InstalledLifecycleContext {
   project_id: string | null;
   privateStorage: SqlitePluginPrivateStorage;
   discardDatabase(previous: PluginInstanceRecord, next: PluginManifest): { restore(): void; close(): void } | undefined;
-  /** An uninstall that does not keep the data: a sandboxed package's own library in every partition (`databases.partition`, batch 109-3). */
-  discardPartitionLibraries?(record: PluginInstanceRecord): void;
   /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
   /**
@@ -235,10 +242,14 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const staged: { restore(): void; close?(): void }[] = [];
     let candidate: PluginInstanceRecord | undefined;
     const stageDiscard = (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => {
+      // Every root is checked before anything is held aside: a link in any of them refuses the reinstall with nothing moved (C-03).
+      const ownerFilesRoots = cleanup.owner_files ? checkedOwnerFilesRoots(c.home) : [];
+      // Its library in every partition, named for its UUID alone (S-91): whatever the Manifest declares now, none of the discarded data is reopened.
+      if (!uuidHeldByAnother(platform.runtime.list(), previous)) staged.push(stagePartitionLibraries(c.home, previous.plugin_id));
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
       // The folder named for its UUID only when it is the discarded installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
-      if (cleanup.owner_files) for (const root of checkedOwnerFilesRoots(c.home)) staged.push(stageOwnerFiles(root, previous.plugin_id));
+      for (const root of ownerFilesRoots) staged.push(stageOwnerFiles(root, previous.plugin_id));
       // The discarded installation is installed nowhere, so the image slots it kept in the Home (S-91, keyed by plugin UUID) go whichever scope installs again.
       staged.push(stagePluginImageBindings(c.home, previous.plugin_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
@@ -382,8 +393,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
 async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: string, record: PluginInstanceRecord): Promise<void> {
   await c.forget(pluginId, record.install_id);
   if (!record.retain_private_data) {
+    // Its library in every partition, named for its UUID alone: what the Manifest declares now does not decide it (S-91). Checked first, so a
+    // refusal leaves this clean-up unfinished with its private data still there, for the retry.
+    if (!uuidHeldByAnother(c.platform.runtime.list(), record)) discardPartitionLibraries(c.home, record.plugin_id);
     c.privateStorage.deleteInstallationData(record.install_id);
-    c.discardPartitionLibraries?.(record);
   }
   c.recoveryErrors.delete(pluginId);
 }

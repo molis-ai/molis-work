@@ -238,7 +238,7 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 | 凭据 | secret 引用 |
 | 给别的插件的瞬时协调 | 事件总线（仅经 Plugin Runtime 启动的插件，≤16 KiB） |
 
-卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
+卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）；卸载插件时选不留数据、或重装时放弃保留的数据，平台按插件 UUID 逐分区删掉 `libraries/<plugin_uuid>.db`，不看当时 Manifest 是否还声明 `databases.partition`。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
 
 ## 验证这一步
 

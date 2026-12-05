@@ -29,7 +29,7 @@ import {
 
 /**
  * `services.vcs` (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(a), S-git-plugin-command-scope): the only
- * way a plugin runs `git` or `gh`. The Manifest declares the programs and the installation needs the `vcs:run` grant.
+ * way a plugin runs `git` or `gh`. Given only to a plugin the Host runs itself with host trust, whose Manifest declares `vcs` and `vcs:run`.
  *
  * - Reading (`PluginVcsClient`, `services.vcs`) is bound to the running action call of that plugin: its signal, its authority and its
  *   `beforeEffect` are the call's, read here from the Runtime, never from the plugin.

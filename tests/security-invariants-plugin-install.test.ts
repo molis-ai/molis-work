@@ -286,20 +286,6 @@ function replaceSignedFile(bundle: PluginPackageBundle, path: string, contents: 
   file.content_base64 = Buffer.from(contents).toString("base64");
 }
 
-test("XD-03 a code package can declare restricted version control on the installation sheet", async t => {
-  const h = await harness(undefined, true);
-  t.after(h.done);
-  const vcs = { permission: "vcs:run", reason: "Read repository status" };
-  const bundle = signedPackage(newPublisher(), (_files, manifest) => ({
-    ...manifest, vcs: { programs: ["git"] }, permissions: [...manifest.permissions, vcs],
-  }));
-  const { preview_id, preview } = await h.service.preview({ bundle }, who);
-  assert.deepEqual(preview.permissions.find(row => row.permission === vcs.permission), vcs);
-  h.nothingWritten();
-  await h.service.confirm({ preview_id, consent: true }, who);
-  assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
-});
-
 test("BL910-01 S-103 an installed package that declares terminal:run previews with it on the sheet, writes nothing until the person agrees, and installs on agreement", async t => {
   const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);

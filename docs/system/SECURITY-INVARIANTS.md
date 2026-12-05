@@ -35,9 +35,9 @@
 
 S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[随宿主发布的代码](security-invariants/S-15.md#随宿主发布的代码)、[代码包](security-invariants/S-15.md#代码包)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
 
-### 插件安装与授权
+### 内容包签名与安装
 
-安装预览归属与本人确认见 [S-84](security-invariants/S-84.md)。技能设置按当前安装与资源状态处理，见 [S-skill-catalog](security-invariants/S-skill-catalog.md)。插件声明版本控制能力后，命令执行仍逐次核对授权、目录和参数，见 [S-git-plugin-command-scope](security-invariants/S-git-plugin-command-scope.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 

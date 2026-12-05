@@ -5,7 +5,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
  * into the reader's language by its kind (`common.error.*`); `vcs.uncertain` reads as "the outcome is not known yet".
  */
 export const vcsErrors = defineErrorCodes("vcs", {
-  /** The executor is unavailable, the installation stopped, or the installation no longer holds `vcs:run`. */
+  /** The installation is not one the executor serves now: not the Host's own build, stopped, or no longer holding `vcs:run`. */
   not_given: "forbidden",
   /** Called outside the call it must be bound to: reading outside a running action, writing outside a review's execution. */
   call_unbound: "forbidden",

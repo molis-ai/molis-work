@@ -1,6 +1,6 @@
 /**
  * The platform's restricted version-control executor (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(a),
- * S-git-plugin-command-scope). A plugin with a `vcs` declaration and the current `vcs:run` grant may run the programs
+ * S-git-plugin-command-scope). A plugin the Host runs itself, whose Manifest declares `vcs` and the permission `vcs:run`, may run the programs
  * it declares through this service and through nothing else: the plugin hands an argv, never a shell line, and the platform checks every
  * argument against its allow-list for the program, subcommand and mode, builds the environment and the configuration itself, confines the
  * working directory, and binds each run to the running call.

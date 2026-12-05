@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3505,
+  "total": 3466,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -184,7 +184,7 @@
     "tests/context-onboarding-batch33.test.ts": 1,
     "tests/context-onboarding-todo.e2e.test.ts": 2,
     "tests/context-onboarding-todo.test.ts": 2,
-    "tests/context-onboarding.test.ts": 50,
+    "tests/context-onboarding.test.ts": 11,
     "tests/contextual-destinations.test.ts": 4,
     "tests/contextual-directory-isolation.test.ts": 1,
     "tests/contextual-interaction.e2e.test.ts": 1,

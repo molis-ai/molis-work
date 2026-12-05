@@ -378,7 +378,7 @@ interface SkillCatalogEntry {
 
 | 位置 | 合同给的 | 组件板控件 |
 | --- | --- | --- |
-| 安装与导入的确认 | 只看不选：`scope`、展示版本、包中署名；每项 `SkillInstallPreview`（升级时 `change`、`state`）；坏包时逐条 `problems` | `mw-item` 加展开；「会执行」「仅手动会保留」用 `mw-badge` |
+| 安装与导入的确认 | 只看不选：`scope`、展示版本、包里写的作者；每项 `SkillInstallPreview`（升级时 `change`、`state`）；坏包时逐条 `problems` | `mw-item` 加展开；「会执行」「仅手动会保留」用 `mw-badge` |
 | 确认后的启用步骤 | 每项 `state`，三档默认关；每项一次 `skills.settings.set@1`；「以后再说」不调动作 | 现有分段选择 |
 | 目录左边的列表行 | `name`、`pack.title`、`state`、`availability` | `mw-item`；状态用 `renderStatusMark` |
 | 目录右边的详情 | `description`、`when_to_use`、`when_not_to_use`、`applies_to`、`tools`、`resources`、`runs_scripts`、`connector_categories`、`last_used`、`pack`（版本、`publisher_label`、`scope`）、`excerpt` | `renderPreviewCard`；窄屏用 `renderSheet` |

@@ -64,12 +64,16 @@ export function contentPayload(manifest: PluginManifest, files: Record<string, s
   return { manifest, files: Object.entries(all).map(([path, text]) => ({ path, content_base64: Buffer.from(text).toString("base64") })) };
 }
 
-/** A signed content package in the format; `change` edits its files and Manifest before it is signed. */
+/**
+ * A content package in the format, its files in path order as the packaging tools write them (the Host keeps a package's files in that
+ * order); `change` edits its files and Manifest before it is assembled.
+ */
 export function contentBundle(publisher: ReturnType<typeof packageAuthor>, options: ContentPackageOptions = {},
   change?: (files: Record<string, string>, manifest: PluginManifest) => void): PluginPackageBundle {
   const { manifest, files } = contentPackageParts(publisher.label, options);
   change?.(files, manifest);
-  return { payload: contentPayload(manifest, files) };
+  const payload = contentPayload(manifest, files);
+  return { payload: { ...payload, files: [...payload.files].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0) } };
 }
 
 /** Assemble a deliberately malformed payload to exercise the host's own validation. */

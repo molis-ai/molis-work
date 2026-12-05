@@ -25,7 +25,7 @@ const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => (
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
   installHostUiText();
   for (const [lang, change, access, uninstall] of [
-    ["zh", "包中署名由Calendar Studio改为molis-samples", "包括已登录的外部账号", "先卸载原插件"],
+    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号", "先卸载原插件"],
     ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts", "uninstall the current plugin before installing this package"],
     ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます", "先に元のプラグインをアンインストール"],
   ] as const) {

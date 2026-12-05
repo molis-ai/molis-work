@@ -1,22 +1,22 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_MAIN_TABLE, OVERVIEW_ROW_LIMIT } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import {
-  CODING_PROJECT_DATABASE,
+  CODING_DATABASE,
   CodingSessionStore,
   toDirectoryEntries,
 } from "@molis-ai/molis-work-plugin-coding";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 /**
- * C3 的数据层：存储跑在平台借出的项目库上（`PluginDatabase`），读同步、写一律先过 `beforeEffect()`。
+ * C3 的数据层：存储跑在平台借出的 Coding 自己的分区库上（`PluginDatabase`），读同步、写一律先过 `beforeEffect()`。
  * 单元用例用只依赖合同类型的内存库；"真的重开"那一条走宿主真实的服务与文件库。
  */
 
@@ -24,17 +24,14 @@ const BOARD = "board-a";
 
 /** 一个只含 Coding 表的内存库（`coding_*` 外键指向项目根行），和它上面的存储。 */
 function open() {
-  const database = memoryPluginDatabase(CODING_PROJECT_DATABASE.schema, [BOARD]);
+  const database = memoryPluginDatabase(CODING_DATABASE.schema, [BOARD]);
   return { database, store: new CodingSessionStore(database) };
 }
 
 test("会话落库并在真正重开数据库之后完整保留", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-store-"));
-  const path = join(directory, "project.db");
   try {
-    seedDemoBoard(path);
-    const first = new LocalProjectDatabase(path);
-    const store = codingSessions(first);
+    const first = codingLibrary(directory, DEMO_PROJECT_ID), store = first.sessions;
     await store.create(noEffect, {
       project_id: DEMO_PROJECT_ID,
       session_id: "s1",
@@ -47,8 +44,8 @@ test("会话落库并在真正重开数据库之后完整保留", async () => {
     first.close();
 
     // 换一个连接重开，模拟关掉再打开产品
-    const second = new LocalProjectDatabase(path);
-    const reopened = codingSessions(second).get(DEMO_PROJECT_ID, "s1");
+    const second = codingLibrary(directory, DEMO_PROJECT_ID);
+    const reopened = second.sessions.get(DEMO_PROJECT_ID, "s1");
     assert.equal(reopened.title, "修好 runtime 连接提示");
     assert.equal(reopened.state, "waiting-approval");
     assert.equal(reopened.goal_id, "g1");
@@ -141,14 +138,12 @@ test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，�
   database.close();
 });
 
-test("AP-14 CodingSessionStore.summed bounds plugin_overview_rows to OVERVIEW_ROW_LIMIT without throwing on the 501st session", async () => {
+test("AP-14 CodingSessionStore.summed bounds its overview rows to OVERVIEW_ROW_LIMIT without throwing on the 501st session", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-store-cap-"));
-  const path = join(directory, "project.db");
   try {
-    seedDemoBoard(path);
-    const local = new LocalProjectDatabase(path);
+    const local = codingLibrary(directory, DEMO_PROJECT_ID);
     try {
-      const store = codingSessions(local, { home: directory, project_id: DEMO_PROJECT_ID });
+      const store = local.sessions;
       const baseMs = Date.parse("2026-11-26T00:00:00.000Z");
       for (let i = 0; i <= OVERVIEW_ROW_LIMIT; i += 1) {
         const id = `s-${String(i).padStart(4, "0")}`;
@@ -156,7 +151,7 @@ test("AP-14 CodingSessionStore.summed bounds plugin_overview_rows to OVERVIEW_RO
         await store.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${i}`, runtime_id: "prologue", at });
         await store.setState(noEffect, DEMO_PROJECT_ID, id, "running", at);
       }
-      const rows = local.db.prepare(`SELECT row_id FROM ${OVERVIEW_MAIN_TABLE} WHERE kind = 'background_task' ORDER BY row_id`).all() as Array<{ row_id: string }>;
+      const rows = local.database.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' ORDER BY row_id`) as Array<{ row_id: string }>;
       assert.equal(rows.length, OVERVIEW_ROW_LIMIT, "overview rows stay bounded at OVERVIEW_ROW_LIMIT");
       assert.equal(rows.some(row => row.row_id === "s-0000"), false, "oldest overflow session is evicted");
       assert.equal(rows.some(row => row.row_id === `s-${String(OVERVIEW_ROW_LIMIT).padStart(4, "0")}`), true, "newest session is retained");

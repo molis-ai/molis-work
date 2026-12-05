@@ -29,7 +29,6 @@
     "feed.information-plan.prompt-required": "何を絞り込みたいか、または整理したいかを1〜2文で入力してください。",
     "feed.information-plan.rule-ready": "ルール案の準備ができました。実行すると下書きを作成して試運転を行います。結果を確認してから有効化を決められます。",
     "feed.information-plan.writing-ready": "執筆要件の準備ができました。選んだ資料を確認して「生成」を押すと文書が保存されます。",
-    "feed.rule-authoring.choose-judgment": "判定ルールを選択",
     "feed.rule-authoring.collect-source-content-first": "先にソースの内容を取得してください",
     "feed.rule-authoring.describe-messages-want-capture-first": "まず収集したいメッセージの条件を入力してください。",
     "feed.rule-authoring.disabled": "無効",
@@ -41,7 +40,7 @@
     "feed.rule-authoring.matches": "一致",
     "feed.rule-authoring.no-messages-preview-yet-pull-source-then-try": "プレビューできるメッセージがまだありません。先にソースを取得してからもう一度お試しください。",
     "feed.rule-authoring.original-judgment-capability-unavailable-choose-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
-    "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。もう一度設定してください。",
+    "feed.rule-authoring.original-judgment-capability-unavailable-configure-again": "元の判定ルールは利用できません。別のルールを選び直してください。",
     "feed.rule-authoring.judgment-unavailable": "現在は使えません",
     "feed.rule-authoring.preview-latest-count-count": {
       "plural_arg": "count",
@@ -149,7 +148,6 @@
     "feed.ui.capture-rules-2": "登録済みの収集ルール",
     "feed.ui.choose-another-source": "別のソースを選ぶ",
     "feed.ui.choose-feed": "購読ソースを選択",
-    "feed.ui.choose-judgment": "判定ルールを選択",
     "feed.ui.choose-source": "ソースを選択",
     "feed.ui.choose-source-2": "ソースの種類を選んでください。",
     "feed.ui.choose-what-do-local-history-either-option-stops": "ローカル履歴の扱いを選んでください。どちらを選んでも以降の取得は停止します。",
@@ -239,7 +237,7 @@
     "feed.ui.interval-minutes": "間隔（分）",
     "feed.ui.item-has-no-attached-materials-its-body-source": "このメッセージには追加の添付資料がありません。処理時には本文とソース情報が自動で含まれます。",
     "feed.ui.judgment": "判定ルール",
-    "feed.ui.judgment-bound": "判定ルール連携済み",
+    "feed.ui.judgment-bound": "判定ルールを使用",
     "feed.ui.kept-feed-only": "Feedのみに保持",
     "feed.ui.keyword": "キーワード",
     "feed.ui.kind": "種類",
@@ -555,6 +553,12 @@
     "feed.actions.presentation-overview.description": "Feed の概要、主な記事、開始入口を読み取ります。読み取り専用で、モデルは呼び出しません。",
     "feed.dependency.inbox.reason": "Feed は対応する価値のあるメッセージを受信トレイに入れます",
     "feed.rule-authoring.choose-rule": "ルールを選んでください。",
-    "feed.ui.reuse-rule-preview-its-results-here": "保存済みの判定ルールを再利用し、ここで結果を確認できます。"
+    "feed.ui.reuse-rule-preview-its-results-here": "保存済みの判定ルールを再利用し、ここで結果を確認できます。",
+    "feed.ui.choose-a-rule": "判定ルールを選ぶ",
+    "feed.ui.rechoose-rule": "ルールを選び直す",
+    "feed.ui.rechoose-rule-label": "代わりに使う判定ルール",
+    "feed.ui.use-this-rule": "このルールを使う",
+    "feed.ui.no-rule-to-rechoose": "使える判定ルールがまだありません。下で新しく追加できます。",
+    "feed.rule-authoring.rule-rechosen": "新しいルールに切り替えました。この用途は再び実行されます。"
   }
 }

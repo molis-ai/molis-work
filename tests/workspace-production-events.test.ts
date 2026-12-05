@@ -12,11 +12,14 @@ import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/mol
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
-const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
+const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
+// Another installation on the same project platform: Schedule, whose readiness read asks the Host for the project's folders. (Coding, which
+// played this part, keeps a library in each partition and runs on its own per-partition platform.)
+const OTHER = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 
 /**
  * The project's folders as the Host's own action answers them (`projects.directories.get@1`; Git asks it through `services.actions`
- * whenever the workspace changes, Coding when its page reads its state); `answer` stands in for the project's output, by default none.
+ * whenever the workspace changes, Schedule when its page reads its readiness); `answer` stands in for the project's output, by default none.
  */
 function projectOutput(actions: ReturnType<typeof pluginActions>, answer: () => ProjectWorkspaceRef | null = () => null) {
   actions.registry.registerProvider({ provider: { provider_id: "project-settings-fixture", title: "项目设置", kind: "system" },
@@ -84,12 +87,12 @@ test("committed SDK receipts notify real project consumers once; history, other 
     const foreign = await prepare("operation-foreign", "succeeded", "other-board");
     await queue.respond({ review_id: foreign.review_id, version: foreign.reference.version, decision: "approve", actor_id: "tester" });
     // Another installation's review goes to that installation, never to Git, even though it settled in Git's project (S-54).
-    const others = await prepare("operation-coding", "succeeded", DEMO_PROJECT_ID, asking(CODING));
+    const others = await prepare("operation-other", "succeeded", DEMO_PROJECT_ID, asking(OTHER));
     await queue.respond({ review_id: others.review_id, version: others.reference.version, decision: "approve", actor_id: "tester" });
     const forged = await prepare("operation-forged", "succeeded", DEMO_PROJECT_ID, { ...asking(), install_id: "another-install" });
     await queue.respond({ review_id: forged.review_id, version: forged.reference.version, decision: "approve", actor_id: "tester" });
     await drain();
-    assert.equal(await readFile(join(root, "operation-coding"), "utf8"), "executed once");
+    assert.equal(await readFile(join(root, "operation-other"), "utf8"), "executed once");
     assert.equal(log().length, 3, "a rejected review, another project's, another plugin's and another installation's settlements reach no Git publication");
     const install = platform.supervisor.state(GIT)!.install_id!;
     platform.supervisor.revoke(GIT);await platform.runtime.stop(install);
@@ -114,12 +117,12 @@ test("a settled operation reaches Git even when another installation's action se
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   let settle: ((settlement: ReviewSettlement) => void) | undefined, armed = false, gitInstall = "";
-  const failures: unknown[] = [], update = { workspace_id: "inside", operation_id: "inside-coding", outcome: "succeeded" } as const;
-  // The agent Host's actions and the project's folders, answered by one table as a Coding test does (Coding's state reads its runtimes
-  // first, then the project's folders); the folder read is the Host work a Coding action sets off.
+  const failures: unknown[] = [], update = { workspace_id: "inside", operation_id: "inside-other", outcome: "succeeded" } as const;
+  // The agent Host's actions and the project's folders, answered by one table (Schedule's readiness reads the project's folders); the
+  // folder read is the Host work another installation's action sets off.
   const agentHost = { async invoke(definition: { capability_id: string }): Promise<unknown> {
     if (definition.capability_id === projectDirectoryActions.get.capability_id) {
-      // Host work a Coding action set off settles a Git operation while that action is still running.
+      // Host work another installation's action set off settles a Git operation while that action is still running.
       if (armed) {
         armed = false;
         try { settle!({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
@@ -135,11 +138,13 @@ test("a settled operation reaches Git even when another installation's action se
     await platform.wiring.drain();
     gitInstall = platform.supervisor.state(GIT)!.install_id!;
     armed = true;
-    const read = await platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING}/state`, actor_id: "web-user", query: {} });
+    // The Host hands the router what the installation was granted (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
+    const granted = platform.runtime.get(platform.supervisor.state(OTHER)!.install_id!).grants;
+    const read = await platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {}, granted });
     assert.equal(read?.status, 200, JSON.stringify(read?.body));
-    assert.equal(armed, false, "the Coding action asked the Host for its workspace");
+    assert.equal(armed, false, "the other installation's action asked the Host for its workspace");
     await platform.hostEvents.drain(); await platform.events.drain();
-    assert.deepEqual(failures, [], "Git's publication answers to Git's installation, not to the Coding action it landed in");
+    assert.deepEqual(failures, [], "Git's publication answers to Git's installation, not to the other installation's action it landed in");
     assert.deepEqual(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT).map(event => event.payload), [update]);
   } finally {
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await rm(root, { recursive: true, force: true });
@@ -160,11 +165,12 @@ test("BL-379 a settled workspace operation another installation asked for makes 
     const platform = (await ensureProjectPlugins(ports)).platform!;
     await platform.wiring.drain();
     assert.ok(settle, "the Host forwards this project's settlements");
-    const coding = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.install_id;
+    const other = platform.supervisor.state(OTHER)?.install_id;
+    assert.ok(other, "another installation runs on the project platform");
     const revisions = () => [platform.viewRevision(GIT)];
     const changed = { workspace_id: "one", cause: "plugin-operation" } as const;
     const cases: { kind: string; outcome: "succeeded" | "failed" | "unknown"; recipient: ReviewSettlement["recipient"] }[] = [
-      { kind: "git-integration", outcome: "succeeded", recipient: coding ? { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: coding } : null },
+      { kind: "git-integration", outcome: "succeeded", recipient: { plugin_id: OTHER, install_id: other } },
       // The activation that asked has stopped: the operation ran all the same.
       { kind: "git-index", outcome: "failed", recipient: null },
       { kind: "git-operation", outcome: "unknown", recipient: null },

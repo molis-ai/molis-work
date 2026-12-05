@@ -1,4 +1,5 @@
-import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 // A real SDK queue has durably changed queued -> running before it enters this Host runner's current-owner call.
@@ -13,7 +14,8 @@ const reference = await catalog({ homeDirectory }, catalog => {
   return molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
 });
 const service = ensureSystemAgentService(host, homeDirectory, catalog);
-const platform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, projectId), { activatePlugins: true });
+// Coding, the formation's owner, runs as its own instance in the project's partition (batch 113 B1): its calls go through that platform.
+const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, codingManifest.plugin_uuid), { activatePlugins: true });
 if (!platform) throw new Error("normal project owner assembly did not start");
 const invoke = platform.invokeOwnedAction.bind(platform);
 platform.invokeOwnedAction = async (owner, action, input, control) => {

@@ -8,11 +8,10 @@ import type { IntegrationProviderPort, PluginDefinition } from "@molis-ai/molis-
 import { MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { CODING_PLUGIN_ID, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, existingPartitionPluginHost, openHomePluginStore, pluginInstallRecords, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /** A real ServerResponse whose `writeHead` and `end` record the status and body instead of writing to a socket. */
 function recordedResponse(): { response: ServerResponse; recorded: { statusCode: number; body: string } } {
@@ -32,6 +31,21 @@ const provider: IntegrationProviderPort = {
 // Coding declares a presentation; these tests seed its earlier installs straight into the runtime, where the Host's own
 // catalog check (assertSurfacePresentation) has nothing to read. They test the version follow, so the declaration is admitted.
 const admitPresentation = () => undefined;
+
+/**
+ * A project's library in a Home the Host has opened once, and the Home's one install table (batch 109). Coding keeps a library in each
+ * partition (batch 113 B1), so it starts as its own instance there and its lifecycle is that instance's (`lifecycle`); the install row
+ * keeps the installation's durable fields.
+ */
+async function homeProject(directory: string) {
+  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
+  const databasePath = join(directory, "project.db");
+  seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath), installs = openHomePluginStore(directory);
+  return { store, records: pluginInstallRecords(installs.db), homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
+    lifecycle: (installId: string) => existingPartitionPluginHost(directory)?.platform(CODING_PLUGIN_ID, DEMO_PROJECT_ID)?.installRecords.get(installId),
+    close: () => { store.close(); installs.db.close(); } };
+}
 
 test("compatible code can restore an older install without changing its version until manual upgrade", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
@@ -135,16 +149,14 @@ test("a same-version Manifest change is usable only with an exact compatibility 
 
 test("a bundled plugin's older install moves up when the project starts, so the market has no update pending for it", async () => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-market-upgrade-"));
-  const databasePath = join(directory, "project.db");
-  seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const project = await homeProject(directory), { store } = project;
   try {
     const currentDefinition = createCodingPlugin();
     const olderDefinition: PluginDefinition = {
       ...currentDefinition,
       manifest: { ...currentDefinition.manifest, version: "0.9.0", upgrade_compatibility: undefined },
     };
-    const oldRuntime = new PluginRuntime(installRecordsOf(store.db), undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation });
+    const oldRuntime = new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation });
     const oldInstall = oldRuntime.install({ definition: registerHostCode(olderDefinition),
       deployment: "local",
       grants: currentDefinition.manifest.permissions.map(item => item.permission),
@@ -152,7 +164,7 @@ test("a bundled plugin's older install moves up when the project starts, so the 
     const ports = {
       store,
       ...openProjectVersionStores(store),
-      projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID),
+      projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), homeDirectory: project.homeDirectory, membersWithoutCatalog: project.membersWithoutCatalog,
       actorId: "market-test",
       escapeHtml: String,
       translate: String,
@@ -166,10 +178,10 @@ test("a bundled plugin's older install moves up when the project starts, so the 
     const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string; installed_version: string; target_version: string; mode: string; can_upgrade: boolean; project_plugin_id: string }>;
     // Coding ships with the Host (2026-10-04): its 0.9.0 install moved up to the Host's version when the project started.
     assert.equal(updates.find(item => item.plugin_id === CODING_PLUGIN_ID), undefined);
-    assert.equal(new PluginRuntime(installRecordsOf(store.db), undefined, { owners: HOST_CODE_OWNERS }).get(oldInstall.install.install_id).version, currentDefinition.manifest.version);
+    assert.equal(new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS }).get(oldInstall.install.install_id).version, currentDefinition.manifest.version);
   } finally {
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
-    store.close();
+    project.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -180,9 +192,7 @@ test("a bundled plugin's older install moves up when the project starts, so the 
 for (const shape of ["above the build's version", "at the build's version with another Manifest"] as const) {
   test(`a bundled plugin's install ${shape} is moved to the build when the project starts: same install, no market update, no stored release needed`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "plugin-bundled-follow-"));
-    const databasePath = join(directory, "project.db");
-    seedDemoBoard(databasePath);
-    const store = new LocalProjectDatabase(databasePath);
+    const project = await homeProject(directory), { store } = project;
     try {
       const currentDefinition = createCodingPlugin();
       const earlierDefinition: PluginDefinition = {
@@ -192,12 +202,13 @@ for (const shape of ["above the build's version", "at the build's version with a
           : { ...currentDefinition.manifest, name: "An earlier build of the same version", upgrade_compatibility: undefined },
       };
       assert.notEqual(pluginManifestDigest(earlierDefinition.manifest), pluginManifestDigest(currentDefinition.manifest));
-      const earlier = new PluginRuntime(installRecordsOf(store.db), undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation }).install({ definition: registerHostCode(earlierDefinition),
+      const earlier = new PluginRuntime(project.records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation: admitPresentation }).install({ definition: registerHostCode(earlierDefinition),
         deployment: "local",
         grants: currentDefinition.manifest.permissions.map(item => item.permission),
       }).install;
       const ports = {
         store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "follow-test",
+        homeDirectory: project.homeDirectory, membersWithoutCatalog: project.membersWithoutCatalog,
         escapeHtml: String, translate: String, workspaces: [],
       };
       const { response, recorded } = recordedResponse();
@@ -208,16 +219,17 @@ for (const shape of ["above the build's version", "at the build's version with a
       const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string }>;
       assert.equal(updates.find(item => item.plugin_id === CODING_PLUGIN_ID), undefined, "the market has nothing to confirm for a bundled plugin");
 
-      const installs = installRecordsOf(store.db).list().filter(item => item.plugin_id === CODING_PLUGIN_ID);
+      const installs = project.records.list().filter(item => item.plugin_id === CODING_PLUGIN_ID);
       assert.deepEqual(installs.map(item => item.install_id), [earlier.install_id], "the same install, so its private data stays attached");
       const record = installs[0]!;
-      assert.equal(record.state, "running", "the plugin starts on the Host's build");
+      // Running is the instance's state; the install row keeps the installation (batch 109-3).
+      assert.equal(project.lifecycle(record.install_id)?.state, "running", "the plugin starts on the Host's build");
       assert.equal(record.version, currentDefinition.manifest.version);
       assert.equal(record.manifest_digest, pluginManifestDigest(currentDefinition.manifest), "the record equals the build, which docs/releases/CHECKLIST.md 4.5 checks");
       assert.equal(record.installation_generation, earlier.installation_generation, "still the same installation");
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
-      store.close();
+      project.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureRuntimeStageOwner, pluginPagesFor, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -141,9 +141,11 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
   const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
   assert.ok(platform && entry);
-  const coding = captureRuntimeStageOwner(platform, "project", entry);
+  // Coding keeps a library in each partition, so it runs on its own per-partition platform; Git stays on the project's.
+  const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
+  const coding = captureRuntimeStageOwner(codingPlatform, "project", entry);
   const git = platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.ok(coding, JSON.stringify(platform.supervisor.state(entry.manifest.plugin_uuid)));
+  assert.ok(coding, JSON.stringify(codingPlatform?.supervisor.state(entry.manifest.plugin_uuid)));
   assert.ok(git?.status === "running" && git.install_id, JSON.stringify(git));
   const { contribution_id, surfaces } = coding.view.descriptor;
   const main = surfaces?.find(surface => surface.surface_id === "workbench");

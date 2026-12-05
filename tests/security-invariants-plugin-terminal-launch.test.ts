@@ -60,8 +60,8 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: halves.flatMap(where => Object.values(actions[where])),
     // Owner files are a per-partition instance's (a library of its own in each partition, batch 108 §4.2③): such a probe declares one.
-    ...(options.ownerFiles ? { owner_files: { store_name: name, entries: [{ name: "notes", kind: "directory" as const }], read_permission: files.read, write_permission: files.write },
-      databases: { partition: { store_name: `${name}-lib`, version: 1, schema: "CREATE TABLE probe_rows (row_id TEXT PRIMARY KEY);", read_permission: files.read, write_permission: files.write } } } : {}) };
+    ...(options.ownerFiles ? { owner_files: { entries: [{ name: "notes", kind: "directory" as const }], read_permission: files.read, write_permission: files.write },
+      databases: { partition: { version: 1, schema: "CREATE TABLE probe_rows (row_id TEXT PRIMARY KEY);", read_permission: files.read, write_permission: files.write } } } : {}) };
   const services: Partial<Record<Where, PluginHostServices>> = {};
   let next: Use | undefined;
   const half = (where: Where): PluginDefinition => ({ manifest, start(context) {

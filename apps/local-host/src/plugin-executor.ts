@@ -3,7 +3,7 @@ import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/plat
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -11,7 +11,7 @@ import type { PluginPlatformHome } from "./home-side.js";
 import { openHostSession, pluginTextViews, type HostSession } from "./plugin-host-services.js";
 import { runWithPluginText } from "./web-locale.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
-import { removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
+import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { readHolders, type InstallHolders } from "./plugin-holders.js";
@@ -57,7 +57,7 @@ export interface PluginHostExecutorOptions {
   databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;
   /**
    * The (plugin, partition) instance this executor runs for the per-partition assembly: a plugin that declares `databases.partition` gets its
-   * library at the scope's `<partition root>/libraries/<store>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
+   * library at the scope's `<partition root>/libraries/<plugin_uuid>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
   /**
@@ -137,15 +137,18 @@ export class PluginHostExecutor implements PluginExecutor {
     return this.options.restorePrivateData?.(installId, snapshot);
   }
 
-  uninstalled(record: PluginInstanceRecord): void {
+  uninstalled(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {
     // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
     const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same installation id.
+    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when this installation is its owner
+    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, in the Home and every partition it may have written in, whoever
+    // else is installed under the UUID, and never for another publisher's package that runs beside it declaring none. One that keeps its data stays
+    // the folder's owner: a package of another publisher that declares files, at install or at a version change, is refused while it is.
     if (!record.retain_private_data) {
-      if (this.options.home) removeInstallationFiles(this.options.home.directory, this.options.project_id, record.install_id);
+      if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
       forgetHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record, holders);
     }
@@ -174,8 +177,8 @@ export class PluginHostExecutor implements PluginExecutor {
     return this.options.home ? readHolders(this.options.home.directory, installId) : null;
   }
 
-  keptDataDiscarded(record: PluginInstanceRecord): void {
-    discardInstallationOwnerData({ home: this.options.home, project_id: this.options.project_id }, record, this.options.deleteInstallationData);
+  keptDataDiscarded(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {
+    discardInstallationOwnerData({ home: this.options.home, project_id: this.options.project_id }, record, cleanup, this.options.deleteInstallationData);
   }
 
   /** How many service calls an instance's code made after it stopped, each doing nothing (BL-411); in memory, from this process. */

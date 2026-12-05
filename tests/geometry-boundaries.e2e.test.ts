@@ -86,7 +86,7 @@ test("VUX-07 and VUX-03: a control's state does not move it, groups are not fram
     await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: dark ? 2 : 1, mobile: false }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: dark ? "reduce" : "no-preference" }] }, sessionId);
     const paths = [["project", `/projects/${projectId}/`], ...PAGES.map((id) => [id, `/projects/${projectId}/?openPlugin=${id}`]), ["settings", "/settings"],
-      ["catalog", "/__ui/catalog"], ["chooser", "/"], ["onboarding", "/onboarding?mode=new-project"]];
+      ["catalog", "/__ui/catalog?chapter=all"], ["chooser", "/"], ["onboarding", "/onboarding?mode=new-project"]];
     for (const [id, path] of paths) {
       await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
       await command("Page.bringToFront", {}, sessionId);

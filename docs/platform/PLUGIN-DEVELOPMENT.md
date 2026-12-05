@@ -105,6 +105,8 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state
 - 通过但有提示：别的语言少几个键（`ui.locale_missing_key`）、少几种单复数形式（`ui.locale_plural_forms`，缺的用 `other`）、某种形式没写出数字（`ui.hidden_number`）。这些放进输出的 `locale_notes`，每条有 `file`、`code`、`locale`、`key`、`reason`、`fix`，不挡运行；少的键在那种语言里显示默认语言的字。
 - `validate` 只读语言文件，不读代码。代码里写错的键，页面显示平台的「这句话暂时显示不了」，`dev` 的 stderr 有一行 `ui-text` `text-missing`，`fields` 里写出 `owner`、`key`、`locale`；代码传的参数名和文件不一样（文件写 `{keeper}`、代码传 `keepr`），页面原样显示 `{keeper}`，没有警告，要自己看 `rendered_ui`。
 
+**Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Author workflow](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+
 ## 成果类型声明
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（`specs/archive/artifact-positioning` A1、A4b、A7；`AGENTS.md`「成果库只收人要留存、引用的固定版本」）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `validate` 与 `create`、Runtime 的安装与升级、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。以前只有内置插件被一个测试（`tests/artifact-type-gate.test.ts`）守着，别的 Manifest 可以产出没人读得了的一版。
@@ -178,7 +180,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 `HomePluginHost`（`apps/local-host/src/home-plugins.ts`）只跑平台自带入口（插件创作台、置物架，名单见 `apps/local-host/src/host-surface-list.ts`），它们是平台部件、不是插件，插件作者用不到它。
 
-每个分区一份的数据用分区独立库 `databases.partition`（第 107 批起；原先 `databases.home` 的 `partition: "project"` 复用器已删）：平台在 `<分区根>/libraries/<store_name>.db` 给每个启用插件的分区开一份，表里不写 `project_id`，分区根只由平台求（[partitions.md](../../skills/molis-plugin-dev/partitions.md)）。每个启用它的分区跑一个实例，宿主按实例所在的分区打开它的库（`apps/local-host/src/plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`）；插件拿到的仍是 `services.database`，分区只来自实例，不读输入，也不读插件给的任何东西（S-31）。授权与检查和 Home 库同一份代码：读只收 `SELECT`、`WITH`，写在 `transaction(beforeEffect, …)` 里，调用方在等待中失去授权，写入被拒、什么都不留。
+每个分区一份的数据用分区独立库 `databases.partition`（第 107 批起；原先 `databases.home` 的 `partition: "project"` 复用器已删）：平台在 `<分区根>/libraries/<plugin_uuid>.db` 给每个启用插件的分区开一份（库名只由插件 UUID 定，插件不起名，两个插件不会落到同一个库），表里不写 `project_id`，分区根只由平台求（[partitions.md](../../skills/molis-plugin-dev/partitions.md)）。每个启用它的分区跑一个实例，宿主按实例所在的分区打开它的库（`apps/local-host/src/plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`）；插件拿到的仍是 `services.database`，分区只来自实例，不读输入，也不读插件给的任何东西（S-31）。授权与检查和 Home 库同一份代码：读只收 `SELECT`、`WITH`，写在 `transaction(beforeEffect, …)` 里，调用方在等待中失去授权，写入被拒、什么都不留。
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
@@ -204,11 +206,11 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 ## 项目库里插件自己的表
 
-插件在项目库（`projects/<id>/molis-work.db`）里要有自己的表，就在 Manifest 写 `databases.project`（`PluginDatabaseDeclaration`：`store_name`、`version`、`schema`、`read_permission`、`write_permission`），不进宿主的项目库基线，宿主不点名插件（PG-020）。
+插件在项目库（`projects/<id>/molis-work.db`）里要有自己的表，就在 Manifest 写 `databases.project`（`PluginDatabaseDeclaration`：`version`、`schema`、`read_permission`、`write_permission`），不进宿主的项目库基线，宿主不点名插件（PG-020）。
 
-- `parsePluginManifest` 检查形状：除了下面的升级段（`upgrades`），只有这五个字段，`store_name` 合 Home 库同一条名字规则，`version` 是正整数，两个权限都在这份 Manifest 的 `permissions` 里；自己的表两项都写 `storage:private`。
+- `parsePluginManifest` 检查形状：除了下面的升级段（`upgrades`），只有这四个字段，`version` 是正整数，两个权限都在这份 Manifest 的 `permissions` 里；自己的表两项都写 `storage:private`。
 - `schema` 只能由 `CREATE TABLE` 和 `CREATE [UNIQUE] INDEX` 组成，名字不带库名；外键只指自己的表或 `project_root(project_id)`（项目本身，一库一行）；不用 `AUTOINCREMENT`。平台先在引号和注释之外的每个分号处切句（括号里的分号也切，什么都不执行），每句必须以 `CREATE TABLE` 或 `CREATE [UNIQUE] INDEX` 开头、表后紧跟列定义，所以 `ATTACH`、`PRAGMA`、视图、触发器、虚表、`TEMP` 表、`CREATE TABLE … AS SELECT`、增删改、`DROP` 和没闭合的引号或注释连内存库都不碰；再在空的内存库里试建，试建出来的只能有表和索引，不能有 `sqlite_` 开头的名字（SQLite 为主键和唯一约束自动建的索引除外）。`IF NOT EXISTS` 可以写，但第一次建表前库里有同名对象就拒，所以不会悄悄沿用别人的表。声明不合的拒绝码是 `plugin.project_database.declaration_invalid`。
-- 平台第一次为这个插件打开项目库时建表，在账本 `plugin_project_databases` 记下插件、发布者签名、库名、版本和表名；之后每次打开核对。账本每个插件一行（`plugin_id` 主键、`publisher_signature`、`store_name` 唯一、`version`、`tables_json`、`created_at`），打开函数 `openPluginProjectDatabase`（`packages/plugin-runtime/src/project-database.ts`）在一个 `BEGIN IMMEDIATE` 事务里按下面的结果办，任何拒绝都回滚、库原样不动：库里已有同名的表或索引（名字比较时 ASCII 不分大小写）、库名归了别的插件是 `plugin.project_database.object_taken`；发布者签名与账本不同是 `publisher_mismatch`（卸载不删表也不删行，同一个 id 换了发布者拿不走数据）；版本不同是 `version_mismatch`；版本相同但库名、对象名单或表的形状与声明不同（比如库被手改过）是 `shape_mismatch`；都一致就打开。被拒的插件只停它自己，项目与别的插件照常，库不修补、不重建、不补账本。
+- 平台第一次为这个插件打开项目库时建表，在账本 `plugin_project_databases` 记下插件、发布者签名、版本和表名；之后每次打开核对。账本每个插件一行（`plugin_id` 主键、`publisher_signature`、`version`、`tables_json`、`created_at`），打开函数 `openPluginProjectDatabase`（`packages/plugin-runtime/src/project-database.ts`）在一个 `BEGIN IMMEDIATE` 事务里按下面的结果办，任何拒绝都回滚、库原样不动：库里已有同名的表或索引（名字比较时 ASCII 不分大小写）是 `plugin.project_database.object_taken`；发布者签名与账本不同是 `publisher_mismatch`（卸载不删表也不删行，同一个 id 换了发布者拿不走数据）；版本不同是 `version_mismatch`；版本相同但对象名单或表的形状与声明不同（比如库被手改过）是 `shape_mismatch`；都一致就打开。被拒的插件只停它自己，项目与别的插件照常，库不修补、不重建、不补账本。
 - **开发前阶段内置插件表固定为版本 1（2026-11-26 定）：** 内置插件改表结构直接原地修改 v1 `schema`，`version` 保持 `1`、`upgrades` 保持空（开发规范约定，门禁已随 `113-2` G1 退役），旧开发 Home 直接清空重建，不写迁移段；新增或删除库时同步更新 [HOME-DATA.md](../system/HOME-DATA.md)。面向第三方签名包与未来 1.0 发布的升级段机制 `upgrades: [{ from, sql, reduces_rows? }]` 随平台休眠保留（[升级链设计](../../specs/upgrade-continuity/upgrade-chain-design.md) §2.4）：段只允许确定的 SQL 变更（禁 `IF [NOT] EXISTS`、库名、`AS SELECT`、触发器、`PRAGMA` 与非确定函数），在升级事务内受范围检查约束（`plugin.project_database.upgrade_out_of_scope`），已装签名包在用户确认换版时由有界 SQL Worker 执行。
 
 宿主开库时为 `BUILTIN_PLUGIN_CATALOG` 里声明了它的条目建表、核对（Coding、Feed、Goals、Inbox、Schedule；项目指导、项目审批规则与逐项认可分别由平台模块或服务管理）；经 Plugin Runtime 启动的插件（含装进项目的与沙箱插件）启动时由平台用同一个打开函数建表或核对，被拒就不启动。Home 实例只使用 Home 范围的存储；Feed 的项目实例按同一 Manifest 的 `databases.project` 使用项目库。恢复路径（`existingOnly`）只读已经在现行结构上的库，不给它建表也不写账本；这个插件平台的项目库不是文件（内存库、别的驱动）时，声明了 `databases.project` 的插件不启动，不退回到别的路。
@@ -222,7 +224,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 
 个人空间与各项目是同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。第 106 批只加不删：下列 Manifest 字段和 SDK 帮手已可写、由 `partitionDeclarationProblems` 在 `parsePluginManifest` 与安装时检查，平台的读取方随第 107–111 批接上；作者写法见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)。
 
-- `databases.partition`：每个启用分区一份库，`<分区根>/libraries/<库名>.db`，分区根只由 `partitionRoot()` 求；实例按（插件, 分区）起，只拿自己分区的库与文件（`S-partition-isolation`）。旧的项目平台遇到声明它的插件拒绝启动，所以第 109 批之前第三方沙箱包不开放。
+- `databases.partition`：每个启用分区一份库，`<分区根>/libraries/<plugin_uuid>.db`，分区根只由 `partitionRoot()` 求；实例按（插件, 分区）起，只拿自己分区的库与文件（`S-partition-isolation`）。旧的项目平台遇到声明它的插件拒绝启动，所以第 109 批之前第三方沙箱包不开放。
 - `overview_projection: { kinds, title_text? }`：种类只有 `task`、`event`、`notification`、`brief`；分区库结构里要有 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、盖章、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（只唤醒那个分区的那个插件，满七天未处理记为过期）。
 - `person_settings.keys`：随本人走的设置，存在 `horizontal/person-settings`；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
 - `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：第 106 批只是声明与检查，平台随后续批次用起来（推送与按类市场在第 111 批）。
@@ -306,7 +308,7 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 - **随 Host 发布的插件**：启动时安装记录跟随这个构建的清单（版本更高、更低或同版本内容不同都一样），保留 `install_id` 与数据，不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）。它们的库开发前阶段固定 v1、不写升级段。
 - **装进来的代码包换版**：新包的 `version` 要高于已装的，且新清单 `upgrade_compatibility` 列出已装的版本，否则拒（`plugin.upgrade_required`，`apps/local-host/src/package-upgrade.ts`）。`compatible_from_versions` 表示新代码直接用已有数据；`migratable_from_versions` 要求包的代码导出 `validateUpgrade({ from, context })`，换版前在单独的 worker 里只读检查已有数据能否接着用，抛错就不换（`apps/local-host/src/installed-code-definition.ts`）。换版由用户在确认单上确认；新版多要的权限在确认单上标「新」，同意换版即给出。
-- **装进来的代码包没有库升级段**：新版代码包不改已装库的结构，任何结构变化在动手前就拒（S-installed-database-upgrade UPG-04/UPG-09）。库名、库版本与 `schema` 三项都要和已装的一字不差，已有数据原样带到新版（UPG-02）。
+- **装进来的代码包没有库升级段**：新版代码包不改已装库的结构，任何结构变化在动手前就拒（S-installed-database-upgrade UPG-04/UPG-09）。库版本与 `schema` 两项都要和已装的一字不差（库的位置只由插件 UUID 定），已有数据原样带到新版（UPG-02）。
 - **作者要改库结构时**：现在不支持在原插件上改。新版只能沿用同一份库结构；确实要换结构，只能用新的 `plugin_uuid` 作为另一个插件安装，旧插件和它的库原样留着，旧数据不会自动带过去（平台的 `supersedes` 迁移工具还没有提供）。
 
 `install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和换版保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
@@ -610,7 +612,7 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可携带字段及范围、语义校验，可提供纯 `project`/`restore` 投影：导出删除本机连接状态，恢复只合并同事务捕获的目标本机状态，不把这些状态传给云端。唯一内置目录用 `scope:'project-sections'`、公开 `owners` 身份、`kind` 和 `namespace` 描述；Host 在现有项目库组合根解析 owner 定义，公共 Storage `createProjectContentReplicaFactory` 负责事务技术，日志安装也从同一目录派生。工作台不新增 Module 实现依赖，Host 不另维护逐插件名单。没有自己根表的 owner 经可信组合根传入明确的项目 ID 安装日志，不能借用别人的根表声明。Sources、Attention、Feed/Signal 使用此路径。
 
-`contentRefs` 是 owner 对已选字段中确切证据正文引用的声明，不是扫描任意 JSON 的提示。Feed/Signal 经共同 JSON/R2 投影传递原字节，Host 校验归属、字段、固定历史、摘要和全部内容后复查授权，目标使用自己的 Home 密钥重加密；密钥、密文路径与监听状态不传。未知引用或缺失正文不能假报同步成功。Storage `validateProjectReplicaRows` 只做技术字段/归属验证，不授予内容读取权；目标本机合并投影在同事务 clear 捕获后才可 write。
+`contentRefs` 是 owner 对已选字段中确切证据正文引用的声明，不是扫描任意 JSON 的提示。Feed/Signal 经共同 JSON/R2 投影传递原字节，Host 校验归属、字段、固定历史、摘要和全部内容后复查授权，目标使用自己的 Home 密钥重加密；密钥、密文路径与监听状态不传。未知引用或缺失正文不能假报同步成功。Storage `receiveProjectReplicaRows` 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的表与列在应用时沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；本版本不认识的表、列与部分原样保存并随本机副本回传。它不授予内容读取权。写入按键原地比对：先在同事务捕获本机行交 owner 的 `beforeClear`/`restore`，再删副本里没有的行、更新变了的行、插入新行，本版本不认识的表不动。
 
 集合 `requires` 从同一目录派生成 `SyncRegistration.dependencies` 的完整发布者/格式身份。保存配置前检查所选依赖闭包，不能替用户自动选择；远端共享策略缺失依赖只阻止对应消费者，不清它的原队列，也不阻断无关集合。接入了声明但缺少必要适配器时不能视为可同步。
 
@@ -678,7 +680,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 ## Home 主人的私有文件树
 
-插件在自己的 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（PG-102，和 `databases.home` 一样写在 Manifest、不写在宿主条目上；读写权限和 `storage:private` 都要在 Manifest 的 permissions 里）。根目录沿唯一 HomeStoreRegistry 验证 owner；同一根可以同时放这个插件自己 Manifest 声明的库（`databases.home`，如 Images 的 `images/images.db` 与 `images/assets/`），但条目不能叫库文件（`<库名>.db*`）或分区目录 `projects`，别的插件的库、第二份 owner_files 不行；完整声明校验在受管开库之前完成。声明绑定宿主启动名单上的实际 definition 并深复制冻结：声明了文件却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`；项目插件声明文件被拒，双实例插件在项目里的那一半与 Home 那一半共用 Manifest、不拿服务；沙箱、升级预检不能获得服务。Images 插件与平台置物架都使用此服务。
+插件在自己的 Manifest 里声明 `owner_files: { entries, read_permission, write_permission }`（PG-102，写在 Manifest、不写在宿主条目上；读写权限和 `storage:private` 都要在 Manifest 的 permissions 里）。文件夹是实例所在根下的 `plugin-files/<plugin_uuid>/`（分区里是分区根，Home 实例是 Home），声明的条目直接放在里面；路径只由 `packages/storage` 的 `ownerFilesBase` 按插件 UUID 求，插件不起目录名，一个根里一个 UUID 只有一条安装记录，所以文件夹就是这个安装的；文件夹在第一次写时才建，只读或启动不留任何东西。项目插件声明文件被拒，代码包不在宿主启动名单里声明（它的文件走按安装分开的文件端口），码 `plugin.declaration_invalid`；升级预检不能获得服务。Images 插件与平台置物架都使用此服务。
 
 `services.ownerFiles.stat/read/list(relative)` 在本安装正在执行的真实动作里需要动作和原调用者的读权限。`write(run)` 需要 command 和原写权限，等待原 `beforeEffect()` 后才给 writer；回调可以是异步的，writer 活到回调落定为止，每个原语继续复核原调用（仍在进行）、安装与取消，回调返回、抛错或 Promise 落定后 writer 永久失效。每次调用各自是一笔写入，回调在等待中被结束时之前已写的留着，要紧的写用 `replaceFileAtomic` 或放在等待之前。Writer 内读取沿写权限，不借新动作延长旧句柄。动作之外（`start`、`start` 里设的定时器、路由）没有原调用者可问，凭这个安装当前的授权决定：`storage:private` 加文件权限都在现行授权里才读写（与其他服务在动作之外的规则一致，`assertPluginActionCurrent`）；停用、卸载、撤权、停止之后不能写（停止后的调用静默失效，BL-411），别的实例的动作里、场景里一律拒绝。初始文件由实例在自己的 `start` 里写（平台置物架的首次示例也走这条路径），不再有宿主启动钩子。新建文件和目录只有 Host 的用户可读写（0o600/0o700），`setAccess` 的只读是 0o400/0o500、读写是 0o600/0o700，不留组和其他人的权限位（V-30）。
 

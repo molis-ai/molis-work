@@ -112,18 +112,6 @@ export type { ArtifactReferrer } from "@molis-ai/molis-work-contracts/platform/a
 export type { ArtifactReferrersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactReferrersResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-
-export interface AttentionEntriesWriter {
-    get(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-    run(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-}
-
-export type AttentionEntryCheck = {
-    readonly entry: AttentionOwnedEntry;
-} | {
-    readonly problem: string;
-};
-
 export type { BackgroundTask } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -288,6 +276,13 @@ export declare const MATERIAL_EXTENSIONS: {
 };
 
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
+
+export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly message: Extract<OwnedTextRef, {
+        key: string;
+    }>;
+}
 
 export type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export type { MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
@@ -731,8 +726,6 @@ export declare function assembleWorkTerminalPrompt(input: {
     readonly source_context?: string;
 }): string;
 
-export declare function assertAttentionEntryInput(input: object): void;
-
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function assertJson(value: unknown, fail: JsonSchemaFailure): asserts value is JsonValue;
@@ -745,9 +738,6 @@ export declare function assertManifest(manifest: PluginManifest): void;
 
 export { assertRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTransaction, declaration: PluginAttentionDeclaration | undefined): PluginAttentionEntriesWriter;
-
 export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactContinue } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -783,8 +773,6 @@ export declare function cardSubject(view: Pick<ActionView, "action" | "operation
     kind: string;
     id: string;
 } | null;
-
-export declare function checkAttentionEntry(row: unknown, declaration: PluginAttentionDeclaration | undefined): AttentionEntryCheck;
 
 export declare function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck;
 
@@ -967,6 +955,8 @@ export declare function localizeManifestPermissions(permissions: readonly Plugin
     readonly key: string;
 }>>): PluginPermissionDeclaration[];
 
+export declare function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[];
+
 export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_uuid" | "ui">>, pathname: string, query: {
     get(name: string): string | null;
 }): DeclaredPageRouteMatch | null;
@@ -1047,6 +1037,8 @@ export declare function pollingIntegrationBinding({ manifest, provider, presentA
     presentAccount?(cursor: unknown, currentAccountLabel: string | null): IntegrationAccountPresentation | null;
     now?: () => Date;
 }): ReturnType<PluginIntegrationContribution["bind"]>;
+
+export declare function portableCell(cell: unknown): cell is SyncPortableRow[string];
 
 export declare function projectRouteFields(request: PluginRouteRequest, projectId: PluginStartContext["project_id"], mismatch: string): Record<string, unknown>;
 
@@ -1136,6 +1128,11 @@ export declare function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, 
 }): FolderSkill;
 
 export declare function skillTranslationPath(skillId: string, locale: string): string;
+
+export declare function splitFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): {
+    fields: Partial<Record<F, unknown>>;
+    rest: Record<string, unknown>;
+};
 
 export declare function splitLines(text: string): DiffLine[];
 

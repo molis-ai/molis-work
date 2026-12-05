@@ -140,7 +140,8 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
  const f=await fixture(t),p=f.project.project_id;(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Keep this input'}));f.send();const before=f.stores[1]!.plan(p,'session');
  (await f.stores[0]!.rename(noEffect,p,'session','Must roll back','2026-10-19T00:01:00Z'));const event={...f.replicas[0]!.next()!,revision:2};
  f.databases[1]!.db.function('revoke_coding_sync',()=>{f.revoke();return 1;});
- f.databases[1]!.db.exec('CREATE TRIGGER revoke_coding_import AFTER INSERT ON coding_sessions BEGIN SELECT revoke_coding_sync(); END;');
+ // The session is already there, so the copy updates its row in place (decision 105) and revocation lands inside that write.
+ f.databases[1]!.db.exec('CREATE TRIGGER revoke_coding_import AFTER UPDATE ON coding_sessions BEGIN SELECT revoke_coding_sync(); END;');
  assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);f.allow();
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);
  assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Keep this input',question_drafts:{},revision:1});

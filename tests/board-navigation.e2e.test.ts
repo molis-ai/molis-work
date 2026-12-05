@@ -192,7 +192,7 @@ test("07-S0 the navigation frame draws every new part, named for screen readers,
   await command("Emulation.setEmulatedMedia", { features: [] }, sessionId);
 
   // The board itself lists the section and loads the frame in its own language.
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=en` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=en` }, sessionId));
   await waitFor("document.readyState === 'complete' && !!document.querySelector('#navigation [data-nav-frame]')", 15_000);
   assert.deepEqual(await evaluate("[document.querySelector('#navigation h2').textContent, new URL(document.querySelector('[data-nav-frame]').src).searchParams.get('lang'), !!document.querySelector('.mw-catalog__index a[href=\"#navigation\"]')]"),
     ["Workbench navigation", "en", true]);

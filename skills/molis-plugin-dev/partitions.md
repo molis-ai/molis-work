@@ -6,9 +6,9 @@
 
 ## 分区存储
 
-- **全员统一独立分区库（决定 70，零并表特例）**：所有有状态插件（官方内置、创作台与外部安装完全一致，绝不把内置插件表并回主库 `molis-work.db`）一律在 `databases.partition` 声明自己的独立 SQLite 分区库（`store_name`、`version`、`schema`、`read_permission`、`write_permission`，与现役 `databases.project` 同一种写法；没有 `databases.home`），按插件唯一 UUID 命名，开启 **`WAL + synchronous=NORMAL` + 懒打开（首次读写才 open）+ 闲置自动关闭连接**，兼顾 5–20 倍写性能与空闲插件零文件句柄、零内存占用；彻底取消 `databases.project` 与双宿主分裂。平台在 `<分区根>/libraries/` 下给每个启用你的分区开一份，分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。代码包（创作台与外部插件）同一写法，经 `services.database` 读写。
+- **全员统一独立分区库（决定 70，零并表特例）**：所有有状态插件（官方内置、创作台与外部安装完全一致，绝不把内置插件表并回主库 `molis-work.db`）一律在 `databases.partition` 声明自己的独立 SQLite 分区库 (`version`, `schema`, `read_permission`, `write_permission`; no library name and no `databases.home`): the file is named for the plugin's UUID alone, `libraries/<plugin_uuid>.db`, so two plugins can never share one, 开启 **`WAL + synchronous=NORMAL` + 懒打开（首次读写才 open）+ 闲置自动关闭连接**，兼顾 5–20 倍写性能与空闲插件零文件句柄、零内存占用；彻底取消 `databases.project` 与双宿主分裂。平台在 `<分区根>/libraries/` 下给每个启用你的分区开一份，分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。代码包（创作台与外部插件）同一写法，经 `services.database` 读写。
 - **本机目录采用两层轻模型（`D-10` ＋ 行为即授权）**：用户经 OS 选择器授权的本机目录默认长期可读，项目内每个关联目录各自独立开关「只读 / 可读写」（拨动开关本身即长期授权，取消唯一输出目录与 4 槽硬限，不因目录重克隆/inode 变化静默撤权）；插件经 `projects.directories.get@1` 读取当前项目目录。
-- **你拿不到别的分区**：插件实例按（插件, 分区）起，只看得到自己分区的库和 `plugin-files/<安装>/`；路径写 `..`、链接或别的分区一律被拒（`S-partition-isolation`）。不要在输入里收 `partition_id` 或 `project_id` 来决定读哪份——分区由调用上下文给。
+- **你拿不到别的分区**：插件实例按（插件, 分区）起，只看得到自己分区的库 `libraries/<plugin_uuid>.db` 和 `plugin-files/<plugin_uuid>/`；路径写 `..`、链接或别的分区一律被拒（`S-partition-isolation`）。不要在输入里收 `partition_id` 或 `project_id` 来决定读哪份——分区由调用上下文给。
 - **删项目与确认框**：删项目时平台把这个分区的整份库删掉，插件不跑自己的代码；确认框里这一行写在 `databases.partition.deletion`（`label` 写无参词键或一行文字，`order` 定先后），不写就是「{插件名} 在这个项目里的数据」。
 - **固定成果版本**：要把对象的某一版存进成果库（`artifacts.produces`），在 `databases.partition.pinned_rows` 写记版本的那张表（`table`、`id_column`、`version_column`、`artifact_id_column`、`artifact_version_column`、`write_columns`，可选 `pending_column`）。平台把这一行和成果库的那一版放进**同一个事务**提交，你不自己附库、不写跨库语句；附进来的只会是本分区的主库。
 - **跨分区移动、复制**：由平台搬（放置服务读出、在目标分区放入、再去掉原来那份），你只声明三个动作，类型帮手在 `@molis-ai/molis-work-contracts/platform/actions`：
@@ -21,7 +21,7 @@
 
 ```json
 {
-  "databases": { "partition": { "store_name": "todo", "version": 1, "schema": "CREATE TABLE todos (...);\n<OVERVIEW_TABLE_SQL>",
+  "databases": { "partition": { "version": 1, "schema": "CREATE TABLE todos (...);\n<OVERVIEW_TABLE_SQL>",
     "read_permission": "todo:read", "write_permission": "todo:write",
     "deletion": { "label": { "key": "todo.project-deletion.data" }, "order": 10 },
     "pinned_rows": { "table": "todos", "id_column": "id", "version_column": "version", "artifact_id_column": "artifact_id",

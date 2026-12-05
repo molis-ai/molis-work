@@ -121,7 +121,7 @@ export function directorySection(say: CatalogSay = resolveCatalogSay()): string 
       trailing: yieldOps,
     }),
   });
-  return section("directory", "Directory Panel / Row", `
+  return section("directory", escapeHtml(say("workbench.catalog-board.ds.title-directory")), `
       <div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.dir-spec-panel")), `<div class="mw-catalog-dir-stage"><div class="mw-catalog-dir">${catalogDirectory}</div></div>`)}${specimen(escapeHtml(say("workbench.catalog-board.ds.dir-spec-compact")), `<div class="mw-catalog-dir-stage"><div class="mw-catalog-dir">${catalogCompact}</div></div>`)}${specimen(escapeHtml(yieldLabel), `<div class="mw-catalog-dir-stage is-yield"><div class="mw-catalog-dir">${catalogYield}</div></div>`)}${specimen(escapeHtml(say("workbench.catalog-board.ds.dir-spec-empty")), `<div class="mw-catalog-dir-stage"><div class="mw-catalog-dir">${catalogDirectoryEmpty}</div></div>`)}</div>`);
 }
 
@@ -184,7 +184,7 @@ export function layoutSection(say: CatalogSay = resolveCatalogSay()): string {
     action: renderButton({ label: say("workbench.catalog-board.ds.layout-add-existing"), variant: "link", size: "sm" }),
     panel: `<p>${escapeHtml(say("workbench.catalog-board.ds.layout-frame-p1"))}</p><p>${escapeHtml(say("workbench.catalog-board.ds.layout-frame-p2"))}</p>`,
   }))}</div>`;
-  return section("layout", "Sidebar / Frame / Group / Card / Scroll Area / Table", `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.layout-spec-shell")), catalogShell)}${mark("group", specimen(escapeHtml(say("workbench.catalog-board.ds.layout-spec-group")), renderGroup({
+  return section("layout", escapeHtml(say("workbench.catalog-board.ds.title-layout")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.layout-spec-shell")), catalogShell)}${mark("group", specimen(escapeHtml(say("workbench.catalog-board.ds.layout-spec-group")), renderGroup({
       label: say("workbench.catalog-board.ds.layout-group-history"),
       body: renderButton({ label: say("workbench.catalog-board.ds.layout-group-prev"), variant: "ghost", size: "icon", icon: "back", iconOnly: true })
         + renderButton({ label: say("workbench.catalog-board.ds.layout-group-next"), variant: "ghost", size: "icon", icon: "arrow", iconOnly: true }),

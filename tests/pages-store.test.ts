@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody } from "@molis-ai/molis-work-plugin-pages/contract";
 import { DatabaseSync } from "node:sqlite";
-import { createPagesSyncContent, ownPagesStores, PAGES_DATABASE, pagesManifest, type PreparedPagesImport } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesSyncContent, ownPagesStores, PAGES_DATABASE, pagesManifest, type PreparedPagesImport, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openPagesStore as openSyncPagesStore } from "./fixtures/plugin-sync-stores.js";
@@ -34,8 +34,8 @@ test("W5-01-PAGES-STORE-01 one Pages declaration and one SQL port under the part
 // W5-01-PAGES-STORE-02: one import is one unit; a receipt that cannot be written takes the documents with it.
 test("W5-01-PAGES-STORE-02 an import or a copy that fails halfway leaves no document and no receipt", async t => {
   const home = await mkdtemp(join(tmpdir(), "pages-store-rollback-"));
-  const store = openPagesStore(home, "a"), target = openPagesStore(home, "b"), db = new DatabaseSync(partitionLibraryFile(home, "a", "pages"));
-  const targetDb = new DatabaseSync(partitionLibraryFile(home, "b", "pages"));
+  const store = openPagesStore(home, "a"), target = openPagesStore(home, "b"), db = new DatabaseSync(partitionLibraryFile(home, "a", PAGES_PLUGIN_ID));
+  const targetDb = new DatabaseSync(partitionLibraryFile(home, "b", PAGES_PLUGIN_ID));
   t.after(async () => { db.close(); targetDb.close(); store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
   const source = store.create({ title: "Source" });
   db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON page_imports WHEN NEW.request_id = 'import-fail' BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
@@ -70,7 +70,7 @@ test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imp
   const pages = await servePages(t);
   // The partition's library is made the first time the plugin reads there (batch 107); the fixture's trigger goes into that one file.
   assert.deepEqual((await pages.http<{ documents: unknown[] }>("")).documents, []);
-  const db = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, "pages"));
+  const db = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, PAGES_PLUGIN_ID));
   t.after(() => db.close());
   const files = [{ name: "甲.md", data: Buffer.from("# 甲\n\n正文甲").toString("base64") }, { name: "乙.md", data: Buffer.from("# 乙\n\n正文乙").toString("base64") }];
   const prepared = await pages.http<PreparedPagesImport>("/import/preview", { files });

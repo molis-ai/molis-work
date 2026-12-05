@@ -50,6 +50,8 @@ SQLite 的比较指纹通过 contracts 的 `SyncConflictState` 端口由可信�
 
 快照用完整的 `spaceId + projectId + plugin_id + publisher_id + publisher_signature + collection_id + schema_version` 定位，`source_revision` 只在源设备上有效。`apply(snapshot, expectedRevision)` 的前提须来自目标设备的 `read`，不能传源版本代替。插件自己解释 payload，不导出 SQL、Home 路径、密钥或运行中任务。
 
+**同步的表与列只增不改**：要同步的表与列只新增，不改名、不删除；新增的列要么可为空，要么带 `DEFAULT`。版本不同的设备会把自己不认识的列原样留着、回传时带回；对方副本里没有的列沿用本机的值，新行取列默认值——`NOT NULL` 又没有默认值的列会让这一行成为冲突，交给用户处理。要改一列的含义，就加一列新的、停写旧的。非改不可的不兼容变化，发成一个新插件。
+
 ## 空间配置与授权
 
 已选集合缺失、停用或更换格式时，整轮明确未完成且不更新上次成功时间；失效 owner 不打开，其余健康集合继续同步。用户原选择保留，不自动以新格式替代；恢复原实例或明确复核选择后才可完成后续轮次。
@@ -74,7 +76,7 @@ Host 从同一 Manifest 派生 `SyncRegistration.dependencies` 的完整发布�
 
 Coding 的固定 `coding.plan.v1` 可携带计划、原任务和会话/轮次引用，不携带本机目录。目录仍归本机草稿和原规划 Run；执行入口必须以当前授权读取本机完成的 planner Run 并核对原目录，不能把同步的来源标识当成执行许可。缺少原执行时可引用固定计划作只读材料，继续执行须重新规划；不保留旧 schema 读取回退。此拆分不表示 Coding 私有草稿已同步。
 
-`ProjectReplicaDefinition.contentRefs` 仅返回本 owner 验证过的确切证据正文引用。Feed/Signal 消费此端口：Host 将选定引用的原字节交给共同 JSON/R2 codec，下载完整校验并复查账号后，使用目标 Home 自己的密钥重加密。密钥与本机密文不上传；不扫描文件或任意 JSON 猜附件，未知引用、缺原件和坏摘要保留原内容并报错。`validateProjectReplicaRows` 是公共 Storage 的字段/归属检查（缺列拒绝、多出的列忽略），不授予读取权限。带本机合并投影的 section 写入必须先在同事务 clear 捕获目标状态。
+`ProjectReplicaDefinition.contentRefs` 仅返回本 owner 验证过的确切证据正文引用。Feed/Signal 消费此端口：Host 将选定引用的原字节交给共同 JSON/R2 codec，下载完整校验并复查账号后，使用目标 Home 自己的密钥重加密。密钥与本机密文不上传；不扫描文件或任意 JSON 猜附件，未知引用、缺原件和坏摘要保留原内容并报错。公共 Storage 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的列沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；不认识的表、列原样保留并回传。这不授予读取权限。`contentRefs` 读的是补齐前的副本，只读在场的单元格。写入按键原地比对，`beforeClear`/`restore` 拿到的是同事务捕获的本机行。
 
 Attention entries sync with their owner's library: an owner lists `ATTENTION_SYNC_COLLECTION` in `sync.collections` and the platform gives the binding (see [partitions.md](partitions.md#attention-entries-items-that-wait-on-the-person)). A received entry never lowers the local revision: different content moves past it, the same content keeps it. The person's handling syncs separately, with the platform identity `system.attention`; restoring never resolves the subject, judges or executes anything.
 

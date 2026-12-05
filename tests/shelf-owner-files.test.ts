@@ -24,14 +24,13 @@ import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.j
 
 async function withHome<T>(run: (home: string, root: string) => Promise<T>): Promise<T> {
   const home = mkdtempSync(join(tmpdir(), "shelf-owner-files-"));
-  try { return await run(home, join(home, SHELF_OWNER_FILES.store_name)); }
+  try { return await run(home, join(home, "plugin-files", SHELF_PLUGIN_ID)); }
   finally { rmSync(home, { recursive: true, force: true }); }
 }
 
 const linesOf = (bytes: string | Buffer): string[] => String(bytes).split("\n").filter(Boolean).map(line => (JSON.parse(line) as { message: string }).message);
 
 test("PG-026-S1-1 Shelf declares its catalog, copies and jobs, and nothing else", () => {
-  assert.equal(SHELF_OWNER_FILES.store_name, "shelf");
   assert.deepEqual(SHELF_OWNER_FILES.entries, [
     { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" }, { name: "jobs", kind: "directory" },
   ]);
@@ -111,10 +110,10 @@ test("PG-026-S1-9 a cancel decides on the run's row as its write finds it: a run
       const item = await real.admit({ filename: "材料.md", bytes: Buffer.from("原材料"), mime: "text/markdown" });
       const pending = real.runJob({ recipe: "summarize", item_id: item.item_id });
       await started;
-      running = readFileSync(join(source, SHELF_OWNER_FILES.store_name, "catalog.json"));
+      running = readFileSync(join(source, "plugin-files", SHELF_PLUGIN_ID, "catalog.json"));
       release();
       jobId = (await pending).job.job_id;
-      finished = readFileSync(join(source, SHELF_OWNER_FILES.store_name, "catalog.json"));
+      finished = readFileSync(join(source, "plugin-files", SHELF_PLUGIN_ID, "catalog.json"));
     } finally { rmSync(source, { recursive: true, force: true }); }
     // A client whose writes wait their turn, as one across a process boundary would (S2's services.ownerFiles).
     const host = openTestShelfFiles(home);

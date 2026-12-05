@@ -45,7 +45,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
       permissions: permissions.map(permission => ({ permission, reason: "注意事项所有者夹具的声明授权" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [raise, reraise, forge, drop, list, settle], attention,
-      databases: { partition: { store_name: `${name}-lib`, version: 1, schema: ATTENTION_TABLE_SQL, read_permission: read, write_permission: write } },
+      databases: { partition: { version: 1, schema: ATTENTION_TABLE_SQL, read_permission: read, write_permission: write } },
       sync: { protocol_version: 1, collections: [ATTENTION_SYNC_COLLECTION] },
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } },
     async start(context) {

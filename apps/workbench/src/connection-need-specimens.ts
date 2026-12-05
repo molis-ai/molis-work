@@ -1,5 +1,5 @@
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, escapeHtml, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, type ConnectionNeedView } from "./connection-need-card.js";
 import { CONNECTION_NEED_AREA_STYLES } from "./styles/connection-need-area.js";
 
@@ -7,7 +7,7 @@ import { CONNECTION_NEED_AREA_STYLES } from "./styles/connection-need-area.js";
  * The component board's 原处的连接卡 · 平台区域版 (specs/assistant-service-connections/spec.md §13.5): the card the shell draws outside a
  * plugin page's frame, in every stage, at the wide step (560 × 344) and the narrow one (375 × 432), its folded line, and the same card
  * under an Assistant result. Drawn with the card's own markup (`connectionNeedHtml`), so the specimens are what a page shows. Marked for
- * the D track's review (`data-board-review="d-track"`). Where it differs from #1862's 原处的连接卡 (in 服务连接) is in §13.5's
+ * the D track's review. Where it differs from #1862's 原处的连接卡 (in 服务连接) is in §13.5's
  * 「与 #1862 标本的对应」. The services, accounts and the plugin's reason are sample data; nothing goes anywhere.
  */
 type Say = (text: string, values?: Record<string, string | number>) => string;
@@ -31,7 +31,7 @@ function card(readText: Say, owner: string, entry: View, width: number): string 
 }
 
 function figure(_L: Say, caption: string, body: string): string {
-  return `<figure class="mw-catalog__specimen" data-board-review="d-track"><figcaption>${escapeHtml(caption)} ${renderBadge({ label: uiText.text("workbench.connection-need-specimens.awaiting-d-track-review"), tone: "info" })}</figcaption><div class="mw-cn-board__stage">${body}</div></figure>`;
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-cn-board__stage">${body}</div></figure>`;
 }
 
 /** The section the board places after 平台区域. */

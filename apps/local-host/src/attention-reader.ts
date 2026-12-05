@@ -99,14 +99,14 @@ function trustedManifestOf(connection: PluginRuntimeDatabase, record: PluginInst
 }
 
 function libraryOf(home: string | undefined, projectId: string, owner: string, installId: string,
-  databases: { readonly partition?: { readonly store_name: string }; readonly project?: unknown } | undefined): AttentionOwnerLibrary | null {
-  const store = databases?.partition?.store_name;
-  if (store === undefined) return databases?.project ? { kind: "shared" } : null;
+  databases: { readonly partition?: unknown; readonly project?: unknown } | undefined): AttentionOwnerLibrary | null {
+  // A partition library is located by its owner's UUID alone (`libraries/<plugin_uuid>.db`).
+  if (databases?.partition === undefined) return databases?.project ? { kind: "shared" } : null;
   if (home === undefined) return null;
   try {
     // The partition layout's path, through the same link checks the instance opens it with: never the plugin's word.
     const scope = partitionPluginScope(home, projectId, owner, installId);
-    return { kind: "partition", path: assertOwnPartitionFile(home, projectId, scope.assertOwnPath(scope.libraryPath(store))) };
+    return { kind: "partition", path: assertOwnPartitionFile(home, projectId, scope.assertOwnPath(scope.libraryPath())) };
   } catch (error) {
     if (error instanceof ActionError) return { kind: "unavailable" };
     throw error;

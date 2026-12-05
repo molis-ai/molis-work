@@ -41,16 +41,10 @@ export class MolisWorkUninstallService {
     );
     const webPlan = await this.webService.prepare("remove");
     const assets = await inspectOwnedHomeAssets(this.homeDirectory);
-    // The libraries installed plugins made are named by a ledger; one that cannot be read leaves them unknown, and a purge that cannot
-    // say what it removes does not run.
-    let purgeRegistry: HomeStoreRegistry | undefined, ledgerConflict: string | null = null;
-    if (purgeUserData) {
-      try { purgeRegistry = homeStores(this.homeDirectory); }
-      catch (error) { ledgerConflict = `装进来的插件的库账本读不出来，不能确认要清除哪些库：${error instanceof Error ? error.message : String(error)}`; }
-    }
+    // What a purge removes and fingerprints: every store the Home's registry lists, with what a restore left beside them.
+    const purgeRegistry = purgeUserData ? homeStores(this.homeDirectory) : undefined;
     const conflicts = [
       ...(catalog.conflict ? [catalog.conflict] : []),
-      ...(ledgerConflict ? [ledgerConflict] : []),
       ...assets.conflicts,
       ...runtimePlans.filter((plan) => plan.status === "conflict").map((plan) => plan.message),
       ...(webPlan.status === "conflict" ? [webPlan.message] : []),
@@ -58,10 +52,10 @@ export class MolisWorkUninstallService {
     const demos = catalog.projects.filter((project) => project.data_class === "regenerable_demo");
     // The personal space is part of the Home, not one of the person's projects: it is not counted in "N projects" (C2).
     const userProjects = catalog.projects.filter((project) => project.data_class !== "regenerable_demo" && project.project_id !== PERSONAL_SPACE_PROJECT_ID);
-    const purgeDataPaths = purgeUserData
-      // Every store the Home's registry lists (W4-11): its owners declare them, so a new store is purged without a list here; and the
-      // libraries installed plugins made, which the ledger in `plugin-libraries` names (PG-022 P1b).
-      ? await existingPaths((purgeRegistry ?? homeStores()).paths(this.homeDirectory))
+    const purgeDataPaths = purgeRegistry
+      // Every store the Home's registry lists (W4-11): its owners declare them, so a new store is purged without a list here. Every
+      // plugin library in the Home, shipped or installed, is in its one `libraries/` folder.
+      ? await existingPaths(purgeRegistry.paths(this.homeDirectory))
       : [];
     if (purgeUserData) conflicts.push(...await inspectPurgeInventory(this.homeDirectory,
       [...purgeDataPaths, ...assets.ownedPaths, ...(webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath));

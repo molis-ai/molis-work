@@ -1,11 +1,8 @@
 import { isRecord } from "./json-value.js";
-// The shape of a Manifest's `owner_files` (PG-102): the root a plugin's files live under in the Home and the top-level entries it may
-// touch. Only the shape is checked here; whether the Home's store registry holds the root as this plugin's own, and that no other
-// declaration uses it, is for the Host to check when it starts the plugin. `parsePluginManifest` is the one caller.
+// The shape of a Manifest's `owner_files` (PG-102): the top-level entries a plugin may touch under its own files root. The root is the
+// Host's to place (`plugin-files/<owner>/`, named by the plugin's UUID); the plugin names no folder. `parsePluginManifest` is the one caller.
 
-/** The name a plugin's store goes by, the same rule as a library in the Home. */
-const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
-const FIELDS = new Set(["store_name", "entries", "read_permission", "write_permission"]);
+const FIELDS = new Set(["entries", "read_permission", "write_permission"]);
 const ENTRY_FIELDS = new Set(["name", "kind"]);
 const ENTRY_KINDS = ["file", "directory"];
 
@@ -15,9 +12,6 @@ export function ownerFilesDeclarationProblems(value: unknown, permissions: Reado
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !FIELDS.has(field));
   if (unknown.length > 0) problems.push(`owner_files 不认这些字段：${unknown.join("、")}`);
-  if (typeof value.store_name !== "string" || !STORE_NAME.test(value.store_name)) {
-    problems.push("owner_files.store_name 必须是小写字母开头、只含小写字母、数字和连字符的名字");
-  }
   if (!permissions.has("storage:private")) problems.push("owner_files 需要这份 Manifest 在 permissions 里声明 storage:private");
   for (const field of ["read_permission", "write_permission"] as const) {
     const permission = value[field];

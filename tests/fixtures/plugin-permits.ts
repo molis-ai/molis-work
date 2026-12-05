@@ -27,7 +27,7 @@ export function hostPluginPermits(...enabled: readonly string[]) {
       return () => permissions.service.revoke(person, grantId);
     },
     /** Records the person's agreement to platform services this plugin declares, as their enable does (`recordInstallConsent`). */
-    allow: (pluginUuid: string, partitionId: string, granted: readonly string[]) => recordInstallConsent(permissions.service,
+    allow: (pluginUuid: string, partitionId: string | null, granted: readonly string[]) => recordInstallConsent(permissions.service,
       { plugin_uuid: pluginUuid, permissions: granted.map(permission => ({ permission, reason: "test" })) }, partitionId, { principal: { kind: "human", entry: "workbench" }, project_id: partitionId }),
     close: () => permissions.close(),
   };

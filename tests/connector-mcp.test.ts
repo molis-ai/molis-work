@@ -872,7 +872,8 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
     return { id, action, definition };
   };
   const target: { tool?: ActionReference } = {};
-  const relay = probe("relay", ["actions:delegate"], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
+  // The relay hands the call on, so it holds what the tool names itself (batch 113 #2627: the delegating plugin is asked too, C-11).
+  const relay = probe("relay", ["actions:delegate", "mcp:external", "connections:use"], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
   const asker = probe("asker", ["mcp:external", "connections:use"], (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
   const local = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [relay.definition, asker.definition] } } });
   // The tool only reads: a call a plugin relays runs as a step of a flow, where one that deletes or sends out of the Home is refused before it is sent.
@@ -885,7 +886,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
   target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
   assert.ok(target.tool, "the connection's tool is in the directory");
   const project = await local.createProject("Relay", []);
-  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate"]);
+  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate", "mcp:external", "connections:use"]);
   // Batch 113 P3: a plugin uses the person's connected service on its own stored allow of connections:use, and only a connection bound to
   // its own installation or with the personal space ticking this project (统筹 12-05 ruling 2). A custom connection is bound to no slot, so here the tick.
   await grantPartitionFixture(local.host, project, asker.id, ["mcp:external", "connections:use"]);

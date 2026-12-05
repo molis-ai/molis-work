@@ -2,7 +2,7 @@ import { AsyncResource } from "node:async_hooks";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { checkedReference } from "./plugin-action-query.js";
 import { activeLocale } from "./web-locale.js";
@@ -30,6 +30,9 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     check();
     const caller: ActionCallContext = { actor_id: options.pluginCaller.actor_id, project_id: scope!.caller.project_id,
       audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
+      // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
+      // plugin's holding, or what the person left on for it, to the plugin that called it.
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id),
       host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,

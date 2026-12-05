@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
@@ -61,7 +61,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const checks: ActionCallContext = { ...inherited, validate_authority: async target => { await original.validate_authority?.(target); source(); },
       assert_authority_current: original.assert_authority_current };
     const caller: ActionCallContext = { ...inherited, ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
-      delegated_by: manifest.plugin_uuid, delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
+      // Who handed the call on is asked about what the target names (C-11, 统筹 12-05 security review), and so are the plugins the original
+      // call came through, an earlier delegating plugin among them.
+      delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience, ...(scope.source ? { delegated_action: scope.source } : {}),
       ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(checks, fence),
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
     return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };

@@ -186,13 +186,15 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
 /** The permission service's `service:<permission>` for one plugin in one space (a partition, or the Home when `space` is null), under the effect the Host's service table gives it. */
 function holdsService(permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  return permissions.check({
-    scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
-    subject: permissionSubjectOf(principal),
-    caller: { principal, project_id: space },
-    capability: capability.service(permission),
-    effect: serviceEffectClass(effect),
-  }).verdict === "allow";
+  const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) => permissions.check({
+    scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect),
+  });
+  const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+  if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
+  // A Home-level plugin keeps the person's agreements in the Home scope, where its Runtime asks (`recordHomeEnabledConsent`), so one asked
+  // from a space is asked there too; the person turning it off in that space still refuses, and a plugin not enabled in the Home is
+  // refused there (C-09), so nothing else gains by it (统筹 12-05 security review: no refusal is added by asking in the wrong scope).
+  return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
 }
 
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
@@ -216,30 +218,38 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
 export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
   return (caller, definition, provider) => {
     const principal = caller.principal;
-    if (principal?.kind !== "plugin") return false;
-    if (provider.plugin_id === principal.plugin_uuid) return true;
+    const plugin = principal?.kind === "plugin" ? principal.plugin_uuid : undefined;
+    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`) and the
+    // ones whose running actions it is made inside (`enclosing_plugins`). Each is asked about what the action names (C-11: only narrows).
+    const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
+      .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
+    if (plugin === undefined && through.length === 0) return false;
+    const own = plugin !== undefined && provider.plugin_id === plugin;
+    if (own && through.length === 0) return true;
     const permissions = service();
     if (!permissions) return false;
-    const own = caller.project_id ? spaceOf(caller.project_id) : null;
-    // Every platform service the action names is asked of the caller: a held one needs its stored allow, any other passes on the space's
-    // default unless the person turned it off for this plugin, so one plugin cannot spend, one call deeper, what the person refused it
-    // (C-09; 统筹 12-05 security review). The plugins whose running actions this call is made inside are asked the same (C-11: the
-    // intersection only narrows), so a service is not lent out one call deeper either.
-    const askedOf = [principal.plugin_uuid, ...(caller.enclosing_plugins ?? []).filter(id => id !== principal.plugin_uuid && id !== provider.plugin_id)];
+    const space = caller.project_id ? spaceOf(caller.project_id) : null;
+    // Every platform service the action names is asked of the calling plugin and of each plugin the call passes through: a held one needs its
+    // stored allow, any other passes on the space's default unless the person turned it off for that plugin, so no plugin spends, one call
+    // deeper or through another's directory, what the person refused it or it does not hold (C-09, C-11; 统筹 12-05 security review).
+    const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
-      if (effect !== undefined && askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, own, permission, effect))) return false;
+      if (effect !== undefined && askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
+    // A person's, Agent's or workflow's call a plugin handed on is otherwise the original caller's to hold; an own action is the provider's.
+    if (plugin === undefined || own) return true;
+    const asPlugin = { kind: "plugin", plugin_uuid: plugin } as const;
     // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
     // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
-    if (definition.action.space === "personal" && own !== PERSONAL_SPACE_PROJECT_ID) return false;
-    const space = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : own;
+    if (definition.action.space === "personal" && space !== PERSONAL_SPACE_PROJECT_ID) return false;
+    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
-    return rememberInDirectoryPass(permissions, `action\0${principal.plugin_uuid}\0${own ?? ""}\0${space ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
+    return rememberInDirectoryPass(permissions, `action\0${plugin}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
       () => permissions.check({
-        scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
-        subject: permissionSubjectOf(principal),
-        caller: { principal, project_id: own, call_id: caller.call_id },
+        scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
+        subject: permissionSubjectOf(asPlugin),
+        caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
         capability: capability.action(definition.capability_id),
         effect: definition.action.effect,
       }).verdict === "allow");

@@ -6,6 +6,8 @@ import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-w
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
+/** The result of fetching a website. Only the item is stored in the shelf catalog. */
+export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
 export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void> }
 /**
  * The platform's material readers, as Shelf's store uses them. The original-file three are the platform's register of the file the

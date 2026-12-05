@@ -6,7 +6,8 @@ import type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { isHostEndpointPort } from "./host-endpoints.js";
 import { MATERIAL_PAGE_LIMITS, assertReadablePageType, extractMaterialPage } from "./material-web.js";
-import { isMaterialSourceFailure, readMaterialPublicBody } from "./material-source-reader.js";
+import { isMaterialSourceFailure } from "./material-source-errors.js";
+import { readMaterialPublicBody } from "./material-source-reader.js";
 import { materialErrors } from "./material-text.js";
 
 /**

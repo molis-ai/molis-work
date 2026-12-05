@@ -1,3 +1,4 @@
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ShelfPage, Snapshot } from "./types.js";
@@ -5,8 +6,8 @@ import type { ShelfPage, Snapshot } from "./types.js";
 const uiText = globalThis.t;
 
 /** One POST to Shelf's routes (`path` follows the plugin's route): the answer, or an error that says why in the Host's words. */
-export const post = <T = unknown>(page: ShelfPage, path: string, body: Record<string, unknown> = {}): Promise<T> =>
-  molisWorkRequest<T>(page.api + path, { method: "POST", body, scope: page.lifetime, fallback: uiText.text("shelf.request.shelf-request-failed") });
+export const post = <T = unknown>(page: ShelfPage, path: string, body: Record<string, unknown> = {}, pastedField?: string): Promise<T> =>
+  molisWorkRequest<T>(page.api + path, { method: "POST", body, ...(pastedField ? { headers: { [MATERIAL_PASTED_FIELD_HEADER]: pastedField } } : {}), scope: page.lifetime, fallback: uiText.text("shelf.request.shelf-request-failed") });
 
 /** One read of a route as JSON. */
 export const read = <T>(page: ShelfPage, path: string, fallback: string, signal?: AbortSignal): Promise<T> =>

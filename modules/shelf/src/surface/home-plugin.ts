@@ -1,6 +1,5 @@
 import { ActionError, type ActionAvailability, type BoundActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_FILE_IMPORT_ACTION } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PLUGIN_PROJECTS_EXIST_LIMITS, type PluginDefinition, type PluginMaterialsClient, type PluginProjectsClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ShelfDeviceSettings, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
@@ -18,13 +17,12 @@ import { createShelfRouteHandlers } from "./route-handlers.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_INSTRUCTIONS } from "./prompts.js";
 
-/** A page on this machine is read by `readLocalPage`, any other by `readSource`; the Host refuses what neither may reach. */
+/** The Host binds the pasted URL to the person who submitted it and checks every destination. */
 function websiteReader(materials: PluginMaterialsClient): MaterialWebsiteReader {
   return async (url, options = {}) => {
     await options.beforeDispatch?.();
-    if (URL.canParse(url) && isLoopbackHttpUrl(new URL(url))) return materials.readLocalPage!(url, { signal: options.signal });
     const source = await materials.readSource!(url, { signal: options.signal });
-    return { text: source.text, ...(source.title ? { title: source.title } : {}), extractor: source.extractor, pages: source.pages ?? [], coverage: source.coverage };
+    return { text: source.text, status: source.status, ...(source.title ? { title: source.title } : {}), extractor: source.extractor, pages: source.pages ?? [], coverage: source.coverage };
   };
 }
 
@@ -77,7 +75,7 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
     settings: () => remember(store().settings()),
     admit: (input, control) => store().admitFile(input, control),
     admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),
-    captureUrl: (url, control) => store().admitUrl(url, control),
+    captureUrl: (url, control) => store().captureUrl(url, control),
     claimOriginal: itemId => store().claimOriginal(itemId),
     admitFolder: input => store().admitFolder(input),
     readChild: (itemId, relative) => store().readChild(itemId, relative),
@@ -141,7 +139,7 @@ function resultRoutes(context: PluginStartContext) {
 /** The store opens on each call, inside the action that asks: the files service, and the folder behind it, answer only there. */
 function shelfServices(context: PluginStartContext) {
   const services = context.services, files = services?.ownerFiles, model = services?.model, materials = services?.materials, actions = services?.actions;
-  if (!files || !model || !materials?.extract || !materials.readSource || !materials.readLocalPage || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
+  if (!files || !model || !materials?.extract || !materials.readSource || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
   const readers = shelfMaterialPorts(materials), ai = shelfAiPorts(model, readers);
   const scope=context.sync;
   if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { routedMaterialLinks } from "./material-paste-entry.js";
 
 // Only the Host's settings adapter issues these objects. Their text is audit evidence, never the credential.
 // The private membership survives Host queue snapshots; copied or serialized plugin provenance cannot acquire it.
@@ -68,7 +69,8 @@ export async function withHomePluginPermissionSettingsEntry<Result>(caller: Acti
 
 /** Snapshot ordinary audit locators as before; an issued, immutable credential keeps its identity through the Host's queue. */
 export function snapshotHostUserAction(action: ActionUserAction): ActionUserAction {
-  return entries.has(action) || permissionEntries.has(action) || homePermissionEntries.has(action) || webEntries.has(action) ? action : { ...action };
+  return entries.has(action) || permissionEntries.has(action) || homePermissionEntries.has(action) || webEntries.has(action)
+    || routedMaterialLinks.has(action) ? action : { ...action };
 }
 
 export function assertPluginConsentSettingsEntry(caller: ActionCallContext): void {

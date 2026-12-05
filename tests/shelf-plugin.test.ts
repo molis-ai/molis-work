@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
   CLIPBOARD_LIMIT,
@@ -37,7 +39,7 @@ import { pagePack, pageText } from "./fixtures/page-text.js";
 
 const shelfWords = registeredBuiltinText(shelfManifest);
 assert.ok(shelfWords);
-const drawShelf = <T>(draw: () => T): T => runWithLocale("zh", () => runWithRegisteredText(shelfWords, draw));
+const drawShelf = <T>(draw: () => T, locale = "zh"): T => runWithLocale(locale, () => runWithRegisteredText(shelfWords, draw));
 const renderShelfWorkbench = (view: ShelfListModel) => drawShelf(() => drawShelfWorkbench(view));
 
 const primitives: ShelfUiModel["primitives"] = {
@@ -187,7 +189,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
     // Action handler rejects malformed base64 strictly.
     const handlers = createShelfActionHandlers({
       snapshot: () => store.snapshot(), settings: () => store.settings(),
-      admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.admitUrl(u),
+      admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.captureUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
       deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), cancelJob: id => store.cancelJob(id),
@@ -412,7 +414,14 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /data-shelf-collapse/);
   // DropAgent's sidebar header: a + that picks files, and a ··· menu of paste / multi-select.
   assert.match(workbench, /data-shelf-pick aria-label="添加材料"/);
-  assert.match(workbench, /data-shelf-paste-clip>粘贴当前剪贴板/);
+  for (const locale of shelfManifest.ui.locales!.available) {
+    drawShelf(() => {
+      const html = drawShelfWorkbench(model());
+      const pasteItem = html.match(/\sdata-shelf-paste-clip(?=[\s=>])[^>]*>([^<]*)</u);
+      assert.ok(pasteItem, "Shelf renders the paste menu item");
+      assert.equal(pasteItem[1], t("shelf.ui.paste-current-clipboard"), locale);
+    }, locale);
+  }
   assert.match(workbench, /data-shelf-multi aria-pressed="false">多选材料/);
   assert.match(workbench, /data-shelf="directory"[\s\S]*shelf-side-head[\s\S]*shelf-side-scroll[\s\S]*shelf-side-foot/);
   assert.match(workbench, /shelf-side-foot[\s\S]*副本工作区[\s\S]*⌘V 粘贴当前/);
@@ -537,6 +546,24 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(tokens, /--mark-clay: #B27460;/);
   assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--hue-slate: #a6afd5;/);
   assert.match(tokens, /data-resolved-theme="dark"[\s\S]*--mark-clay: #D29C87;/);
+});
+
+test("C-04 D-19 Shelf requests only the material capabilities it uses and surfaces a proxy refusal", async () => {
+  const materialGrants = (grants: readonly string[]) => grants.filter(grant => grant.startsWith("materials:")).sort();
+  assert.deepEqual(materialGrants(shelfManifest.permissions.map(row => row.permission)), ["materials:fetch", "materials:original", "materials:read"]);
+  for (const [id, expected] of [["shelf.items.capture", ["materials:fetch"]], ["shelf.clipboard.material", ["materials:fetch", "materials:read"]]] as const) {
+    const action = shelfManifest.actions!.find(row => row.capability_id === id)!;
+    assert.deepEqual(materialGrants(action.action.permissions), expected);
+  }
+  await withHome(async home => {
+    const refused = new ActionError("material.source.unavailable", "SOCKS", {
+      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+    });
+    const store = openTestShelfStore(home, { readWebsite: async () => { throw refused; } });
+    const before = (await store.snapshot()).materials;
+    await assert.rejects(store.admitText("https://docs.example.test/guide"), error => error === refused);
+    assert.deepEqual((await store.snapshot()).materials, before);
+  });
 });
 
 test("Shelf declares its routes in its manifest, relative to the plugin's own prefix (Shelf S3: no Host table left)", () => {

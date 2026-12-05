@@ -14,6 +14,24 @@ export interface UiPageDrafts {
   compareAndSwap(key: string, expected: string | null, value: string | null): Promise<boolean>;
 }
 
+/**
+ * The detail of `molis-work:draft-flush` (platform/dom-events): the page is about to reload or switch accounts. A listener writes what
+ * it holds now and hands the write to `waitUntil` during the dispatch; calls after the dispatch has returned are ignored. The page waits
+ * for every handed promise to settle before it decides which typed text is not kept. A write that fails is not an error of the flush:
+ * its owner stops marking the field `data-draft-kept`, so the text counts as unsaved. Only the top page sets the one deadline (10
+ * seconds); a promise still pending then counts as unsaved: a reload, an account switch and a sign-out each ask the person once
+ * before going on without it, and cancelling keeps the page and the account as they are. A later result is ignored. A
+ * listener sets no timer of its own. In a plugin frame `host.drafts` stays open until the frame answers the flush: writes started in
+ * the listener, and those the page starts once a draft call settles (a read it writes back, a write it redoes), are waited for; after
+ * the answer writes are refused. A write that waits on a timer or a request of its own is not seen: hand it to `waitUntil`. Before
+ * answering, the frame reads back each key it last wrote; another view's text there counts as not kept. This stays a heuristic. A
+ * failed `host.drafts` write, or a `compareAndSwap` that found another view's text, stops the switch and says so, ready to try again:
+ * an account switch or sign-out as a draft that could not be saved, a language switch as a language that could not change.
+ */
+export interface UiDraftFlushDetail {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 /** What the settings have to make true. The first version has a text model only; a connection is asked in place (`connectionNeed`). */
 export type UiReturnNeed = { readonly kind: "model" };
 

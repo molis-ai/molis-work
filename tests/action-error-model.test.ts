@@ -10,6 +10,7 @@ import {
   ACTION_ERROR_KINDS,
   ActionError,
   defineErrorCodes,
+  pluginMayNameTextKey,
   type ActionDefinition,
   type ActionErrorKind,
   type BoundActionClient,
@@ -39,8 +40,13 @@ const STATUS = {
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 } as const satisfies Record<ActionErrorKind, number>;
 
-/** The runtime's other size limits under the pool's code (`@prologue/sdk` resources, intake, materials, model response). */
+/**
+ * The runtime's other size limits (`@prologue/sdk` resources, intake, materials, model response), and the pool's earlier words
+ * under the earlier code: only RESOURCE_CAPACITY_FULL reads as the pool being full.
+ */
 const POOL_FULL_LOOKALIKES = [
+  "RESOURCE_LIMIT_EXCEEDED: Publishing these resources would pass the total capacity limit.",
+  "RESOURCE_LIMIT_EXCEEDED: Publishing this batch would pass the total resource capacity limit.",
   "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.",
   "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once.",
   "RESOURCE_LIMIT_EXCEEDED: An intake batch may hold at most 50 items.",
@@ -235,6 +241,30 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
   } finally { await server.close(); }
 });
 
+test("IUI-22: a plugin can name its own refusal key only when the caller supplies its matching text prefix", () => {
+  const own = "probe.refused";
+  assert.equal(pluginMayNameTextKey(` ${own} `, "probe"), true);
+  assert.equal(pluginMayNameTextKey(own), false);
+  assert.equal(pluginMayNameTextKey("probe-other.refused", "probe"), false);
+  assert.equal(pluginMayNameTextKey("common.error.judgment-deleted", "probe"), false);
+  assert.equal(pluginMayNameTextKey("common.scene-mismatch.judgment_deleted"), true);
+});
+
+test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {
+  const mismatch = new ActionError("actions.binding_invalid", "scene mismatch: other_scene", { text_key: "common.scene-mismatch.other_scene" });
+  const refusing: BoundActionClient = { ...never, invoke: async () => { throw mismatch; } };
+  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
+  try {
+    const refused = await server.post("/api/functions/f-1/configure", "{}");
+    assert.equal(refused.status, 400, "the refusal keeps the status of its kind");
+    assert.equal(refused.body.code, "actions.binding_invalid");
+    assert.equal(refused.body.text_key, "common.scene-mismatch.other_scene");
+    assert.doesNotMatch(String(refused.body.error), /scene mismatch:/u, "the refusal reads the shared words");
+    const en = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+    assert.equal(refused.body.error, en.messages["common.scene-mismatch.other_scene"]);
+  } finally { await server.close(); }
+});
+
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
@@ -266,6 +296,15 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["nor is a database driver's", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR" }), 500, "actions.execution_failed"],
   ];
   const id = "e5272148-2238-470f-849b-edffc3bc1e59";
+  // Batch 113: the words an in-process plugin's failure names leave its action door only when they are its own or the shared refusal words;
+  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) is dropped there, so no Host exit can read it out.
+  const refused = (text_key: string) => new ActionError("failing.refused", "插件自己的拒绝", { kind: "invalid", text_key, text_args: { n: 1 } });
+  const words: Array<[string, ActionError, string | undefined]> = [
+    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), undefined],
+    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), undefined],
+    ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
+    ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
+  ];
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
@@ -275,7 +314,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
-      return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { throw cases[input.case]![1]; } }],
+      return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
         routes: [bindPluginActionRoute(context, fail, request => request.body as { case: number }, "run")] };
     } };
   // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its route is asked under that project's path.
@@ -286,6 +325,16 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     const body = await answer.json() as { code: string; error: unknown };
     assert.deepEqual([answer.status, body.code], [status, code], name);
     assert.equal(typeof body.error, "string", name);
+  }
+  const zh = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  for (const [index, [name, , key]] of words.entries()) {
+    const answer = await request(`/api/plugins/${id}/run`, { method: "POST", body: { case: cases.length + index } });
+    const body = await answer.json() as { code: string; error: unknown; text_key?: string; text_args?: unknown };
+    assert.deepEqual([answer.status, body.code, body.text_key], [400, "failing.refused", key], name);
+    if (key === undefined) {
+      assert.equal(body.text_args, undefined, name);
+      for (const foreign of ["workbench.mainline.error.item-missing", "common.error.account-session-expired"]) assert.notEqual(body.error, zh.messages[foreign], name);
+    }
   }
 });
 
@@ -445,7 +494,7 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
     ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
-    ["/pool-full", 500, { error: "RESOURCE_LIMIT_EXCEEDED: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
+    ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
@@ -499,15 +548,16 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
     ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
     ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
-    // What the Home handles at once filled the pool: only the pool's own messages name the total capacity.
-    ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "room-full"],
-    ["RESOURCE_LIMIT_EXCEEDED: Publishing this batch would pass the total resource capacity limit.", "room-full"],
+    // What the Home handles at once filled the pool, in memory or on disk: the runtime's own code.
+    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.", "room-full"],
+    ["RESOURCE_CAPACITY_FULL: Publishing this batch would pass the total resource capacity limit.", "room-full"],
+    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the stored capacity limit.", "room-full"],
     ["ordinary domain message", null],
   ];
   for (const [reason, expected] of cases) {
     assert.equal(classifyPrologueStopReason(reason), expected, reason);
   }
-  // The runtime's other size limits share the code and keep their earlier words.
+  // The runtime's other size limits, and the pool's earlier words under the earlier code, are not the pool being full.
   for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
 });
 
@@ -607,12 +657,22 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
   });
   assert.deepEqual(parameterized.text_args, { limit: 10 });
 
+  const shared = new ActionError("actions.binding_invalid", "scene mismatch: choice_unavailable", {
+    text_key: "common.scene-mismatch.choice_unavailable", text_args: { choice: "归档" },
+  });
   const unknownKey = new ActionError("actions.missing", "找不到对象", {
     text_key: "workbench.nonexistent.key",
   });
 
   const server = await serveNativeHttp(async (request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // A plugin route answers with a body, not a thrown error (the extension process sits between): the body keeps the words' key.
+    if (url.pathname === "/routed") { runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(shared))); return true; }
+    if (url.pathname === "/routed-body") {
+      const body = JSON.parse(String(url.searchParams.get("body")));
+      runWithLocale(locale, () => sendLocalWebJson(response, 400, body));
+      return true;
+    }
     const target = url.pathname === "/keyed" ? keyed : url.pathname === "/param" ? parameterized : url.pathname === "/unknown" ? unknownKey : null;
     if (!target) return false;
     runWithLocale(locale, () => sendUnhandledWebError(response, target, request));
@@ -640,6 +700,36 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(paramEn.status, 400);
     assert.match(String(paramEn.body.error), /10/);
     assert.doesNotMatch(String(paramEn.body.error), /[\p{Script=Han}]/u);
+
+    assert.deepEqual(actionErrorBody(parameterized), { error: "仅提取前 10 页", code: "sample.limited",
+      text_key: "workbench.material-native.issue.pdf-page-limit", text_args: { limit: 10 } });
+    assert.deepEqual(actionErrorBody(plain), { error: "找不到", code: "actions.missing" }, "a failure without its own words adds nothing");
+    const routedEn = await server.post("/routed?locale=en", "{}");
+    assert.equal(routedEn.body.error, "“归档” isn’t available right now", "a routed body naming shared words reads them like a thrown failure");
+    const back = actionErrorFromResponse(400, routedEn.body);
+    assert.equal(back.text_key, "common.scene-mismatch.choice_unavailable");
+    assert.deepEqual(back.text_args, { choice: "归档" });
+
+    // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
+    const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
+    const hostWords = await routed({ error: "Item not found", code: "actions.missing", text_key: "workbench.mainline.error.item-missing" });
+    assert.equal(hostWords.body.error, "Item not found", "a plugin cannot make the Host say its own workbench words");
+    const otherOwner = await routed({ error: "Nope", code: "actions.missing", text_key: "feed.rule-authoring.judgment-unavailable" });
+    assert.equal(otherOwner.body.error, "Nope", "nor another owner's words");
+    const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
+    assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
+    const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
+    assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    const hostOnly = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.account-session-expired" });
+    assert.equal(hostOnly.body.error, "Nope", "a Host-only common error sentence is not a shared refusal word");
+    const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
+    const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
+    assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");
+    assert.equal(padded.body.error, sharedWords.body.error, "the key is read trimmed, the same way the prefix is checked");
+    const markup = "<img src=x onerror=alert(1)>{other}";
+    const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.scene-mismatch.choice_unavailable",
+      text_args: { choice: markup, other: { kind: "html", html: "<b>" } } });
+    assert.equal(escaped.body.error, `“${markup}” isn’t available right now`, "an argument is set in as literal text, a non-plain argument is dropped");
 
     const fallbackEn = await server.post("/unknown?locale=en", "{}");
     assert.equal(fallbackEn.status, 404);

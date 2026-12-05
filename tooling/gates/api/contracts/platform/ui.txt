@@ -21,7 +21,7 @@ export interface InteractionNextStep {
 
 export declare const LOCALE_TAG: RegExp;
 
-export declare const OWNED_TEXT_REF_SCHEMA: SandboxSchema;
+export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
 export type OwnedTextRef = {
     readonly owner: string;
@@ -38,11 +38,6 @@ export interface OwnedUiContribution<TModel = unknown> {
 }
 
 export declare const PLATFORM_RECEIVE_STATION = "system.shelf";
-
-export declare const PLUGIN_PRESENTATION_CAPABILITY: {
-    readonly capability_id: "ui.plugin-presentation";
-    readonly version: 1;
-};
 
 export interface PluginLocalesDeclaration {
     readonly default: string;
@@ -450,7 +445,7 @@ export declare const TEXT_REF_LIMITS: {
     readonly owner: 200;
 };
 
-export declare const TEXT_REF_SCHEMA: SandboxSchema;
+export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {
     readonly name: string;
@@ -594,9 +589,11 @@ export declare const UI_VIEW_RAILS: readonly ["core", "extend"];
 
 export declare const UI_VIEW_SLOTS: readonly ["navigator", "stage", "settings", "island", "side"];
 
+export interface UiAppearanceApplied {
+    readonly selection: UiAppearanceSelection;
+}
+
 export interface UiAppearanceApplyInput {
-    readonly expected_revision: number;
-    readonly request_id: string;
     readonly choice: UiAppearanceChoice;
 }
 
@@ -611,21 +608,6 @@ export type UiAppearanceChoice = {
 } | {
     readonly kind: "restore";
 };
-
-export interface UiAppearanceGetInput {
-    readonly request_id?: string;
-}
-
-export interface UiAppearanceReceipt {
-    readonly request_id: string;
-    readonly selection_revision: number;
-    readonly selection: UiAppearanceSelection;
-}
-
-export interface UiAppearanceRecovery {
-    readonly applied: UiAppearanceReceipt;
-    readonly undone?: UiAppearanceReceipt;
-}
 
 export interface UiAppearanceSelection {
     readonly skin: UiDefinitionRef;
@@ -642,21 +624,14 @@ export interface UiAppearanceSkin extends UiAppearanceBuiltin {
     readonly recommended_font: UiDefinitionRef;
 }
 
-export interface UiAppearanceUndoInput {
-    readonly expected_revision: number;
-    readonly applied_request_id: string;
-}
-
 export interface UiAppearanceView {
     readonly selection: UiAppearanceSelection | null;
-    readonly selection_revision: number | null;
     readonly effective_selection: UiAppearanceSelection;
     readonly builtins: {
         readonly skins: readonly UiAppearanceSkin[];
         readonly fonts: readonly UiAppearanceBuiltin[];
     };
     readonly problems: readonly UiEnvironmentProblem[];
-    readonly recovery?: UiAppearanceRecovery;
 }
 
 export interface UiClientMount {
@@ -767,6 +742,10 @@ export interface UiDevicePreferences {
     readonly terminal_theme: "auto" | "light" | "dark";
     readonly resolved_terminal_theme: "light" | "dark";
     readonly reduced_motion: boolean;
+}
+
+export interface UiDraftFlushDetail {
+    waitUntil(promise: Promise<unknown>): void;
 }
 
 export interface UiEnvironmentProblem {
@@ -1558,9 +1537,8 @@ export interface WorkbenchDocumentRenderRequest {
 }
 
 export declare const appearanceSelectionActions: {
-    readonly get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView>;
-    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt>;
-    readonly undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt>;
+    readonly get: ActionDefinition<Record<string, never>, UiAppearanceView>;
+    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceApplied>;
 };
 
 export declare function declaresOwner(declaration: object): boolean;

@@ -84,15 +84,15 @@ test("NSEC-03 each title fragment in one reference must be present", () => {
 });
 
 test("B27G-01 the code column names tracked files written from the root, whatever has the same name elsewhere", () => {
-  const record = `${SECURITY_RECORDS}S-65.md`, text = read(record)!;
-  const named = "packages/plugin-sandbox/src/materials.ts";
+  const record = `${SECURITY_RECORDS}S-onboarding-secret-hold.md`, text = read(record)!;
+  const named = "packages/contracts/src/services/materials.ts";
   assert.ok(text.includes("`" + named + "`") && FILES.includes("plugins/native/coding/src/materials.ts"), "the fixture names a file whose name another package shares");
   const reported = (snapshot: ReturnType<typeof altered>, code: string) =>
     assert.ok(securityInvariantProblems(snapshot).some(problem => problem.startsWith(`${record}:`) && problem.includes(`names \`${code}\` in its code column`)), code);
   reported({ files: FILES.filter(file => file !== named), read }, named);
   reported(altered({ [record]: text.replace("`" + named + "`", "`materials.ts`") }), "materials.ts");
-  reported(altered({ [record]: text.replace("`" + named + "`", "`../packages/plugin-sandbox/src/materials.ts:12`") }), "../packages/plugin-sandbox/src/materials.ts");
-  reported(altered({ [record]: text.replace("`" + named + "`", "`plugin-sandbox/src/materials.ts`") }), "plugin-sandbox/src/materials.ts");
+  reported(altered({ [record]: text.replace("`" + named + "`", "`../packages/contracts/src/services/materials.ts:12`") }), "../packages/contracts/src/services/materials.ts");
+  reported(altered({ [record]: text.replace("`" + named + "`", "`services/materials.ts`") }), "services/materials.ts");
   assert.deepEqual(securityInvariantProblems(altered({ [record]: text.replace("`" + named + "`", "`" + named + ":40-52`") })), [], "a line range is not checked");
   const upstream = read(`${SECURITY_RECORDS}S-38.md`)!;
   assert.match(upstream, /\[packages\/sdk\/src\/host\/plugin\/node-command-env\.ts\]\(https:\/\/github\.com\//, "an upstream source is a link, not a code path");
@@ -134,23 +134,44 @@ test("F-TEST-01 darwin-only tests in the CI column require a blocking macOS job 
   const darwinHeaderTitle = "darwin header only refusal";
   const darwinSkipFile = "tests/security-invariants-darwin-skip-fixture.test.ts";
   const darwinSkipTitle = "darwin inline skip refusal";
-  // Matched by test:security glob (`tests/security-invariants-*.test.ts`), NOT in test:security:macos -> must fail!
-  const headerSnap = altered({
+  const darwinOnly = (snapshot: ReturnType<typeof altered>, file: string) =>
+    securityInvariantProblems(snapshot).some((problem: string) => problem.includes(file) && problem.includes("darwin-only (skipped on Linux)"));
+  // The macOS step's `--with-macos-cases` runs every file with a macOS-only test (scripts/run-tests.mjs). Taken out, only the
+  // hand-kept test:security:macos list counts, and the three refusals below are the ones from before it.
+  const ciYml = read(".github/workflows/ci.yml")!;
+  assert.match(ciYml, / --with-macos-cases /, "the blocking macOS step runs the files with macOS-only tests");
+  const withoutCases = { ".github/workflows/ci.yml": ciYml.replaceAll(" --with-macos-cases", "") };
+  const header = {
     [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」 | |\n`,
     [darwinHeaderFile]: `// @requires-platform darwin\nimport test from "node:test";\ntest("${darwinHeaderTitle}", () => {});\n`,
-  }, [extra, darwinHeaderFile]);
-  assert.ok(securityInvariantProblems(headerSnap).some((problem: string) => problem.includes("darwin-only (skipped on Linux)")), "header-marked darwin test fails without macOS CI coverage");
-
-  const skipSnap = altered({
+  };
+  const skip = {
     [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」 | |\n`,
     [darwinSkipFile]: `import test from "node:test";\ntest("${darwinSkipTitle}", { skip: process.platform !== "darwin" }, () => {});\n`,
-  }, [extra, darwinSkipFile]);
-  assert.ok(securityInvariantProblems(skipSnap).some((problem: string) => problem.includes("darwin-only (skipped on Linux)")), "darwin-skipped test fails without macOS CI coverage");
-
+  };
+  // Matched by test:security glob (`tests/security-invariants-*.test.ts`), NOT in test:security:macos -> must fail!
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...header }, [extra, darwinHeaderFile]), darwinHeaderFile), "header-marked darwin test fails without macOS CI coverage");
+  assert.ok(darwinOnly(altered({ ...withoutCases, ...skip }, [extra, darwinSkipFile]), darwinSkipFile), "darwin-skipped test fails without macOS CI coverage");
   // Removing a darwin-only file from test:security:macos causes existing macOS CI invariants to fail.
   const withoutMacos = { ...packageJson, scripts: { ...packageJson.scripts, "test:security:macos": packageJson.scripts["test:security:macos"]!.replace(" tests/security-invariants-computer-gesture.test.ts", "") } };
   assert.ok(
-    securityInvariantProblems(altered({ "package.json": JSON.stringify(withoutMacos) })).some((problem: string) => problem.includes("tests/security-invariants-computer-gesture.test.ts") && problem.includes("darwin-only (skipped on Linux)")),
+    darwinOnly(altered({ ...withoutCases, "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"),
     "dropping a darwin-only invariant from test:security:macos fails the gate",
   );
+
+  // With it, the macOS job runs them: the same two files and the dropped entry are covered without a hand-kept line.
+  assert.equal(darwinOnly(altered(header, [extra, darwinHeaderFile]), darwinHeaderFile), false, "the macOS job runs a header-marked file");
+  assert.equal(darwinOnly(altered(skip, [extra, darwinSkipFile]), darwinSkipFile), false, "the macOS job runs a file with a darwin-skipped case");
+  assert.equal(darwinOnly(altered({ "package.json": JSON.stringify(withoutMacos) }), "tests/security-invariants-computer-gesture.test.ts"), false,
+    "the macOS job runs a darwin-only file the hand-kept list no longer names");
+  // It reaches only files with a macOS-only test: a plain file no CI list names is refused as before, with the option or without it.
+  const plainFile = "tests/plain-linux-fixture.test.ts", plainTitle = "a plain refusal no CI list names";
+  const plain = {
+    [extra]: `| S-extra | x | code | \`${plainFile}\`「${plainTitle}」 | |\n`,
+    [plainFile]: `import test from "node:test";\ntest("${plainTitle}", () => {});\n`,
+  };
+  for (const [with_, changes] of [["with", plain], ["without", { ...withoutCases, ...plain }]] as const) {
+    assert.ok(securityInvariantProblems(altered(changes, [extra, plainFile])).some((problem: string) => problem.includes(plainFile) && problem.includes("do not run it")),
+      `a plain file in the CI column that nothing runs is refused ${with_} --with-macos-cases`);
+  }
 });

@@ -10,7 +10,7 @@ import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 installHostUiText();
 
 // W5-06 余项第一片（PG-060，RAC-80～84）：/__ui/catalog 的底栏样张（/__ui/catalog/bar）用同一个构建期插件目录画插件格，
-// 并像新项目那样分亮格与灰格。亮格是样例项目默认启用的插件（骨干插件加个人插件），灰格是目录里其余插件；
+// 并像新项目那样分亮格与灰格。亮格是新项目默认就有的插件（骨干插件加登记里 default_enabled 的插件），灰格是目录里其余插件；
 // 格子数随目录增减，不再写插件名单。
 // PG-077 / BL-177: the platform Artifact and Sessions tiles are always available to open and have no Plugin membership toggle.
 
@@ -18,8 +18,9 @@ installHostUiText();
 // personal plugin is added.
 const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.id)).filter(entry => entry.rail === "core").map(entry => entry.id);
 
-// Work Brief joins them in batch 109-1 (`databases.partition`).
-const PARTITION_LIBRARY_PLUGINS = ["pages", "ppt", "form", "dataset", "lingguang", "workflows", "todo", "issues", "cognia", "images", "jelly", "work-brief"];
+// The plugins every new project starts with besides the backbone: the registrations that say `default_enabled`. Where a plugin keeps
+// its library (`databases.partition` or not) is not one of them: moving a library leaves the specimen's bright and grey cells as they are.
+const NEW_PROJECT_DEFAULTS = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.default_enabled === true).map(entry => entry.project_plugin_id);
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
 const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)"[^>]*data-state="(added|available)"/g)]
@@ -30,8 +31,7 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   const states = toggles(html);
   const bright = states.filter(toggle => toggle.state === "added").map(toggle => toggle.id);
   const grey = states.filter(toggle => toggle.state === "available").map(toggle => toggle.id);
-  // Batches 107, 108 and 109-1: the partition-library plugins are not personal; the sample project has them added, as the personal space does.
-  const enabled = new Set([...BACKBONE, ...PARTITION_LIBRARY_PLUGINS]);
+  const enabled = new Set([...BACKBONE, ...NEW_PROJECT_DEFAULTS]);
   const directory = pluginMarketCards().map(card => card.id);
 
   assert.ok(BACKBONE.length > 0, "the Manifests declare a backbone");

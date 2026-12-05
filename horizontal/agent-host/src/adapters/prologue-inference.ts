@@ -8,7 +8,7 @@ const IMAGE_RESOURCE_BYTES = 20 * 1024 * 1024;
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
-  credential: (input: PrologueCredentialInput, signal: AbortSignal, optional?: boolean) => Promise<{ ref?: ExactRef<"credential">; assertCurrent(): Promise<void> }>,
+  credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential">; assertCurrent(): Promise<void> }>,
   withDispatchGuard: <T>(guard: ReviewDecisionControl, operation: () => Promise<T>) => Promise<T>,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
@@ -23,8 +23,8 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => active.delete(controller)).catch(() => {});
     return waitForInference(task, signal);
   };
-  const execute = <T>(input: PrologueCredentialInput, signal: AbortSignal, optional: boolean, operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
-    const prepared = await waitForInference(credential(input, signal, optional), signal);
+  const execute = <T>(input: PrologueCredentialInput, signal: AbortSignal, operation: (ref: ExactRef<"credential">, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
+    const prepared = await waitForInference(credential(input, signal), signal);
     let refused: Error | undefined;
     const guard = async () => {
       try { signal.throwIfAborted(); await waitForInference(prepared.assertCurrent(), signal); signal.throwIfAborted(); await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal); signal.throwIfAborted(); }
@@ -36,8 +36,7 @@ export function createPrologueInference(runtime: Runtime,
         async () => { const value = await operation(prepared.ref, guard); await guard(); return value; });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, signal => execute(input, signal, false, async (credentialRef, check) => {
-    if (!credentialRef) throw new PrologueInferenceError("agent.inference.credential_missing", "模型密钥不可用");
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, signal => execute(input, signal, async (credentialRef, check) => {
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
@@ -72,9 +71,9 @@ export function createPrologueInference(runtime: Runtime,
   return {
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
-    generateImages: input => bounded(input, signal => execute(input, signal, true, async credentialRef => {
+    generateImages: input => bounded(input, signal => execute(input, signal, async credentialRef => {
       const receipt = await runtime.images.generate({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-        credentialRef, ...(credentialRef ? {} : { auth: "none" as const }), prompt: input.prompt,
+        credentialRef, prompt: input.prompt,
         ...(input.size ? { size: input.size as `${number}x${number}` } : {}),
         ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: input.timeout_ms, signal });
       const images: { bytes: Uint8Array; mime?: string }[] = [];
@@ -104,8 +103,7 @@ export function createPrologueInference(runtime: Runtime,
         return images;
       } finally { for (const ref of receipt.images) await runtime.resources.revoke(ref); }
     })),
-    evaluateTypeSafe: input => bounded(input, signal => execute(input, signal, false, async credentialRef => {
-      if (!credentialRef) throw new PrologueInferenceError("agent.inference.credential_missing", "判断服务密钥不可用");
+    evaluateTypeSafe: input => bounded(input, signal => execute(input, signal, async credentialRef => {
       return runtime.typesafe.evaluate({ protocol: "typesafe", endpoint: input.endpoint, model: input.model, credentialRef,
         state: input.state, questions: input.questions, timeoutMs: input.timeout_ms, signal });
     })),

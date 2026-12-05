@@ -73,16 +73,16 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: project, encoding: "utf8" });
-    // SDK-1: the author has installed only contracts + SDK, including the sandbox Manifest owner. A signed package runs in the partition it
-    // is installed in and writes no `runtime` (batch 109-3).
-    const sandbox = spawnSync(process.execPath, ["--input-type=module", "-e", `
-      import { effectsFromContract, sandboxPluginManifest, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-      const effects=effectsFromContract({operations:[{effects:{storage:["read"]}},{effects:{storage:["write","read"]}}]});
-      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"3ea790fa-a67f-4823-af1b-8ed2f7c85538",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects}));
-      console.log(JSON.stringify({effects,entry:manifest.entrypoints[0].entrypoint,runtime:"runtime" in manifest,requires:manifest.requires.map(x=>[x.capability_id,x.version])}));
+    // SDK-1: the author has installed only contracts + SDK, and the SDK reads the project's own Manifest as the Host does. A code package
+    // runs in the partition it is installed in and writes no `runtime` (batch 109-3).
+    const author = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { readFileSync } from "node:fs";
+      import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+      const manifest=parsePluginManifest(JSON.parse(readFileSync("manifest.json","utf8")));
+      console.log(JSON.stringify({plugin:manifest.plugin_uuid,runtime:"runtime" in manifest}));
     `], { cwd: project, encoding: "utf8" });
-    assert.equal(sandbox.status, 0, sandbox.stderr);
-    assert.deepEqual(JSON.parse(sandbox.stdout), { effects: { storage: ["read", "write"] }, entry: "./plugin.mjs", runtime: false, requires: [["ui.plugin-presentation", 1]] });
+    assert.equal(author.status, 0, author.stderr);
+    assert.deepEqual(JSON.parse(author.stdout), { plugin: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", runtime: false });
     // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
@@ -456,7 +456,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal((mcpPrivate!.result as { isError: boolean }).isError, true);
     const contribution = runtime.contribution(installId)!;
     assert.ok(contribution.kind === "integration");
-    const binding = { source_id: "sample", connection_id: null, credential_ref: null, config: {} };
+    const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
     const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);

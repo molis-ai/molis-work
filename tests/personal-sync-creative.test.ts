@@ -132,7 +132,7 @@ async function platformConfigPair(t: TestContext) {
   };
   const appearance = appearanceClient(source.home, owner);
   t.after(appearance.close);
-  await appearance.client.invoke(appearanceSelectionActions.apply, { request_id: 'choose-skin', expected_revision: 0,
+  await appearance.client.invoke(appearanceSelectionActions.apply, {
     choice: { kind: 'selection', selection: configAppearance } });
   const caller: Pick<ActionCallContext, 'actor_id' | 'audience'> = { actor_id: owner, audience: 'user' };
   const pin = async (position: number, expected_revision: string) => {
@@ -179,8 +179,7 @@ async function platformConfigPair(t: TestContext) {
     } finally { skin.close(); decisions.close(); }
   }
   async function editAll() {
-    const selection = await appearance.client.invoke(appearanceSelectionActions.apply, { request_id: 'restore-skin',
-      expected_revision: 1, choice: { kind: 'restore' } });
+    const selection = await appearance.client.invoke(appearanceSelectionActions.apply, { choice: { kind: 'restore' } });
     await pin(3, '1');
     const prompt = definitions.prompt(promptKey).user;
     assert.ok(prompt);
@@ -188,7 +187,7 @@ async function platformConfigPair(t: TestContext) {
     const title = { literal: 'Updated planning' };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });
-    try { decisions.updateDraft(rule.id, { name: 'Updated personal rule' }, rule.updated_at); }
+    try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }
     withProject(source, (db, projectId) => {
       const attention = new AttentionModule(db, { exists: () => true });

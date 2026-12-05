@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 // SYS-15-B1 / SYS-15-V2: accepted background generation, visible pixels and a real browser download.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 
@@ -16,14 +18,11 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   let calls = 0;
-  const provider = createServer(async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-  t.after(() => { provider.closeAllConnections(); return new Promise<void>(resolve => provider.close(() => resolve())); });
-  const address = provider.address(); assert.ok(address && typeof address === "object");
+  const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
   const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, "images");
-  const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  const baseUrl = `${provider.origin}/v1`;
   const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
   const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
   const input = async (selector: string, value: string) => evaluate(`(() => { const node=document.querySelector(${JSON.stringify(selector)}); node.value=${JSON.stringify(value)}; node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
@@ -50,8 +49,9 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').placeholder"), locale === "en"
     ? "For example: A desk at dawn, coffee and an open book, sunlight from the left, film photography, warm tones."
     : "例如：清晨的书桌，一杯咖啡和翻开的书，阳光从左侧照入，胶片摄影，暖色调。");
-  const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture", auth_connection_id: auth.connection_id });
-  const { connection: backup } = await api("POST", "/connections", { name: "本机备用服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
+  const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
+  pinImageAccountByCard(homeDirectory, chosen, auth.connection_id);
+  const { connection: backup } = await api("POST", "/connections", { name: "备用生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
   await click("[data-images-refresh]"); await click("[data-images-new]");
   await input("[data-images-prompt]", "雨后树叶上的水珠");
   await waitFor("!document.querySelector('[data-images-generate]').disabled");
@@ -66,14 +66,19 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await screenshot("revoked");
   await click("[data-images-connections]");
   await waitFor("document.querySelector('[data-images-dialog]').open");
-  assert.equal(await evaluate("document.querySelector('[data-images-connection-auth]').value"), auth.connection_id);
-  assert.match(await evaluate<string>("document.querySelector('[data-images-connection-auth]').selectedOptions[0].textContent"), locale === "en" ? /unavailable/ : /不可用/);
+  // RAC-2632: the account is the person's choice on the platform connection card. Saving closes the dialog (a platform card never shows
+  // over an open dialog) and the card asks in the generate area. The pinned key was revoked, so it first asks for a new key and offers the
+  // other connected account.
+  const CARD = "[data-connection-need-area]";
+  await click("[data-images-save-connection]");
+  await waitFor("!document.querySelector('[data-images-dialog]').open && !document.querySelector('[data-images-connection-need]').hidden");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "refused" && !document.querySelector(${JSON.stringify(CARD)}).hasAttribute("data-unready")`);
   await screenshot("connection");
-  await evaluate(`(() => { const node=document.querySelector('[data-images-connection-auth]'); node.value=${JSON.stringify(replacement.connection_id)}; node.dispatchEvent(new Event('change',{bubbles:true})); })()`);
-  await input("[data-images-connection-url]", baseUrl);
-  assert.equal(await evaluate("document.querySelector('[data-images-connection-auth]').value"), replacement.connection_id, "Changing the URL must not reset an explicitly selected account");
-  await click("[data-images-save-connection]"); await waitFor("!document.querySelector('[data-images-dialog]').open");
-  assert.equal(withConnectorConnections(homeDirectory, store => store.binding("home", "images", chosen.id)?.connection_id), replacement.connection_id);
+  // As a person would: the card held still in view before each press (a press while it still moves is refused, framed-area §3.3).
+  await holdImageCardStill(browser, { evaluate, waitFor });
+  await browser.click(`${CARD} [data-framed-control="other"]`);
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, replacement.connection_id);
+  assert.equal(withConnectorConnections(homeDirectory, store => store.binding("home", pluginImageNamespace(imagesManifest.plugin_uuid), chosen.id)?.connection_id), replacement.connection_id);
 
   await api("DELETE", `/connections/${chosen.id}`); await click("[data-images-workspace] [data-images-refresh]");
   await waitFor("document.querySelector('[data-images-generate]').disabled && !document.querySelector('[data-images-service-unavailable]').hidden");
@@ -82,6 +87,9 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(calls, 0); await screenshot("missing");
   await click("[data-images-service-menu] summary"); await click(`[data-images-use-connection="${backup.id}"]`);
   await waitFor("!document.querySelector('[data-images-generate]').disabled"); await click("[data-images-generate]");
+  // The backup service has no account pinned yet (decision 98): 生成 brings the card, the person picks one, and the same generation runs.
+  assert.equal(calls, 0);
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, replacement.connection_id);
   await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0", 12_000).catch(async error => {
     throw new Error(JSON.stringify({calls, persisted:await api("GET","/jobs"), view:await evaluate("({content:document.querySelector('[data-images-result]').textContent,images:[...document.querySelectorAll('[data-images-result] img')].map(img=>({src:img.src,title:img.title}))})")}), { cause: error });
   });

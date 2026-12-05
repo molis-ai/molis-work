@@ -13,7 +13,7 @@ import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { isInstalledPackage } from "./installed-plugin-common.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -180,7 +180,7 @@ function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
     if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
     return withReadOnlyHomePluginStore(homeDirectory, db => {
       const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && isInstalledPackage(item));
-      return record ? new SandboxPackageStore(homeDirectory).installedManifest(record) : undefined;
+      return record ? new PluginPackageStore(homeDirectory).installedManifest(record) : undefined;
     }) ?? undefined;
   };
   const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {

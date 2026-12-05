@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
-import { openImagesDatabase, openTodoStore } from "./fixtures/plugin-home-stores.js";
+import { openImagesDatabase, openRiskDatabase, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { FUNCTIONS_STORE_BASELINE, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
@@ -84,13 +84,19 @@ function seed(home: string, projectId: string): void {
     "[]", "", new Date().toISOString(), new Date().toISOString(), null);
   images.close();
 
+  const risk = openRiskDatabase(home, projectId), at = new Date().toISOString();
+  risk.prepare(`INSERT INTO risk_items (risk_id,title,statement,impact,likelihood,treatment,owner_name,status,revision,created_by,created_at,updated_at,closed_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(`risk-${projectId}`, "上线延期", "私密说明", "high", "low", "", null, "open", 1, "local-person", at, at, null);
+  risk.prepare("INSERT INTO risk_events (event_id,risk_id,kind,detail_json,actor_id,at) VALUES (?,?,?,?,?,?)").run(`event-${projectId}`, `risk-${projectId}`, "created", "{}", "local-person", at);
+  risk.close();
+
   createFunctionsService({ home, credential: () => null }).close();
   const functions = openHomeSqliteDatabase(home, "functions");
   applySqliteBaseline(functions, homeSqlitePath(home, "functions"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
     .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
-  functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_version, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", 1, "todo", "t", projectId, "scene-1", "matched", "[]", null, new Date().toISOString());
+  functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", null, "todo", "t", projectId, "scene-1", "matched", "[]", null, new Date().toISOString());
   functions.close();
 }
 
@@ -110,6 +116,8 @@ function held(home: string, projectId: string): Record<string, number> {
     talks: countIn(home, projectId, "lingguang", "SELECT COUNT(*) n FROM conversations"),
     messages: countIn(home, projectId, "lingguang", "SELECT COUNT(*) n FROM messages"),
     imageJobs: countIn(home, projectId, "images", "SELECT COUNT(*) n FROM jobs"),
+    risks: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_items"),
+    riskHistory: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_events"),
     bindings: count(home, "functions", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
     judgments: count(home, "functions", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
   };
@@ -127,13 +135,13 @@ test("deleting a project clears what every Home library keeps for it and leaves 
     assert.equal(result.deletion.cleanup_state, "complete");
     assert.deepEqual(held(home, gone), nothing(before));
     // A plugin with a library in each partition (U2): the deleted project's library file is gone with its journals; the kept one's stays.
-    for (const store of ["pages", "form", "dataset", "ppt", "workflows", "lingguang", "todo", "images"]) {
+    for (const store of ["pages", "form", "dataset", "ppt", "workflows", "lingguang", "todo", "images", "risk"]) {
       for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(partitionLibraryFile(home, gone, store) + suffix), false, `${store}${suffix} of the deleted project`);
       assert.equal(existsSync(partitionLibraryFile(home, kept, store)), true, `${store} of the kept project`);
     }
     assert.deepEqual(held(home, kept), before, "another project's data is untouched");
     assert.equal(countIn(home, "personal", "todo", "SELECT COUNT(*) n FROM todo_items"), 2, "the personal space's todos stay");
-    for (const owner of ["pages", "form", "dataset", "ppt", "workflows", "todo", "functions", "lingguang", "images"]) {
+    for (const owner of ["pages", "form", "dataset", "ppt", "workflows", "todo", "functions", "lingguang", "images", "risk"]) {
       assert.ok(result.deletion.owner_steps.some(step => step.owner_id === owner && step.state === "complete"), `${owner} is recorded in the receipt as done`);
     }
     assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, result.deletion.owner_steps);
@@ -173,7 +181,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const scope = (locale: "zh" | "en") => runWithLocale(locale, () => owners.map(owner => ownerLabel(owner)));
     const chinese = scope("zh");
     // A library in each partition says what goes with it (`deletion`).
-    for (const label of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话"]) assert.ok(chinese.includes(label), label);
+    for (const label of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话", "这里的风险、关联与变更记录"]) assert.ok(chinese.includes(label), label);
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");

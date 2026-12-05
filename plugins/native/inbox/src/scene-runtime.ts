@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { ActionError, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { publishedFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -105,7 +105,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   });
   const publishedRules = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
-    const function_key = publishedFunctionKey(reference);
+    const function_key = ruleFunctionKey(reference);
     return function_key ? [{ function_key, name: view.action.title, reference }] : [];
   });
   const handler = createInboxSceneHandler({ projectId, binding: () => bindings.get(), resolve: fromStaged, save: (context, value, saveOptions) => bindings.save(context, value, saveOptions),
@@ -130,14 +130,14 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const current = bindings.get();
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.version === current.function.version && action.provider.provider_id === current.function.provider_id);
-      return { function_key: current?.enabled ? publishedFunctionKey(current.function) : null,
+      return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
         capabilities, binding: current,
         summary: { name: usage?.function_title ?? selected?.action.title ?? (current ? uiText.text("inbox.judgment.capability-bound") : null), enabled: Boolean(current?.enabled),
           available: Boolean(usage?.enabled && usage.availability.available),
-          // This plugin's own fixed sentences come from its own words in the language of the read; another owner's reason is its
-          // original text and is shown as written. Nothing here is a translation key for the page to look up.
-          reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
+          // Words come in the language of the read: this plugin's own, or the shared words another owner's refusal names by key; a
+          // refusal without a key is shown as written. Nothing here is a translation key for the page to look up.
+          reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
       };
     },
     recommendations: async (_caller, entryIds) => {
@@ -168,7 +168,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         if (current) await scenes.bind({ ...current, enabled: false });
       } else {
         const rule = publishedRules(await options.judgmentActions()).find(rule => rule.function_key === key);
-        if (!rule) throw new ActionError("actions.binding_invalid", "请选择已发布的判断规则");
+        if (!rule) throw new ActionError("actions.binding_invalid", "请选择判断规则");
         await scenes.bind(bindingFor(rule));
       }
       return { function_key: key };

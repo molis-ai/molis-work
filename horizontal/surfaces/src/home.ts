@@ -120,7 +120,7 @@ function startsFor(overview: OverviewAnswer, read: ComposeRead, home: SurfaceHom
       if (!plugin.home.forms?.some(actual => matchesReference(actual.action, view) && actual.view_id === form.view_id && actual.panel === form.panel)) continue;
       starts.push({ ...base, kind: "form", view_id: form.view_id, panel: form.panel });
     } else {
-      if (requireSynchronous(home.formOnly?.(view)) || !requireSynchronous(home.acceptsEmptyInput(view))) continue;
+      if (!requireSynchronous(home.acceptsEmptyInput(view))) continue;
       starts.push({ ...base, kind: "invoke" });
     }
     used.push(view);
@@ -234,8 +234,7 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
     return overview ? [...overview.answer.subjects.map(subject => ({ subject, kind: "overview", plugin: overview.job.plugin } satisfies ObjectSource)),
       ...(overview.answer.outline?.nodes ?? []).map(node => ({ subject: node.subject, kind: "outline", plugin: overview.job.plugin } satisfies ObjectSource))] : [];
   });
-  const objectRead = home.formOnly ? { ...read, views: read.views.filter(view => !requireSynchronous(home.formOnly?.(view))) } : read;
-  const objects = await composeObjects(objectRead, [...attention.sources, ...sources]);
+  const objects = await composeObjects(read, [...attention.sources, ...sources]);
   const attentionRows = objects.visible.filter(row => row.attention);
   const above = new Set(attentionRows.flatMap(({ item }) => [subjectKey(item.subject), ...(item.merged ?? []).map(entry => subjectKey(entry.subject))]));
   const attended = new Set(objects.readable.filter(row => row.attention).map(row => row.item.owner_plugin_id));
@@ -258,5 +257,5 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const cardAuthority = [...considered].sort((a, b) => compareCodeUnits(viewKey(a), viewKey(b))).map(viewRevision);
   const outlineGroups = cards.flatMap(({ owner }) => outlineGroup(owner, overviews.get(owner), objects.visible, displayed));
   return { groups: [attentionGroup, ...pluginGroups, ...outlineGroups], simpler: displayed.some(row => row.simpler), adjusted: displayed.some(row => row.adjusted),
-    facts: { ...objects.facts, catalog, cardAuthority, operations: retainDisplayedOperations(objectRead, displayed) } };
+    facts: { ...objects.facts, catalog, cardAuthority, operations: retainDisplayedOperations(read, displayed) } };
 }

@@ -25,7 +25,7 @@ export interface PluginImageGenerationGate extends PluginInstance {
 }
 
 /** The actual action scope supplies authority; request fields never supply identity. */
-export function createPluginImageGenerationClient(manifest: PluginManifest, port: PluginImageGenerationPort,
+export function createPluginImageGenerationClient(manifest: Pick<PluginManifest, "permissions">, port: PluginImageGenerationPort,
   gate: PluginImageGenerationGate, declaration: PluginImageGenerationDeclaration): PluginImageGenerationClient {
   const declared = new Set(manifest.permissions.map(entry => entry.permission));
   const permissions = Object.freeze({ read: declaration.read_permission, write: declaration.write_permission, generate: declaration.generate_permission });
@@ -43,7 +43,7 @@ export function createPluginImageGenerationClient(manifest: PluginManifest, port
       if (!scope.caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "当前调用未获图片服务授权");
     }
     if (command && scope.definition.operation !== "command") throw errors.image_action_required("连接变更只能由 command 动作执行");
-    scope.caller.signal?.throwIfAborted();
+    scope.signal?.throwIfAborted();
     if (checkAuthority) requireSynchronous(scope.caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
     return scope;
   };

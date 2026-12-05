@@ -9,7 +9,8 @@ import { openBoardBrowser } from "./fixtures/board-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { PACKAGE_ACTIONS, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null);
@@ -264,12 +265,65 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real catalog rendered its words from the exact packs");
 });
 
-test("FSS-20 FSS-38 FSS-74 a signed Studio installation loads again in the chosen language and keeps its record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
+/** What the reading-notes page keeps literally, never through `t`: no language switch touches it. */
+const literalExcerpt = "  原文 {{reference}} <保留>  ";
+
+/**
+ * A signed code package of reading notes in two languages: its `client.mjs` draws every word through the frame's `t` from its own
+ * `locales/<tag>.json` under its `text_prefix`, except the region's label and the heading's description, which keep a literal text. Its
+ * list opens a record detail; a record carries the visibility the form chose.
+ */
+function readingNotesPackage(publisher: ReturnType<typeof newPublisher>, pluginId: string) {
+  const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+  const client = `const P = ${JSON.stringify(P)}, ADD = ${JSON.stringify(add)}, LIST = ${JSON.stringify(list)}, LITERAL = ${JSON.stringify(literalExcerpt)};
+export default host => {
+  const make = (tag, attributes = {}, ...children) => { const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value); node.append(...children); return node; };
+  const access = make("input", { type: "hidden", "data-field": "access", value: "personal" });
+  const field = make("input", { "data-field": "text", placeholder: t(P + ".text-hint") });
+  const choice = value => { const button = make("button", { type: "button", "data-value": value }, t(P + ".access-" + value)); button.onclick = () => { access.value = value; }; return button; };
+  const form = make("form", {}, make("label", {}, make("span", { class: "field-label" }, t(P + ".text-label")), field), access, choice("personal"), choice("team"),
+    make("button", { type: "submit" }, t(P + ".submit")));
+  const records = make("ul", { "data-records": "" }), detail = make("div", { "data-detail": "" });
+  const open = note => {
+    detail.replaceChildren(make("section", { "data-detail-open": "", class: "detail-pane" }, make("h2", {}, note.text),
+      make("p", { class: "detail-meta" }, make("span", {}, t(P + ".visibility-" + note.access)))));
+  };
+  const draw = notes => records.replaceChildren(...notes.map(note => { const select = make("button", { type: "button", "data-select": "" }, note.text);
+    select.onclick = () => open(note); return make("li", { "data-record-id": note.id }, select); }));
+  form.onsubmit = async event => { event.preventDefault(); await host.invokeAction(ADD, { text: field.value, access: access.value }); field.value = ""; draw(await host.invokeAction(LIST, {})); };
+  host.root.replaceChildren(make("section", { class: "region", "aria-label": LITERAL }, make("h1", {}, t(P + ".title")), make("p", { "data-excerpt": "" }, LITERAL), form, records, detail));
+  host.invokeAction(LIST, {}).then(draw);
+};
+`;
+  const words = {
+    zh: { name: "读书摘记", title: "读书摘记", submit: "保存摘记", "text-label": "摘录正文", "text-hint": "保留引文", "access-personal": "个人", "access-team": "小组",
+      "visibility-personal": "可见范围 · 个人", "visibility-team": "可见范围 · 小组" },
+    en: { name: "Reading notes", title: "Reading notes", submit: "Save excerpt", "text-label": "Excerpt text", "text-hint": "Keep the quotation", "access-personal": "Personal",
+      "access-team": "Team", "visibility-personal": "Visibility · Personal", "visibility-team": "Visibility · Team" },
+  };
+  return signedPackage(publisher, (files, manifest) => {
+    withStage(files, manifest);
+    files[PLUGIN_PACKAGE_FILES.client] = client;
+    for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
+      messages: Object.fromEntries(Object.entries(messages).map(([slot, text]) => [P + "." + slot, text])) });
+    const visibility = { type: "string", enum: ["personal", "team"] };
+    type Properties = { properties: Record<string, unknown> };
+    const actions = structuredClone(manifest.actions!);
+    for (const row of actions) {
+      if (row.capability_id === PACKAGE_ACTIONS.add) (row.action.input_schema as Properties).properties.access = visibility;
+      if (row.capability_id === PACKAGE_ACTIONS.list) (row.action.output_schema as { items: Properties }).items.properties.access = visibility;
+    }
+    return { ...manifest, name: words.zh.name, name_text: { key: P + ".name" }, actions,
+      ui: { ...manifest.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: P } } };
+  }, { pluginId, name: words.zh.name });
+}
+
+test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const { bilingualNotesPackage, literalStudioExcerpt } = await import("./fixtures/studio-package.js");
-  const { sandboxPackageBuildId } = await import("@molis-ai/molis-work-plugin-sdk");
-  const plugin = (await import("node:crypto")).randomUUID(), bundle = bilingualNotesPackage(newPublisher(), plugin);
-  const surface = "app-" + sandboxPackageBuildId(plugin, bundle.payload.manifest.publisher.signature);
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(newPublisher(), plugin);
+  // The workbench opens an installed package's stage under its plugin UUID.
+  const surface = plugin;
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const prefix = "/projects/" + b.projectId, source = prefix + "/plugins/" + plugin + "?frame=workbench";
   const child = await pluginFrameBrowser(t, b, surface);
@@ -286,16 +340,17 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation loads again in the chose
   await navigate(prefix + "/?openSurface=" + encodeURIComponent(surface));
   const frame = `iframe[data-plugin-frame=${JSON.stringify(surface)}]`;
   await b.waitFor(`!!document.querySelector(${JSON.stringify(frame)})`, 15000);
-  await child.waitFor("globalThis.__molisPluginReady === true");
-  assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".pc-region").getAttribute("aria-label"),
-    document.querySelector('[data-pc-description]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.mw-field__label').textContent,
-    document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-pc-value=personal]').textContent]`),
-  ["读书摘记", literalStudioExcerpt, literalStudioExcerpt, "摘录正文", "保留引文", "保存摘记", "个人"]);
+  // The package's own page has drawn its form (its first words come through `t`).
+  await child.waitFor("!!document.querySelector('[type=submit]')?.textContent");
+  assert.deepEqual(await child.evaluate(`[document.querySelector("h1").textContent,document.querySelector(".region").getAttribute("aria-label"),
+    document.querySelector('[data-excerpt]').textContent, document.querySelector('[data-field=text]').closest('label').querySelector('.field-label').textContent,
+    document.querySelector('[data-field=text]').placeholder,document.querySelector('[type=submit]').textContent,document.querySelector('[data-value=personal]').textContent]`),
+  ["读书摘记", literalExcerpt, literalExcerpt, "摘录正文", "保留引文", "保存摘记", "个人"]);
   await child.evaluate(`(() => { const field=document.querySelector('[data-field=text]');field.value='保存摘记';field.dispatchEvent(new Event('input',{bubbles:true}));
-    document.querySelector('[data-pc-value=personal]').click();field.form.requestSubmit(); })()`);
+    document.querySelector('[data-value=personal]').click();field.form.requestSubmit(); })()`);
   await child.waitFor("document.querySelector('[data-record-id]')?.innerText.includes('保存摘记')");
-  await child.click("[data-record-id] [data-pc-select]");
-  await child.waitFor("document.querySelector('[data-detail-open] .pc-detail-meta span')?.textContent === '可见范围 · 个人'");
+  await child.click("[data-record-id] [data-select]");
+  await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === '可见范围 · 个人'");
   // The saved excerpt leaves nothing typed behind, so the switch does not stop to ask.
   assert.equal(await child.evaluate("document.querySelector('[data-field=text]').value"), "");
   const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
@@ -306,40 +361,39 @@ test("FSS-20 FSS-38 FSS-74 a signed Studio installation loads again in the chose
   const selectLanguage = await chooseEnglishInSettings(t, b);
   await b.waitFor(`document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === 'Reading notes'`, 25000);
   assert.equal(await b.evaluate<string>("location.href"), address, "the project page loads again at the same address");
-  await child.waitFor("globalThis.__molisPluginReady === true && document.documentElement.lang === 'en' && document.querySelector('h1')?.textContent === 'Reading notes' && !!document.querySelector('[data-record-id]')", 25000);
+  await child.waitFor("document.documentElement.lang === 'en' && document.querySelector('h1')?.textContent === 'Reading notes' && !!document.querySelector('[data-record-id]')", 25000);
   // FSS-38: the person's saved excerpt reads exactly like the interface's own button, and only the button changes language.
-  assert.deepEqual(await child.evaluate(`[document.querySelector(".pc-region").getAttribute("aria-label"), document.querySelector('[data-pc-description]').textContent,
-    document.querySelector('[data-field=text]').closest('label').querySelector('.mw-field__label').textContent, document.querySelector('[data-field=text]').placeholder,
-    document.querySelector('[type=submit]').textContent, document.querySelector('[data-pc-value=personal]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]`),
-  [literalStudioExcerpt, literalStudioExcerpt, "Excerpt text", "Keep the quotation", "Save excerpt", "Personal", true]);
-  await child.click("[data-record-id] [data-pc-select]");
-  await child.waitFor("document.querySelector('[data-detail-open] .pc-detail-meta span')?.textContent === 'Visibility · Personal'");
-  assert.equal(await child.evaluate("document.querySelector('[data-detail-open] .pc-detail-pane h2').textContent"), "保存摘记");
+  assert.deepEqual(await child.evaluate(`[document.querySelector(".region").getAttribute("aria-label"), document.querySelector('[data-excerpt]').textContent,
+    document.querySelector('[data-field=text]').closest('label').querySelector('.field-label').textContent, document.querySelector('[data-field=text]').placeholder,
+    document.querySelector('[type=submit]').textContent, document.querySelector('[data-value=personal]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]`),
+  [literalExcerpt, literalExcerpt, "Excerpt text", "Keep the quotation", "Save excerpt", "Personal", true]);
+  await child.click("[data-record-id] [data-select]");
+  await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
+  assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
   assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin=todo] h2').textContent, document.querySelector('[data-market-plugin=todo] h2').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
-  // ja: this signed plugin declares only zh and en, so it uses its default (zh) while the shell is in ja.
+  // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
   await b.waitFor("document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin=todo] h2')?.textContent === 'ToDo'", 25000);
-  await child.waitFor("globalThis.__molisPluginReady === true && document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
+  await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);
   await selectLanguage("en");
-  await child.waitFor("globalThis.__molisPluginReady === true && document.documentElement.lang === 'en' && document.querySelector('h1')?.textContent === 'Reading notes'", 25000);
+  await child.waitFor("document.documentElement.lang === 'en' && document.querySelector('h1')?.textContent === 'Reading notes'", 25000);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "a viewless Home half and the installed release used their actual owners");
   await b.waitFor(`document.querySelector(${JSON.stringify(frame)})?.title === 'Reading notes'`);
   const opened = await b.evaluate<string>(`document.querySelector(${JSON.stringify(frame)}).parentElement.dataset.pluginPage`);
   assert.ok(opened);
   const beforeLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
-  const { randomUUID } = await import("node:crypto");
-  const selectLook = (expected_revision: number, font: { policy: "follow-skin" } | { policy: "pinned"; scheme: { id: string; revision: number } }) => b.evaluate(
-    `molisWorkRequest('/api/ui/appearance',${JSON.stringify({ body: { request_id: randomUUID(), expected_revision,
+  const selectLook = (font: { policy: "follow-skin" } | { policy: "pinned"; scheme: { id: string; revision: number } }) => b.evaluate(
+    `molisWorkRequest('/api/ui/appearance',${JSON.stringify({ body: {
       choice: { kind: "selection", selection: { skin: { id: "folio", revision: 1 }, font, mono: null } } } })})`);
   await child.evaluate("window.studioBeforeLook = document.body");
-  await selectLook(0, { policy: "follow-skin" });
+  await selectLook({ policy: "follow-skin" });
   await child.waitFor("document.documentElement.dataset.uiSkin === 'folio@1' && /Nunito Variable/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const folioLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
   assert.equal(folioLook[0], "#f4ede2"); assert.notDeepEqual(folioLook, beforeLook);
-  await selectLook(1, { policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
+  await selectLook({ policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
   await child.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1' && /system-ui/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const finalLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
   assert.equal(finalLook[0], folioLook[0]); assert.notEqual(finalLook[1], folioLook[1]);
@@ -358,7 +412,8 @@ async function applyDiscussionFolio(b: LanguageBrowser): Promise<void> {
     document.querySelector('[data-look-card=folio] .mw-look-card__pick').click();
     const until = Date.now() + 14000;
     while (Date.now() < until) {
-      if (document.querySelector('.mw-look-proof')?.dataset.state === 'ready') { document.querySelector('[data-look-apply]').click(); return true; }
+      // A click puts the look to use at once (113 ⑩); the card says so once the Home answers.
+      if (document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.getAttribute('aria-pressed') === 'true') return true;
       await new Promise(resolve => setTimeout(resolve, 30));
     }
     return false;
@@ -509,6 +564,9 @@ test("FSS-34 the three-language switcher fits on one row without overflow at 144
     await waitFor(`typeof t === 'function' && document.documentElement.lang === '${htmlLang}' && !!document.querySelector('[data-ui-language-options] a[data-ui-language=ja]')`, 20_000);
     for (const width of [1440, 1024, 390] as const) {
       await b.setViewport(width, 900);
+      // Measure the page laid out at this width: the window and its emulation resize apart, and the shell settles a frame later.
+      await waitFor(`innerWidth === ${width}`, 15_000);
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       const layout = await evaluate<{
         tags: string[];
         systemText: string;

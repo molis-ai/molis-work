@@ -20,7 +20,7 @@ export function projectPluginSyncFixture(input: {
   let closed = false;
   const check = (permission?: string) => { if (closed) throw new Error('SYNC_INSTANCE_CLOSED'); input.authorize?.(permission); };
   const instance = {install_id: input.manifest.plugin_uuid + '-test', installation_generation: 'one'};
-  const library = openPluginProjectLibrary({db, path}, input.manifest, check, instance, {}, home);
+  const library = openPluginProjectLibrary({db, path}, input.manifest, check, instance, home);
   const context = {...instance, plugin_id: input.manifest.plugin_uuid, provider_id: input.manifest.plugin_uuid, version: input.manifest.version, deployment: 'local',
     project_id: input.projectId, actor_id: input.space.ownerUserId ?? 'local-person', grants: input.manifest.permissions.map(p=>p.permission),
     sync: {spaceId: input.space.spaceId, assertActive: check}, requireGrant: check,

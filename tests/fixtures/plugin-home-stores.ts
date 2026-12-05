@@ -70,6 +70,10 @@ export function openPptStore(home: string, partition: string): PptStore {
 export function openImagesDatabase(home: string, partition: string): DatabaseSync {
   return openPartition(home, partition, { store_name: "images" }).db;
 }
+/** Risk's library in one project's partition, opened by the Host's path with its baseline; rows go in as plain SQL. */
+export function openRiskDatabase(home: string, partition: string): DatabaseSync {
+  return openPartition(home, partition, { store_name: "risk" }).db;
+}
 export const partitionLibraryFile = (home: string, partition: string, store: string) => partitionPluginScope(home, partition, store, `${store}-test`).libraryPath(store);
 /** A test's own connection to the library a plugin keeps in one partition (U2); the plugin must have made it already. */
 export const openPartitionLibraryDatabase = (home: string, partition: string, store: string) =>

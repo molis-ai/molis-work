@@ -58,7 +58,7 @@ function validateTurns(value: unknown, taskId: string): Row[] {
 
 /** Copies task content and history, never a scheduler lease or runnable job binding. */
 export function scheduleCollection(projectId: string): PluginSyncCollectionDefinition {
- return {tracking:scheduleTracking,create(db, context) {
+ return {statusScope: "library", tracking:scheduleTracking,create(db, context) {
 
 
   const keyId = (key: string): string => {

@@ -1,16 +1,16 @@
 import { accountTransition } from './account-transition.js';
 import { declaredUnsaved, editedInputs, watchTypedInputs } from '@molis-ai/molis-work-design-system/unsaved-inputs';
-import type { accountCohort } from './account-cohort.js';
+import type { AccountPreparation, accountCohort } from './account-cohort.js';
 
 /** Trusted same-origin carrier documents save through their parent; opaque plugin documents never receive this bridge. */
-export function accountFrameCohort(prepare: (signal: AbortSignal) => Promise<boolean>): ReturnType<typeof accountCohort> | null {
+export function accountFrameCohort(prepare: (signal: AbortSignal, intent: AccountPreparation['intent']) => Promise<boolean>): ReturnType<typeof accountCohort> | null {
   const frame = window.frameElement;
   if (window.parent === window || !frame || window.parent.location.origin !== location.origin) return null;
   const transition = accountTransition();
   watchTypedInputs();
   let detach: (() => void) | undefined, unwatch: (() => void) | undefined, closed = false, controller = new AbortController();
   // The carrier joins the top window's preparation as soon as it loads, signed in or not: saving its views' drafts before a reload
-  // needs no account. Everything about an account stays in flush('account'), which runs only when the top window prepares an
+  // needs no account. Everything about an account stays in flush('switch' | 'logout'), which runs only when the top window prepares an
   // account change; the top window's own `connect` (its server binding) still waits for a signed-in account.
   const join = async () => {
     // An arriving carrier is still inert; it joins only after the parent's account preparation ends.
@@ -19,8 +19,8 @@ export function accountFrameCohort(prepare: (signal: AbortSignal) => Promise<boo
     const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async purpose => {
       // The window loads again in the same account (a language change): this carrier saves its views' drafts and tells the top
       // window what typed text it would lose; the top window asks once, and nothing here speaks of an account.
-      if (purpose === 'reload') return await transition.prepare('reload') || editedInputs(document) || declaredUnsaved(document);
-      if (!await prepare(controller.signal)) throw new Error(globalThis.t.text('workbench.personal-account.cancelled'));
+      if (purpose === 'reload') return Boolean(await transition.prepare('reload')) || editedInputs(document) || declaredUnsaved(document);
+      if (!await prepare(controller.signal, purpose)) throw new Error(globalThis.t.text('workbench.personal-account.cancelled'));
     }, () => { closed = true; unwatch?.(); controller.abort(); return transition.invalidate(); }, () => { controller.abort(); controller = new AbortController(); transition.resume(); });
     detach = attach();
     // A nested carrier or plugin mounting/unmounting changes the top window's preparation too.

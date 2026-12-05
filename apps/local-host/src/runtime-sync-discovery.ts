@@ -1,3 +1,4 @@
+import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -14,9 +15,13 @@ import type { SpaceWebSurface } from './space-web-server.js';
 export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader): SpaceWebSurface {
   server.withSyncCatalog=withCatalog;
   server.readSyncCatalog=readCatalog;
-  server.discoverSync = authorize => discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize);
+  server.discoverSync = Object.assign((authorize: () => void) =>
+    discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize),
+    { generation: host.synchronization.directoryGeneration });
   return server;
 }
+
+const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitions().map(p => [p.project_id, p])));
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
 export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
@@ -62,13 +67,13 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   };
   await isolate(async () => { if (host.homePlugins) await collect(await host.homePlugins.ready(), null); });
   authorize();
-  const projects = await withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
+  const projects = await withCatalog({ homeDirectory: home }, activeProjects);
   authorize();
   const partitions = existingPartitionPluginHost(home);
-  for (const project of [...projects].sort((a,b)=>a.project_id.localeCompare(b.project_id))) {
+  for (const project of [...projects.values()].sort((a,b)=>a.project_id.localeCompare(b.project_id))) {
     await isolate(async () => {
       authorize();
-      const current = await withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions().find(row => row.project_id === project.project_id));
+      const current = await withCatalog({ homeDirectory: home }, catalog => activeProjects(catalog).get(project.project_id));
       authorize(); if (!current || current.database_path !== project.database_path) return;
       await host.synchronization.withExistingProject(molisWorkHostProjectReference({ databasePath: current.database_path, projectId: current.project_id }), async runtime => {
         // A plugin with a library in each partition syncs from its own instance there (batch 107).

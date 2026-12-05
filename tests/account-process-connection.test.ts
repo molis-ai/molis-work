@@ -1,4 +1,4 @@
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { createHash, randomUUID } from "node:crypto";
 import {v2AccountPeer} from './fixtures/v2-account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';

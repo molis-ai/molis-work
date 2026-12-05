@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import type { IntegrationProviderPort, PluginDefinition, PluginManifest, PluginPackagePayload, PluginStartContext, PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   IntegrationBinding,
+  IntegrationSourceBinding,
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readSandboxIntegrationPackage, resolveOAuthSettings, runWithLocale, SandboxPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
@@ -126,9 +127,9 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home),
+  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
-    installed: async () => [], control: async () => "disabled",
+    installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });
   let contributions = 0;
   try {
@@ -215,7 +216,7 @@ function fixturePlugin(
   });
 }
 
-const binding = (sourceId: string, extra: Partial<IntegrationBinding> = {}): IntegrationBinding =>
+const binding = (sourceId: string, extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding =>
   ({ source_id: sourceId, connection_id: `connection-${sourceId}`, credential_ref: `secret:fixture:${sourceId}`, config: {}, ...extra });
 
 const holderOf = (pluginId: string, serviceId: string) => fixturePlugin(pluginId, [service(serviceId)], [{ integration_id: serviceId, kind: "source", service_id: serviceId }]);
@@ -407,7 +408,9 @@ test("RAC-519 a registered plugin gets no connection service and its binding hol
   const { context, binding: given } = seen[0]!;
   assert.equal(context.services?.connections, undefined, "owning a card does not open the connections service");
   assert.throws(() => context.requireGrant("connections:use"), { code: "plugin.grant_denied" });
-  assert.deepEqual(Object.keys(given).sort(), ["config", "connection_id", "credential_ref", "source_id"]);
+  // A driver of the Host's build still reads the two references until N9 (`handedBinding`); an installed package gets neither (S-95 C7).
+  assert.deepEqual(Object.keys(given).sort(), ["config", "connection_id", "credential_ref", "has_account", "source_id"]);
+  assert.equal(given.has_account, true);
   assert.equal(given.connection_id, "connection-mine");
   assert.equal(given.credential_ref, "secret:fixture:mine");
   assert.ok(!JSON.stringify(given).includes("service_id"), "the binding is not looked up by service");
@@ -476,7 +479,7 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
   assert.equal(registry.integration("oauth-carrier"), undefined);
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
-  const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" }] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
+  const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install, publisher and method.
@@ -642,15 +645,10 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
     const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
-    const files = original.payload.files.map(entry => {
-      if (entry.path === "manifest.json") return file(entry.path, changed);
-      if (entry.path !== "contract.json") return entry;
-      const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
-      return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
-    });
+    const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
-    return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
+    return readCodePackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();

@@ -123,6 +123,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #entries = new Map<string, PluginSupervisorEntry>();
   /** Implementation selected for the currently installed Runtime record. */
   readonly #activeEntries = new Map<string, PluginSupervisorEntry>();
+  /** What each installation was granted when it last started or changed version, so `grantsOf` answers from memory. */
+  readonly #grants = new Map<string, readonly string[]>();
   readonly #states = new Map<string, PluginSupervisorState>();
   readonly #inFlight = new Map<string, Promise<PluginSupervisorState>>();
   readonly #contracts = new Map<string, PluginEventContract>();
@@ -366,6 +368,16 @@ export class PluginSupervisor implements PluginHostLifecycle {
     return this.#activeEntries.get(pluginId)?.definition.manifest;
   }
 
+  /**
+   * What the running installation of an enabled plugin was granted, read from memory and never from the store (the permission service's
+   * answers are synchronous and touch no disk). Nothing for a plugin switched off, uninstalled, blocked or not running. Every way an
+   * installation's grants change passes here: a start or restart, an upgrade or rollback (the version the person confirmed), and a
+   * reinstall, which is a new start; switching off and uninstalling revoke first.
+   */
+  grantsOf(pluginId: string): readonly string[] | undefined {
+    return this.#isEnabled(pluginId) && this.#states.get(pluginId)?.status === "running" ? this.#grants.get(pluginId) : undefined;
+  }
+
   upgradeCandidates(): PluginUpgradeCandidate[] {
     const records = this.#runtime.list();
     const candidates: PluginUpgradeCandidate[] = [];
@@ -400,7 +412,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   async #changeVersion(pluginId: string, definition: PluginDefinition | undefined, rollbackCode: boolean, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<PluginSupervisorState> {
-    const { grants, assertCurrent, assertCommitted, previousManifest, persistApproval } = options ?? {};
+    const { grants, assertCurrent, assertCommitted, previousManifest } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
     // A switched-off install is not registered after a Host restart: the target stands in for its entry, and an
@@ -438,19 +450,19 @@ export class PluginSupervisor implements PluginHostLifecycle {
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
-        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest, persistApproval,
+        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest,
       });
       (assertCommitted ?? assertCurrent)?.();
       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
-      return this.#running(pluginId, receipt.install.install_id);
+      return this.#running(pluginId, receipt.install);
     } catch (error) {
       const failure = { plugin_id: pluginId, status: "failed" as const, install_id: current.install_id, code: safeCode(error), message: safeMessage(error) };
       const recovered = this.#runtime.get(current.install_id), active = this.#states.get(pluginId);
       // The failed attempt did not move the installation, so the old implementation, running or not, keeps its own
       // event declarations; only the candidate entry stays registered for a retry.
       if (recovered.version === current.version) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
-      else this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants });
+      else { this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants }); this.#grants.set(pluginId, Object.freeze([...recovered.grants])); }
       (recovered.version !== current.version ? assertCommitted ?? assertCurrent : assertCurrent)?.();
       if (off) { if (!prior) this.#entries.delete(pluginId); return failure; } // still switched off, as the person left it
       if (!this.#revoked.has(pluginId) && recovered.state === "running" && active?.status === "running" && active.install_id === current.install_id) {
@@ -507,7 +519,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
             await this.#rollback(receipt.install.install_id);
             return this.#revokedState(pluginId, receipt.install.install_id);
           }
-          return this.#running(pluginId, receipt.install.install_id);
+          return this.#running(pluginId, receipt.install);
         }
       } catch (error) {
         if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
@@ -559,7 +571,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       }
       // Runtime already committed this exact start. Keep it supervised for shutdown even if the person can no longer adopt its result.
       if (enable) { this.#revoked.delete(pluginId); enabledCommit = true; }
-      const state = this.#running(pluginId, receipt.install.install_id, !refusal);
+      const state = this.#running(pluginId, receipt.install, !refusal);
       if (refusal) throw refusal.error;
       return state;
     } catch (error) {
@@ -624,8 +636,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
     return { ...state };
   }
 
-  #running(pluginId: string, installId: string, notify = true): PluginSupervisorState {
+  #running(pluginId: string, install: Pick<PluginInstanceRecord, "install_id" | "grants">, notify = true): PluginSupervisorState {
+    const installId = install.install_id;
     if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
+    this.#grants.set(pluginId, Object.freeze([...install.grants]));
     const state: PluginSupervisorState = {
       plugin_id: pluginId,
       status: "running",

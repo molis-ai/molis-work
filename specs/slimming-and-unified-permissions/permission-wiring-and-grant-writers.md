@@ -126,7 +126,7 @@ caller 是宿主从受保护的本人入口签出的本人：已登录本人会�
 | 创作台建草稿 | 本人在界面上点「新建草稿」时是本人；助理调动作建的不写授权 | 草稿目录是宿主建在个人空间分区里的 `<个人分区根>/plugin-files/plugin-studio/drafts/<build_uuid>/`。本人点「新建草稿」的那次请求里登记 `dir_id`，并调 `setDirectoryAccess(本人, "personal", dir_id, "read-write")`；删稿时 `revoke(本人, …)`。运行目录的判定见下文 P3f 第一刀 |
 | 新建项目时默认带上的插件 | 本人在界面上建项目时，caller 是本人 | 第 113 批新项目不默认安装插件，建项目时本人勾了的才落账，caller 是本人。开机不再预写（统筹已定） |
 | 外部 AI 工具经 MCP 新建或关联项目、关联工作目录（SUP-03，`apps/mcp/src/context-tools.ts`、`modules/projects/src/workspace.ts`、`modules/private-work-context` 两处） | `mcp_client` | **用户 12-01 定「先只读，我开一次才能写」。** MCP 可以新建与关联，不再要 `user_confirmed`；关联不是授权，不写 `dir:write`。关联进来的目录对 AI 默认只读，本人在 Molis 里开一次「可读写」后一直有效。不给 MCP 开例外。拒绝测试：MCP 关联后 AI 写该目录被拒，本人开了之后放行 |
-| 本人在对话里说「记住 XXX」（⑩） | `agent` | 这是保存资产，不是权限授权，不经写方法。谁能改资产（`asset:edit:*`）默认只有本人，不受影响 |
+| 本人在对话里说「记住 XXX」（⑩） | `agent` | 这是保存资产，不是权限授权，不经写方法。谁能改资产（`asset:edit:*`）默认只有本人（判断规则另放持有 `functions:manage` 的已启用插件，用户决定 #103），不受影响 |
 
 ### 4. 没有人在场的写
 

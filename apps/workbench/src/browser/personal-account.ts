@@ -16,6 +16,7 @@ interface AccountStatus {
 }
 interface AccountActionResult { loginUrl?: string; loginAttempt?: string; signedOut?: boolean }
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 declare global {
@@ -47,17 +48,36 @@ function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>,
   });
 }
 
-async function prepareAccountChange(notice: HTMLElement, signal?: AbortSignal): Promise<boolean> {
+/** What the question says and what its button does, per account change: the button names the step, the title asks, the body says why. */
+const ACCOUNT_QUESTION = {
+  switch: { title: 'workbench.personal-account.switch-accounts-question', confirm: 'workbench.personal-account.switch-accounts-confirm', unsaved: 'workbench.personal-account.switch-unsaved-or-running' },
+  logout: { title: 'workbench.personal-account.sign-out-question', confirm: 'workbench.personal-account.sign-out-confirm', unsaved: 'workbench.personal-account.sign-out-unsaved-or-running' },
+} as const;
+
+async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparation['intent'], beforeAsk: () => void, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text('workbench.personal-account.switching-accounts-please-wait');
-  await transition.prepare();
+  // Past the page's deadline some text has not finished saving (account-transition.ts): the person is asked once (user decision 102).
+  const late = await transition.prepare(intent) === 'late';
   signal?.throwIfAborted();
   const unsaved = [...document.querySelectorAll('[data-assistant-context]')].some(node => {
     try { return JSON.parse(node.getAttribute('data-assistant-context') ?? '{}').unsaved === true; } catch { return false; }
   });
-  const drafts = window.parent === window && await transition.hasDrafts();
+  // Late already means a save is still running; hasDrafts would wait on that same unsettled write, so the late question stands in.
+  const drafts = !late && window.parent === window && await transition.hasDrafts();
   signal?.throwIfAborted();
   const tasks = [...document.querySelectorAll('[data-background-tasks-count]')].some(node => Number(node.textContent) > 0);
-  if ((unsaved || drafts || tasks) && !confirm(uiText.text('workbench.personal-account.there-unsaved-edits-running-tasks-cancel-return-save'))) { transition.resume(); return false; }
+  const question = ACCOUNT_QUESTION[intent];
+  const ask = unsaved || drafts || tasks ? question.unsaved : late ? 'workbench.personal-account.text-not-saved-lost-on-leaving' : null;
+  // In the page, the dialog does not stop this page's timers: a preparation cancelled meanwhile closes it unanswered (account-cohort.ts).
+  if (!ask) return true;
+  // While this page asks, it is not waiting: the "please wait" notice and its Cancel step aside for the dialog's own two answers.
+  const waiting = [...document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')].filter(node => !node.hidden);
+  for (const node of waiting) node.hidden = true;
+  // The account menu that started this closes, so nothing floats beside the dialog.
+  beforeAsk();
+  const confirmed = await pageConfirm({ title: uiText.text(question.title), body: uiText.text(ask), confirmLabel: uiText.text(question.confirm) }, signal);
+  if (transition.preparing) for (const node of waiting) node.hidden = !confirmed;
+  if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }
   return true;
 }
 
@@ -92,7 +112,7 @@ const init = () => {
       location.replace(destination);
     }, () => { leaving = false; });
   };
-  const prepare = (signal?: AbortSignal) => prepareAccountChange(notice, signal);
+  const prepare = (signal: AbortSignal | undefined, intent: AccountPreparation['intent']) => prepareAccountChange(notice, intent, menuController.close, signal);
   const cohort = accountFrameCohort(prepare) ?? accountCohort(prepare, leaveOldPage, error => feedback(errorMessage(error, uiText.text('workbench.personal-account.draft-could-not-be-saved-return-page-try')), true));
   const cancelAttempt = async () => {
     const previous = attempt;
@@ -129,7 +149,7 @@ const init = () => {
       // 重新登录 after expiry hands nothing over: the Host lets only the same person take the login back, so no page prepares or locks.
       const renew = action === 'login' && expired;
       const preparation = identity && !renew ? await cohort.begin(action === 'logout' ? 'logout' : 'switch') : undefined;
-      if (!renew && (preparation === null || preparation === undefined && !await prepare())) { closeLoginWindow(); return; }
+      if (!renew && (preparation === null || preparation === undefined && !await prepare(undefined, action === 'logout' ? 'logout' : 'switch'))) { closeLoginWindow(); return; }
       if (preparation) query.set('preparation',preparation);if(action==='logout')query.set('scope',button.dataset.accountLogoutScope??'CURRENT_LOGIN');
       // Serialize cookie replacement with anonymous entry in every tab of this browser.
       const send = () => molisWorkRequest<AccountActionResult>('/api/personal/' + action + '?' + query,{method:'POST',body:{}});

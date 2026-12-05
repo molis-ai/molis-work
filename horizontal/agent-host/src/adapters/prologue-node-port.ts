@@ -3,7 +3,7 @@ import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
-import { parentsFirst, purgeConversation } from "./prologue-session-purge.js";
+import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
@@ -287,12 +287,6 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       if (active?.live()) await active.stop?.();
     });
   };
-  const purge = async (sessionId: string) => {
-    const index = await deps.index.read(sessionId);
-    if (!index) return;
-    await purgeConversation(deps, index);
-    deps.state.sessions.delete(sessionId);
-  };
   return {
     lifecycle: {
       async readOwner(ref) {
@@ -324,7 +318,8 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       },
       async removeProject(projectId) {
         const owned = parentsFirst(await deps.index.ownedBy(projectId));
-        // Every conversation still open ends and loses its board first; the purges after take the sub-tasks along.
+        // Every conversation still open ends and loses its board first; then all are purged in one batch, each sub-task
+        // without an index of its own along with the conversation that opened it.
         for (const index of owned) {
           const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
           const session = await deps.runtime.sessions.open(index.ref);
@@ -332,7 +327,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
           await end(ref);
           await deps.conversationBoards.remove(index.ref.id);
         }
-        for (const index of owned) await purge(index.ref.id);
+        for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
         await deps.conversationBoards.removeProject(projectId);
       },
     },

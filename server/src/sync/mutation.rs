@@ -89,24 +89,46 @@ impl<'a> Mutation<'a> {
                     return Ok(json!({"accepted":true,"revision":revision}));
                 }
                 return Err(match result {
-                    Err(error) => write_failure(&error.to_string()),
+                    Err(error) => write_failure(&super::d1_message(&error)),
                     Ok(_) => Failure(503, "SYNC_UNAVAILABLE"),
                 });
             }
         };
-        if self.action == "write" && self.payload != "null" && self.base > 0 {
-            change_store::fold_continuous_edit(
-                db,
-                space,
-                self.namespace,
-                self.key,
-                self.base,
-                revision,
-            )
-            .await?;
-        }
         Ok(json!({"accepted":true,"revision":revision}))
     }
+}
+
+/// Read each receipt in the same transaction as its guarded insert, including replays.
+pub(super) async fn commit_batch(
+    db: &D1Database,
+    space: &str,
+    mutations: &[Mutation<'_>],
+) -> ApiResult<Value> {
+    let mut statements = Vec::with_capacity(2 * mutations.len());
+    for m in mutations {
+        statements.push(change_store::prepare_insert(db, space, m)?);
+        statements.push(
+            db.prepare(
+                "SELECT revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?",
+            )
+            .bind(&[space.into(), m.namespace.into(), m.operation.into()])?,
+        );
+    }
+    let results = db
+        .batch(statements)
+        .await
+        .map_err(|error| write_failure(&super::d1_message(&error)))?;
+    let mut receipts = Vec::with_capacity(mutations.len());
+    require(results.len() == mutations.len() * 2, 503, "INVALID_STORAGE")?;
+    for result in results.iter().skip(1).step_by(2) {
+        let rows = result.results::<Value>()?;
+        let revision = rows
+            .first()
+            .and_then(|r| r["revision"].as_i64())
+            .ok_or(Failure(503, "INVALID_STORAGE"))?;
+        receipts.push(json!({"accepted":true,"revision":revision}));
+    }
+    Ok(json!({"receipts":receipts}))
 }
 
 // Existing receipts hash a five-element array, with a sixth element only for historical restores.
@@ -126,6 +148,9 @@ fn fingerprint_input(
 }
 
 fn write_failure(text: &str) -> Failure {
+    if text.contains("IDEMPOTENCY_CONFLICT") {
+        return Failure(409, "IDEMPOTENCY_CONFLICT");
+    }
     if text.contains("SYNC_RECOVERY_MISSING") {
         return Failure(404, "SYNC_RECOVERY_MISSING");
     }
@@ -201,6 +226,7 @@ mod tests {
     #[test]
     fn rejected_writes_keep_trigger_status_and_public_code() {
         for (trigger, status, code) in [
+            ("IDEMPOTENCY_CONFLICT", 409, "IDEMPOTENCY_CONFLICT"),
             ("SYNC_RECOVERY_MISSING", 404, "SYNC_RECOVERY_MISSING"),
             ("SYNC_ITEM_PURGED", 409, "SYNC_ITEM_PURGED"),
             ("SYNC_ITEM_EXPIRED", 409, "SYNC_ITEM_EXPIRED"),

@@ -64,6 +64,8 @@ export interface FrameConfig {
   bar: boolean;
   /** True when the enclosing shell offers the right-side help tab ("在右栏继续看"). */
   sideHelp?: boolean;
+  /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
+  module?: string;
   origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
@@ -73,8 +75,11 @@ export interface FrameFetch {
 export type FrameRequest = FrameFetch | { type: "abort" | "pull"; id: number };
 export type FrameAnswer = { type: "response"; id: number; status: number; statusText: string; headers: [string, string][] }
   | { type: "chunk"; id: number; bytes: ArrayBuffer } | { type: "end"; id: number } | { type: "fetch-error"; id: number; message: string };
-/** A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. */
-export type FrameBox = { x: number; y: number; width: number; height: number };
+/**
+ * A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. `room`: the
+ * tallest the element could be and still be scrolled wholly into view in the page (its window and every clipping box above it).
+ */
+export type FrameBox = { x: number; y: number; width: number; height: number; room?: number };
 export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: string; subjects: unknown }
   | { type: "surface-slot-layout"; id: number; box: FrameBox | null } | { type: "surface-slot-close"; id: number };
 export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }

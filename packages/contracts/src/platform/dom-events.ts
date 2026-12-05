@@ -260,6 +260,11 @@ export const DOM_EVENTS = [
     summary: "The input has applied the restored text. Its enclosing workspace may now restore the selection and scroll.",
   },
   {
+    name: "molis-work:draft-flush", kind: "request", owner: "composer-draft", on: "document",
+    detail: "UiDraftFlushDetail (platform/ui)",
+    summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), and host.drafts stays open until the frame answers, so the draft writes it starts, and those started once a draft call settles, are counted too. Either one reports which typed text is not kept only after the handed writes settle or the page's deadline passes.",
+  },
+  {
     name: "molis-work:item-unreadable", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "{ itemId }",
     summary: "A plugin surface could not read the item the workbench asked it to show (molis-work:select-item): it is gone, or the plugin is refused the read (no permission, or the project turned the plugin off). The surface says which on itself; the workbench does not name the surface after the item, so the Assistant does not carry it as what the person is looking at. Raised from the surface root and bubbling.",

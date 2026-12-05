@@ -14,11 +14,11 @@ import { t as uiText, renderButton, renderSettingsSection, type PluginIconName }
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", model_choice: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
 
 /** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
  * cannot ship without its words; the page program reads these maps. */
-export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", model_choice: "workbench.settings-plugins.models-chosen-for-it" } as const satisfies Record<PluginRetainedKind, string>;
+export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
 export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
@@ -67,7 +67,6 @@ const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-mat
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
 const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
 const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
-const EFFECT = { storage: "workbench.settings-plugins.saves-data", artifacts: "workbench.settings-plugins.artifact-library", capabilities: "workbench.settings-plugins.calls-actions", events: "workbench.settings-plugins.sends-receives-events", networkDomains: "workbench.settings-plugins.network", secretRefs: "workbench.settings-plugins.secrets", resources: "workbench.settings-plugins.resources" };
 const day = (iso) => String(iso || "").slice(0, 10);
 const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);
 const error = $("error");
@@ -250,27 +249,16 @@ if (was) panel.append(el("span", "", readText("workbench.settings-plugins.instal
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
-if (shown.origins?.length) panel.append(group(readText("workbench.settings-plugins.service-addresses-may-access"), "", shown.origins.map((service) => row(service.title, service.service_id, ...service.origins))));
+if (shown.origins?.length) {
+const services = el("ul", "plugin-trust-services");
+for (const service of shown.origins) {
+const item = el("li"), addresses = el("ul", "plugin-trust-origins"); item.append(el("span", "plugin-trust-service-name", service.title), addresses);
+for (const origin of service.origins) { const line = el("li"); line.append(el("code", "", origin)); if (service.added?.includes(origin)) { const mark = el("span", "plugin-trust-origin-new", readText("workbench.settings-plugins.origin-new")); mark.dataset.originAdded = ""; line.append(mark); } addresses.append(line); }
+services.append(item);
+}
+const box = el("div", "plugin-trust-group"); box.append(el("strong", "", readText("workbench.settings-plugins.addresses-reached-with-your-account")), services); panel.append(box);
+}
 if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", readText("workbench.settings-plugins.memory-scene-after-restart")));
-if (shown.agent_bodies && shown.agent_bodies.length) {
-const bodies = el("div", "plugin-trust-agent-bodies"); bodies.append(el("h4", "", readText("workbench.settings-plugins.role-material")));
-shown.agent_bodies.forEach((item) => {
-const body = el("div", "plugin-trust-agent-body");
-body.append(el("strong", "", readText("workbench.assistant-composer.role-material-title", { name: item.name })));
-if (item.change) body.append(el("p", "settings-muted", readText({ added: "workbench.settings-plugins.body-added", changed: "workbench.settings-plugins.body-changed", removed: "workbench.settings-plugins.body-removed" }[item.change])));
-const excerpt = el("pre", "", item.excerpt); excerpt.style.whiteSpace = "pre-wrap"; excerpt.style.overflowWrap = "anywhere";
-body.append(excerpt);
-if (item.truncated) {
-body.append(el("p", "settings-muted", readText("workbench.settings-plugins.truncated-expand")));
-const details = el("details", ""); details.append(el("summary", "", readText("workbench.settings-plugins.read-complete")));
-const full = el("pre", "", item.body); full.style.whiteSpace = "pre-wrap"; full.style.overflowWrap = "anywhere";
-details.append(full); body.append(details);
-}
-bodies.append(body);
-}); panel.append(bodies);
-}
-const effects = Object.keys(shown.effects || {}).filter((key) => shown.effects[key] && shown.effects[key].length);
-panel.append(group(globalThis.t.text("workbench.settings-plugins.what-its-code-may-do"), globalThis.t.text("workbench.settings-plugins.reads-writes-nothing"), effects.map((key) => row(globalThis.t.text(EFFECT[key] || key), shown.effects[key].join(globalThis.t.text("common.list.separator"))))));
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);

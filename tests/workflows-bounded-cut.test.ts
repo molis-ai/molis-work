@@ -13,7 +13,7 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-bounded-cut";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
-const RULE = { capability_id: "functions.published.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
 const TICKET = { capability_id: "fixture.tickets.create", version: 1, provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
 const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
@@ -119,7 +119,7 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
       invoke: async (ref: { capability_id: string }, input: unknown) => {
         if (ref.capability_id !== RULE.capability_id) throw new Error(state.failTicket);
         state.judged.push((input as { content: string }).content);
-        return { status: "ok", function_key: "worth-handling", version: 1, data: { choice: "handle" }, confidence: 0.9 };
+        return { status: "ok", function_key: "worth-handling", data: { choice: "handle" }, confidence: 0.9 };
       },
     }),
   } as never;

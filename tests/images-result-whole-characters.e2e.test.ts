@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // One 🟢 (U+1F7E2) is one character and two UTF-16 units. The Images page shows the first 40 characters of a prompt in the file name of a result
@@ -16,19 +17,17 @@ const wide = "🟢";
 
 type Seen = { figures: number; prompt: string | null; name: string | null; hrefName: string | null; notes: string[] };
 
-/** The Images page in a real browser with a local image service saved. `generate` types a prompt, generates, and waits for the finished result. */
+/** The Images page in a real browser with a keyed image service saved and its account picked on the connection card (decision 98). `generate` types a prompt, generates, and waits for the finished result. */
 async function openImages(t: TestContext) {
-  const provider = createServer(async (request, response) => {
+  const provider = await httpsImageProvider(t, async (request, response) => {
     for await (const _chunk of request) { /* drain the real provider request */ }
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
   });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-  t.after(() => { provider.closeAllConnections(); return new Promise<void>(resolve => provider.close(() => resolve())); });
-  const address = provider.address(); assert.ok(address && typeof address === "object");
   const browser = await openGoalBrowser(t, true); if (!browser) return null;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
+  const account = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token: "fixture-image-key" })).connection_id;
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
   await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
@@ -41,12 +40,13 @@ async function openImages(t: TestContext) {
   await click('[data-images-preset="custom"]');
   await evaluate(`(() => {
     document.querySelector('[data-images-connection-name]').value = '整字截取验证';
-    document.querySelector('[data-images-connection-url]').value = 'http://127.0.0.1:${address.port}/v1';
+    document.querySelector('[data-images-connection-url]').value = '${provider.origin}/v1';
     document.querySelector('[data-images-connection-model]').value = 'fixture-image';
   })()`);
   await click("[data-images-save-connection]");
   await waitFor("(document.querySelector('[data-images-saved-connections]')?.textContent || '').includes('整字截取验证')");
   await waitFor("!document.querySelector('[data-images-dialog]').open");
+  await pickImageAccountOnCard(browser, { evaluate, waitFor }, account);
   return {
     async generate(prompt: string) {
       await click("[data-images-new]");

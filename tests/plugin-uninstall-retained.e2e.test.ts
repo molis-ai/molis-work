@@ -8,15 +8,17 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { MOLIS_WORK_THEME_STORAGE_KEY } from "@molis-ai/molis-work-design-system";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes } from "./fixtures/install-sheet.js";
 import { captureHostLog, molisWorkHostProjectReference, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { fixture, mac } from "./fixtures/home-sandbox.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // BL-915 (specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md, option A chosen by the user 2026-11-11): on the 插件 page, an
@@ -48,7 +50,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     const bundle = signedPackage(newPublisher(), undefined, { pluginId });
     const installId = await installHere(bundle);
     withConnectorConnections(h.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: installId }), pluginId, slotId: "account", serviceId: "github", connectionId: connection.connection_id }));
-    return { name: bundle.payload.manifest.name, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
+    return { name: bundle.payload.manifest.name, version: bundle.payload.manifest.version, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
   };
   /** The Home's install table cannot be opened afresh until the uninstall has asked who still holds the installation (the running Host's own connection stays). */
   const holdersUnreadable = () => {
@@ -102,21 +104,25 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   const open = (name: string) => page.evaluate(`[...document.querySelectorAll('${list} details')].find(d => d.querySelector('summary').textContent.includes(${JSON.stringify(name)})).open = true`);
 
   // B47-K3: the Settings page in each of the three languages; a language change loads it again (rule 93), and both rows stay one line of words.
-  const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
-  const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
+  const { plugins } = await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${trust}/overview`);
+  const shipped = plugins.find(row => !row.uninstall_target && (row.state === "running" || row.state === "installed"));
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
+  assert.ok(signed.uninstall_target);
+  assert.deepEqual([signed.name, signed.version, signed.state, signed.publisher_label], [kept.name, kept.version, "running", null]);
   const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
   const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
-  for (const [lang, host, pinned, running, installed] of [
-    ["en", "Shipped with Molis Work", "A publisher you pinned", "Running", "Installed"],
-    ["ja", "Molis Work同梱", "固定済みの公開者", "実行中", "インストール済み"],
-    ["zh", "随 Molis Work 提供", "你固定的发布者", "运行中", "已安装"],
+  for (const [lang, host, running, installed] of [
+    ["en", "Shipped with Molis Work", "Running", "Installed"],
+    ["ja", "Molis Work同梱", "実行中", "インストール済み"],
+    ["zh", "随 Molis Work 提供", "运行中", "已安装"],
   ] as const) {
     await go(`/locale?lang=${lang}&next=${encodeURIComponent(settings)}`);
     const projectText = host + " · " + (shipped.state === "running" ? running : installed);
-    const signedText = pinned + " · Test publisher · " + running;
+    // An installed package carries no trust level (decision 70): its row says only whether it runs.
+    const signedText = running;
     await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && ${projectStatus}?.textContent === ${JSON.stringify(projectText)} &&
+      ${keptSummary}?.querySelector(".setting-copy > strong")?.textContent === ${JSON.stringify(kept.name + " · " + kept.version)} &&
       ${keptSummary}?.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
       { describe: `[${projectStatus}?.textContent, ${keptSummary}?.textContent, document.documentElement.lang]` });
   }
@@ -162,7 +168,8 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   // Taken off deleting its data, in English and dark, by keyboard alone from the row's own summary: open it, reach the button, confirm in the
   // dialog, put the result away. The rest is said to be deleted.
   const deleted = await keep("908d4d37-0efd-4c02-9c2d-a186b7930868");
-  await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  // Dark is the app's own theme, as the appearance setting stores it (a viewport change resets emulated media, so it is not the browser's).
+  await page.evaluate(`localStorage.setItem(${JSON.stringify(MOLIS_WORK_THEME_STORAGE_KEY)}, "dark")`);
   await go(`/locale?lang=en&next=${encodeURIComponent(settings)}`);
   await page.evaluate(`[...document.querySelectorAll('${list} summary')].find(s => s.textContent.includes(${JSON.stringify(deleted.name)})).focus()`);
   await key("Enter");
@@ -180,8 +187,11 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   for (const words of [`${deleted.name} is uninstalled · 1 left in place`, "Account connections", "Some data couldn’t be read to check whether it’s still in use, so it was kept", "Everything else was deleted.", "Got it"]) assert.ok(english.includes(words), words);
   assert.equal(english.match(/[㐀-鿿]/u), null, "no Chinese is left in English");
   assert.equal(deleted.bound(), true);
+  const dark = "document.documentElement.dataset.resolvedTheme";
+  assert.equal(await page.evaluate<string>(dark), "dark", "the dark screenshots are of the dark theme");
   await page.screenshot(join(shots, "kept-1024-en-dark.png"));
   await page.viewport(1440, 950);
+  assert.equal(await page.evaluate<string>(dark), "dark", "still dark at 1440");
   await page.screenshot(join(shots, "kept-1440-en-dark.png"));
   await page.viewport(1024, 900);
   await tabTo("Got it", result);
@@ -189,7 +199,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   await page.wait(`document.querySelector('${result}') === null`);
   assert.equal(await page.evaluate("!!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('[data-plugin-trust-settings]')"), true,
     "put away by keyboard, the focus stays in the plugin settings, not lost to the page");
-  await page.command("Emulation.setEmulatedMedia", { features: [] });
+  await page.evaluate(`localStorage.removeItem(${JSON.stringify(MOLIS_WORK_THEME_STORAGE_KEY)})`);
   await go(`/locale?lang=zh&next=${encodeURIComponent(settings)}`);
 
   // B27-UN-05: a package installed in this project whose clean-up stops part way is said and retried in the project's list, and once nothing is

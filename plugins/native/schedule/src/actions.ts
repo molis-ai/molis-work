@@ -74,7 +74,7 @@ export const scheduleActions = {
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       reads: { type: "array", items: reads } }, ["jobs", "tasks", "operations"]), read),
   reminders: define<Record<string, never>, { reminders: ScheduleReminderItem[] }>("reminders.list", 1, "提醒列表",
-    "只读取当前项目的提醒：内容、来自哪个插件、下一次时间与是否启用；不含定时任务与其他插件登记的定时操作", "query", object({}),
+    "只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作", "query", object({}),
     object({ reminders: { type: "array", items: reminderItem } }), read),
   readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", 1, "定时任务就绪情况",
     "读取对话任务到点执行需要的条件：已配置的文字模型、项目绑定的工作区；缺任何一项都仍可创建任务，到点时才会叫醒失败", "query", object({}),
@@ -97,8 +97,11 @@ export const scheduleActions = {
     "查看提醒内容和当前安装后，明确将旧提醒交给当前安装并恢复原排期；过期时补提醒一次。预期安装 ID 和世代仅用于拒绝过期确认，不能授权任意安装", "local_write",
     object({ job_id: id, expected_installation_id: id, expected_generation: id }), object({ job }), write, { plugin: false }),
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
-    "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、不早于现在、在一年以内", "local_write",
-    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string" } }), object({ job }), write),
+    "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
+    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, { plugin: false }),
+  deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
+    "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
+    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { plugin: false }),
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
     "先读取原功能、输入、当前安装与执行记录，再决定恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次；只交给页面上看到的那个安装；不会直接执行插件代码，保留原排期与历史", "local_write",
     object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, expected_installation_id: id, expected_generation: id, occurrence_due_at: text },
@@ -116,6 +119,7 @@ export interface ScheduleActionPorts {
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   recoverReminder(input: RecoverScheduleReminderInput): ScheduleJobView;
   rescheduleReminder?(input: RescheduleScheduleReminderInput): ScheduleJobView;
+  deleteReminder?(input: { job_id: string }): { deleted: true };
   listOperations?(): ScheduledOperationView[];
   recoverOperation?(input: RecoverScheduledOperationInput): ScheduledOperationView;
   listTasks(subject?: ScheduleTaskSubject): readonly ScheduleConversationTaskView[];
@@ -216,6 +220,10 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.rescheduleReminder, input => {
       if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
       return { job: ports.rescheduleReminder(input) };
+    }),
+    bind(scheduleActions.deleteReminder, input => {
+      if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒删除入口");
+      return ports.deleteReminder(input);
     }),
     bind(scheduleActions.recoverOperation, input => {
       if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "当前宿主未提供定时操作恢复入口");

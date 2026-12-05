@@ -36,7 +36,6 @@ export interface ImageConnectionInput {
     api_format: ImageApiFormat;
     base_url: string;
     model: string;
-    auth_connection_id?: string;
 }
 
 export interface ImageGenerateInput {

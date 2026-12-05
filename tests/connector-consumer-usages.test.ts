@@ -10,6 +10,7 @@ import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 
 const caller: ActionCallContext = { actor_id: "consumer-reader", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "images:connections:read", "images:connections:write", "images:generate", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:manage", "functions:invoke"] };
@@ -61,12 +62,13 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   const modelUses = await read(client, model!.connection_id);
   assert.equal(modelUses.usages.length, 1); assert.equal(modelUses.usages[0]?.usage_id, "usage-model");
   assert.equal(modelUses.usages[0]?.enabled, true); assert.deepEqual(modelUses.usages[0]?.actions, [], "no claim that an arbitrary text action is bound to this model");
-  const input = { name: "My image service", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-1", auth_connection_id: first!.connection_id };
+  const input = { name: "My image service", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-1" };
   // Images runs in each partition it is added to (batch 108): its service is the person's, and the project it is in reports the use.
   const project = await home.createProject("Image usages", ["images"]);
   // The image services are the person's own settings: the person's connections page reads where they are used; an Agent is given none.
   const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id }, projectClient = home.host.actionClient(project.reference);
   const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input);
+  pinImageAccountByCard(home.home, connection, first!.connection_id);
   // Images' own reporter, read as the person: an image service names an account; its own id is not one, so no use is reported for it.
   assert.deepEqual(await projectClient.invoke(scoped, imagesActions.connectionUsages, { connection_id: connection.id }), { usages: [] });
   const agent = await read(projectClient, first!.connection_id, { ...caller, project_id: project.project_id });
@@ -85,7 +87,9 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   const noRead = await read(projectClient, first!.connection_id, { ...scoped, permissions: ["connectors:management:read"] });
   assert.equal(noRead.usages.length, 0); assert.deepEqual(noRead.issues, [], "a reporter outside the caller's visible directory is not disclosed as an error");
   await assert.rejects(projectClient.invoke({ ...scoped, permissions: ["connectors:management:read"] }, imagesActions.connectionUsages, { connection_id: first!.connection_id }), { code: "actions.forbidden" });
-  await projectClient.invoke(scoped, imagesActions.saveConnection, { ...input, id: connection.id, auth_connection_id: second!.connection_id });
+  // The person replaces an account that stopped working on the connection card.
+  withConnectorConnections(home.home, store => store.disconnect(first!.connection_id));
+  pinImageAccountByCard(home.home, connection, second!.connection_id);
   assert.deepEqual((await read(projectClient, first!.connection_id, scoped)).usages, []);
   assert.equal((await read(projectClient, second!.connection_id, scoped)).usages[0]?.actions[0]?.available, true);
   withConnectorConnections(home.home, store => { store.setEnabled(second!.connection_id, false); store.setEnabled(model!.connection_id, false); });
@@ -104,10 +108,11 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
     const row = store.createToken({ serviceId: "typesafe", displayName: "Judgment account", token: "fixture-functions-usage-key" });
     store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "typesafe", connectionId: row.connection_id }); return row;
   });
-  const { function: draft } = await client.invoke(caller, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
-  const { function: updated } = await client.invoke(caller, functionAuthoringActions.update, { id: draft.id, expected_updated_at: draft.updated_at, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
-  const { function: previewed } = await client.invoke(caller, functionAuthoringActions.preview, { id: draft.id, expected_updated_at: updated.updated_at, input: "Yes" });
-  await client.invoke(caller, functionAuthoringActions.publish, { id: draft.id, expected_updated_at: previewed.updated_at });
+  // The person writes the rule (D-16 M0: only they, or a caller they allowed, change a saved rule); the assistant reads and invokes it.
+  const person: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };
+  const { function: draft } = await client.invoke(person, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
+  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
+  await client.invoke(caller, functionAuthoringActions.preview, { id: draft.id, input: "Yes" });
   const result = await read(client, account.connection_id), usage = result.usages.find(usage => usage.usage_id === "usage_choice")!;
   assert.equal(usage.actions[0]?.available, true); assert.equal(calls, 1, "listing does not evaluate");
   const invocation = await client.invoke(caller, usage.actions[0]!.action, { ...usage.actions[0]!.input, content: "Yes" }) as { data: { choice: string } };

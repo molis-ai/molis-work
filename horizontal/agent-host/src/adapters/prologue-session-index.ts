@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ExactRef } from "@prologue/sdk";
+import type { ExactRef, PurgePreview } from "@prologue/sdk";
 import type { AgentReviewReceipt, AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTiming, PrologueStartInput } from "./prologue.js";
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
@@ -58,6 +58,10 @@ export interface SessionIndex {
     write_checks?: Record<string, AgentWriteCheckNote> }>;
   rewinds?: PrologueRewindIntent[];
   review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note"> & { requested_at?: string; expires_at?: string | null }>;
+  /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
+  purge_preview?: PurgePreview;
+  /** Purge decisions for the sub-tasks this conversation opened that keep no index of their own, by session id; they go with it. */
+  purge_previews?: Record<string, PurgePreview>;
 }
 
 export interface SessionIndexStore {

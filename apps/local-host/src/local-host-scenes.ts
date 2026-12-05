@@ -1,5 +1,5 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { subjectOfferCompatibilityReason, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
+import { sceneMismatchUnavailable, subjectOfferMismatch, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { sceneConfigurationActions, ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSceneClient, LocalHostOptions } from "./local-host-types.js";
 import { hostAuthorityContext, snapshotCaller } from "./local-host-caller.js";
@@ -43,29 +43,38 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     const directory = judgment && rows.some(needsOffers) ? await loadDirectory() : [];
     const fn = judgment ? directory.find(action => action.capability_id === judgment.capability_id && action.version === judgment.version) : undefined;
     return Promise.all(rows.map(async scene => {
-      const reason = fn && needsOffers(scene)
-        ? subjectOfferCompatibilityReason(fn, directory) : undefined;
+      const mismatch = fn && needsOffers(scene)
+        ? subjectOfferMismatch(fn, directory) : undefined;
       const policy = await host.options.sceneAvailability?.(caller, scene);
-      return { ...scene, ...(reason ? { compatible: false, reason } : {}),
+      return { ...scene, ...(mismatch ? { compatible: false, mismatch } : {}),
         configuration_availability: scene.configuration_availability.available ? policy ?? scene.configuration_availability : scene.configuration_availability,
         availability: scene.availability.available ? policy ?? scene.availability : scene.availability };
     }));
   };
   const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
     withPolicy(caller, host.actionService.discoverScenes(caller, judgment, sceneRef), loadDirectory, judgment);
+  /**
+   * `use: { run: binding_id }` checks a saved binding about to run and refuses it as the kernel's usages, describe and `runScene` do:
+   * a missing judgment takes the binding's own usage answer (the one place that asks the rule's owner whether it was deleted,
+   * `actions.judgment_deleted`); any other mismatch is `actions.binding_invalid`.
+   */
   const check = async (
     caller: ActionCallContext,
     sceneRef: SceneRef,
     judgment?: ActionReference,
-    configuration = false,
-    loadDirectory = () => host.discoverActions(caller),
+    use: "bind" | "configure" | { readonly run: string } = "bind",
   ) => {
     const raw = host.actionService.sceneViewOne(caller, sceneRef, judgment);
-    const scene = raw ? (await withPolicy(caller, [raw], loadDirectory, judgment))[0] : undefined;
+    const scene = raw ? (await withPolicy(caller, [raw], () => host.discoverActions(caller), judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
-    const availability = configuration ? scene.configuration_availability : scene.availability;
-    if (!availability.available) throw new ActionError(availability.code, availability.reason);
-    if (!scene.compatible) throw new ActionError("actions.scene_incompatible", scene.reason ?? "判断能力与场景不兼容");
+    const availability = use === "configure" ? scene.configuration_availability : scene.availability;
+    const stored = typeof use === "object" ? use.run : undefined, mismatch = scene.mismatch;
+    const refused = !availability.available ? availability : !mismatch ? undefined
+      : stored === undefined ? sceneMismatchUnavailable("actions.scene_incompatible", mismatch)
+        : mismatch.code === "judgment_missing" ? (await host.actionService.usages(caller, judgment, sceneRef)).find(usage => usage.binding_id === stored)?.availability
+          ?? sceneMismatchUnavailable("actions.binding_invalid", mismatch)
+          : sceneMismatchUnavailable("actions.binding_invalid", mismatch);
+    if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { kind: refused.kind, text_key: refused.text_key, text_args: refused.text_args });
   };
   const queue = <Result>(id: string, version: number, operation: () => Promise<Result>) => host.queueScene(project, id, version, operation);
   return {
@@ -86,10 +95,10 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         const source = availableScenes.find(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version
           && scene.provider.provider_id === use.scene_provider_id);
         const fn = actions.find(action => action.capability_id === use.function.capability_id && action.version === use.function.version);
-        const reason = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferCompatibilityReason(fn, actions) : undefined;
+        const mismatch = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferMismatch(fn, actions) : undefined;
         return { ...use, availability: !use.availability.available ? use.availability
           : source && !source.availability.available ? source.availability
-            : reason ? { available: false as const, code: "actions.binding_invalid", reason } : fn?.availability ?? use.availability };
+            : mismatch ? sceneMismatchUnavailable("actions.binding_invalid", mismatch) : fn?.availability ?? use.availability };
       });
     },
     targets: async (caller, judgment, selection) => {
@@ -109,7 +118,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
           : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" } : !source.configuration_availability.available ? source.configuration_availability : disable;
         return { ...target, configuration_availability: configurationAvailability, availability: !target.availability.available ? target.availability
           : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" }
-            : !source.availability.available ? source.availability : !source.compatible ? { available: false as const, code: "actions.scene_incompatible", reason: source.reason ?? "判断与场景不兼容" }
+            : !source.availability.available ? source.availability : source.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", source.mismatch)
               : !enable.available ? enable : judgment ? fn?.availability ?? { available: false as const, code: "actions.forbidden", reason: "判断能力不可访问" } : target.availability };
       });
     },
@@ -117,10 +126,10 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       const bound = await prepare(caller);
       const sceneRef = sceneReference(binding.scene_id, binding.scene_version, binding.scene_provider_id ?? options?.provider_id);
       await queue(binding.scene_id, binding.scene_version, async () => {
-        await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+        await check(bound, sceneRef, binding.enabled ? binding.function : undefined, options && !binding.enabled ? "configure" : "bind");
         if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
         await host.actionService.bind(bound, binding, options ? { ...options, before_write: async () => {
-          await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+          await check(bound, sceneRef, binding.enabled ? binding.function : undefined, options && !binding.enabled ? "configure" : "bind");
           if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
           await options.before_write?.();
         } } : undefined);
@@ -131,12 +140,12 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       return queue(scene.scene_id, scene.version, async () => {
         const bound = original;
         const boundFunction = await host.actionService.sceneBindingFunction(bound, scene, bindingId);
-        await check(bound, scene, boundFunction);
+        await check(bound, scene, boundFunction, { run: bindingId });
         const client = host.stepClient(project);
         const result = await host.actionService.runScene(bound, scene, bindingId, event, {
           invoke: (context, fn, input) => client.invoke(context, fn, input),
           beforeConsume: async judgment => {
-            await check(bound, scene, judgment);
+            await check(bound, scene, judgment, { run: bindingId });
             await host.checkActionAvailability(bound, judgment);
           },
         });

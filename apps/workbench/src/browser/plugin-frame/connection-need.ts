@@ -240,7 +240,7 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     if (!control || !entry.area.surface.contains(control)) return;
     event.preventDefault();
     const refusal = entry.area.gate(event, control);
-    if (refusal?.reason === "silent" || entry.busy || !live(entry) || !entry.read) return;
+    if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry) || !entry.read) return;
     if (refusal) {
       entry.note = refusal.reason === "moved" ? t("common.connection-need.just-moved-press-again") : t("common.connection-need.show-whole-area-first"); entry.danger = false;
       if (refusal.reason === "partial") { if (refusal.reveal) send("reveal", entry.id); else control.scrollIntoView({ block: "nearest", inline: "nearest" }); }

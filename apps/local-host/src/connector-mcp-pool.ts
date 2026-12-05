@@ -9,6 +9,8 @@ import type { McpDispatchWatch } from "./connector-local-mcp.js";
 export interface McpOperationControl extends McpDispatchWatch {
   signal?: AbortSignal;
   beforeDispatch?(): void | Promise<void>;
+  /** Set only once the connection is retired: refuses even a request the connection makes on its own (its event stream). */
+  retired?(): void;
 }
 
 /** Who is using a pooled connection now: its transport reads `control` at each message, never a copy. */
@@ -35,7 +37,8 @@ export interface PooledMcpConnection {
   readonly client: Client;
   /**
    * The tools and resources as last listed on this connection, kept only while the server announces changes (`tools.listChanged`)
-   * over a channel that has stayed open since, and no change has arrived. Undefined means: list again before relying on them.
+   * over a channel that has stayed open since, no change has arrived, and for at most {@link MCP_LISTING_MAX_AGE_MS}. Undefined means:
+   * list again before relying on them.
    */
   readonly inspection?: McpInspection;
   /** Taken before a listing is requested. */
@@ -97,10 +100,15 @@ const IDLE: McpOperationControl = Object.freeze({});
  */
 function closedControl(entry: { withdrawal?: ActionError }): McpOperationControl {
   const refuse = () => { throw entry.withdrawal ?? new Error("MCP connection closed"); };
-  return Object.freeze({ beforeDispatch: refuse, assertCurrent: refuse });
+  return Object.freeze({ beforeDispatch: refuse, assertCurrent: refuse, retired: refuse });
 }
 /** Resource reclaim, not a limit: an operation after it opens a new connection. */
 export const MCP_IDLE_RELEASE_MS = 5 * 60_000;
+/**
+ * How long a kept listing is relied on at most. The event stream has no heartbeat, so a stream that went silent under a half-open
+ * connection is not told apart from a quiet one; past this a call lists again. Freshness, not a limit on what is listed.
+ */
+export const MCP_LISTING_MAX_AGE_MS = 5 * 60_000;
 const afterQuietSpell: McpIdleRelease = release => {
   const timer = setTimeout(release, MCP_IDLE_RELEASE_MS);
   timer.unref?.();
@@ -114,8 +122,9 @@ const afterQuietSpell: McpIdleRelease = release => {
  * nor subjects, nor what a plugin hands in for one, share a server session or a child process (C-02, C-11). The fingerprint is the
  * configuration and credential revision it was opened with; a different one is a different connection.
  */
-export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease } = {}) {
+export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease; now?: () => number } = {}) {
   const idleRelease = options.idleRelease ?? afterQuietSpell;
+  const now = options.now ?? Date.now;
   const entries = new Map<string, Entry>();
   const homes = new Map<string, () => void>();
   const keyOf = (home: string, id: string, owner: McpSessionOwner) => JSON.stringify([home, id, owner.project, owner.subject, owner.delegator ?? null]);
@@ -164,7 +173,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
 
   function pooledOn(entry: Entry, opened: OpenedMcpConnection): PooledMcpConnection {
     let generation = 0;
-    let kept: { inspection: McpInspection; channel: number } | undefined;
+    let kept: { inspection: McpInspection; channel: number; at: number } | undefined;
     const forget = () => {
       generation++;
       kept = undefined;
@@ -180,11 +189,11 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease 
     const channel = () => opened.pushChannel?.();
     return {
       client: opened.client,
-      get inspection() { return kept && kept.channel === channel() ? kept.inspection : undefined; },
+      get inspection() { return kept && kept.channel === channel() && now() - kept.at < MCP_LISTING_MAX_AGE_MS ? kept.inspection : undefined; },
       listing: () => ({ generation, channel: channel() }),
       remember(inspection, since) {
         const announces = opened.client.getServerCapabilities()?.tools?.listChanged === true;
-        kept = announces && since.generation === generation && since.channel !== undefined && since.channel === channel() ? { inspection, channel: since.channel } : undefined;
+        kept = announces && since.generation === generation && since.channel !== undefined && since.channel === channel() ? { inspection, channel: since.channel, at: now() } : undefined;
       },
     };
   }

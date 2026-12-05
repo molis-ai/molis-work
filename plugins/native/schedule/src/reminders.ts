@@ -49,10 +49,27 @@ function saveNewScheduleReminder(db: ScheduleTaskDatabase, reminder: ScheduleRem
     .run(reminder.id, reminder.pluginId, reminder.installationId, JSON.stringify(reminder));
 }
 
-function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: ReminderScheduler, record: ScheduleReminder): void {
+/** Ends a reminder: its alarm is cancelled and its record removed. The one way a reminder is deleted. */
+export function cancelReminderRecord(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, record: ScheduleReminder): void {
     try { schedule.cancel(record.jobId, record.jobOwner); }
     catch (error) { if (!(error instanceof ActionError) || error.code !== "scheduler.job_not_found") throw error; }
     db.prepare("DELETE FROM schedule_plugin_reminders WHERE id = ?").run(record.id);
+}
+
+/**
+ * Makes room for one more reminder of this installation. Skipped reminders count toward the limit; when it is reached the oldest
+ * skipped one (by when it was skipped) is deleted first. Reminders still set to ring are never removed to make room.
+ */
+export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<ReminderScheduler, "cancel">, pluginId: string, installationId: string, generation: string, exceptId?: string): void {
+  const mine = "FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ? AND json_extract(record_json, '$.installationGeneration') = ?";
+  // The reminder room is made for (one being handed over) is not counted against itself, nor deleted to make room for itself.
+  const count = db.prepare(`SELECT COUNT(*) AS n ${mine} AND id IS NOT ?`).get(pluginId, installationId, generation, exceptId ?? null) as { n: number };
+  if (count.n < REMINDERS_PER_INSTALLATION) return;
+  // Ties on when they were skipped (one reconcile pass skips a batch at the same moment) go by the time each was due, then by id.
+  const oldest = db.prepare(`SELECT record_json ${mine} AND json_extract(record_json, '$.skippedAt') IS NOT NULL AND id IS NOT ?
+    ORDER BY json_extract(record_json, '$.skippedAt'), json_extract(record_json, '$.at'), id LIMIT 1`).get(pluginId, installationId, generation, exceptId ?? null) as { record_json: string } | undefined;
+  if (!oldest) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些");
+  cancelReminderRecord(db, schedule, JSON.parse(oldest.record_json) as ScheduleReminder);
 }
 
 export function cancelInstallationReminders(db: ScheduleTaskDatabase, schedule: ReminderScheduler, pluginId: string, installationId: string): number {
@@ -84,9 +101,7 @@ export function createScheduleReminders(options: {
       if (typeof input.text !== "string" || !input.text.trim() || [...input.text].length > 200) throw scheduleErrors.job_invalid("提醒文字需要 1 到 200 字");
       return db.transaction(() => {
         const descriptor = authorize(identity);
-        const count = db.prepare("SELECT COUNT(*) AS n FROM schedule_plugin_reminders WHERE plugin_id = ? AND installation_id = ? AND json_extract(record_json, '$.installationGeneration') = ?")
-          .get(identity.pluginId, identity.installationId, descriptor.generation) as { n: number };
-        if (count.n >= REMINDERS_PER_INSTALLATION) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些");
+        makeRoomForReminder(db, schedule, identity.pluginId, identity.installationId, descriptor.generation);
         const id = randomUUID();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_REMINDER_WAKEUP, object_ref: id,
           title: jobTitle(input.text), due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });

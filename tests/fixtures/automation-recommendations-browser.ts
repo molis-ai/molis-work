@@ -5,7 +5,7 @@ import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
-import { newPublisher } from "./sandbox-package.js";
+import { newPublisher } from "./code-package.js";
 import { signedContentPackage } from "./content-package.js";
 import { attachAutomationWorkspace } from "./automation-workspace.js";
 import { issueModel } from "./issue-model.js";

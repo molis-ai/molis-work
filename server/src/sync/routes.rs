@@ -6,11 +6,24 @@ use super::{
     protocol::body,
     quota, retention, round,
 };
-use crate::error::{ApiResult, Failure};
+use crate::error::{ApiResult, Failure, require};
 use crate::http::{Trace, query};
 use crate::validation::fields;
-use serde_json::json;
+use serde_json::{Value, json};
 use worker::*;
+
+fn batch_items(input: &Value) -> ApiResult<Option<&[Value]>> {
+    let Some(items) = input.get("changes") else {
+        return Ok(None);
+    };
+    fields(input, &["changes"])?;
+    let items = items
+        .as_array()
+        .ok_or(Failure(400, "INVALID_CHANGE_BATCH"))?;
+    require(!items.is_empty(), 400, "INVALID_CHANGE_BATCH")?;
+    require(items.len() <= 20, 413, "CHANGE_BATCH_TOO_LARGE")?;
+    Ok(Some(items))
+}
 
 pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> ApiResult<Response> {
     let url = req.url()?;
@@ -83,8 +96,23 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Post, "/v1/changes") => {
             trace.enter("changes.body");
-            let input = body(&mut req).await?;
+            let input = super::protocol::changes_body(&mut req).await?;
             trace.enter("changes.validate");
+            if let Some(items) = batch_items(&input)? {
+                require(
+                    req.headers().get("x-molis-sync-after")?.is_none(),
+                    400,
+                    "INVALID_CURSOR",
+                )?;
+                let mut mutations = Vec::with_capacity(items.len());
+                for item in items {
+                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
+                }
+                trace.enter("changes.commit_batch");
+                return Ok(Response::from_json(
+                    &mutation::commit_batch(&db, &space, &mutations).await?,
+                )?);
+            }
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
             let cursor = req
                 .headers()
@@ -113,4 +141,39 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         _ => Err(Failure(404, "NOT_FOUND")),
     }?;
     Ok(Response::from_json(&value)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_envelope_bounds_and_account_fields() {
+        assert_eq!(batch_items(&json!({"mutation": {}})).unwrap(), None);
+        for count in [1, 20] {
+            assert_eq!(
+                batch_items(&json!({"changes": vec![1; count]}))
+                    .unwrap()
+                    .unwrap()
+                    .len(),
+                count
+            );
+        }
+        assert_eq!(
+            batch_items(&json!({"changes": []})),
+            Err(Failure(400, "INVALID_CHANGE_BATCH"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": {}})),
+            Err(Failure(400, "INVALID_CHANGE_BATCH"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": vec![1; 21]})),
+            Err(Failure(413, "CHANGE_BATCH_TOO_LARGE"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": [1], "space": "other"})),
+            Err(Failure(400, "INVALID_FIELDS"))
+        );
+    }
 }

@@ -43,6 +43,7 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
       job_id: params.job_id ?? "", at: typeof request.body.at === "string" ? request.body.at : "",
     }),
+    "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
       operation_id: params.operation_id ?? "", decision: request.body.decision as "resume" | "retry" | "skip",
       expected_installation_id: request.body.expected_installation_id as string, expected_generation: request.body.expected_generation as string,

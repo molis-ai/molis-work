@@ -100,7 +100,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.pull = async (request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult> => {
       if (!options || typeof options.hold !== "function") throw errors.source_pull_hold_invalid("取数必须带 hold：正文写下之前先登记");
       const { checked, scope, permission } = entered(request, true);
-      const signal = AbortSignal.any([scope.caller.signal, options.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = AbortSignal.any([scope.signal, options.signal].filter((item): item is AbortSignal => item !== undefined));
       const current = currentFor(scope, permission, signal);
       const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
       await beforeEffect();
@@ -121,7 +121,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.forget = async operation_ids => {
       if (!Array.isArray(operation_ids) || operation_ids.length > 1_000 || !operation_ids.every(id => typeof id === "string" && OPERATION_ID.test(id))) throw errors.source_pull_request_invalid("检索记录的操作号不合法");
       const { scope, permission } = enter(PULL_PERMISSIONS.filter(declared), true, false);
-      const current = currentFor(scope, permission, scope.caller.signal);
+      const current = currentFor(scope, permission, scope.signal);
       current();
       if ("definition" in scope) await scope.caller.beforeEffect();
       current();
@@ -133,7 +133,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     const vocabulary = port.vocabulary;
     const answer = <T>(use: () => T): T => {
       const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-      currentFor(scope, permission, scope.caller.signal)();
+      currentFor(scope, permission, scope.signal)();
       return structuredClone(use());
     };
     const word = (value: unknown, max = 2_048): string => {
@@ -147,7 +147,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       presentation: async (id, input) => {
         const checked = checkedSourcePresentationInput(input), name = word(id, 64);
         const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-        const current = currentFor(scope, permission, scope.caller.signal);
+        const current = currentFor(scope, permission, scope.signal);
         current();
         const result = await vocabulary.presentation(name, checked);
         current();
@@ -166,7 +166,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       async read(content_ref: string): Promise<string | null> {
         if (typeof content_ref !== "string" || !EVIDENCE_REF.test(content_ref)) throw errors.source_pull_request_invalid("证据正文的引用不合法");
         const { scope, permission } = enter([PLUGIN_EVIDENCE_READ_PERMISSION], false, false);
-        currentFor(scope, permission, scope.caller.signal)();
+        currentFor(scope, permission, scope.signal)();
         return port.readEvidence(content_ref);
       },
     });
@@ -176,7 +176,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       async read(request: RepositoryReadRequest, options?: { readonly signal?: AbortSignal }): Promise<RepositoryReadResult> {
         const checked = checkedRepositoryRequest(request);
         const { scope, permission } = enter([PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION], true, true);
-        const signal = AbortSignal.any([scope.caller.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+        const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
         const current = currentFor(scope, permission, signal);
         const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
         await beforeEffect();

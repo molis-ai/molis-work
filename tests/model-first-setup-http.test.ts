@@ -246,23 +246,32 @@ test("检查只在到达供应商的方式变了的时候做：改名、关掉�
   } finally { await standIn.close(); }
 });
 
-test("检查之前先看连接绑定的地址：换了地址，已保存的密钥不会发过去", async () => {
+test("本人在设置页改了地址：已存的密钥跟着去新地址并改钉（第 108 条）；别的供应商也用这把密钥时检查之前就拒，新地址收不到", async () => {
   const pinned = await startModelStandIn(goodKey);
   const other = await startModelStandIn(goodKey);
+  const third = await startModelStandIn(goodKey);
   try {
     await withHost(async ({ save, providers, connections }) => {
       const models = [{ model_id: "m", enabled: true }];
       assert.equal((await save("p", form(pinned.baseUrl, models, { api_key: goodKey, check_connection: true }))).status, 200);
       const connectionId = (await connections())[0]!.connection_id;
       const moved = await save("p", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }));
-      assert.equal(moved.status, 400);
-      assert.match(String(moved.json.error), /已绑定|bound/);
-      assert.equal(other.requests.length, 0, "没有任何请求到过新地址");
+      assert.equal(moved.status, 200, moved.text);
+      assert.equal(moved.json.checked, true);
+      assert.deepEqual(other.requests.map((request) => request.offeredKey), [goodKey], "检查去了新地址");
+      assert.equal(pinned.requests.length, 1, "旧地址只收到第一次保存时的检查");
       assert.equal((await providers()).providers[0]!.provider_id, "p");
-      // The pin is still the old address: a refused save did not move it.
-      assert.equal((await save("p", form(pinned.baseUrl, models, { connection_id: connectionId, display_name: "原地址", check_connection: true }))).status, 200);
+
+      // 第二个供应商用同一把密钥（同一地址，不改钉）；此后谁也不能把它带去别的地址。
+      assert.equal((await save("q", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }))).status, 200);
+      const shared = await save("p", form(third.baseUrl, models, { connection_id: connectionId, check_connection: true }));
+      assert.equal(shared.status, 400);
+      assert.match(String(shared.json.error), /别处还在用|used elsewhere/);
+      assert.equal(third.requests.length, 0, "没有任何请求到过新地址");
+      // 钉还在原处：在原地址保存照常。
+      assert.equal((await save("p", form(other.baseUrl, models, { connection_id: connectionId, display_name: "原地址", check_connection: true }))).status, 200);
     });
-  } finally { await pinned.close(); await other.close(); }
+  } finally { await pinned.close(); await other.close(); await third.close(); }
 });
 
 test("连不上、没填模型 ID、没要求检查：各自的结果", async () => {

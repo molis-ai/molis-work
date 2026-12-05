@@ -325,7 +325,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
       await enteredOrFailure(entered.promise, pending);
-      assert.deepEqual(bindings, [{ source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config: {} }]);
+      assert.deepEqual(bindings, [{ source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, has_account: true, config: {} }]);
       let recoveryAccount = account;
       if (mode === "revoked" || mode === "revoked-provider-failure" || mode === "scheduled-revoked") allowed = false;
       if (mode === "paused") sources.setEnabled(source.source_id, false);
@@ -345,7 +345,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       if (mode === "scheduled-revoked") {
         assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).completed, 1, "the scheduler accepts the account metadata written by its own authorized sync");
       } else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).run.outcome, "completed");
-      assert.deepEqual(bindings.at(-1), { source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, config: {} });
+      assert.deepEqual(bindings.at(-1), { source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, has_account: true, config: {} });
       assert.equal(signals.query.list(DEMO_PROJECT_ID, source.source_id).length, 1);
       assert.equal(snapshot().feed.feed_items.filter(item => item.source_id === source.source_id).length, 1);
       const recovered = feed.sources.get(DEMO_PROJECT_ID, source.source_id);

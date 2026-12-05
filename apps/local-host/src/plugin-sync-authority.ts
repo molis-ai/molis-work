@@ -61,6 +61,7 @@ export function pluginSyncAuthority(home: string, identity: PluginSyncCollection
   const lookup = <T>(read: () => T): T => { authorize(); const value = read(); authorize(); return value; };
   return {
     spaceId: authority.context.spaceId, authorize,
+    permissionRevision: () => lookup(() => authority.context.permissionRevision?.() ?? null),
     // This pure token calculation has no owner access; only the lookup capabilities carry authority.
     ...(authority.context.conflictState ? { conflictState: authority.context.conflictState } : {}),
     project: id => lookup(() => authority.context.project(id)),

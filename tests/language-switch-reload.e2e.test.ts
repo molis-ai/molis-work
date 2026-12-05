@@ -64,7 +64,7 @@ test("FSS-35 FSS-38 switching language reloads the project at the same address, 
   await v.until("$('[data-issue-composer] [name=description]').value === '问题描述：删除按钮没反应'");
 });
 
-test("FSS-35 typed text that would not survive asks once; keeping the page leaves the language, the preference and the text", { timeout: 90_000 }, async t => {
+test("FSS-35 typed text that would not survive asks once; keeping the page leaves the language, the preference and the text; words in a search box never ask", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
   const { command, sessionId, origin, waitFor, evaluate } = b;
   await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
@@ -87,6 +87,42 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
   await evaluate("answer = true");
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
+  assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
+  assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
+  // A search box is a passing input: words typed into it never ask. Declining would keep the page, so only a page that did not ask reloads.
+  await waitFor("typeof molisWorkRequest === 'function' && document.querySelector('.settings-content')");
+  await evaluate(`(() => {
+    const find = document.createElement('input'); find.type = 'search';
+    document.querySelector('.settings-content').append(find);
+    find.value = 'typed words to look for'; find.dispatchEvent(new Event('input', { bubbles: true }));
+    sessionStorage.removeItem('languageAsked');
+    window.confirm = message => { sessionStorage.setItem('languageAsked', message); return false; };
+  })()`);
+  await b.navigate(() => evaluate(choose("zh")));
+  await waitFor(reloadedIn("zh-CN"), 30_000);
+  assert.equal(await evaluate<string | null>("sessionStorage.getItem('languageAsked')"), null, "typing in a search box does not count as unsaved input");
+});
+
+test("FSS-35 text whose owner's save never settles is asked about once at the page's deadline, then the switch goes ahead", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "empty", undefined, null); if (!b) return;
+  const { command, sessionId, origin, waitFor, evaluate } = b;
+  await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, sessionId));
+  await waitFor("typeof molisWorkRequest === 'function' && document.querySelector('a[data-ui-language=en]') && document.readyState === 'complete'");
+  // The text is kept by its own owner, whose save never settles (113 U draft-flush): the switch does not wait past the page's one
+  // deadline (account-transition.ts, shortened here), asks the same way as for unsaved text, and going ahead reloads in English.
+  await evaluate(`(() => {
+    const draft = document.createElement('textarea');
+    document.querySelector('.settings-content').append(draft);
+    draft.value = '自己存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true })); draft.setAttribute('data-draft-kept', '');
+    document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
+    const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
+    window.confirm = message => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
+      sessionStorage.setItem('askedBeforeReload', message); return true; };
+  })()`);
+  await b.navigate(() => evaluate(choose("en")));
+  await waitFor(reloadedIn("en"), 30_000);
+  assert.deepEqual(await evaluate("[sessionStorage.getItem('asks'), sessionStorage.getItem('askedBeforeReload')]"), ["1", LANGUAGE_ASK],
+    "the save that never settled was asked about once, then the switch went ahead");
   assert.equal(await evaluate<string>("location.pathname"), "/settings/appearance");
   assert.equal(await evaluate<string>("document.querySelector('a[data-ui-language=en]').getAttribute('aria-current')"), "true");
 });

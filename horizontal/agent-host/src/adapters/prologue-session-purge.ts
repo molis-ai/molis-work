@@ -1,41 +1,60 @@
-import type { ExactRef, Runtime } from "@prologue/sdk";
+import type { ExactRef, PurgePreview, Runtime } from "@prologue/sdk";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 
-type PurgeDeps = { readonly runtime: Pick<Runtime, "sessions" | "effects" | "resources">; readonly index: Pick<SessionIndexStore, "remove"> };
+type PurgeDeps = { readonly runtime: Pick<Runtime, "sessions">; readonly index: Pick<SessionIndexStore, "read" | "update" | "remove"> };
+type Target = { readonly holder: string; readonly ref: ExactRef<"session">; readonly own: boolean; preview?: PurgePreview };
 
 /**
- * A conversation is deleted for good (its project went). The SDK session goes with its runs and the sub-tasks it opened,
- * and so does what the conversation stored for reading later, which the session's own purge leaves in the pool: its command receipts, the large tool outputs its rounds published and the review documents of its
- * effects. Those are returned first, while the session can still name them; the session goes next and its Host index
- * last, so a purge cut short anywhere is found and finished by the next one.
+ * A project's conversations are deleted for good. The SDK's purge takes each session's runs and what they stored for
+ * reading later (command receipts, large tool outputs, the review documents of its effects) off the disk. A sub-task that
+ * keeps no index of its own (a read-only one in the main workspace) is known only from the parent's `child_openings`, so it
+ * goes with that parent: its decision is kept in the parent's index under its session id.
+ *
+ * Every session still there gets a fresh decision in one disk scan (`previewPurgeMany`); every decision is kept in its index
+ * before the SDK has any of them; then one batch purge (`purgeMany`) takes them all. A purge cut short leaves the sessions
+ * purged but still cleaning, and only the same decisions finish it, so the next deletion hands back the kept ones. A kept
+ * decision that names another session than the one it is kept under is refused before anything is handed over. The indexes
+ * go last. Returns the ids of every session it purged.
  */
-export async function purgeConversation(deps: PurgeDeps, index: SessionIndex): Promise<void> {
-  const session = await deps.runtime.sessions.open(index.ref);
-  if (session && session.state !== "purged") {
-    const ids = new Set([index.ref.id]);
-    const stored = new Map<string, ExactRef<"resource">>();
-    const keep = (ref: ExactRef<"resource">) => { stored.set(ref.id, ref); };
-    const children = index.attempts.flatMap(attempt => attempt.child_openings ?? []).map(opening => opening.session);
-    for (const each of [session, ...await Promise.all(children.map(child => deps.runtime.sessions.open(child)))]) {
-      if (!each || each.state === "purged") continue;
-      ids.add(each.ref.id);
-      for (const run of await each.terminalRuns()) for (const event of await each.replay(run)) {
-        if (event.type === "command-receipt") keep(event.receiptRef);
-        else if (event.type === "tool-result" && event.resourceRef) keep(event.resourceRef);
-      }
+export async function purgeConversations(deps: PurgeDeps, indexes: readonly SessionIndex[]): Promise<string[]> {
+  const targets: Target[] = [];
+  const seen = new Set(indexes.map(index => index.ref.id));
+  for (const index of indexes) {
+    targets.push({ holder: index.ref.id, ref: index.ref, own: true, ...(index.purge_preview ? { preview: index.purge_preview } : {}) });
+    for (const opening of index.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
+      if (seen.has(opening.session.id)) continue;
+      seen.add(opening.session.id);
+      if (await deps.index.read(opening.session.id)) continue;
+      const kept = index.purge_previews?.[opening.session.id];
+      targets.push({ holder: index.ref.id, ref: opening.session, own: false, ...(kept ? { preview: kept } : {}) });
     }
-    for (const effect of (await deps.runtime.effects.readRecovery()).effects) {
-      if (effect.proposal.reviewRef && ids.has(effect.proposal.origin?.session ?? "")) keep(effect.proposal.reviewRef);
-    }
-    // Revoking one already returned (its window passed, or a purge cut short got to it) does nothing, so any failure here
-    // is real (storage could not destroy it): it stops the purge before the session goes, which still names it for the next.
-    for (const ref of stored.values()) await deps.runtime.resources.revoke(ref);
-    await session.purge(await session.previewPurge());
   }
-  await deps.index.remove(index.ref.id);
+  const fresh: Target[] = [];
+  for (const target of targets) {
+    const session = await deps.runtime.sessions.open(target.ref);
+    if (session && session.state !== "purged") fresh.push(target);
+  }
+  if (fresh.length) {
+    const previews = await deps.runtime.sessions.previewPurgeMany(fresh.map(target => target.ref));
+    fresh.forEach((target, at) => { target.preview = previews[at]; });
+    for (const holder of new Set(fresh.map(target => target.holder))) {
+      await deps.index.update(holder, saved => {
+        for (const target of fresh.filter(one => one.holder === holder)) {
+          if (target.own) saved.purge_preview = target.preview;
+          else (saved.purge_previews ??= {})[target.ref.id] = target.preview!;
+        }
+      });
+    }
+  }
+  const handed = targets.filter(target => target.preview);
+  const mismatched = handed.find(target => target.preview!.sessionRef.id !== target.ref.id);
+  if (mismatched) throw new Error(`会话 ${mismatched.ref.id} 存着的清除决定属于别的会话，这一步留着不清`);
+  if (handed.length) await deps.runtime.sessions.purgeMany(handed.map(target => target.preview!));
+  for (const index of indexes) await deps.index.remove(index.ref.id);
+  return targets.map(target => target.ref.id);
 }
 
-/** A sub-task's own index comes after the conversation that opened it: that conversation's purge takes the sub-task along. */
+/** Conversations end parents first: a sub-task's own index comes after the conversation that opened it. */
 export function parentsFirst(indexes: readonly SessionIndex[]): SessionIndex[] {
   const opened = new Set(indexes.flatMap(index => index.attempts.flatMap(attempt => attempt.child_openings ?? []).map(opening => opening.session.id)));
   return [...indexes.filter(index => !opened.has(index.ref.id)), ...indexes.filter(index => opened.has(index.ref.id))];

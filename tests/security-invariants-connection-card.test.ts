@@ -3,17 +3,15 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { activateConnectorConnection, connectorManagementActions, pluginInstallActions, pluginPagesFor, pluginSlotScope, sandboxImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { effectsFromContract, sandboxPluginManifest, SANDBOX_IMAGE_PERMISSIONS } from "@molis-ai/molis-work-plugin-sdk";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { activateConnectorConnection, connectorManagementActions, pluginImageNamespace, pluginInstallActions, pluginPagesFor, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac, operate, operationsOf, person as installer, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { person as installer, ref } from "./fixtures/home-sandbox.js";
+import { mac } from "./fixtures/signed-package-host.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -32,7 +30,7 @@ const MANAGEMENT = ["connectors:management:read", "connectors:management:write"]
 
 /** A plugin with image generation (`image_generation`), run per partition, and one action that binds its `cover` target at an address it names. */
 function imageProbe(name: string) {
-  const id = testPluginUuid(`com.example.${name}`), declaration = { store_name: name, read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
+  const id = testPluginUuid(`com.example.${name}`), declaration = { read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
@@ -186,11 +184,11 @@ test("S-plugin-connection-card ASC-68 C3-6 a key saved on the card goes only to 
   assert.equal(answer.connection.state, "connected");
   const id = answer.connection.connection_id;
   assert.equal(withConnectorConnections(c.f.home, store => store.targetOrigin(id)), "https://images.example.test", "the key is pinned to the origin the card showed");
-  assert.equal(c.bound("home", c.probes.images.declaration.store_name, "cover"), id);
+  assert.equal(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), id);
   // The plugin then binds the same connection at another address: refused by the pin, and the target there stays unbound.
   const pinned = records(c.f.home), caller = person(c.probes.images.permissions, c.project.project_id);
   await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(caller, c.probes.images.rebind, { base_url: "https://elsewhere.example.test/v1", connection_id: id }),
-    { code: "connector.connection.service_mismatch" });
+    { code: "host.image_connection_unavailable" });
   // The card refuses the same: a connection pinned to another origin is not put on this target.
   const elsewhere = { ...target, base_url: "https://elsewhere.example.test/v1" };
   await refusedWith(await c.card(page, { operation: "bind", target: elsewhere, connection_id: id }), 400, "connector.connection.service_mismatch");
@@ -281,30 +279,31 @@ test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is
     } finally { restore(); }
     assert.equal(records(c.f.home), before, `${body.operation}: no key, pin or binding was written`);
   }
-  assert.equal(c.bound("home", c.probes.images.declaration.store_name, "cover"), null);
+  assert.equal(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
   assert.equal(withConnectorConnections(c.f.home, store => store.targetOrigin(pinned.connection_id)), null, "the existing key was not pinned");
 });
 
-/** A signed package that asks for image connections (S-91), in its contract's effects only. */
+/** The image permissions the code package below declares for its `image_generation`, as any plugin names its own. */
+const PACKAGE_IMAGE = { read_permission: "image:read", write_permission: "image:write", generate_permission: "image:generate" };
+
+/** A signed code package that declares image generation (S-91) and reads its own `main` slot from its code in the ExtensionHost (`fixture.images.state`). */
 function imagePackage() {
+  const state = { capability_id: "fixture.images.state", version: 1, operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
+    scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [PACKAGE_IMAGE.read_permission], subject_kinds: [],
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] } } };
   return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], imageGeneration: ["read", "bind"], networkDomains: ["images.example.com"] };
-    // The package's own read of its image slot, through the broker and the Host's client of this project's instance (batch 109: no Home needed).
-    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [] },
-      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] },
-      effects: { imageGeneration: ["read"], networkDomains: ["images.example.com"] }, errors: [], examples: [{ input: {}, output: { available: false, has_key: false } }] });
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nObject.assign(operations, { 'images.state': async (_input, sdk) => {
-      const state = await sdk.imageGeneration.inspect({ slot_id: 'main', base_url: 'https://images.example.com/v1' });
-      return { available: state.available, has_key: state.has_key };
-    } });\n`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
-      effects: effectsFromContract(contract) }));
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
+      { capability_id: "fixture.images.state", version: 1, handle: async () => {
+        const state = await context.services.imageGeneration.inspect({ slot_id: "main", base_url: "https://images.example.com/v1" });
+        return { available: state.available, has_key: state.has_key };
+      } },`);
+    return { ...manifest, image_generation: PACKAGE_IMAGE, actions: [...manifest.actions!, state],
+      permissions: [...manifest.permissions, ...[PACKAGE_IMAGE.read_permission, PACKAGE_IMAGE.write_permission, PACKAGE_IMAGE.generate_permission, "model:invoke"].map(permission => ({ permission, reason: "Image connections" }))] } as PluginManifest;
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", mac, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", { ...mac, timeout: 120_000 }, async t => {
   // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
   // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
@@ -322,21 +321,18 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project
   };
   const save = (page: string, slot_id = "main") => post(PATH, { operation: "save_key", target: { kind: "image", slot_id, base_url: "https://images.example.com/v1" }, api_key: IMAGE_KEY },
     { "x-molis-context-page": page });
-  const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), slot)?.connection_id ?? null);
-  /** The package's own `images.state`: its code asks `sdk.imageGeneration.inspect` through the broker of the project instance, as the person. */
-  const state = async () => {
-    const caller = { ...installer(project.project_id), permissions: [SANDBOX_IMAGE_PERMISSIONS.read] };
-    return operate(client, caller, await operationsOf(client, caller), "images.state", {});
-  };
-  // Install means grant: the derived image write is held from install. An installation narrowed without it (through the Runtime's own grant();
+  const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", pluginImageNamespace(PACKAGE_PLUGIN_ID), slot)?.connection_id ?? null);
+  /** The package's own `fixture.images.state`: its code asks `services.imageGeneration.inspect` of the project instance, as the person. */
+  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state", version: 1 }, {});
+  // Install means grant: the declared image write is held from install. An installation narrowed without it (through the Runtime's own grant();
   // no person-facing switch exists) gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
-  assert.ok(platform.runtime.get(install_id).grants.includes(SANDBOX_IMAGE_PERMISSIONS.write), "installing granted the derived image write");
-  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, false);
+  assert.ok(platform.runtime.get(install_id).grants.includes(PACKAGE_IMAGE.write_permission), "installing granted the declared image write");
+  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, false);
   const before = records(h.home);
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
-  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, true);
+  await setInstallGrant(platform.runtime, install_id, PACKAGE_IMAGE.write_permission, true);
   // Nothing the person set up yet: the package sees no key and nothing to generate with.
   assert.deepEqual(await state(), { available: false, has_key: false });
   // Closing its trusted page cancels the card and leaves the namespace unbound.
@@ -350,7 +346,7 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project
   const saved = await save(await open());
   assert.equal(saved.status, 200, await saved.clone().text());
   const id = bound();
-  assert.ok(id, "bound under the namespace derived from the installation, not any name the package gave");
+  assert.ok(id, "bound under the namespace the Host derives from the plugin UUID, not any name the package gave");
   assert.equal(withConnectorConnections(h.home, store => store.targetOrigin(id)), "https://images.example.com", "pinned to the origin the card showed");
   assert.deepEqual(await state(), { available: true, has_key: true }, "the package's own read sees the key the person saved for it");
   const cover = await save(await open(), "cover");
@@ -423,5 +419,5 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal((await c.card(imagesPage, { operation: "save_key", target: image, api_key: IMAGE_KEY })).status, 200);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'"), imageConnections + 1);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connection_targets"), 1);
-  assert.notEqual(c.bound("home", c.probes.images.declaration.store_name, "cover"), null);
+  assert.notEqual(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
 });

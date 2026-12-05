@@ -95,7 +95,7 @@ test("FI-1 RAC-481 Feed validates a rule's judgment against the capture scene an
 const action = (reference: typeof FUNCTION, title = "规则 A"): ActionView => ({ capability_id: reference.capability_id, version: reference.version, provider: { provider_id: reference.provider_id, title: "Functions" },
   action: { kind: "judgment", title } }) as never;
 const entry = (over: Partial<{ revision: number; status: string; reason: string }> = {}) =>
-  ({ entry_id: "entry-1", revision: 1, status: "open", reason: "manual", detail: { k: 1 }, subject_type: "manual", subject_id: "entry-1", ...over });
+  ({ entry_key: "entry-1", revision: 1, status: "open", reason: "manual", detail: { k: 1 }, subject_type: "manual", subject_id: "entry-1", ...over });
 
 function inboxRuntime(over: { entry?: (id: string) => ReturnType<typeof entry>; bound?: ActionSceneBinding | null; judgments?: JudgmentRecord[]; usages?: ActionSceneUsage[];
   views?: ActionSceneView[]; capabilities?: ActionView[]; content?: (id: string) => Promise<never> } = {}) {
@@ -167,7 +167,7 @@ test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene
 test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and unchanged, and judges only open entries", async () => {
   const bindingUsage = (over: Partial<ActionSceneUsage> = {}) => usage({ scene_id: INBOX_NEXT_SCENE_ID, binding_id: inboxSceneBindingId(PROJECT), ...over });
   const first = inboxRuntime();
-  const subject = { entry_id: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
+  const subject = { entry_key: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
   const { createHash } = await import("node:crypto");
   const revision = createHash("sha256").update(JSON.stringify(subject)).digest("hex");
   const holds = judgment({ subject: { kind: "inbox_entry", id: "entry-1", project_id: PROJECT },
@@ -198,7 +198,7 @@ test("FI-1 RAC-483 a judgment is recorded with the binding it came from, the con
   const effects: string[] = [];
   const context = { ...caller, beforeEffect: async () => { effects.push("checked"); } };
   const handler = runtime.handler as { consume(caller: unknown, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state: unknown }): unknown };
-  const state = { entry_id: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
+  const state = { entry_key: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
   await handler.consume(context, {}, { status: "ok", suggested_behavior_ids: ["inbox.done"] }, { binding, state });
   assert.deepEqual(effects, ["checked"], "the ledger is written only after the call's own check before an effect");
   assert.equal(runtime.recorded.length, 1);
@@ -215,9 +215,9 @@ test("FI-6 a callback of the scene that no Inbox action started judges nothing f
   const feedEntry = { ...entry(), subject_type: "feed_item", subject_id: "item-1" };
   const runtime = inboxRuntime({ entry: () => feedEntry });
   const handler = runtime.handler as { prepare(caller: unknown, event: unknown): unknown };
-  assert.throws(() => handler.prepare(caller, { entry_id: "entry-1" }), { code: "actions.subject_unavailable" }, "the item's text arrives only with Inbox's own evaluate action");
+  assert.throws(() => handler.prepare(caller, { entry_key: "entry-1" }), { code: "actions.subject_unavailable" }, "the item's text arrives only with Inbox's own evaluate action");
   const staged = withStagedFeedContent(new Map([["item-1", { item_id: "item-1", revision: 1, title: "标题", summary: null, body: "正文", materials: [] }]]),
-    () => handler.prepare(caller, { entry_id: "entry-1" })) as { input: { content: string } };
+    () => handler.prepare(caller, { entry_key: "entry-1" })) as { input: { content: string } };
   assert.match(staged.input.content, /正文/u);
 });
 

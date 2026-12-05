@@ -18,6 +18,7 @@ import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goa
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const controlToken = "artifact-import-test-control-token-0123456789";
 const markdown = "# 导入验收\n\n保留中文正文和 **Markdown**。\n\n<script>importAttack()</script>\n";
@@ -537,7 +538,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const result = await continued.json() as { open: { surface: string; id: string; title: string } };
   assert.deepEqual([result.open.surface, result.open.title], ["pages", "接着写"]);
   // Read in the project's own Pages library (batch 107): this single-database server serves no project's plugin routes by name.
-  const library = openSqliteConnection(partitionLibraryFile(directory, projectId, "pages"), { readonly: true });
+  const library = openSqliteConnection(partitionLibraryFile(directory, projectId, PAGES_PLUGIN_ID), { readonly: true });
   try {
     assert.deepEqual(library.prepare("SELECT id FROM pages WHERE title = ?").all("接着写").map(row => (row as { id: string }).id), [result.open.id], "exactly one document, the one that opens");
   } finally { library.close(); }

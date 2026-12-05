@@ -8,6 +8,7 @@ import { slideContent } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 
 // SYS-15-V1: record restoration reaches the existing row-based client inside its isolated document.
 
@@ -112,7 +113,7 @@ for(const width of [1440,390])test(`PPT ${width}px: slides, colors, download, sa
   assert.equal(await evaluate("document.querySelector('.ppt-slide-copy')"),null);
   assert.equal(read()[0]!.slides.filter(s=>s.copy_of).length,0);assert.equal(read()[0]!.slides[1]!.title,'两处合在一起');
   // A save the store refuses blocks publication/export/navigation and retains the local draft.
-  const refusal=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');
+  const refusal=openPartitionLibraryDatabase(homeDirectory,projectId!, PPT_PLUGIN_ID);
   try{refusal.exec("CREATE TRIGGER fail_ppt_save BEFORE UPDATE OF title ON presentations WHEN NEW.title = '不能丢失的本地标题' BEGIN SELECT RAISE(ABORT, 'fixture save failed'); END");}finally{refusal.close();}
   const remoteVersion=read()[0]!.version;
   await input('[data-ppt-title]','不能丢失的本地标题');await waitFor("document.querySelector('[data-ppt-editor-status]').textContent.endsWith('保存失败')");
@@ -122,11 +123,11 @@ for(const width of [1440,390])test(`PPT ${width}px: slides, colors, download, sa
   assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden"),false);await screenshot('conflict');
   await moreClick('[data-ppt-reload]');await waitFor("document.querySelector('[data-ppt-confirm]').open");
   await evaluate("document.querySelector('[data-ppt-confirm]').close('cancel')");await idle();assert.equal(await evaluate("document.querySelector('[data-ppt-title]').value"),'不能丢失的本地标题');
-  const lifted=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');try{lifted.exec('DROP TRIGGER fail_ppt_save');}finally{lifted.close();}
+  const lifted=openPartitionLibraryDatabase(homeDirectory,projectId!, PPT_PLUGIN_ID);try{lifted.exec('DROP TRIGGER fail_ppt_save');}finally{lifted.close();}
   await moreClick('[data-ppt-reload]');await waitFor("document.querySelector('[data-ppt-confirm]').open");await click('[data-ppt-confirm] [data-confirm-ok]');await idle();
   assert.equal(await evaluate("document.querySelector('[data-ppt-title]').value"),'本地标题');
   // The root-program guard refuses this trigger before either write. This exercises the failure UI and explicit retry.
-  const db=openPartitionLibraryDatabase(homeDirectory,projectId!,'ppt');
+  const db=openPartitionLibraryDatabase(homeDirectory,projectId!, PPT_PLUGIN_ID);
   try{db.exec("CREATE TRIGGER fail_ppt_ui BEFORE UPDATE OF artifact_version ON presentations WHEN NEW.artifact_version > OLD.artifact_version BEGIN SELECT RAISE(ABORT, 'fixture association failed'); END");
     await click('[data-ppt-artifact-bar]');await idle();assert.equal(read()[0]!.publication_pending,undefined);assert.equal(read()[0]!.artifact_version,0);db.exec('DROP TRIGGER fail_ppt_ui');
   }finally{db.close();}

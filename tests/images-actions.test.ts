@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { imagesActions as actions, IMAGES_ACTION_PERMISSIONS, type ImageJob } from "@molis-ai/molis-work-plugin-images";
+import { imagesActions as actions, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -94,7 +94,7 @@ test('Images connection revocation rejects late results and cannot fall back to 
   await new Promise(resolve=>setTimeout(resolve,300));
   const {job:ended}=await f.client.invoke(actions.get,{id:job.id});
   assert.equal(ended.status, "interrupted"); assert.ok(ended.finished_at); assert.deepEqual(ended.images, []);
-  const db = new DatabaseSync(partitionLibraryFile(f.home, "a", "images"), { readOnly: true });
+  const db = new DatabaseSync(partitionLibraryFile(f.home, "a", IMAGES_PLUGIN_ID), { readOnly: true });
   try {
     assert.deepEqual({ ...db.prepare("SELECT status, images_json, error, finished_at FROM jobs WHERE id=?").get(job.id) },
       { status: "running", images_json: "[]", error: "", finished_at: null }, "the interrupted view performs no business write for the revoked caller");

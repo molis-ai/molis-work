@@ -3,6 +3,7 @@ import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mk
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
   describeSqliteBaseline, describeSqliteSchema, HOME_BLOCKS, homeDatabaseMismatch, inspectEvidenceContentSnapshot, inspectSealedSecretsSnapshot, isSnapshotSqlite, readStorageSpace,
   readUpgradeStore, readUpgradeStoreVersion, releaseHeldHomeSqlite, snapshotFileDigest, STORAGE_SPACE_SCHEMA_SQL, type SqliteBaseline,
@@ -13,6 +14,8 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertHomeLibrarySnapshotReady } from "./home-library-recovery.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { homeStores } from "./home-stores.js";
+import { shippedParts } from "./plugin-registry.js";
+import { pluginSyncDatabaseDeclaration } from "./plugin-sync-database.js";
 import { homeUpgradeUnfinished } from "./home-upgrade-ledger.js";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { homeRestored } from "./partition-plugin-host.js";
@@ -122,7 +125,7 @@ function holdsPreserved(path: string): boolean {
   return [...PRESERVED_PATHS].some(item => item.startsWith(prefix)) || folded === "agent-runtime";
 }
 /** The person's own files (plugin files, attachments, original materials) are copied byte for byte even when they happen to be SQLite files. */
-const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/|shelf\/files)/u;
+const PERSON_FILES = /^(?:plugin-files|plugin-originals\/|conversation-attachments\/)/u;
 const isLibrary = (path: string, source: string) => /\.(?:db|sqlite)$/u.test(path) && !PERSON_FILES.test(within(path) ?? "") && isSnapshotSqlite(source);
 /** The names in one of the Home's own directories (none when it is missing or a link). */
 function namesIn(home: string, path: string): string[] {
@@ -385,10 +388,20 @@ function assertSnapshotEntries(entries: readonly HomeSnapshotEntry[]): void {
   }
 }
 
-/** The libraries this build registers (`homeStores()`), by their path inside a Home, each with the one baseline it opens with. */
+/**
+ * The libraries this build registers, by their path inside a Home, each with the one baseline it opens with: `homeStores()`, and each shipped
+ * plugin's Home library at `libraries/<plugin_uuid>.db` (`databases.home`), as the upgrade list registers it (`platform-upgrade-stores.ts`).
+ */
 function registeredLibraries(): ReadonlyMap<string, SqliteBaseline> {
-  return new Map(homeStores().stores.flatMap(store => store.library
-    ? [[fold(`${store.path}/${store.library.file ?? `${store.path}.db`}`), store.library.baseline as SqliteBaseline] as const] : []));
+  return new Map([
+    ...homeStores().stores.flatMap(store => store.library
+      ? [[fold(`${store.path}/${store.library.file ?? `${store.path}.db`}`), store.library.baseline as SqliteBaseline] as const] : []),
+    ...shippedParts().flatMap(({ manifest }) => {
+      if (!manifest.databases?.home) return [];
+      const library = pluginSyncDatabaseDeclaration(manifest, manifest.databases.home);
+      return [[fold(pluginLibraryPath(manifest.plugin_uuid)), { version: library.version, schema: library.schema }] as const];
+    }),
+  ]);
 }
 /** A partition's main library (a project's, or the personal space's) and a partition's own plugin library, by path inside a Home. */
 const partitionMain = (path: string) => matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, path);

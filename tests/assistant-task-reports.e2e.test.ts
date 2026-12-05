@@ -8,6 +8,7 @@ import { attentionChanged } from "@molis-ai/molis-work-app-local-host";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 
 // Batch 97 (specs/post-anticorruption-roadmap/reference/batches/97.md), as the person sees it: two Images generations
 // no conversation started end together in one project; the system opens one conversation there whose one round only reports,
@@ -34,7 +35,7 @@ async function withImages(browser: SendBrowser, projectId: string) {
 
 /** Generations the person started on the Images page, ended now: what Images' own runner writes when a generation settles. */
 function endImages(home: string, projectId: string, jobs: Array<{ id: string; prompt: string; status: "succeeded" | "failed" }>) {
-  const db = new DatabaseSync(partitionLibraryFile(home, projectId, "images"));
+  const db = new DatabaseSync(partitionLibraryFile(home, projectId, IMAGES_PLUGIN_ID));
   try {
     const now = new Date().toISOString(), created = new Date(Date.now() - 60_000).toISOString();
     for (const job of jobs) db.prepare(`INSERT INTO jobs(id,request_id,input_hash,connection_id,connection_name,api_format,model,prompt,size,aspect_ratio,status,images_json,error,created_at,finished_at,runner_id)

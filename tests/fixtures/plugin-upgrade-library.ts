@@ -13,7 +13,7 @@ import { openSqliteConnection, type SqliteDatabase } from "@molis-ai/molis-work-
 export const PROBE_ID = "65b41545-0e29-478d-833b-1c2d053ba665";
 
 export const declaration = (version: number, schema: string, upgrades?: readonly PluginDatabaseUpgradeStep[], store = "probe"): PluginDatabaseDeclaration =>
-  ({ store_name: store, version, read_permission: `${store}:read`, write_permission: `${store}:write`, schema, ...(upgrades ? { upgrades } : {}) });
+  ({ version, read_permission: `${store}:read`, write_permission: `${store}:write`, schema, ...(upgrades ? { upgrades } : {}) });
 
 /** A sync collection that tracks `table` by its `id`; `schemaVersion` is part of the technical tables' names. */
 export const tracking = (table: string, schemaVersion = 1): NonNullable<PluginManifest["sync"]> =>

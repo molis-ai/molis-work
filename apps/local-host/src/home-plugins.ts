@@ -227,7 +227,6 @@ async function startHomePlatformRuntime(input: {
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
   const executor = new HomePluginExecutor({ ...options, storedServiceAllows: home.storedServiceAllows, storage, active: input.active, record: id => repository.get(id),
     invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
-    ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),

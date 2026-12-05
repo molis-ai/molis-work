@@ -203,9 +203,10 @@ test('GSYNC-05 malformed facts and foreign space roll back all Goal facts; revok
   const original = f.events[0]!;
   const before = f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) }));
   const wire = structuredClone(original.value);
-  delete (goalWire(wire) as {facts:{goals:{goals:Array<Record<string,unknown>>}}}).facts.goals.goals[0]!.outcome;
+  // A column the copy lacks keeps this device's value (decision 105), so the malformed copy carries one of the wrong shape.
+  (goalWire(wire) as {facts:{goals:{goals:Array<Record<string,unknown>>}}}).facts.goals.goals[0]!.outcome = { nested: true };
   f.replica(1, r => r.receive({ ...original, operationId: 'malformed', value: wire, revision: original.revision + 1 }));
-  assert.match(f.replica(1, r => r.conflicts()[0]!.reason), /replica_columns_invalid/);
+  assert.match(f.replica(1, r => r.conflicts()[0]!.reason), /replica_value_invalid/);
   assert.deepEqual(f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) })), before);
   const foreign = structuredClone(original.value); (goalWire(foreign) as {spaceId:string}).spaceId = 'another-account';
   f.replica(1, r => r.receive({ ...original, operationId: 'foreign', value: foreign, revision: original.revision + 2 }));

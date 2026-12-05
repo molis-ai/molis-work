@@ -27,7 +27,7 @@ type Scope = "project" | "partition";
  * edition offers no `add` and names itself in every row it lists, so a call can tell which edition answered it.
  */
 function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, version: string, options: {
-  database?: { store_name?: string; version: number; schema: string; upgrades?: Array<{ from: number; sql: string }> };
+  database?: { version: number; schema: string; upgrades?: Array<{ from: number; sql: string }> };
   from?: "compatible" | "migratable";
   listOnly?: boolean;
 } = {}): PluginPackageBundle {
@@ -39,7 +39,7 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
       ...options.listOnly ? {} : { [PACKAGE_ACTIONS.add]: `await services.${handle}.transaction(() => caller.beforeEffect(), tx => { tx.run("INSERT INTO upgrade_notes (text) VALUES (?)", [input.text]); }); return true;` },
     });
     if (options.listOnly) manifest.actions = manifest.actions?.filter(row => row.capability_id !== PACKAGE_ACTIONS.add);
-    const declaration = { store_name: "upgrade-notes", version: 1, schema: schema1, ...options.database,
+    const declaration = { version: 1, schema: schema1, ...options.database,
       read_permission: "storage:private", write_permission: "storage:private" };
     (manifest as { databases?: PluginManifest["databases"] }).databases = { [scope]: declaration } as PluginManifest["databases"];
     if (options.from) manifest.upgrade_compatibility = { [`${options.from}_from_versions`]: ["1.0.0"] } as PluginManifest["upgrade_compatibility"];
@@ -61,7 +61,7 @@ async function install(home: TestHome, project: TestProject, bundle: PluginPacka
 /** The file the package's tables are in: the project library, or the package's own library in this project's partition. */
 function libraryFile(home: TestHome, project: TestProject, scope: Scope) {
   return scope === "project" ? project.database_path
-    : join(partitionRoot(realpathSync(home.home), project.project_id), "libraries", "upgrade-notes.db");
+    : join(partitionRoot(realpathSync(home.home), project.project_id), "libraries", `${PACKAGE_PLUGIN_ID}.db`);
 }
 
 function readDatabase(home: TestHome, project: TestProject, scope: Scope, query: string) {
@@ -156,7 +156,6 @@ for (const scope of ["project", "partition"] as const) {
         // The library's version is unchanged, so the switch reports the validator's refusal as a failed upgrade, in the validator's words.
         { code: "actions.execution_failed", message: /改变已安装库的结构/u }],
       ["a migration with a gap", packageAt(publisher, scope, "1.1.2", { from: "migratable", database: { version: 3, schema: schema2, upgrades: [{ from: 2, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
-      ["another library", packageAt(publisher, scope, "1.1.3", { from: "migratable", database: { store_name: "other-notes", version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
       ["a changed library the edition only calls compatible", packageAt(publisher, scope, "1.1.4", { from: "compatible", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
     ];
     for (const [label, bundle, refused] of refusals) {

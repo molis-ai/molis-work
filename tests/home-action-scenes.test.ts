@@ -19,6 +19,7 @@ import { withFunctionsService, withFunctionsServiceAsync, type FunctionsHostOpti
 import { homeActions, homeDockScene, homeDockBindingId, HOME_ACTION_PERMISSIONS, createHomeJudgmentTrigger } from "../apps/local-host/dist/home-actions.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("Home scene uses original bindings and history, accepts unknown judgments, and never projects stale recommendations", async () => {
   const home = await mkdtemp(join(tmpdir(), "home-action-scene-"));
@@ -67,10 +68,10 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(policyReads - readsBefore, 1, "BRC-05 shares one live policy directory when offer scenes need it");
     assert.equal((await scenes.usages(caller)).find(usage => usage.scene_id === HOME_DOCK_SCENE_ID)!.availability.available, false);
     await assert.rejects(actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" }), { code: "actions.scene_incompatible" });
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: entry.entry_id }] }));
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }));
     assert.equal(calls, 0, "host policy on a recommended write is checked before model invocation");
     denied = undefined;
-    const subjects = [{ kind: "inbox_entry" as const, id: entry.entry_id }];
+    const subjects = [{ kind: "inbox_entry" as const, id: attentionEntryKey(entry) }];
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [...subjects, { kind: "feed_item", id: "foreign" }] }));
     assert.equal(calls, 0, "validate all subjects before starting any judgment");
     let result = await actions.invoke(homeActions.evaluate, { subjects });
@@ -155,7 +156,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal((await actions.invoke(homeActions.recommendations, {})).judgments.length, 1);
     const automaticEntry = automatic.listInboxEntries(reference.project_id).find(e => e.subject_id === auto.item.item_id)!;
     unknownEffect = () => automatic.setInboxEntryStatus(reference.project_id, automaticEntry.entry_id, "done", automaticEntry.revision);
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: automaticEntry.entry_id }] }), { code: "actions.subject_changed" });
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(automaticEntry) }] }), { code: "actions.subject_changed" });
     assert.equal(automatic.getInboxEntry(reference.project_id, automaticEntry.entry_id).status, "done");
     const beforeStop = history().length;
     stop();

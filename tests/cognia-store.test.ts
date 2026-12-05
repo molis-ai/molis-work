@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile } from "@molis-ai/molis-work-plugin-cognia";
+import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
@@ -99,7 +99,7 @@ test("RAC-40: Cognia Runtime 路由更新和删除资料后，固定版本仍可
 
 /** The personal space's Cognia library, opened beside the store's own connection. */
 function inspect<T>(home: string, run: (db: DatabaseSync) => T, readOnly = true): T {
-  const db = new DatabaseSync(partitionLibraryFile(home, "personal", "cognia"), { readOnly });
+  const db = new DatabaseSync(partitionLibraryFile(home, "personal", COGNIA_PLUGIN_ID), { readOnly });
   try { return run(db); } finally { db.close(); }
 }
 

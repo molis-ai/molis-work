@@ -10,7 +10,7 @@ import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginManifest, type P
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, homeStores, hostEnabledPlugins, seedDemoBoard, servicePermission, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, hostEnabledPlugins, seedDemoBoard, servicePermission, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -105,7 +105,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory, completeText: () => model.complete, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    home: { directory, completeText: () => model.complete, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
   supervisor = platform.supervisor;
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });

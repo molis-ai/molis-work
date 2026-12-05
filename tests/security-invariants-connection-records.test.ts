@@ -307,7 +307,7 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
     await catalog.createProject({ display_name: "留下的项目", actor_id: "test-user" }),
   ]);
   // An installation that stays in the kept project: a binding no installation holds goes with a deleted project too (S-71 RAC-864), so these are held.
-  const probe = ownerFilesProbe("recordsdeletion", "project"), rig = ownerFilesProject(home, probe, { file: kept.database_path, projectId: kept.project_id }); t.after(() => rig.close());
+  const probe = ownerFilesProbe("recordsdeletion", "project"), rig = ownerFilesProject(home, { file: kept.database_path, projectId: kept.project_id }); t.after(() => rig.close());
   const record = rig.platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local", grants: probe.permissions }).install;
   await rig.platform.runtime.start(record.install_id);
   const INSTALL = record.install_id;

@@ -87,7 +87,7 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
 // refusal of a project plugin that declares `image_generation` is gone; what stays is that no connection the person did not set up is there.
 test("RAC-314 a project plugin that declares image connections starts with the service, and sees no connection the person has not set up", async t => {
   const home = mkdtempSync(join(tmpdir(), "service-declarations-")), probe = ownerFilesProbe("projectimages", "project");
-  const project = ownerFilesProject(home, probe), homeless = ownerFilesProject(home, probe, { withoutHome: true });
+  const project = ownerFilesProject(home), homeless = ownerFilesProject(home, { withoutHome: true });
   t.after(async () => { try { await project.close(); await homeless.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
   const declaration = { read_permission: probe.read, write_permission: probe.write, generate_permission: probe.write };
   const definition = declaring(probe.withoutFiles(), { image_generation: declaration });

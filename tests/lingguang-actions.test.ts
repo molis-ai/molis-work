@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
+import { lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -90,7 +90,7 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
     const { spark } = await bound.invoke(actions.create, { title: "Window", body: "Light at three o'clock" });
     const state = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
     const id = state.conversation.id;
-    const db = openPartitionLibraryDatabase(home, "a", "lingguang");
+    const db = openPartitionLibraryDatabase(home, "a", LINGGUANG_PLUGIN_ID);
     try { db.prepare("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)").run("legacy", id, "stub", "先记着：旧占位记录", state.conversation.created_at); } finally { db.close(); }
     const first = await bound.invoke(actions.message, { id, body: "What could I observe?" });
     assert.deepEqual(first.messages.map(row => row.role), ["stub", "user", "assistant"]);

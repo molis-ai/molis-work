@@ -28,7 +28,7 @@ interface Probe { readonly id: string; readonly declaration: PluginDatabaseDecla
 /** A plugin that exists only for the test: it declares its tables in the project's library and keeps the services it started with. */
 function probe(name: string, schema: string): Probe {
   const id = testPluginUuid(`com.example.${name}`);
-  const declaration: PluginDatabaseDeclaration = { store_name: name, version: 1, read_permission: `${name}:read`, write_permission: `${name}:write`, schema };
+  const declaration: PluginDatabaseDeclaration = { version: 1, read_permission: `${name}:read`, write_permission: `${name}:write`, schema };
   const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
@@ -116,7 +116,7 @@ test("PLIB-06 a plugin that declares databases.project gets services.project_dat
   const { store, mine, other, database, count } = await platform(t);
   for (const plugin of [mine, other]) {
     const row = store.db.prepare("SELECT publisher_signature FROM plugin_project_databases WHERE plugin_id = ?").get(plugin.id) as { publisher_signature: string } | undefined;
-    assert.equal(row?.publisher_signature, `probe-${plugin.declaration.store_name}`, `${plugin.id}: recorded in the ledger at start`);
+    assert.equal(row?.publisher_signature, plugin.definition.manifest.publisher.signature, `${plugin.id}: recorded in the ledger at start`);
   }
   const db = database(mine);
   await write(db, "INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "一行"]);
@@ -176,7 +176,7 @@ test("PLIB-06 a write runs only INSERT, UPDATE or DELETE", async t => {
 
 /** What the ledger records of the notes probe, for the check on its own. */
 const notesRecord = (id: string, objects: readonly string[] = []): PluginProjectDatabaseRecord => ({ plugin_id: id, publisher_signature: "probe-libprobe",
-  store_name: "libprobe", version: 1, objects: ["libprobe_notes", "libprobe_notes_text", "libprobe_tags", ...objects], created_at: new Date(0).toISOString() });
+  version: 1, objects: ["libprobe_notes", "libprobe_notes_text", "libprobe_tags", ...objects], created_at: new Date(0).toISOString() });
 
 test("PLIB-06 a schema step or a pragma step is refused by the statement's own steps, behind the keywords", async t => {
   const { store, mine, database } = await platform(t);

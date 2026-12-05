@@ -1,4 +1,5 @@
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
@@ -79,14 +80,14 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const item = addMaterial("HTTP 自动判断");
     const entry = await admit(item);
     assert.equal(history().length, 1);
-    assert.equal(history()[0]!.subject.id, entry.entry_id);
+    assert.equal(history()[0]!.subject.id, attentionEntryKey(entry), "the Inbox judges an entry by its key");
     assert.deepEqual(history()[0]!.suggested_behavior_ids, ["inbox.done"]);
     assert.equal(feed.getInboxEntry(runtime.project_id, entry.entry_id).status, "open");
     await admit(item);
     assert.equal(history().length, 1, "repeated admission does not emit another created event or judgment");
     failure = true;
     const failed = await admit(addMaterial("供应商故障"));
-    const failureRecord = history().find(record => record.subject.id === failed.entry_id)!;
+    const failureRecord = history().find(record => record.subject.id === attentionEntryKey(failed))!;
     assert.equal(failureRecord.outcome, "needs_review");
     assert.equal(failureRecord.error_code, "fixture.provider_failed");
     assert.deepEqual(failureRecord.suggested_behavior_ids, []);
@@ -94,7 +95,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     failure = false;
     const beforeLong = inputs.length;
     const long = await admit(addMaterial("材料过长", "原文".repeat(4500)));
-    assert.equal(history().find(record => record.subject.id === long.entry_id)!.error_code, "actions.input_invalid");
+    assert.equal(history().find(record => record.subject.id === attentionEntryKey(long))!.error_code, "actions.input_invalid");
     assert.equal(inputs.length, beforeLong, "invalid prepared input becomes a review state without calling the model");
 
     const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, version: 1, operation: "command", action: {
@@ -117,13 +118,13 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     host.actionRegistry(reference).registerProvider({ provider: { provider_id: captureDefinition.capability_id, kind: "plugin", title: "Feed fixture" }, definitions: [captureDefinition],
       handlers: [{ ...captureDefinition, handle: () => { captureCalls++; return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] });
     const feedOptions = { captureJudgment: createFeedCaptureTrigger({ scenes, context: () => ({ ...caller, permissions: [...caller.permissions, "feed:read", "feed:write"] }), projectId: runtime.project_id }), inboxJudgment: inboxJudgmentTrigger({ actions: host.actionClient(reference), context: () => caller, projectId: runtime.project_id }) };
-    await assert.rejects(feedOptions.inboxJudgment({ project_id: "other", entry_id: entry.entry_id }), { code: "actions.scope_mismatch" });
+    await assert.rejects(feedOptions.inboxJudgment({ project_id: "other", owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id }), { code: "actions.scope_mismatch" });
     const automatic = createLocalFeedApplication(runtime.store.db, feedOptions);
     const direct = automatic.ingestItem({ source, externalId: "module-attention", title: "直接带入箱请求的材料", summary: "内容", occurredAt: new Date().toISOString(), attention: { reason: "source_rule" } });
     await automatic.flushPendingJudgments();
     assert.equal(localCalls, 1, "Attention events emitted inside Feed ingestion also reach the scene");
     const directEntry = automatic.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === direct.item.item_id)!;
-    assert.deepEqual(history().find(record => record.subject.id === directEntry.entry_id)!.suggested_behavior_ids, ["inbox.verify"]);
+    assert.deepEqual(history().find(record => record.subject.id === attentionEntryKey(directEntry))!.suggested_behavior_ids, ["inbox.verify"]);
     assert.throws(() => runtime.store.db.transaction(() => {
       automatic.ingestItem({ source, externalId: "rolled-back-attention", title: "不应判断", summary: "", occurredAt: new Date().toISOString(), attention: { reason: "manual" } });
       throw new Error("roll back fixture");
@@ -138,7 +139,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const restricted = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, actor_id: "restricted-workflow", audience: "workflow",
       permissions: [...NATIVE_CONTENT_PERMISSIONS, "judgments:write"].filter(permission => permission !== "model:invoke") })));
     const withoutModel = await restricted.receive("inbox", { title: "只交接材料", body: "没有模型权限也可以保留材料" }, "workflow:restricted-flow:1");
-    assert.ok(feed.getInboxEntry(runtime.project_id, withoutModel.item_id));
+    assert.ok(feed.getInboxEntry(runtime.project_id, attentionEntryOfKey(withoutModel.item_id)!.entry_id), "the hand-off names the entry by its key");
     assert.equal(localCalls, 2, "a workflow without model permission cannot borrow the native background caller to judge its entry");
     assert.ok(!history().some(record => record.subject.id === withoutModel.item_id));
 
@@ -173,7 +174,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(captureCalls, 1, "source collection runs the actual Feed capture scene before creating the Inbox event");
     const publicItem = publicSources.feed.snapshot(runtime.project_id).feed_items.find(item => item.source_id === publicSource.source_id)!;
     const publicEntry = publicSources.feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === publicItem.item_id)!;
-    assert.equal(history().find(record => record.subject.id === publicEntry.entry_id)!.outcome, "needs_review");
+    assert.equal(history().find(record => record.subject.id === attentionEntryKey(publicEntry))!.outcome, "needs_review");
     localFailure = false;
     assert.equal((await syncPublic()).replayed, true);
     assert.equal(localCalls, 4);
@@ -187,11 +188,11 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal((await scheduler.tick(now)).failed, 1);
     assert.equal(localCalls, 5, "scheduler-created source faults also flush their scene event");
     const faults = publicSources.feed.listInboxEntries(runtime.project_id).filter(entry => entry.subject_type === "source_fault");
-    assert.ok(faults.some(entry => history().some(record => record.subject.id === entry.entry_id)));
+    assert.ok(faults.some(entry => history().some(record => record.subject.id === attentionEntryKey(entry))));
 
     stop();
     const unavailable = await admit(addMaterial("提供方已停用"));
-    assert.ok(!history().some(record => record.subject.id === unavailable.entry_id));
+    assert.ok(!history().some(record => record.subject.id === attentionEntryKey(unavailable)));
     assert.equal((await scenes.usages(caller)).find(usage => usage.scene_id === inboxNextScene.scene_id)!.availability.available, false);
     assert.equal(localCalls, 5);
   } finally {
@@ -242,8 +243,8 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
     await schedule.tick(new Date(due.getTime() + 1_000));
     const first = entryOf("复习《学而》");
     assert.equal(first.status, "open");
-    assert.equal(history().filter(record => record.subject.id === first.entry_id).length, 1, "the reminder's Inbox entry got its next-step judgment");
-    assert.deepEqual(history().find(record => record.subject.id === first.entry_id)!.suggested_behavior_ids, ["inbox.done"]);
+    assert.equal(history().filter(record => record.subject.id === attentionEntryKey(first)).length, 1, "the reminder's Inbox entry got its next-step judgment");
+    assert.deepEqual(history().find(record => record.subject.id === attentionEntryKey(first))!.suggested_behavior_ids, ["inbox.done"]);
 
     failure = true;
     const secondDue = new Date(Date.now() + 120_000);

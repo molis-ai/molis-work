@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, subjectContext, type ActionCallContext, type ActionDefinition, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction, PluginAttentionWriter,
+  PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction, PluginAttentionEntryRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
@@ -16,7 +16,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { createEvidenceContentStore, type SecretStore } from "@molis-ai/molis-work-storage";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -26,31 +26,32 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
-// it runs for, a write joins the plugin's own transaction, and the entry's explicit owner is the installation's plugin id.
-// ATTN-OWNER-05: the original cancellation/revocation/installation/transaction cases below now exercise explicitly owned writes.
+// it runs for, a write joins the plugin's own transaction, and the entry's owner is always the installation's plugin UUID: the writer
+// names no owner, and an owner a plugin slips into its input has no effect (batch 113 item 20, (d)).
+// ATTN-OWNER-05: the original cancellation/revocation/installation/transaction cases below exercise owned writes.
 
 const HOST_ACTOR = "tester", OWNER = "owner", AT = "2026-10-24T00:00:00.000Z";
 const A_READ = "attention:read", A_WRITE = "attention:write", L_READ = "context-ledger:read", L_WRITE = "context-ledger:write";
-type Call = "create" | "setStatus" | "deleteSubject" | "put" | "remove" | "list" | "get" | "events" | "ledgerList" | "ledgerGet" | "history";
+type Call = "create" | "setStatus" | "deleteSubject" | "put" | "remove" | "list" | "get" | "waiting" | "ledgerList" | "ledgerGet" | "history";
 const WRITES: readonly Call[] = ["create", "setStatus", "deleteSubject", "put", "remove"];
-const READS: readonly Call[] = ["list", "get", "events", "ledgerList", "ledgerGet", "history"];
+const READS: readonly Call[] = ["list", "get", "waiting", "ledgerList", "ledgerGet", "history"];
 const FAILURES = ["revoke", "cancel", "replace"] as const;
 
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
 
 /** One call of the two services as a plugin makes it, inside its transaction (writes) or beside it (reads). */
 function call(services: PluginHostServices, tx: PluginProjectDatabaseTransaction, which: Call, owner: string, name: string, subject = "goal_decision"): unknown {
-  const attention = services.attention!, ledger = services.contextLedger!;
+  const attention = services.attention!, ledger = services.contextLedger!, join = attention.join!;
   const type = subject as "goal_decision";
   switch (which) {
-    case "create": return attention.join(tx, w => w.create({ owner_plugin_id: owner, subject_type: type, subject_id: name, reason: "goal_decision", detail: { name } }));
-    case "setStatus": return attention.join(tx, w => w.setStatus("none", "in_progress"));
-    case "deleteSubject": return attention.join(tx, w => w.deleteSubject({ owner_plugin_id: owner, subject_type: type, subject_id: name }));
+    case "create": return join(tx, w => w.create({ subject_type: type, subject_id: name, reason: "goal_decision", detail: { name } }));
+    case "setStatus": return join(tx, w => w.setStatus("none", "in_progress"));
+    case "deleteSubject": return join(tx, w => w.deleteSubject(type, name));
     case "put": return ledger.join(tx, w => w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }));
     case "remove": return ledger.join(tx, w => w.remove(`edge-${name}`, "测试"));
     case "list": return attention.list();
-    case "get": return attention.get("none");
-    case "events": return attention.events();
+    case "get": return attention.get({ owner_plugin_uuid: owner, entry_id: "none" });
+    case "waiting": return attention.listWaiting();
     case "ledgerList": return ledger.list();
     case "ledgerGet": return ledger.get(`edge-${name}`);
     default: return ledger.history(`edge-${name}`);
@@ -73,7 +74,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
   const id = idOf, read = `${short}:read`, write = `${short}:write`;
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown, value: undefined as unknown, kept: undefined as (() => unknown) | undefined };
   let services: PluginHostServices | undefined;
-  const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
+  const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write, ...(actionPermissions ?? grants)], subject_kinds: [], scheduling: "concurrent", title: "写一项并记注意力", description: "写一项并记注意力", kind: "operation", effect: "local_write",
@@ -124,36 +125,44 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
             gate.hook();
             try { w.put({ key: `edge-${second}`, type: "probe.refers", source: ref(second), target: ref(`${second}-target`), cause: "测试" }); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
           });
-          else own.attention!.join(tx, w => {
-            w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" });
+          else own.attention!.join!(tx, w => {
+            w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" });
             gate.hook();
-            try { w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: second, reason: "goal_decision" }); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
+            try { w.create({ subject_type: "goal_decision", subject_id: second, reason: "goal_decision" }); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
           });
         });
       } else if (input.step === "stray") {
         // A plugin that names a project of its own in the entry it adds.
-        await database.transaction(async () => {}, tx => { own.attention!.join(tx, w => { w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); }); });
+        await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); }); });
       } else if (input.step === "undeclared-reason") {
         // A declared type with a reason the Manifest does not give for it.
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); own.attention!.join(tx, w => {
-          w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); }); });
+        await database.transaction(async () => {}, tx => { insert(tx, input.name); own.attention!.join!(tx, w => {
+          w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); }); });
       } else if (input.step === "owned") {
         await database.transaction(async () => {}, tx => {
           insert(tx, input.name);
-          own.attention!.join(tx, w => {
+          own.attention!.join!(tx, w => {
             const type = (input.subject ?? "goal_decision") as "goal_decision" | "source_fault";
-            const subject = { owner_plugin_id: input.target_owner ?? id, subject_type: type, subject_id: input.target_id ?? input.name };
+            const subject = { subject_type: type, subject_id: input.target_id ?? input.name };
+            // A forged owner rides along as an extra field, as a plugin could pass one: the writer stamps the installation's own.
+            const forged = input.target_owner === undefined ? {} : { owner_plugin_uuid: input.target_owner, owner_plugin_id: input.target_owner };
             try {
-              gate.value = input.which === "deleteSubject" ? w.deleteSubject(subject)
+              gate.value = input.which === "deleteSubject" ? w.deleteSubject(subject.subject_type, subject.subject_id)
                 : input.which === "setStatus" ? w.setStatus(input.entry_id!, input.status ?? "done", input.revision)
-                  : w.create({ ...subject, reason: type, ...(input.entry_id === undefined ? {} : { entry_id: input.entry_id }) });
+                  : w.create({ ...subject, reason: type, ...forged, ...(input.entry_id === undefined ? {} : { entry_id: input.entry_id }) } as Parameters<typeof w.create>[0]);
               gate.inner = "allowed";
             } catch (error) { gate.inner = error; throw error; }
           });
         });
+      } else if (input.step === "handle") {
+        // The person's handling of an entry, through the platform (not the owner's writer): it joins no transaction.
+        try {
+          gate.value = await own.attention!.setStatus({ owner_plugin_uuid: input.target_owner!, entry_id: input.entry_id! }, input.status ?? "done", input.revision ?? 1);
+          gate.inner = "allowed";
+        } catch (error) { gate.inner = error; throw error; }
       } else if (input.step === "keep") {
         // A writer kept past the transaction it joined.
-        await database.transaction(async () => {}, tx => { own.attention!.join(tx, w => { gate.kept = () => w.create({ owner_plugin_id: id, subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" }); }); });
+        await database.transaction(async () => {}, tx => { own.attention!.join!(tx, w => { gate.kept = () => w.create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision" }); }); });
         gate.kept!();
       }
       return true;
@@ -162,6 +171,9 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
   return { id, short, definition, act, write, gate, services: () => services ?? assert.fail("the probe has not started"),
     reset() { gate.entered = deferred(); gate.release = deferred(); gate.left = undefined; gate.hook = () => {}; gate.inner = undefined; gate.value = undefined; gate.kept = undefined; } };
 }
+
+/** A start that keeps its build in the release archive, as every shipped plugin's does: the merged Attention read trusts only that Manifest. */
+const archived = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
 
 /** The project platform the Host builds, with the plugins the cases need. */
 async function platform(t: TestContext, options: { readonly permissionService?: true } = {}) {
@@ -198,7 +210,7 @@ async function platform(t: TestContext, options: { readonly permissionService?: 
   // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one ledger (S-68).
   const child = probe("attnchild", all, ["goal_decision"]);
   const source = probe("attnsource", all, ["source_fault"]);
-  assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(),
+  assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => archived(registerHostCode(item.definition))))).running.toSorted(),
     [main, peer, reader, bare, loose, child, source].map(item => item.id).toSorted());
   const noted = (short: string, name: string) => store.db.prepare(`SELECT 1 FROM ${short}_notes WHERE text = ?`).get(name) !== undefined;
   const entry = (name: string) => store.db.prepare("SELECT project_id, status, reason FROM attention_entries WHERE subject_id = ?").get(name) as
@@ -230,25 +242,28 @@ const permissionsOf = (item: { write: string }) => [item.write, A_WRITE, L_WRITE
 const codeOf = (failure: (typeof FAILURES)[number]) => failure === "revoke" ? "actions.forbidden" : "actions.provider_changed";
 const outcomeOf = (promise: Promise<unknown>) => promise.then(() => "written" as const, (error: unknown) => error as { code?: string; name?: string });
 
-const subjectOf = (item: ReturnType<typeof probe>, id: string) => ({ owner_plugin_id: item.id, subject_type: "goal_decision" as const, subject_id: id });
-const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as ReturnType<PluginAttentionWriter["create"]>;
+const subjectOf = (item: ReturnType<typeof probe>, id: string) => ({ owner_plugin_uuid: item.id, subject_type: "goal_decision" as const, subject_id: id });
+const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as { entry: AttentionEntryRecord; created: boolean };
+/** The owner's row as the platform's read gives it, without the handling the read lays over it. */
+const ownedPart = ({ owner_status: _status, handling: _handling, ...entry }: PluginAttentionEntryRecord) => entry;
 const ownedWrite = (client: ReturnType<typeof pluginActions>["client"], item: ReturnType<typeof probe>, input: Omit<ProbeInput, "step">) =>
   client.invoke(caller(permissionsOf(item)).context, item.act, { ...input, step: "owned" });
 const attentionState = (store: LocalProjectDatabase) => ({
   entries: store.db.prepare("SELECT * FROM attention_entries ORDER BY entry_id").all(),
   events: store.db.prepare("SELECT * FROM attention_events ORDER BY event_id").all(),
   journal: store.db.prepare("SELECT * FROM events WHERE object_type = 'attention_entry' ORDER BY seq").all(),
+  dispositions: store.db.prepare("SELECT * FROM attention_dispositions ORDER BY owner_plugin_uuid, entry_id").all(),
 });
 
 // ATTN-OWNER-01
 test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each plugin, including dot-related ids; only its own subject is deleted", async t => {
-  const { client, main, peer, child, reader } = await platform(t);
-  const name = "same-bare-id", rows: Array<ReturnType<PluginAttentionWriter["create"]>["entry"]> = [];
+  const { store, client, main, peer, child, reader } = await platform(t);
+  const name = "same-bare-id", rows: AttentionEntryRecord[] = [];
   for (const item of [main, peer, child]) {
     await ownedWrite(client, item, { name });
     const result = createdOf(item);
     assert.equal(result.created, true);
-    assert.equal(result.entry.owner_plugin_id, item.id);
+    assert.equal(result.entry.owner_plugin_uuid, item.id);
     assert.equal(result.entry.subject_id, name);
     rows.push(result.entry);
   }
@@ -257,112 +272,112 @@ test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each p
   assert.equal(createdOf(main).created, false);
   assert.equal(createdOf(main).entry.entry_id, rows[0]!.entry_id);
   const reading = reader.services().attention!;
-  assert.deepEqual(reading.list().filter(row => row.subject_id === name).map(row => row.owner_plugin_id).sort(), [main.id, peer.id, child.id].sort());
+  assert.deepEqual(reading.list().items.filter(row => row.subject_id === name).map(row => row.owner_plugin_uuid).sort(), [main.id, peer.id, child.id].sort());
   for (const item of [main, peer, child]) {
-    assert.equal(reading.findActiveForSubject(subjectOf(item, name))?.owner_plugin_id, item.id);
+    assert.equal(reading.findActiveForSubject(subjectOf(item, name))?.owner_plugin_uuid, item.id);
     assert.equal(reading.findForSubject(subjectOf(item, name)).length, 1);
   }
   await ownedWrite(client, main, { name: "delete-own", target_id: name, which: "deleteSubject" });
   assert.equal(main.gate.value, 1);
-  assert.throws(() => reading.get(rows[0]!.entry_id), { code: "attention.entry_not_found" });
-  assert.equal(reading.get(rows[1]!.entry_id).owner_plugin_id, peer.id);
-  assert.equal(reading.get(rows[2]!.entry_id).owner_plugin_id, child.id);
-  assert.deepEqual(reading.events(rows[0]!.entry_id).map(event => [event.type, event.owner_plugin_id]),
-    [["attention_entry.created", main.id], ["attention_entry.deleted", main.id]], "deleting the entry retains the event's factual owner");
+  assert.throws(() => reading.get({ owner_plugin_uuid: main.id, entry_id: rows[0]!.entry_id }), { code: "attention.entry_not_found" });
+  assert.equal(reading.get({ owner_plugin_uuid: peer.id, entry_id: rows[1]!.entry_id }).owner_plugin_uuid, peer.id);
+  assert.equal(reading.get({ owner_plugin_uuid: child.id, entry_id: rows[2]!.entry_id }).owner_plugin_uuid, child.id);
+  assert.throws(() => reading.get({ owner_plugin_uuid: main.id, entry_id: rows[1]!.entry_id }), { code: "attention.entry_not_found" },
+    "an entry is found under its own owner only");
+  assert.deepEqual(store.db.prepare("SELECT type, owner_plugin_uuid FROM attention_events WHERE entry_id = ? ORDER BY at, event_id").all(rows[0]!.entry_id)
+    .map(event => [(event as { type: string }).type, (event as { owner_plugin_uuid: string }).owner_plugin_uuid]),
+  [["attention_entry.created", main.id], ["attention_entry.deleted", main.id]], "deleting the entry retains the event's factual owner");
 });
 
-// ATTN-OWNER-02
-test("S-68 ATTN-OWNER-02 another declared writer cannot create for a forged foreign owner and its own transaction writes nothing", async t => {
+// ATTN-OWNER-02, batch 113 item 20 (d)
+test("S-68 ATTN-OWNER-02 a writer that names another owner in its input is refused and its own transaction writes nothing; the named owner's entry is unchanged", async t => {
   const { store, client, main, peer, noted } = await platform(t);
   await ownedWrite(client, main, { name: "create-victim" });
+  const victim = createdOf(main).entry;
   const before = attentionState(store);
   await assert.rejects(ownedWrite(client, peer, { name: "forged-create", target_owner: main.id, target_id: "create-victim" }), { code: "actions.forbidden" });
   assert.ok(peer.gate.inner instanceof ActionError);
   assert.equal(peer.gate.inner.code, "actions.forbidden", "create itself refused, before any later commit check");
-  assert.equal(noted(peer.short, "forged-create"), false);
+  assert.equal(noted(peer.short, "forged-create"), false, "the writer's own row rolls back with it");
+  assert.deepEqual(ownedPart(peer.services().attention!.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim, "the named owner's entry is as it was");
   assert.deepEqual(attentionState(store), before);
 });
 
-// ATTN-OWNER-03
-test("S-68 ATTN-OWNER-03 another declared writer cannot delete a foreign owner's subject and the victim and both event stores are unchanged", async t => {
-  const { store, client, main, peer, noted } = await platform(t);
+// ATTN-OWNER-03, batch 113 item 20 (d)
+test("S-68 ATTN-OWNER-03 a writer's deleteSubject reaches only its own entries: a foreign owner's subject of the same id, its events and the journal are unchanged", async t => {
+  const { store, client, main, peer } = await platform(t);
   await ownedWrite(client, main, { name: "delete-victim" });
   const victim = createdOf(main).entry, before = attentionState(store);
-  await assert.rejects(ownedWrite(client, peer, { name: "forged-delete", which: "deleteSubject", target_owner: main.id, target_id: "delete-victim" }), { code: "actions.forbidden" });
-  assert.ok(peer.gate.inner instanceof ActionError);
-  assert.equal(peer.gate.inner.code, "actions.forbidden", "deleteSubject itself refused");
-  assert.equal(noted(peer.short, "forged-delete"), false);
-  assert.deepEqual(peer.services().attention!.get(victim.entry_id), victim);
+  await ownedWrite(client, peer, { name: "forged-delete", which: "deleteSubject", target_owner: main.id, target_id: "delete-victim" });
+  assert.equal(peer.gate.value, 0, "the writer names no owner: it deletes its own subject of that id, of which there is none");
+  assert.deepEqual(ownedPart(peer.services().attention!.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim);
   assert.deepEqual(attentionState(store), before);
 });
 
-// ATTN-OWNER-04
-test("S-68 ATTN-OWNER-04 another writer can read and close an entry by global id without changing its owner; stale revision rolls back", async t => {
+// ATTN-OWNER-04, batch 113 item 20
+test("S-68 ATTN-OWNER-04 another writer cannot set the status of an entry it does not own; the person's handling is the platform's, by revision, and never rewrites the owner's row", async t => {
   const { store, client, main, peer, reader, noted } = await platform(t);
   await ownedWrite(client, main, { name: "cross-status" });
-  const entry = createdOf(main).entry;
-  assert.deepEqual(reader.services().attention!.get(entry.entry_id), entry);
+  const entry = createdOf(main).entry, ref = { owner_plugin_uuid: main.id, entry_id: entry.entry_id };
+  assert.deepEqual(ownedPart(reader.services().attention!.get(ref)), entry);
+  const untouched = attentionState(store);
+  await assert.rejects(ownedWrite(client, peer, { name: "close-other", which: "setStatus", entry_id: entry.entry_id, status: "done", revision: 1 }), { code: "attention.entry_not_found" });
+  assert.equal(noted(peer.short, "close-other"), false, "the refused write rolls back the writer's own row");
+  assert.deepEqual(attentionState(store), untouched);
+  // The person closes it through the platform, as of the revision they saw; a revision from the future is the one in effect now, so it
+  // cannot hold back the owner's later writes.
   await client.invoke(caller(permissionsOf(peer), { audit_actor_id: "status-author" }).context, peer.act,
-    { name: "close-other", step: "owned", which: "setStatus", entry_id: entry.entry_id, status: "done", revision: 1 });
-  const closed = reader.services().attention!.get(entry.entry_id);
-  assert.equal(closed.owner_plugin_id, main.id);
+    { name: "handle-other", step: "handle", target_owner: main.id, entry_id: entry.entry_id, status: "done", revision: 99 });
+  const closed = reader.services().attention!.get(ref);
+  assert.deepEqual(peer.gate.value, closed, "setStatus returns the entry with the status now in effect");
+  assert.equal(closed.owner_plugin_uuid, main.id);
   assert.equal(closed.status, "done");
-  assert.equal(closed.revision, 2);
-  const change = store.db.prepare("SELECT actor_id, payload_json FROM events WHERE object_id = ? AND type = 'attention_entry.done'").get(entry.entry_id) as { actor_id: string; payload_json: string };
-  assert.equal(change.actor_id, "status-author");
-  assert.equal((JSON.parse(change.payload_json) as { owner_plugin_id: string }).owner_plugin_id, main.id);
+  assert.equal(closed.owner_status, "open");
+  assert.equal(closed.revision, 1, "the person's handling makes no revision of the owner's");
+  assert.equal(closed.handling?.by, "status-author");
+  assert.equal(closed.handling?.seen_revision, 1, "a forged revision ahead of the owner's is taken as the owner's");
+  assert.deepEqual(attentionState(store).entries, untouched.entries, "the owner's row is as the owner wrote it");
+  assert.deepEqual(attentionState(store).journal, untouched.journal);
+  // A stale revision of the owner's own write still rolls back.
   const before = attentionState(store);
-  await assert.rejects(ownedWrite(client, peer, { name: "stale-close", which: "setStatus", entry_id: entry.entry_id, status: "open", revision: 1 }), { code: "attention.revision_conflict" });
-  assert.equal(noted(peer.short, "stale-close"), false);
+  await assert.rejects(ownedWrite(client, main, { name: "stale-close", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 2 }), { code: "attention.revision_conflict" });
+  assert.equal(noted(main.short, "stale-close"), false);
   assert.deepEqual(attentionState(store), before);
+  // The owner's later revision is a new state: it takes effect over the person's earlier handling.
+  await ownedWrite(client, main, { name: "owner-reopens", which: "setStatus", entry_id: entry.entry_id, status: "in_progress", revision: 1 });
+  const reopened = reader.services().attention!.get(ref);
+  assert.equal(reopened.revision, 2);
+  assert.equal(reopened.status, "in_progress", "revision decides which status is in effect");
+  assert.equal(reopened.handling?.status, "done", "the person's handling is kept, no longer in effect");
 });
 
-
-/** An unassigned Goal-decision entry as an earlier build wrote it: Feed no longer opens one (it knows its own subjects only), so the entry is made over the table directly. */
-function legacyDecisionEntry(store: LocalProjectDatabase, input: { subjectId: string; entryId?: string }) {
-  return new AttentionModule(store.db, { exists: () => true }, { eventSink: () => undefined }).commands.create({ project_id: DEMO_PROJECT_ID, subject_type: "goal_decision",
-    subject_id: input.subjectId, reason: "goal_decision", ...(input.entryId ? { entry_id: input.entryId } : {}) }).entry;
-}
-
 // ATTN-OWNER-06
-test("S-68 ATTN-OWNER-06 a custom global entry id cannot name an unassigned, foreign or different same-owner object; every refusal rolls back", async t => {
+test("S-68 ATTN-OWNER-06 a custom entry id cannot name another owner's entry or another object of the same owner; every refusal rolls back", async t => {
   const { store, client, main, peer, noted } = await platform(t);
-  const goals = new GoalProjectApplication(store), feed = createLocalFeedApplication(store.db);
-  const oldId = `${peer.id}:decision-1`, oldEntryId = `${peer.id}:entry-1`;
-  goals.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, goal_id: oldId, title: "自定义旧 Goal", actor_id: OWNER,
-    actor_kind: "user", idempotency_key: "old-custom-goal", source_kind: "web" });
-  const old = legacyDecisionEntry(store, { subjectId: oldId, entryId: oldEntryId });
-  assert.equal(old.owner_plugin_id, null);
-  assert.equal(feed.getInboxEntry(DEMO_PROJECT_ID, oldEntryId).subject_id, oldId);
   await ownedWrite(client, main, { name: "custom-owner", entry_id: "global-custom-entry" });
-  for (const [item, entryId, name] of [[peer, oldEntryId, "collision-null"], [peer, "global-custom-entry", "collision-other"],
-    [main, "global-custom-entry", "collision-same-owner"]] as const) {
+  // While shared-library owners keep their entries in the one platform table, an entry id is unique across them (Goals-move PR deletes it).
+  for (const [item, name] of [[peer, "collision-other"], [main, "collision-same-owner"]] as const) {
     const before = attentionState(store);
-    await assert.rejects(ownedWrite(client, item, { name, entry_id: entryId }), { code: "actions.forbidden" });
+    await assert.rejects(ownedWrite(client, item, { name, entry_id: "global-custom-entry" }), { code: "actions.forbidden" });
     assert.ok(item.gate.inner instanceof ActionError);
     assert.equal(item.gate.inner.code, "actions.forbidden");
     assert.equal(noted(item.short, name), false);
     assert.deepEqual(attentionState(store), before);
   }
   const attention = peer.services().attention!;
-  assert.throws(() => attention.get(oldEntryId), { code: "attention.entry_not_found" });
-  assert.deepEqual(attention.events(oldEntryId), []);
-  assert.equal(attention.list().some(entry => entry.entry_id === oldEntryId), false);
-  assert.deepEqual(feed.getInboxEntry(DEMO_PROJECT_ID, oldEntryId), old, "neither old string is reinterpreted as an owner");
+  assert.throws(() => attention.get({ owner_plugin_uuid: peer.id, entry_id: "global-custom-entry" }), { code: "attention.entry_not_found" });
+  assert.equal(attention.get({ owner_plugin_uuid: main.id, entry_id: "global-custom-entry" }).subject_id, "custom-owner");
 });
 
-// ATTN-OWNER-08, ATTN-OWNER-04, ATTN-OWNER-06
-test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay with unassigned objects; plugin writes can still close and reopen null entries", async t => {
-  const { store, client, main, peer } = await platform(t);
+// ATTN-OWNER-08, ATTN-OWNER-04
+test("S-68 ATTN-OWNER-08 Feed's Inbox read chain and Goals' reconcile stay with their own entries: another owner's entry for the same bare Goal id reaches neither", async t => {
+  const { store, client, peer } = await platform(t);
   const goals = new GoalProjectApplication(store), feed = createLocalFeedApplication(store.db), id = `${peer.id}:old-goal`;
-  const goal = goals.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, goal_id: id, title: "旧 Goal 的真实材料", outcome: "只属于原对象的内容",
+  const goal = goals.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, goal_id: id, title: "Goal 的真实材料", outcome: "只属于原对象的内容",
     actor_id: OWNER, actor_kind: "user", idempotency_key: "consumer-goal", source_kind: "web" }).goal;
-  const old = legacyDecisionEntry(store, { subjectId: id });
   await ownedWrite(client, peer, { name: "consumer-alias", target_id: id });
   const owned = createdOf(peer).entry;
-  assert.equal(owned.subject_id, old.subject_id);
-  assert.equal(old.owner_plugin_id, null);
-  assert.notEqual(owned.entry_id, old.entry_id);
+  assert.equal(owned.subject_id, goal.goal_id);
   assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).some(entry => entry.entry_id === owned.entry_id), false);
   assert.equal(feed.snapshot(DEMO_PROJECT_ID).attention_entries.some(entry => entry.entry_id === owned.entry_id), false);
   assert.throws(() => feed.getInboxEntry(DEMO_PROJECT_ID, owned.entry_id), { code: "feed.entry_not_found" });
@@ -371,10 +386,10 @@ test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay
   const unavailable = (): never => assert.fail("this test reads a Goal subject, not Feed content or a receive operation");
   const handlers = createInboxContentHandlers({
     entries: () => feed.listInboxEntries(DEMO_PROJECT_ID), entry: entryId => feed.getInboxEntry(DEMO_PROJECT_ID, entryId),
-    items: () => feed.snapshot(DEMO_PROJECT_ID).feed_items, sources: () => feed.snapshot(DEMO_PROJECT_ID).sources,
+    briefs: async () => unavailable(),
     readSubject: async subject => { relatedReads++; return subjectContext({ subject, revision: "goal-test-revision", title: goal.title,
       content: goal.outcome, truncated: false, attached_to: [{ kind: "goal", id: goal.goal_id }] }); },
-    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), ensure: unavailable, reopen: unavailable, flush: async () => unavailable(),
+    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), admit: async () => unavailable(),
   });
   const subjectAction = handlers.find(handler => handler.capability_id === "inbox.subject.read")!;
   const subjectDefinition = inboxManifest.actions!.find(definition => definition.capability_id === subjectAction.capability_id)!;
@@ -386,25 +401,14 @@ test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay
   t.after(stop);
   const viewCaller: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["inbox:read"] };
   await assert.rejects(inbox.invoke(viewCaller, subjectDefinition, { subject_id: owned.entry_id }), { code: "feed.entry_not_found" });
-  assert.equal(relatedReads, 0, "the owned alias never reaches the old Goal material resolver");
-  const context = await inbox.invoke(viewCaller, subjectDefinition, { subject_id: old.entry_id }) as ActionSubjectContext;
-  assert.equal(context.content, goal.outcome);
-  assert.equal(relatedReads, 1);
+  assert.equal(relatedReads, 0, "the owned alias never reaches the Goal material resolver");
   goals.projectOpened(DEMO_PROJECT_ID);
-  // Goals reads and closes the reminders it owns (its plugin id); an entry made before owners existed is not its to settle until the owner
-  // maintenance (S9-2) assigns it, so the reconcile leaves it as it was, and leaves another owner's entry for the same bare Goal id alone.
-  assert.equal(feed.getInboxEntry(DEMO_PROJECT_ID, old.entry_id).status, "open", "an unassigned decision entry is not reconciled by Goals");
-  assert.equal(peer.services().attention!.get(owned.entry_id).status, "open", "it does not reconcile another owner's same bare Goal id");
-  await ownedWrite(client, main, { name: "close-unassigned", which: "setStatus", entry_id: old.entry_id, status: "done", revision: 1 });
-  assert.equal(feed.getInboxEntry(DEMO_PROJECT_ID, old.entry_id).status, "done");
-  await ownedWrite(client, main, { name: "reopen-unassigned", which: "setStatus", entry_id: old.entry_id, status: "open", revision: 2 });
-  assert.equal((main.gate.value as { owner_plugin_id: string | null }).owner_plugin_id, null);
-  assert.equal(feed.getInboxEntry(DEMO_PROJECT_ID, old.entry_id).status, "open");
-  assert.throws(() => main.services().attention!.get(old.entry_id), { code: "attention.entry_not_found" });
+  // Goals reads and closes the reminders it owns (its plugin UUID) and leaves another owner's entry for the same bare Goal id alone.
+  assert.equal(peer.services().attention!.get({ owner_plugin_uuid: peer.id, entry_id: owned.entry_id }).status, "open", "it does not reconcile another owner's same bare Goal id");
 });
 
 // ATTN-OWNER-08
-test("S-68 ATTN-OWNER-08 a real successful RSS pull resolves only the old source's unassigned fault, preserving another owner's same bare source id", { timeout: 60_000 }, async t => {
+test("S-68 ATTN-OWNER-08 a real successful RSS pull resolves only Feed's own source fault, preserving another owner's same bare source id", { timeout: 60_000 }, async t => {
   const { home, store, client, source: writer } = await platform(t);
   const values = new Map<string, string>();
   const secrets: SecretStore = { get: key => values.get(key) ?? null, put: (key, value) => { values.set(key, value); },
@@ -428,7 +432,7 @@ test("S-68 ATTN-OWNER-08 a real successful RSS pull resolves only the old source
   await service.sync(source.source_id, { idempotencyKey: "attention-owner-recovery" });
   assert.ok(pulls > 0, "the real RSS runtime consumed the controlled transport");
   assert.equal(service.feed.getInboxEntry(DEMO_PROJECT_ID, old.entry_id).status, "done");
-  assert.equal(writer.services().attention!.get(owned.entry_id).status, "open", "source recovery does not settle another plugin's object");
+  assert.equal(writer.services().attention!.get({ owner_plugin_uuid: writer.id, entry_id: owned.entry_id }).status, "open", "source recovery does not settle another plugin's object");
   assert.equal(service.feed.snapshot(DEMO_PROJECT_ID).attention_entries.some(entry => entry.entry_id === owned.entry_id), false);
 });
 
@@ -522,28 +526,53 @@ test("S-68 the services are handed to every enabled plugin and each use asks: tu
   // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): no Manifest list stands in front of the services; each use asks the permission
   // service, and the person turning a permission off for the plugin is what refuses it, with nothing written.
   const asked = await platform(t, { permissionService: true });
-  assert.equal(typeof asked.bare.services().attention?.join, "function", "handed out without the attention permission in the Manifest");
+  // Since main #2643 the owner's writer (`attention.join`) is only an owner's that declares its entry kinds; reading and the person's
+  // handling (`setStatus`) are handed to every enabled plugin (coordinator 12-05, not the user's words; was: `join` for the bare plugin too).
+  assert.equal(typeof asked.bare.services().attention?.setStatus, "function", "handed out without the attention permission in the Manifest");
+  assert.equal(typeof asked.bare.services().attention?.list, "function", "read handed out without the attention permission in the Manifest");
   assert.equal(typeof asked.bare.services().contextLedger?.join, "function", "handed out without the ledger permission in the Manifest");
   await asked.turnOff(asked.bare.id, A_WRITE); await asked.turnOff(asked.bare.id, L_WRITE);
-  for (const which of WRITES) {
+  asked.bare.reset();
+  await assert.rejects(asked.client.invoke(caller([asked.bare.write]).context, asked.bare.act, { name: "off-handle", step: "handle", target_owner: asked.bare.id, entry_id: "none" }),
+    { code: "plugin.grant_denied" }, "handle");
+  assert.equal(asked.nothing(asked.bare.short, "off-handle"), true, "handle: turned off by the person, nothing is written");
+  for (const which of ["put", "remove"] as const) {
     asked.bare.reset();
     const name = `off-${which}`;
     await assert.rejects(asked.client.invoke(caller([asked.bare.write]).context, asked.bare.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
     assert.equal(asked.nothing(asked.bare.short, name), true, `${which}: turned off by the person, nothing is written`);
   }
+  // The owner's writer: an owner that declares its kinds has it, and once the person revokes attention:write for it, writing through it
+  // is refused with nothing written: its action names attention:write, so the call is refused at that action before the writer is reached.
+  assert.equal(typeof asked.main.services().attention?.join, "function", "an owner declaring its entry kinds has the owner's writer");
+  await asked.turnOff(asked.main.id, A_WRITE);
+  for (const which of ["create", "setStatus", "deleteSubject"] as const) {
+    asked.main.reset();
+    const name = `owner-off-${which}`;
+    await assert.rejects(asked.client.invoke(caller(permissionsOf(asked.main)).context, asked.main.act, { name, step: "plain", which }), { code: "actions.plugin_permission" }, which);
+    assert.equal(asked.nothing(asked.main.short, name), true, `${which}: the owner's writer turned off by the person writes nothing`);
+  }
   const { client, reader, loose, nothing } = await platform(t);
   assert.equal(typeof reader.services().attention!.list, "function");
+  // A plugin that declares no subjects owns no entries: it has no owner's writer at all, and the person's handling needs `attention:write`.
+  assert.equal(reader.services().attention!.join, undefined, "a reader that declares no subjects has no owner's writer");
+  reader.reset();
+  await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name: "reader-handle", step: "handle", target_owner: reader.id, entry_id: "none" }),
+    { code: "plugin.grant_denied" });
+  assert.equal(nothing(reader.short, "reader-handle"), true, "a plugin holding only the read permission handles nothing");
   for (const which of WRITES) {
-    reader.reset();
     const name = `reader-${which}`;
-    await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
-    assert.equal(nothing(reader.short, name), true, `${which}: a plugin holding only the read permission writes nothing`);
+    if (which === "put" || which === "remove") {
+      reader.reset();
+      await assert.rejects(client.invoke(caller([reader.write, A_READ, L_READ]).context, reader.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
+      assert.equal(nothing(reader.short, name), true, `${which}: a plugin holding only the read permission writes nothing`);
+    }
     loose.reset();
     const quiet = `loose-${which}`;
     await assert.rejects(client.invoke(caller(permissionsOf(loose)).context, loose.act, { name: quiet, step: "plain", which }), { code: "actions.forbidden" }, which);
     assert.equal(nothing(loose.short, quiet), true, `${which}: an action that does not declare the permission writes nothing`);
   }
-  assert.equal(Array.isArray(reader.services().attention!.list()), true, "outside every action a reader reads");
+  assert.equal(Array.isArray(reader.services().attention!.list().items), true, "outside every action a reader reads");
 });
 
 // RAC-277
@@ -563,11 +592,11 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "declared", step: "both" }), true);
   assert.equal(entry("declared")?.project_id, DEMO_PROJECT_ID);
   main.reset();
-  assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "stray", step: "stray" }), true);
-  assert.equal(entry("stray")?.project_id, DEMO_PROJECT_ID, "a project the plugin names is overwritten by the call's");
+  await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "stray", step: "stray" }), { code: "actions.forbidden" });
+  assert.equal(nothing(main.short, "stray"), true, "a project the plugin names is refused: the call's project is the only one, and nothing stays in this project or another");
   assert.deepEqual(events("declared").map(item => [item.type, item.actor_id, item.project_id]), [["attention_entry.created", OWNER, DEMO_PROJECT_ID]], "the entry's event is written for the caller");
-  assert.equal(main.services().attention!.findActiveForSubject({ owner_plugin_id: main.id, subject_type: "goal_decision", subject_id: "declared" })?.status, "open");
-  assert.equal(main.services().attention!.list().some(item => item.subject_id === "declared"), true);
+  assert.equal(main.services().attention!.findActiveForSubject({ owner_plugin_uuid: main.id, subject_type: "goal_decision", subject_id: "declared" })?.status, "open");
+  assert.equal(main.services().attention!.list().items.some(item => item.subject_id === "declared"), true);
 });
 
 // RAC-277
@@ -594,7 +623,7 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
   // The second call finds the entry already there (created: false) and the edge unchanged, so it succeeds without a second row.
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "once", step: "both" }), true);
   assert.equal(noted(main.short, "once"), true);
-  assert.equal(main.services().attention!.findForSubject({ owner_plugin_id: main.id, subject_type: "goal_decision", subject_id: "once" }).length, 1, "the same subject and reason is one entry");
+  assert.equal(main.services().attention!.findForSubject({ owner_plugin_uuid: main.id, subject_type: "goal_decision", subject_id: "once" }).length, 1, "the same subject and reason is one entry");
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "bad", step: "plain", which: "setStatus" }), { code: "attention.entry_not_found" });
   assert.equal(entry("bad"), undefined);

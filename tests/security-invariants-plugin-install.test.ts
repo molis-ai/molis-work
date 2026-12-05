@@ -721,9 +721,9 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each signed body and compares the
     assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
     const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_version]);
     assert.deepEqual(offered(), [["shared", 1, "1.1.0"], ["removed-method", 1, "1.1.0"]]);
-    const roles = () => homeAgentDefinitions(h.home).signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
-    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.default_ref.source.plugin_version,
-      homeAgentDefinitions(h.home).signedMaterial(role.install_id, role.default_ref, undefined, "package").body]);
+    const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_version,
+      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", "1.1.0", prefix + "旧尾部"], ["leaving", "将移除角色", "1.1.0", "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
@@ -744,8 +744,8 @@ test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and start
     await h.install(methodPackage(publisher, { version: "1.0.0", methods: [packageMethod("shared", "共享名称", "审阅")],
       roles: { reviewer: { name: "审阅角色", body: "" }, checker: { name: "核对角色", body: "逐项核对。" } } }));
     assert.deepEqual((await h.plugins()).map(row => row.state), ["running"], "it installs and runs");
-    const roles = homeAgentDefinitions(h.home).signedRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
-    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).signedMaterial(role.install_id, role.default_ref, undefined, "package").body]),
+    const roles = homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
+    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]),
       [["reviewer", ""], ["checker", "逐项核对。"]], "both roles are registered, the empty one as written");
   } finally { await h.close(); }
 });

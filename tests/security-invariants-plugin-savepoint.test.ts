@@ -28,7 +28,7 @@ interface ProbeInput { readonly name: string; readonly step: Step }
 function probe() {
   const short = "savepointprobe", id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const gate = { hook: () => {}, value: undefined as unknown, kept: undefined as PluginProjectDatabaseTransaction | undefined };
-  const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
+  const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写几项并撤销一部分", description: "写几项并撤销一部分", kind: "operation", effect: "local_write",

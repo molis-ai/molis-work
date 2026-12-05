@@ -43,7 +43,7 @@ function imageProbe(name: string) {
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
     // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
     // declared namespace in the Home's connections (they follow the person).
-    databases: { partition: { store_name: name, version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
+    databases: { partition: { version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
       schema: "CREATE TABLE covers (id INTEGER PRIMARY KEY);" } },
   }, async start(context) {
     contexts.push(context);

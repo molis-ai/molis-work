@@ -3,17 +3,18 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withOwnerFiles, withStage } from "./fixtures/code-package.js";
 import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { installedPackageHost, projectInstallation } from "./fixtures/signed-package-host.js";
@@ -171,13 +172,14 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
 
 test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
   const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher));
+  await r.install(signedPackage(publisher, withOwnerFiles));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
-  // The installation's owner-file folder resolves outside the Home: the clean-up refuses it and stops there.
+  // The plugin declares its own files, so its clean-up removes their folder (S-64); that folder (keyed by its UUID) resolves outside the
+  // Home: the clean-up refuses it and stops there.
   const external = mkdtempSync(join(tmpdir(), "bl915-outside-")), parent = join(r.home, "plugin-files"), held = parent + "-held";
   t.after(() => rmSync(external, { recursive: true, force: true }));
-  mkdirSync(join(external, installId));
+  mkdirSync(join(external, PACKAGE_PLUGIN_ID));
   const moved = existsSync(parent);
   if (moved) renameSync(parent, held);
   symlinkSync(external, parent);
@@ -191,8 +193,8 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
 
   await assert.rejects(r.uninstall({ keep_data: true, target: pending.uninstall_target }), failsWith("plugin.state_invalid"), "the other choice is not a retry");
   await assert.rejects(r.enable(), (error: Failure) => error.status !== 500 && error.code !== undefined);
-  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
-  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
+  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
+  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
   assert.deepEqual(r.record(installId), record, "none of those changed the row");
 
   unlinkSync(parent); if (moved) renameSync(held, parent);
@@ -200,6 +202,43 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   const after = await r.row();
   assert.equal(after?.pending_keep_data, false, "listed again after a restart");
   const finished = await r.uninstall({ keep_data: false, target: after!.uninstall_target });
+  assert.equal(finished.state, "uninstalled");
+  assert.equal(await r.row(), undefined);
+  assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
+  assert.equal(r.record(installId).last_error_code, null);
+  await r.install(signedPackage(publisher, withOwnerFiles));
+  assert.equal((await r.row())?.state, "running", "and it can be installed again");
+});
+
+test("B27-UN-04 S-94 a package that declares no files: while its clean-up has not finished, a reinstall and an upgrade are refused too; the retry finishes it", mac, async t => {
+  const r = await projectRig(t), publisher = newPublisher();
+  await r.install(signedPackage(publisher));
+  await r.add("to be deleted");
+  const target = (await r.row())!.uninstall_target!, installId = target.install_id;
+  // It declares no files, so its clean-up never opens a folder under `plugin-files/` (S-64); it does read the Home's connection store for the
+  // plugin's image slots. Another connection writes to that store, so the Home's held one opens it again, and the file cannot be opened: the
+  // clean-up stops before it takes anything.
+  withConnectorConnections(r.home, () => undefined);
+  const store = join(r.home, "connectors", "connectors.db");
+  const other = new DatabaseSync(store);
+  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
+  const mode = statSync(store).mode & 0o7777;
+  chmodSync(store, 0o000);
+  try {
+    await assert.rejects(r.uninstall({ keep_data: false, target }), failsWith("actions.execution_failed"), "the clean-up could not finish");
+  } finally { chmodSync(store, mode); }
+  const pending = await r.row();
+  assert.ok(pending, "still listed");
+  assert.equal(pending.pending_keep_data, false, "with the first data choice");
+  const record = r.record(installId);
+  assert.deepEqual([record.state, record.last_error_code], ["uninstalled", "plugin.uninstall_cleanup_pending"]);
+  assert.notDeepEqual(await r.data(installId), [], "nothing was taken");
+
+  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "a reinstall is refused");
+  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "and an upgrade");
+  assert.deepEqual(r.record(installId), record, "neither changed the row");
+
+  const finished = await r.uninstall({ keep_data: false, target: pending.uninstall_target });
   assert.equal(finished.state, "uninstalled");
   assert.equal(await r.row(), undefined);
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");

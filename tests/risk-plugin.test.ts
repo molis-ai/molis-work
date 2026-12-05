@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
+import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -89,9 +89,9 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   // library does not see this one's rows.
   const main = openSqliteConnection(source.project().database_path);
   try { assert.equal(main.prepare<[], { n: number }>("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'risk_items'").get()?.n, 0, "the project library keeps no risk table"); } finally { main.close(); }
-  const other = openPartitionLibraryDatabase(source.home, source.project(1).project_id, "risk");
-  try { assert.equal(other.prepare<[], { n: number }>("SELECT COUNT(*) n FROM risk_items").get()?.n, 0, "another project's risk.db holds none of this project's risks"); } finally { other.close(); }
-  const db = openPartitionLibraryDatabase(source.home, projectId, "risk");
+  const other = openPartitionLibraryDatabase(source.home, source.project(1).project_id, RISK_PLUGIN_ID);
+  try { assert.equal(other.prepare<[], { n: number }>("SELECT COUNT(*) n FROM risk_items").get()?.n, 0, "another project's Risk library holds none of this project's risks"); } finally { other.close(); }
+  const db = openPartitionLibraryDatabase(source.home, projectId, RISK_PLUGIN_ID);
   try { db.prepare("DELETE FROM risk_items WHERE risk_id = ?").run(made.risk_id); } finally { db.close(); }
   const deletion = next();
   assert.equal(deletion.value, null);

@@ -13,8 +13,13 @@ function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw replicaError('replica_invalid');
   return value as Record<string, unknown>;
 }
+/** The chunk manifest this codec writes itself: exactly these fields. */
 function exact(value: Record<string, unknown>, keys: string[]): void {
   if (Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw replicaError('replica_invalid');
+}
+/** A copy another version wrote (decision 105): these fields must be there; what else it carries is the owner's to keep. */
+function present(value: Record<string, unknown>, keys: string[]): void {
+  if (keys.some(key => !Object.hasOwn(value, key))) throw replicaError('replica_invalid');
 }
 
 /** Journal-backed project section codec: project identity stays visible; the complete fact unit is restored before applying. */
@@ -22,14 +27,14 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
   const envelope = (key: string, input: unknown) => {
     check();
     const value = record(input), project = record(value.project);
-    exact(project, ['id', 'title']);
+    present(project, ['id', 'title']);
     if (value.spaceId !== spaceId || project.id !== projectId(key) || typeof project.title !== 'string' || !project.title.trim() || project.title.length > 120) throw replicaError('replica_scope_mismatch');
     return { value, project };
   };
   return {
     encode(key, input) {
       const { value, project } = envelope(key, input);
-      exact(value, ['format', 'spaceId', 'project', 'facts', 'journal']);
+      present(value, ['format', 'spaceId', 'project', 'facts', 'journal']);
       if (value.format !== PROJECT_SECTIONS_INLINE_ENCODING.format) throw replicaError('replica_invalid');
       const bytes = Buffer.from(JSON.stringify(value));
       if (bytes.length > MAX_BYTES) throw replicaError('replica_limit');
@@ -45,7 +50,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
     async decode(key, input, read) {
       const { value, project } = envelope(key, input);
       if (value.format === PROJECT_SECTIONS_INLINE_ENCODING.format) {
-        exact(value, ['format', 'spaceId', 'project', 'facts', 'journal']);
+        present(value, ['format', 'spaceId', 'project', 'facts', 'journal']);
         if (Buffer.byteLength(JSON.stringify(value)) > 64 * 1024) throw replicaError('replica_limit');
         return input;
       }
@@ -71,7 +76,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
       if (bytes.length !== content.size || hash(bytes) !== content.digest) throw replicaError('replica_invalid');
       const restored: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       const decoded = envelope(key, restored);
-      exact(decoded.value, ['format', 'spaceId', 'project', 'facts', 'journal']);
+      present(decoded.value, ['format', 'spaceId', 'project', 'facts', 'journal']);
       if (decoded.value.format !== PROJECT_SECTIONS_INLINE_ENCODING.format || decoded.project.title !== project.title) throw replicaError('replica_invalid');
       check(); return restored;
     },

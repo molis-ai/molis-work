@@ -35,9 +35,9 @@ export const partitionProbe = (name?: string, version?: string) => inPartition(h
  * A probe made a per-partition plugin: a library of its own in each partition (`databases.partition`), which is what gives an ordinary plugin
  * its own files there (batch 108, §4.2③; only a per-partition instance or a Home platform surface may declare `owner_files`). Returns it.
  */
-export function withPartitionLibrary<Probe extends { definition: PluginDefinition; owner_files?: { store_name: string } }>(probe: Probe, permissions: { read: string; write: string }): Probe {
-  const { manifest } = probe.definition, store = `${manifest.name.toLowerCase().replace(/[^a-z0-9-]/gu, "")}-lib`;
-  probe.definition.manifest = { ...manifest, databases: { ...manifest.databases, partition: { store_name: store, version: 1,
+export function withPartitionLibrary<Probe extends { definition: PluginDefinition }>(probe: Probe, permissions: { read: string; write: string }): Probe {
+  const { manifest } = probe.definition;
+  probe.definition.manifest = { ...manifest, databases: { ...manifest.databases, partition: { version: 1,
     schema: "CREATE TABLE probe_rows (row_id TEXT PRIMARY KEY);", read_permission: permissions.read, write_permission: permissions.write } } };
   return probe;
 }
@@ -51,7 +51,7 @@ export const partitionOwnerFilesProbe = (name = "ownerprobe") => {
 /**
  * `ownerFileActions` for a per-partition owner-files probe (`partitionOwnerFilesProbe`): a project of its own, the probe granted there, its read
  * and write actions called as the person in that project, and `root`, where that partition keeps this installation's files
- * (`<partition root>/plugin-files/<install id>/<store>`).
+ * (`<partition root>/plugin-files/<plugin_uuid>/`).
  */
 export async function partitionOwnerFiles(f: { home: string; host: MolisWorkLocalHost; project(title: string): Promise<{ project_id: string; reference: LocalHostProjectReference }> },
   probe: ReturnType<typeof ownerFilesProbe>, title = "Owner files") {
@@ -61,7 +61,7 @@ export async function partitionOwnerFiles(f: { home: string; host: MolisWorkLoca
     read(read: (client: PluginOwnerFilesClient) => unknown) { probe.behavior.read = read; return action.invoke(caller, probe.readAction, {}); },
     write(write: (writer: PluginOwnerFilesWriter) => unknown) { probe.behavior.write = client => client.write(write); return action.invoke(caller, probe.writeAction, {}); },
   };
-  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", granted.install.install_id, probe.owner_files.store_name);
+  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", probe.definition.manifest.plugin_uuid);
   return { space, ...granted, run, root };
 }
 

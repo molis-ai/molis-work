@@ -218,7 +218,7 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
         // Feed's source tables hold only this library's project (batch 109-1); read them as the platform's sync sections do, by the library's one root.
         const owner=sourceContentReplicationDefinition(),definition={...owner,tables:owner.tables.map(table=>({...table,where:`? = ${SINGLE_PROJECT_ROOT_SQL.id}`}))};
         const section=createProjectReplicaSection(store.replicationDatabase,definition,PROJECT),wire=section.validate(section.read());
-        replicaTransaction(store.replicationDatabase,()=>{section.clear();section.write(wire);});
+        replicaTransaction(store.replicationDatabase,()=>{section.write(wire);});
       }
       const before = sources.feed.snapshot(PROJECT);
       release.resolve(); await rejected;

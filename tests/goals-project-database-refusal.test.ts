@@ -121,7 +121,6 @@ test("PLIB-14: a library this build made opens Goals' tables from its declaratio
   try {
     const outcome = store.pluginDatabases.get(GOALS_PLUGIN_ID);
     assert.ok(outcome && "record" in outcome, "Goals' tables were opened, not refused");
-    assert.equal(outcome.record.store_name, "goals");
     assert.equal(outcome.record.version, goalsManifest.databases!.project!.version);
   } finally { store.close(); }
   const open = await directory(home, projectId, databasePath);
@@ -177,7 +176,7 @@ test("PLIB-14 SQLD-04: only the platform's own refusal stops one plugin; a tempo
   // As node:sqlite raises it: every failure is ERR_SQLITE_ERROR, and SQLite's own code (5, busy) is beside it.
   const busy = () => Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
   const db: PluginRuntimeDatabase = { exec: () => undefined, prepare: () => ({ get: () => undefined, all: () => [], run: () => undefined }) };
-  const record: PluginProjectDatabaseRecord = { plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature, store_name: "goals", version: 1, objects: [], created_at: "2026-10-23T00:00:00.000Z" };
+  const record: PluginProjectDatabaseRecord = { plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature, version: 1, objects: [], created_at: "2026-10-23T00:00:00.000Z" };
   const refused = openProjectPluginDatabases(db, "/tmp/probe.db", [goalsManifest], () => { throw new ActionError("plugin.project_database.version_mismatch", "another version"); });
   const refusal = refused.get(GOALS_PLUGIN_ID);
   assert.ok(refusal && "error" in refusal, "the declaration's own refusal is recorded against that plugin only");

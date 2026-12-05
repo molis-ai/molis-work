@@ -62,7 +62,7 @@ function notePlugin() {
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example", signature: "approval-notes-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
-    databases: { project: { store_name: "review-notes", version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
+    databases: { project: { version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
       read_permission: permission, write_permission: permission } },
   };
   const definition: PluginDefinition = { manifest, async start(context) {
@@ -293,7 +293,7 @@ function signedNotesReview() {
   return true;`,
     });
     return { ...manifest,
-      databases: { project: { store_name: "fixture-review", version: 1, read_permission: "storage:private", write_permission: "storage:private",
+      databases: { project: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
         schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } },
       actions: [
         { ...review, operation: "query", action: { ...common, title: "Read review", description: "Read the original pending note.", kind: "query", effect: "read",

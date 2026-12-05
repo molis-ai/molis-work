@@ -2,26 +2,32 @@ import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, open
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isPathInsideRoot } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 
-/** A library's name is one path segment: a lowercase UUID (the final `<plugin_uuid>.db`) or a lowercase slug. */
-const LIBRARY_NAME = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z0-9][a-z0-9-]*)$/u;
 const BUSY_TIMEOUT_MS = 5000;
 
-/** `<partitionRoot>/libraries/<libraryName>.db`: the one place a partition library's path is made. */
-export function partitionLibraryFile(partitionRoot: string, libraryName: string): string {
-  if (typeof libraryName !== "string" || !LIBRARY_NAME.test(libraryName)) {
-    throw new ActionError("actions.input_invalid", "分区库名称必须是单个目录名（小写 UUID 或小写字母、数字与连字符）", { kind: "invalid" });
+/**
+ * `<root>/libraries/<plugin_uuid>.db`: the one place a plugin library's file is resolved, for a partition and for the Home alike. The name is
+ * the plugin's UUID and nothing else, so a library is owned by its file name and no two plugins can share one; the path is built by contracts'
+ * `pluginLibraryPath` and checked to stay inside `root` (C-03).
+ */
+export function pluginLibraryFile(root: string, pluginUuid: string): string {
+  if (!isPluginUuid(pluginUuid)) {
+    throw new ActionError("actions.input_invalid", "插件库只按插件的 UUID 命名", { kind: "invalid" });
   }
-  return join(partitionRoot, "libraries", `${libraryName}.db`);
+  const file = join(root, pluginLibraryPath(pluginUuid));
+  assertInsidePartition(root, file);
+  return file;
 }
 
 export interface PartitionLibraryOpenInput {
   /** The Home directory whose storage space the library is bound to. */
   readonly homeDirectory: string;
   readonly partitionRoot: string;
-  readonly libraryName: string;
+  /** The plugin whose library this is; its UUID is the file's name. */
+  readonly pluginUuid: string;
   /** Idempotent schema setup, such as `CREATE TABLE IF NOT EXISTS`; there is no version, baseline or diff step. */
   readonly initialize?: (db: DatabaseSync) => void;
 }
@@ -35,7 +41,7 @@ export interface PartitionLibrary {
 
 function assertInsidePartition(partitionRoot: string, target: string): void {
   if (!isPathInsideRoot(partitionRoot, target)) {
-    throw new ActionError("actions.forbidden", "分区库只能放在它所在分区的目录内", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
   }
 }
 
@@ -51,7 +57,7 @@ function assertNotLink(file: string): void {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
-  if (isLink) throw new ActionError("actions.forbidden", "分区库文件不能是链接", { kind: "forbidden" });
+  if (isLink) throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
 }
 
 /** Narrows a file to its owner through a descriptor opened without following a link, so a link swapped in never changes another file. */
@@ -74,7 +80,7 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
   if (!statSync(input.partitionRoot, { throwIfNoEntry: false })?.isDirectory()) {
     throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
   }
-  return openLibraryFile(input.homeDirectory, input.partitionRoot, partitionLibraryFile(input.partitionRoot, input.libraryName), input.initialize);
+  return openLibraryFile(input.homeDirectory, input.partitionRoot, pluginLibraryFile(input.partitionRoot, input.pluginUuid), input.initialize);
 }
 
 /**

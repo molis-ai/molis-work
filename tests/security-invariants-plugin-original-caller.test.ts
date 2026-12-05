@@ -7,12 +7,11 @@ import { ActionError, type ActionCallContext, type ActionDefinition, type HostOf
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -27,10 +26,10 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 
 const ID = "0e1150f9-3077-42bb-8f44-afb94f27e329", READ = "callerprobe:read", WRITE = "callerprobe:write", ITEM = "example.item";
 const LISTENER = "3e3597a1-667c-4b47-a37a-7fec2dbfaee4", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
-const DATABASE: PluginDatabaseDeclaration = { store_name: "callerprobe", version: 1, read_permission: READ, write_permission: WRITE,
+const DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
 /** The probe's own table in the project's library (PLIB-07). */
-const PROJECT_DATABASE: PluginDatabaseDeclaration = { store_name: "callerprobe", version: 1, read_permission: READ, write_permission: WRITE,
+const PROJECT_DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE callerprobe_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
 const TARGETS = ["database", "project_database", "storage", "publish", "record", "event", "select", "invalidate", "retain"] as const;
 type Target = typeof TARGETS[number];
@@ -160,10 +159,9 @@ async function platform(t: TestContext) {
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), privateStorage = new SqlitePluginPrivateStorage(store.db);
-  const stores = homeStoreRegistry([...homeStores().stores, { path: DATABASE.store_name, owner: ID, library: { baseline: DATABASE } }]);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store, artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
-    home: { directory: home, completeText: () => null, stores } });
+    home: { directory: home, completeText: () => null } });
   t.after(async () => {
     try {
       await running.closeCoordination();

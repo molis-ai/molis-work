@@ -23,20 +23,9 @@ export const servicesAgentDefinitionsContract = {
 export const AGENT_PROMPT_MAX_CHARS = 20_000;
 
 /**
- * The exact signed default of a role. A user edit is identified separately, never attributed to this signature. A method is a Skill and
- * is named by `SkillRef` only (specs/capability-pack/contract-design.md §2.2); `kind` stays so stored `prompt_uses.source_ref` rows read
- * as they were written.
- */
-export interface SignedAgentReference {
-  source: { kind: "plugin"; plugin_id: string; plugin_version: string; publisher_signature: string };
-  kind: "role";
-  entry_id: string;
-}
-
-/**
- * The exact reference to one Skill (specs/skill-packs/contract-design.md §4.3): the signed source of `SignedAgentReference` with the
- * Skill's own `version`, and the installation of `SignedAgentInstallation`. A round freezes these; a read is refused, never moved to
- * another version, once any part of it is no longer current. Delegation's "this round's Skills" use it too (batch 09, 9-1).
+ * The exact reference to one Skill (specs/skill-packs/contract-design.md §4.3): the Skill's owner and its own `version`, with the
+ * installation that registered it. A round freezes these; a read is refused, never moved to another version, once any part of it is
+ * no longer current. Delegation's "this round's Skills" use it too (batch 09, 9-1).
  */
 export interface SkillRef {
   source: { kind: "plugin"; plugin_id: string; plugin_version: string; publisher_signature: string };
@@ -44,20 +33,6 @@ export interface SkillRef {
   version: number;
   install_id: string;
   installation_generation: string;
-}
-
-/** Current installation selected by the Host, checked again at each new handoff. */
-export interface SignedAgentInstallation {
-  install_id: string;
-  installation_generation: string;
-  project_id: string | null;
-}
-
-export interface SignedAgentMaterial {
-  default_ref: SignedAgentReference;
-  effective: "default" | "user";
-  user_revision: number | null;
-  body: string;
 }
 
 /** Who a definition comes from. */
@@ -74,7 +49,6 @@ export type AgentDefinitionSource =
 export type AgentPromptKind = "agent" | "instruction";
 
 export interface AgentPromptRegistration extends LocalizedAgentBody {
-  default_ref?: SignedAgentReference;
   prompt_id: string;
   /** The shipped default's version. A newer default after the person's edit is shown as “default updated”. */
   version: number;
@@ -129,10 +103,10 @@ export interface AgentSkillRegistration extends LocalizedAgentBody {
 
 /**
  * A registered method as its owner declared it. Who may read it, and its exact reference (`SkillRef`), are the shared catalog's
- * (`skills.catalog.list@1`): this view names no second reference. A signed role is listed once, with the roles.
+ * (`skills.catalog.list@1`): this view names no second reference.
  */
 export interface AgentSkillView {
-  /** The installation that registered it, for a signed package's. */
+  /** The installation that registered it, for a Plugin's. */
   install_id?: string;
   /** `<owner_id>/<skill_id>`. */
   key: string;
@@ -158,16 +132,15 @@ export interface AgentPromptView {
   title: string;
   purpose: string;
   used_by: string[];
-  default_ref?: SignedAgentReference;
   default_version: number;
   default_body: string;
   /** What runs now: the person's version when there is one, otherwise the default. */
   effective: "default" | "user";
   body: string;
-  user?: { revision: number; base_version: number; default_ref?: SignedAgentReference; updated_at: string };
+  user?: { revision: number; base_version: number; updated_at: string };
   /** The shipped default moved on after the person's edit; their version still runs until they choose. */
   default_updated: boolean;
-  last_used?: { source_ref?: SignedAgentReference; at: string; version: number; user_revision: number | null; caller: string };
+  last_used?: { at: string; version: number; user_revision: number | null; caller: string };
 }
 
 export interface AgentRoleView {
@@ -188,7 +161,6 @@ export interface AgentRoleView {
 
 /** A saved edit, for history and restore. */
 export interface AgentPromptRevision {
-  default_ref?: SignedAgentReference;
   revision: number;
   body: string | null;
   base_version: number;
@@ -200,7 +172,6 @@ export interface AgentPromptRevision {
 
 /** What a model call used: the registered prompt, and whether it was the person's version. */
 export interface AgentPromptUse {
-  source_ref?: SignedAgentReference;
   key: string;
   version: number;
   user_revision: number | null;

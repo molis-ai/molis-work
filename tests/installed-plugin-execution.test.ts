@@ -145,7 +145,7 @@ for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installe
 });
 
 const TABLES_ID = '3c29d397-ca54-4e9b-8a22-c567cf1d96b9';
-const TABLES: PluginDatabaseDeclaration = { store_name: 'sbxtables', version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
+const TABLES: PluginDatabaseDeclaration = { version: 1, read_permission: 'sbxtables:read', write_permission: 'sbxtables:write',
   schema: 'CREATE TABLE sbxtables_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' };
 
 for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an installed code package that declares databases.project reaches its tables; ${mode} while it waits, it writes none of them even when it ignores the refusal and asks no check of its own, and a fresh call does`, mac, async t => {
@@ -347,8 +347,8 @@ test('X-2a S-extension-host-isolation what the Host hands an installed plugin is
     assert.deepEqual(own({ services: { db: probe, statement: probe.prepare('SELECT 1') } }).found.map(path => path.split(' ')[0]), ['services.db', 'services.statement']);
   } finally { probe.close(); }
   const { host, refs: [reference], install } = await hostWith(t, [DEMO_PROJECT_ID]);
-  const project: PluginDatabaseDeclaration = { store_name: 'surfacep', version: 1, read_permission: 'surfacep:read', write_permission: 'surfacep:write', schema: 'CREATE TABLE surfacep_notes (id INTEGER PRIMARY KEY);' };
-  const partition = { store_name: 'surfacepart', version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
+  const project: PluginDatabaseDeclaration = { version: 1, read_permission: 'surfacep:read', write_permission: 'surfacep:write', schema: 'CREATE TABLE surfacep_notes (id INTEGER PRIMARY KEY);' };
+  const partition = { version: 1, read_permission: 'surfacepart:read', write_permission: 'surfacepart:write', schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY);' };
   const permissions = ['storage:private', project.read_permission, project.write_permission, partition.read_permission, partition.write_permission];
   const walk = { 'surface.notes.walk': { operation: 'query' as const, permissions: [], body: 'return { ...surface({ context, services, caller, input }), services: Object.keys(services) };' } };
   await install(codePackage(SURFACE_ID, { permissions, code: SURFACE_WALK, databases: { project, partition }, actions: walk }));
@@ -367,7 +367,7 @@ const OVERVIEW_ID = 'e4b1c7d2-6a3f-4e58-9b07-1d2c3a4f5e68';
 // leaves the overview as it was.
 test('UPP-34 113 item 20 S1 an installed code package\'s write through the ExtensionHost bridge reaches the overview without a refresh; a rolled-back one leaves nothing', mac, async t => {
   const { host, refs: [reference], install, directory } = await hostWith(t, [DEMO_PROJECT_ID]);
-  const partition = { store_name: 'ovwpart', version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
+  const partition = { version: 1, read_permission: 'ovwpart:read', write_permission: 'ovwpart:write', schema: OVERVIEW_TABLE_SQL };
   const permissions = ['storage:private', partition.read_permission, partition.write_permission];
   const insert = `tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-04T09:00:00.000Z')", [input.text, input.text])`;
   await install(codePackage(OVERVIEW_ID, { permissions, databases: { partition }, overview: { kinds: ['task'] }, actions: {

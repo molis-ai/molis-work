@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginImageGenerationClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, forgetPluginImageBindings, homeStores, pluginImageGenerationFor, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, forgetPluginImageBindings, pluginImageGenerationFor, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { IMAGE_PNG } from "./fixtures/images-runtime.js";
@@ -33,7 +33,7 @@ function imageManifest(pluginId: string, options: { permissions?: readonly strin
 }
 
 function platformHome(directory: string): Parameters<typeof pluginImageGenerationFor>[0] {
-  return { directory, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+  return { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
     assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); }, storedServiceAllows: () => undefined };
 }
 

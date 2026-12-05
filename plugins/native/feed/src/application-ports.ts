@@ -22,9 +22,9 @@ export interface FeedApplicationPorts {
   /** Evidence bodies and search records outside the project database; without it a deleted source leaves them in place. */
   readonly history?: FeedSourceHistory;
   readonly captureJudgment?: (item: { project_id: string; item_id: string; rule_ids: string[] }, caller?: ActionCallContext) => Promise<void>;
-  subscribeInboxCreated(listener: (entry: { project_id: string; entry_id: string }) => void): void;
+  subscribeInboxCreated(listener: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void): void;
   readonly homeJudgment?: (subject: { kind: "feed_item" | "inbox_entry"; id: string; project_id: string }, caller?: ActionCallContext) => Promise<void>;
-  readonly inboxJudgment?: (entry: { project_id: string; entry_id: string }, caller?: ActionCallContext) => Promise<void>;
+  readonly inboxJudgment?: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, caller?: ActionCallContext) => Promise<void>;
   readonly listener: {
     listRuns(projectId: string, page?: { source_id?: string; after_id?: string; limit: number; summaries?: boolean }): ListenerRunRecord[];
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;

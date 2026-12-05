@@ -8,22 +8,20 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { HomePluginDatabaseDeclaration, PluginDatabase, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService, createPluginPlatform, homeStores, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService, createHomeSnapshot, createPluginPlatform, restoreHomeSnapshot,
+  seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P1b: a plugin the Host did not ship, run by the Host, gets the
-// library its Manifest declares (`databases.home`) under a ledger in the Home. The publisher is the install record's; once a library has
-// an owner no other publisher's plugin opens it, and a name a shipped store, another plugin or a directory of the Home has is not taken.
-// That the signature is not checked at install is PG-001's gap: these tests pin only what the ledger itself promises.
+// library its Manifest declares (`databases.home`) under a ledger in the Home. The file is `<Home>/libraries/<plugin_uuid>.db`, named by the
+// UUID of the install record and nothing the plugin chooses; the Home holds one install record per UUID, so there is no name to take.
 
 const STORAGE = { permission: "storage:private", reason: "插件把自己的数据存进 Home 里它自己的库" } as const;
 const READ = { permission: "ledgerprobe:read", reason: "读自己的库" } as const;
 const WRITE = { permission: "ledgerprobe:write", reason: "写自己的库" } as const;
 const GRANTS = [STORAGE.permission, READ.permission, WRITE.permission];
-const LIBRARY: HomePluginDatabaseDeclaration = { store_name: "ledger-notes", version: 1, read_permission: READ.permission, write_permission: WRITE.permission,
+const LIBRARY: HomePluginDatabaseDeclaration = { version: 1, read_permission: READ.permission, write_permission: WRITE.permission,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
 const LEDGER = join("plugin-libraries", "plugin-libraries.db");
 
@@ -72,7 +70,7 @@ function platformIn(directory: string) {
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory, completeText: () => undefined, stores: homeStores() } });
+    home: { directory, completeText: () => undefined } });
   return { store, platform };
 }
 
@@ -91,51 +89,104 @@ async function refused(item: Item, definition: PluginDefinition) {
   return item.platform.runtime.get(installId).last_error_code;
 }
 
-const libraryFile = (home: string, name: string) => join(home, name, `${name}.db`);
+const libraryFile = (home: string, uuid: string) => join(home, "libraries", `${uuid}.db`);
 function read<T>(file: string, query: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(file, { readOnly: true });
   try { return query(db); } finally { db.close(); }
 }
 const ledgerRows = (home: string) => existsSync(join(home, LEDGER))
-  ? read(join(home, LEDGER), db => db.prepare("SELECT plugin_id, publisher_signature, store_name, version FROM plugin_home_libraries ORDER BY plugin_id").all().map(row => ({ ...row })))
+  ? read(join(home, LEDGER), db => db.prepare("SELECT plugin_id, publisher_signature, version FROM plugin_home_libraries ORDER BY plugin_id").all().map(row => ({ ...row })))
   : [];
-const notes = (home: string, name = LIBRARY.store_name) => read(libraryFile(home, name), db => db.prepare("SELECT text FROM notes ORDER BY id").all().map(row => (row as { text: string }).text));
+const notes = (home: string, uuid: string) => read(libraryFile(home, uuid), db => db.prepare("SELECT text FROM notes ORDER BY id").all().map(row => (row as { text: string }).text));
 const noteInto = (database: PluginDatabase, text: string) => database.transaction(async () => {}, tx => tx.run("INSERT INTO notes (text) VALUES (?)", [text]));
 
-test("RAC-315 an installed plugin the Host runs gets the library its Manifest declares: made when it starts, recorded in the ledger under the publisher of its install record, usable, and the same rows when the plugin is installed and started again", withDirectory(async directory => {
+test("RAC-315 an installed plugin the Host runs gets the library its Manifest declares: made when it starts at libraries/<plugin_uuid>.db, recorded in the ledger under its install record's UUID, usable, and the same rows when the plugin is installed and started again", withDirectory(async directory => {
   const first = platformIn(directory), plugin = probe();
   try {
-    const installId = await run(first, plugin.definition);
+    await run(first, plugin.definition);
     assert.equal(plugin.started.length, 1);
     await noteInto(plugin.database(), "一行");
-    assert.deepEqual(notes(directory), ["一行"]);
-    assert.equal(read(libraryFile(directory, LIBRARY.store_name), db => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 1);
-    const record = first.platform.runtime.get(installId);
-    assert.deepEqual(ledgerRows(directory), [{ plugin_id: plugin.id, publisher_signature: record.publisher_signature, store_name: LIBRARY.store_name, version: 1 }],
-      "the ledger's publisher is the install record's");
+    assert.deepEqual(notes(directory, plugin.id), ["一行"]);
+    assert.equal(read(libraryFile(directory, plugin.id), db => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 1);
+    assert.deepEqual(ledgerRows(directory), [{ plugin_id: plugin.id, publisher_signature: "publisher-one", version: 1 }], "the ledger's row is the install record's UUID and publisher");
     assert.equal(statSync(join(directory, LEDGER)).mode & 0o777, 0o600);
     assert.equal(statSync(join(directory, "plugin-libraries")).mode & 0o777, 0o700);
   } finally { first.store.close(); }
   const second = platformIn(directory), again = probe();
   try {
     await run(second, again.definition);
-    assert.deepEqual(again.database().all("SELECT text FROM notes").map(row => ({ ...row })), [{ text: "一行" }], "the same publisher opens the library again with its rows");
+    assert.deepEqual(again.database().all("SELECT text FROM notes").map(row => ({ ...row })), [{ text: "一行" }], "the same plugin opens the library again with its rows");
     assert.equal(ledgerRows(directory).length, 1, "one row for the plugin, not one per start");
   } finally { second.store.close(); }
 }));
 
-test("RAC-316 another publisher's plugin with the same plugin id is refused a library the ledger gave to the first: it runs nothing, the rows and the row are as they were, and the first plugin still writes", withDirectory(async directory => {
+// A library is named for its UUID alone, so the publisher is what tells one plugin's library from a lookalike's. The Runtime refuses another
+// publisher's package under a UUID while that one is installed or kept its data (S-46, S-75); one left behind by an uninstall that kept no data
+// stays the first publisher's in the ledger, and opening it is refused (`publisher_mismatch`).
+test("RAC-316 S-46 another publisher's plugin with the same UUID never gets the library the ledger gave the first: refused at install while the first is installed or kept its data, refused the library the first left behind; it runs nothing, and the rows and the ledger row are as they were", withDirectory(async directory => {
   const item = platformIn(directory), owner = probe(), lookalike = probe({ signature: "publisher-two" });
+  try {
+    const ownerInstall = await run(item, owner.definition);
+    await noteInto(owner.database(), "first");
+    const before = ledgerRows(directory);
+    assert.throws(() => install(item, lookalike.definition), { code: "plugin.definition_conflict", message: /另一个发布者装上了/u }, "refused while the first is installed");
+    await item.platform.runtime.uninstall(ownerInstall, { retain_private_data: true });
+    assert.throws(() => install(item, lookalike.definition), { code: "plugin.definition_conflict", message: /卸载时保留的数据/u }, "refused while the first's kept data is there");
+    assert.equal(item.platform.runtime.list().some(record => record.publisher_signature === "publisher-two"), false, "no record was written for it");
+    await run(item, owner.definition);
+    await noteInto(owner.database(), "second");
+    // A project's uninstall does not remove a Home library, so the ledger still names the first publisher for this UUID.
+    await item.platform.runtime.uninstall(ownerInstall, { retain_private_data: false });
+    assert.equal(await refused(item, lookalike.definition), "plugin.home_database.publisher_mismatch");
+    assert.equal(lookalike.started.length, 0, "the lookalike's code never ran, so it read and wrote nothing");
+    assert.deepEqual(notes(directory, owner.id), ["first", "second"]);
+    assert.deepEqual(ledgerRows(directory), before);
+  } finally { item.store.close(); }
+}));
+
+// Another publisher's package under the UUID that declares no library may be installed beside the first, but a version of it that starts
+// declaring one is refused while the first is installed or kept its data, and an uninstall of it that keeps nothing leaves the first's library.
+test("RAC-316 S-46 another publisher's plugin with the same UUID that declares no library is refused a version that declares one, while the first is installed or kept its data, and its uninstall leaves the first's library and ledger row", withDirectory(async directory => {
+  const item = platformIn(directory), owner = probe(), upgraded = probe({ signature: "publisher-two", version: "1.2.0" });
+  const bare = probe({ signature: "publisher-two" }).definition;
+  const lookalike: PluginDefinition = { ...bare, manifest: (({ databases: _, ...rest }) => rest)(bare.manifest) };
+  try {
+    const ownerInstall = await run(item, owner.definition);
+    await noteInto(owner.database(), "first");
+    const before = ledgerRows(directory);
+    const peer = install(item, lookalike);
+    assert.notEqual(peer, ownerInstall, "two signatures, two installations");
+    const upgradeRefused = async (message: RegExp) => {
+      const records = item.platform.runtime.list();
+      await assert.rejects(item.platform.runtime.upgrade({ install_id: peer, definition: upgraded.definition, grants: GRANTS }), { code: "plugin.definition_conflict", message });
+      assert.deepEqual(item.platform.runtime.list(), records, "the refused version change writes nothing");
+      assert.equal(upgraded.started.length, 0, "its code never ran");
+    };
+    await upgradeRefused(/另一个发布者装上了/u);
+    await item.platform.runtime.uninstall(ownerInstall, { retain_private_data: true });
+    await upgradeRefused(/卸载时保留的数据/u);
+    await item.platform.runtime.uninstall(peer, { retain_private_data: false });
+    assert.deepEqual(notes(directory, owner.id), ["first"]);
+    assert.deepEqual(ledgerRows(directory), before);
+    await run(item, owner.definition);
+    assert.deepEqual(owner.database().all("SELECT text FROM notes").map(row => ({ ...row })), [{ text: "first" }], "the first publisher opens its library again with its rows");
+  } finally { item.store.close(); }
+}));
+
+test("RAC-316 S-46 a library is its install record's UUID's and nothing else's: another installed plugin that calls itself by the owner's UUID gets its own library, never the owner's rows or ledger row", withDirectory(async directory => {
+  const item = platformIn(directory), owner = probe(), other = probe({ name: "otherprobe" });
   try {
     await run(item, owner.definition);
     await noteInto(owner.database(), "first");
-    const before = ledgerRows(directory);
-    assert.equal(await refused(item, lookalike.definition), "plugin.home_database.publisher_mismatch");
-    assert.equal(lookalike.started.length, 0, "the lookalike's code never ran, so it read and wrote nothing");
-    assert.deepEqual(notes(directory), ["first"]);
-    assert.deepEqual(ledgerRows(directory), before);
+    const spoof: PluginDefinition = { ...other.definition, manifest: { ...other.definition.manifest, name: owner.id } };
+    await run(item, spoof);
+    await noteInto(other.database(), "other's");
+    assert.notEqual(other.id, owner.id);
+    assert.deepEqual(notes(directory, owner.id), ["first"], "the owner's library holds only the owner's rows");
+    assert.deepEqual(notes(directory, other.id), ["other's"], "the other plugin's rows are in the library its own UUID names");
+    assert.deepEqual(ledgerRows(directory).map(row => row.plugin_id).sort(), [owner.id, other.id].sort(), "one ledger row per install record's UUID");
     await noteInto(owner.database(), "second");
-    assert.deepEqual(notes(directory), ["first", "second"]);
+    assert.deepEqual(notes(directory, owner.id), ["first", "second"]);
   } finally { item.store.close(); }
 }));
 
@@ -149,40 +200,24 @@ test("RAC-317 the publisher of an install cannot be changed: an upgrade to anoth
     await assert.rejects(item.platform.runtime.upgrade({ install_id: installId, definition: other.definition, grants: GRANTS }), /同一插件和发布者签名/u);
     assert.equal(other.started.length, 0);
     assert.equal(item.platform.runtime.get(installId).publisher_signature, signature);
-    assert.deepEqual(ledgerRows(directory), [{ plugin_id: owner.id, publisher_signature: signature, store_name: LIBRARY.store_name, version: 1 }]);
-    assert.deepEqual(notes(directory), ["kept"]);
+    assert.deepEqual(ledgerRows(directory), [{ plugin_id: owner.id, publisher_signature: "publisher-one", version: 1 }]);
+    assert.deepEqual(notes(directory, owner.id), ["kept"]);
   } finally { item.store.close(); }
 }));
 
-test("RAC-318 an installed plugin is not given a name that is already taken: a shipped store, the ledger's own, another plugin's library, or a directory the Home has that no ledger row made — nothing is made, nothing is changed", withDirectory(async directory => {
-  const item = platformIn(directory);
+test("RAC-318 a library file at the UUID's path that no ledger row made is not taken over: the plugin is refused, its code never runs, and the file is left as it was", withDirectory(async directory => {
+  const item = platformIn(directory), stray = probe({ name: "stray" });
   try {
-    // No shipped plugin keeps a Home library since batch 109 (Work Brief and the rest moved into each partition); the platform's are taken.
-    for (const name of ["evidence", "security", "config", "projects", "plugin-libraries"]) {
-      const taker = probe({ name: `taker-${name}`, library: { store_name: name } });
-      assert.equal(await refused(item, taker.definition), "plugin.home_database.object_taken", name);
-      assert.equal(taker.started.length, 0, `${name}: the plugin's code never ran`);
-    }
-    assert.equal(existsSync(join(directory, "evidence")), false, "a registered store's directory is not made for the taker");
-    assert.equal(existsSync(join(directory, LEDGER)), false, "a name the registry holds is refused before the ledger is even opened");
-
-    const owner = probe({ name: "owner" });
-    await run(item, owner.definition);
-    await noteInto(owner.database(), "owner's");
-    const theirs = probe({ name: "other" });
-    assert.equal(await refused(item, theirs.definition), "plugin.home_database.object_taken", "another plugin's library");
-    assert.deepEqual(notes(directory), ["owner's"]);
-
-    mkdirSync(join(directory, "stray"));
-    writeFileSync(join(directory, "stray", "kept.txt"), "somebody's file\n");
-    const stray = probe({ name: "stray", library: { store_name: "stray" } });
-    assert.equal(await refused(item, stray.definition), "plugin.home_database.object_taken", "a directory no row made");
-    assert.equal(readFileSync(join(directory, "stray", "kept.txt"), "utf8"), "somebody's file\n");
-    assert.deepEqual(ledgerRows(directory).map(row => row.plugin_id), [owner.id], "none of the refusals wrote a row");
+    mkdirSync(join(directory, "libraries"), { recursive: true });
+    writeFileSync(libraryFile(directory, stray.id), "somebody's file\n");
+    assert.equal(await refused(item, stray.definition), "plugin.home_database.object_taken");
+    assert.equal(stray.started.length, 0, "the plugin's code never ran");
+    assert.equal(readFileSync(libraryFile(directory, stray.id), "utf8"), "somebody's file\n");
+    assert.deepEqual(ledgerRows(directory), [], "the refusal wrote no row");
   } finally { item.store.close(); }
 }));
 
-test("RAC-319 a library is opened only as the ledger recorded it: another version, other tables or another name is refused and the library is left as it was; a first open that fails leaves no row and no directory, so the fixed plugin opens", withDirectory(async directory => {
+test("RAC-319 a library is opened only as the ledger recorded it: another version or other tables is refused and the library is left as it was; a first open that fails leaves no row and no file, so the fixed plugin opens", withDirectory(async directory => {
   const item = platformIn(directory), owner = probe();
   try {
     await run(item, owner.definition);
@@ -192,7 +227,6 @@ test("RAC-319 a library is opened only as the ledger recorded it: another versio
     for (const [label, library, code] of [
       ["version", { version: 2 }, "plugin.home_database.version_mismatch"],
       ["tables", { schema: `${LIBRARY.schema} CREATE TABLE extra (id INTEGER PRIMARY KEY);` }, "plugin.home_database.shape_mismatch"],
-      ["name", { store_name: "ledger-notes-two" }, "plugin.home_database.shape_mismatch"],
     ] as const) {
       const installId = item.platform.runtime.list()[0]!.install_id;
       await item.platform.runtime.uninstall(installId, { retain_private_data: true });
@@ -200,72 +234,71 @@ test("RAC-319 a library is opened only as the ledger recorded it: another versio
       const changed = probe({ version: `1.${n + 1}.0`, library });
       assert.equal(await refused(item, changed.definition), code, label);
       assert.equal(changed.started.length, 0, `${label}: the plugin's code never ran`);
-      assert.deepEqual(notes(directory), ["kept"], label);
-      assert.deepEqual(ledgerRows(directory).map(row => [row.store_name, row.version]), [[LIBRARY.store_name, 1]], label);
-      assert.equal(existsSync(join(directory, "ledger-notes-two")), false, `${label}: no second library`);
+      assert.deepEqual(notes(directory, owner.id), ["kept"], label);
+      assert.deepEqual(ledgerRows(directory), [{ plugin_id: owner.id, publisher_signature: "publisher-one", version: 1 }], label);
     }
 
-    const broken = probe({ name: "broken", library: { store_name: "broken-notes", schema: "CREATE TABLE (" } });
+    const broken = probe({ name: "broken", library: { schema: "CREATE TABLE (" } });
     const code = await refused(item, broken.definition);
     assert.notEqual(code, "plugin.home_database.object_taken");
-    assert.equal(existsSync(join(directory, "broken-notes")), false, "the directory the failed open made is gone");
+    assert.equal(existsSync(libraryFile(directory, broken.id)), false, "the file the failed open made is gone");
     assert.deepEqual(ledgerRows(directory).map(row => row.plugin_id), [owner.id], "and no row was kept");
-    const fixed = probe({ name: "broken", version: "1.2.0", library: { store_name: "broken-notes" } });
+    const fixed = probe({ name: "broken", version: "1.2.0" });
     await item.platform.runtime.uninstall(item.platform.runtime.list().find(record => record.plugin_id === broken.id)!.install_id, { retain_private_data: true });
     await run(item, fixed.definition);
     await noteInto(fixed.database(), "fixed");
-    assert.deepEqual(notes(directory, "broken-notes"), ["fixed"]);
+    assert.deepEqual(notes(directory, fixed.id), ["fixed"]);
   } finally { item.store.close(); }
 }));
 
-test("RAC-320 an installed plugin's library is declared the way a shipped one is, and the Manifest's names and permissions are checked before anything is made", withDirectory(async directory => {
+test("RAC-320 an installed plugin's library is declared the way a shipped one is, and the Manifest's permissions are checked before anything is made", withDirectory(async directory => {
   const item = platformIn(directory);
   try {
-    for (const name of ["Dataset", "../data", "a/b", ""]) {
-      assert.throws(() => install(item, probe({ name: "badname", library: { store_name: name } }).definition), { code: "plugin.manifest_invalid" }, "a Manifest with such a library name does not install");
-    }
     assert.throws(() => install(item, { ...probe({ name: "noperm" }).definition, manifest: { ...probe({ name: "noperm" }).definition.manifest, permissions: [STORAGE, READ] } }),
       { code: "plugin.manifest_invalid" }, "a Manifest that does not list the write permission does not install");
+    assert.equal(existsSync(join(directory, "libraries")), false, "nothing was made");
   } finally { item.store.close(); }
 }));
 
-test("RAC-321 uninstall --purge-user-data removes the libraries installed plugins made, named by the ledger, and a row that is not one plain directory name or names a registered store is never listed; a ledger that cannot be read stops the purge", withDirectory(async directory => {
+test("PLIB-16 a Home snapshot carries an installed plugin's library at libraries/<plugin_uuid>.db: rows written after the snapshot are gone after the restore, and the same plugin opens the restored library with its own rows", withDirectory(async directory => {
+  const area = realpathSync(mkdtempSync(join(tmpdir(), "installed-plugin-libraries-snapshot-"))), snapshot = join(area, "snapshot");
+  try {
+    const first = platformIn(directory), plugin = probe();
+    try {
+      await run(first, plugin.definition);
+      await noteInto(plugin.database(), "保留");
+    } finally { first.store.close(); }
+    assert.equal((await createHomeSnapshot({ homeDirectory: directory, destination: snapshot })).status, "created");
+    assert.ok(existsSync(join(snapshot, "data", "libraries", `${plugin.id}.db`)), "the snapshot holds the library under its UUID");
+    const later = platformIn(directory), again = probe();
+    try {
+      await run(later, again.definition);
+      await noteInto(again.database(), "备份之后");
+    } finally { later.store.close(); }
+    assert.deepEqual(notes(directory, plugin.id), ["保留", "备份之后"]);
+    assert.equal((await restoreHomeSnapshot({ homeDirectory: directory, source: snapshot })).status, "restored");
+    assert.deepEqual(notes(directory, plugin.id), ["保留"], "the library is back as the snapshot had it");
+    const restored = platformIn(directory), same = probe();
+    try {
+      await run(restored, same.definition);
+      assert.deepEqual(same.database().all("SELECT text FROM notes").map(row => ({ ...row })), [{ text: "保留" }], "the plugin opens its restored library");
+      assert.equal(ledgerRows(directory).length, 1, "the ledger came back with the library");
+    } finally { restored.store.close(); }
+  } finally { rmSync(area, { recursive: true, force: true }); }
+}));
+
+test("RAC-321 uninstall --purge-user-data removes every plugin library in the Home with the libraries folder, and the ledger with them", withDirectory(async directory => {
   const item = platformIn(directory), plugin = probe();
   try { await run(item, plugin.definition); } finally { item.store.close(); }
   // The person's own home is outside the Home: an entry the Home does not own stops the purge (FIX19).
   const userHome = mkdtempSync(join(tmpdir(), "installed-plugin-libraries-user-"));
-  const service = () => new MolisWorkUninstallService({ homeDirectory: directory, projects: { inspect: async () => ({ projects: [], conflict: null }), removeDemos: async () => {} },
+  const service = new MolisWorkUninstallService({ homeDirectory: directory, projects: { inspect: async () => ({ projects: [], conflict: null }), removeDemos: async () => {} },
     runtimeIntegrationService: new RuntimeIntegrationService({ homeDirectory: directory, userHomeDirectory: userHome,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null } }),
     webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: directory, userHomeDirectory: userHome, platform: "linux" }) });
-  const targets = async () => (await service().prepare({ purge_user_data: true })).changes.map(change => change.target);
-  const library = join(directory, LIBRARY.store_name);
-  const listed = await targets();
-  assert.ok(listed.includes(library), "the plugin's library");
+  const listed = (await service.prepare({ purge_user_data: true })).changes.map(change => change.target);
+  assert.ok(existsSync(libraryFile(directory, plugin.id)));
+  assert.ok(listed.includes(join(directory, "libraries")), "the folder every plugin library is in");
   assert.ok(listed.includes(join(directory, "plugin-libraries")), "and the ledger itself");
-
-  // A row is a name the Host wrote, but it becomes a path that is deleted: a tampered name is never followed. The purge reads the
-  // same strict ledger as the Home snapshot (W5-16), so one such row stops it, naming the ledger, rather than deleting around it.
-  mkdirSync(join(directory, "security"), { recursive: true });
-  for (const name of ["security", "../outside", "a/b", "Upper"]) {
-    const db = new DatabaseSync(join(directory, LEDGER));
-    db.prepare("INSERT INTO plugin_home_libraries VALUES (?, ?, ?, 1, ?, '2026-10-24T00:00:00.000Z')").run(`tampered.${name}`, "x", name, "0".repeat(64));
-    db.close();
-    const tampered = await service().prepare({ purge_user_data: true });
-    assert.equal(tampered.status, "conflict", name);
-    assert.match(tampered.conflicts.join(" "), /安装库账本含无效归属、路径或版本/u, name);
-    assert.equal(tampered.changes.some(change => /outside|Upper|a\/b$/u.test(change.target)), false, name);
-    const fix = new DatabaseSync(join(directory, LEDGER));
-    fix.prepare("DELETE FROM plugin_home_libraries WHERE store_name = ?").run(name);
-    fix.close();
-  }
-  const after = await targets();
-  assert.equal(after.filter(target => target === join(directory, "security")).length, 1, "a registered store is listed once, by its own entry");
-  assert.ok(after.includes(library));
-
-  writeFileSync(join(directory, LEDGER), "not a database\n");
-  const plan = await service().prepare({ purge_user_data: true });
-  assert.equal(plan.status, "conflict");
-  assert.match(plan.conflicts.join(" "), /账本读不出来/u);
   rmSync(userHome, { recursive: true, force: true });
 }));

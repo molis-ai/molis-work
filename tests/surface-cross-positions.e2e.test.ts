@@ -14,6 +14,8 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { openLook } from "./fixtures/attention-ways.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 const imFrame = '[data-side-body="discussion"] iframe';
 const visible = (selector: string) => '!!document.querySelector(' + JSON.stringify(selector) + ')?.checkVisibility()';
@@ -58,14 +60,14 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
   assert.match(await b.evaluate<string>(`document.querySelector(${quoted(notices + ' ' + item)}).innerText`), /Report for the inbox mount/);
   await b.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
   // A row of the first page has no button of its own: its name opens it (specs/screen-polish §八之二).
-  const homeEntry = '[data-home-owner="41df8c2c-f1c7-4cd6-8f20-e59848760bc1"][data-home-subject-id="' + entry.entry_id + '"] .mw-presentation__row-title';
+  const homeEntry = '[data-home-owner="41df8c2c-f1c7-4cd6-8f20-e59848760bc1"][data-home-subject-id="' + attentionEntryKey(entry) + '"] .mw-presentation__row-title';
   await waitForHomeRow(b, homeEntry, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); await b.click(homeEntry);
   // An object that can be looked at in place opens its peek first; the peek's own "open" goes to the owner.
   const peekOpen = '[data-home-peek] [data-presentation-action$=":peek-open"]';
   await b.waitFor(`${visible(peekOpen)} || !document.querySelector(${quoted(homeEntry)})?.checkVisibility()`);
   if (await b.evaluate(visible(peekOpen))) await b.click(peekOpen);
 
-  const own = '[data-inbox-detail="' + entry.entry_id + '"]', slot = '[data-inbox-origin-slot]';
+  const own = '[data-inbox-detail="' + attentionEntryKey(entry) + '"]', slot = '[data-inbox-origin-slot]';
   await inbox.waitFor(`document.querySelector(${quoted(own)})?.hidden === false`);
   assert.equal(await inbox.evaluate(`document.querySelector(${quoted(own + " " + slot)})?.childElementCount`), 0);
   assert.match(await inbox.evaluate<string>(`document.querySelector(${quoted(own + " .mw-presentation--chip")}).textContent`), /Report for the inbox mount/);
@@ -171,7 +173,7 @@ async function nativeInboxSurface(t: TestContext, late: boolean) {
     }` }, b.sessionId);
     await b.reloadPage();
     await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
-    await inbox.click('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"]');
+    await inbox.click('[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]');
     await b.waitFor(`${visible(area + ' .mw-presentation--card')} && document.querySelector(${quoted(area)}).innerText.includes("Check the result at its source")`);
     assert.equal(await b.evaluate(`!!${action("Renamed original offer group")}`), false, "changed wording cannot change a pending command's identity");
     assert.equal(activations.filter(intent => intent === "confirm").length, 1);
@@ -413,23 +415,26 @@ test("IUI-07 IUI-08: the original offers execute Inbox done and dismiss through 
   const post = <Result>(operation: "prepare" | "execute", body: unknown) =>
     b.evaluate<Result>(`molisWorkRequest(${quoted(path + operation)}, { method: "POST", body: ${JSON.stringify(body)} })`);
   for (const { status, label, entry } of cases) {
-    const subject = { kind: "inbox_entry", id: entry.entry_id }, request_id = randomUUID();
+    const subject = { kind: "inbox_entry", id: attentionEntryKey(entry) }, request_id = randomUUID();
     const prepared = await post<{ offers: { title: string; availability: { available: boolean }; input: unknown }[] }>("prepare", { subject, request_id });
     const selected = prepared.offers.find(offer => offer.title === label);
     assert.ok(selected?.availability.available);
     const { availability: _availability, ...offer } = selected;
     // On this machine the last action wins (spec slimming §5.8): the offer names the entry and the status, no revision (inbox-plugin covers a change made in between).
-    assert.deepEqual(offer.input, { entry_id: entry.entry_id, status });
+    assert.deepEqual(offer.input, { entry_key: attentionEntryKey(entry), status });
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision, "preparing the original offer does not write");
     const answer = await post<{ title: string; result: { entry: { status: string; revision: number } } }>("execute", { subject, request_id, offer });
     assert.equal(answer.title, label);
-    assert.deepEqual([answer.result.entry.status, answer.result.entry.revision], [status, entry.revision + 1]);
-    assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, entry.revision + 1]);
+    // The person's handling is the platform's record laid over the owner's entry; the owner's row is not written (S-attention-handling).
+    assert.deepEqual([answer.result.entry.status, answer.result.entry.revision], [status, entry.revision], "the receipt shows the handling over the owner's revision");
+    assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [entry.status, entry.revision], "the owner's row is as it was");
+    const handled = new AttentionDispositions(store.db).get(projectId, entry.owner_plugin_uuid, entry.entry_id);
+    assert.deepEqual([handled?.status, handled?.seen_revision], [status, entry.revision], "the platform records the person's handling");
   }
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
   // The page shows the owner's new status; the row carries no revision any more (the owner's revision is asserted above).
   for (const { status, entry } of cases) {
-    await inbox.waitFor(`!!document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"][data-inbox-status="' + status + '"]')})`);
+    await inbox.waitFor(`!!document.querySelector(${quoted('[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"][data-inbox-status="' + status + '"]')})`);
   }
 });
 

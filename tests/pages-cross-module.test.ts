@@ -12,6 +12,8 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 async function fixture(t: any, completeText: HostCompleteText | null = async () => "Generated from real material [材料 1]") {
@@ -50,7 +52,7 @@ test("Inbox derives model readiness from Pages while its generation history rema
   assert.equal(pages.available, false); assert.deepEqual(inbox, pages);
   assert.equal(directory.find(view => view.capability_id === inboxActions.pagesResults.capability_id)!.availability.available, true);
   assert.deepEqual(await f.bound.invoke(inboxActions.pagesResults, {}), { results: [] });
-  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_ids: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
 });
 
 // W5-01-PAGES-08 (RUNTIME-MIGRATION 5.3 item 3, 6 item 8): Inbox pins Pages by its plugin id (`provider_id` in its consumes list and in
@@ -59,7 +61,7 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   let calls = 0;
   const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; }, true);
   const { item, entry } = await material(f);
-  const input = { request_id: "inbox-request-1", entry_ids: [entry.entry_id], title: "Research", instructions: "Keep boundaries" };
+  const input = { request_id: "inbox-request-1", entry_keys: [attentionEntryKey(entry)], title: "Research", instructions: "Keep boundaries" };
   const generator = (await f.bound.discover()).find(view => view.capability_id === inboxActions.generatePages.capability_id)!;
   await assert.rejects(f.client.invoke({ ...f.caller, allowed_actions: [{ capability_id: generator.capability_id, version: generator.version, provider_id: generator.provider.provider_id }] },
     inboxActions.generatePages, input), { code: "actions.forbidden" });
@@ -79,6 +81,11 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   const replay = await f.bound.invoke(inboxActions.generatePages, input);
   assert.equal(replay.replayed, true); assert.equal(replay.document.title, "Manual edit"); assert.equal(calls, 1);
   await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, instructions: "Different" }), /已改变/);
-  assert.deepEqual((await f.bound.invoke(inboxActions.pagesResults, {})).results[0]!.entry_ids, [entry.entry_id]);
+  // S-inbox-entry-key: Pages is given the entry by its key only; the bare id or another owner's key for the same id reaches no material.
+  for (const [index, forged] of [entry.entry_id, attentionEntryKey({ owner_plugin_uuid: testPluginUuid("com.example.other-owner"), entry_id: entry.entry_id })].entries()) {
+    await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, request_id: `inbox-forged-${index}`, entry_keys: [forged] }), { code: "inbox.entry_not_found" }, forged);
+  }
+  assert.equal(calls, 1, "no forged key reached the model");
+  assert.deepEqual((await f.bound.invoke(inboxActions.pagesResults, {})).results[0]!.entry_keys, [attentionEntryKey(entry)]);
   assert.equal((await f.bound.invoke(inboxActions.list, {})).entries.find(row => row.entry_id === entry.entry_id)!.status, "open");
 });

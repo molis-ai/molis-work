@@ -50,7 +50,7 @@ async function probeHome(t: TestContext) {
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],
-      databases: { project: { store_name: "bl943", version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
+      databases: { project: { version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
         schema: "CREATE TABLE bl943_notes (id INTEGER PRIMARY KEY)" } },
     },
     async start(context) {

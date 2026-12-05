@@ -18,6 +18,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 // W2-18-CODING-EFFECT-01: production action/route, Host capability bridge, SDK read and both owner stores.
 for (const output of ["report", "changeset", "plan"] as const) for (const stop of ["cancel", "revoke", "replace"] as const)
@@ -26,7 +27,9 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const sessions = codingSessions(store), reviews = new AgentReviewQueue(), agentHost = new AgentHost({ reviews });
     const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
-    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } }), reference = { project_id: DEMO_PROJECT_ID, storage_key: join(home, "project.db") };
+    // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its calls to the Agent Host's actions reach them (PW-6).
+    const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits }), reference = { project_id: DEMO_PROJECT_ID, storage_key: join(home, "project.db") };
     registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
       agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }),
     });
@@ -55,7 +58,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
       actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) });
     await platform.start([{ definition: registerHostCode(createCodingPlugin()), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
-      await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
+      await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse(JSON.stringify({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: "", change_reason: "" })));
     const router = platform.router(), path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app";
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "Fixture", runtime_id: "prologue", at: new Date().toISOString() });

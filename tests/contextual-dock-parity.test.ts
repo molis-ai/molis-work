@@ -13,6 +13,7 @@ import { homeActions, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/ho
 import { prepareSubjectOffers } from "../apps/local-host/dist/contextual/contextual-service.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 /**
  * One set of recommendations (specs/archive/contextual-interaction §6.4.3): on the same Feed and Inbox items, what the Home /
@@ -80,7 +81,10 @@ test("the Dock and the contextual service see one set: same offers and keys, the
     const { availability: _availability, ...offer } = done;
     const ran = await actions.invoke(homeActions.execute, { subject: { kind: "inbox_entry", id: attentionEntryKey(target) }, request_id, offer });
     assert.equal(ran.title, "做完了");
-    assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, "done");
-    assert.equal(feed.getInboxEntry(reference.project_id, entries[1]!.entry_id).status, "open", "only the chosen item changed");
+    // The person's handling is the platform's record; the owner's rows are not written (S-attention-handling).
+    const dispositions = new AttentionDispositions(runtime.store.db);
+    assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, target.status, "the owner's row is as it was");
+    assert.equal(dispositions.get(reference.project_id, target.owner_plugin_uuid, target.entry_id)?.status, "done", "the platform records 做完了");
+    assert.equal(dispositions.get(reference.project_id, entries[1]!.owner_plugin_uuid, entries[1]!.entry_id), null, "only the chosen item changed");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

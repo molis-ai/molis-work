@@ -10,6 +10,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mount reopen with its request and editable draft",{timeout:90000},async t=>{
   let calls=0;
@@ -25,7 +26,7 @@ test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mou
   const openComposer=async()=>{try{await inbox.click('[data-inbox-compose-open=""]');}catch(failure){t.diagnostic(JSON.stringify(await inbox.evaluate("({reads:t403InboxReads,inputs:t403InboxInputs,visible:t403InboxHost.scope.visible,open:document.querySelector('[data-inbox-compose]')?.open})")));throw failure;}};
   await inbox.waitFor("window.t403InboxHost && t403InboxHost.scope.visible && t403InboxReads.total>0 && t403InboxReads.pending===0");
   await openComposer();
-  await inbox.click(`[data-inbox-compose] input[name=entry_id][value="${entry.entry_id}"]`);
+  await inbox.click(`[data-inbox-compose] input[name=entry_key][value="${attentionEntryKey(entry)}"]`);
   await inbox.evaluate("(()=>{const form=document.querySelector('[data-inbox-compose-form]');form.elements.title.value='同一份可继续编辑的草稿';form.elements.instructions.value='保留原材料边界';form.dispatchEvent(new Event('input',{bubbles:true}));})()");
   const barrier=await sendBarrier(b,[{urlPattern:"*/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/pages",requestStage:"Response"}]);
   const pages=openPagesStore(b.homeDirectory, projectId!);
@@ -103,7 +104,7 @@ for (const width of [1440, 390]) {
       await inbox.waitFor("document.querySelector('[data-inbox-compose]').open");
     };
     await openInbox();
-    await inbox.click(`[data-inbox-compose] input[name=entry_id][value="${entry.entry_id}"]`);
+    await inbox.click(`[data-inbox-compose] input[name=entry_key][value="${attentionEntryKey(entry)}"]`);
     await inbox.evaluate(`(() => { const form = document.querySelector('[data-inbox-compose-form]'); form.elements.title.value = '研究观察草稿'; form.elements.instructions.value = '区分摘要观察和未核验信息，保留材料边界'; form.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await inbox.click('[data-inbox-compose-submit]');
     // W5-01-SHM-01: Pages asks the model through the Runtime, which shows its public failure and keeps the injected provider message private.
@@ -133,7 +134,10 @@ for (const width of [1440, 390]) {
       await inbox.click(inboxRow);
       await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-action=done]");
       await inbox.waitFor(`document.querySelector('[data-inbox-stage-group=history] ${inboxRow}')`);
-      assert.equal(feed.getInboxEntry(projectId, entry.entry_id).status, "done");
+      // The person's handling is the platform's record; the owner's row is not written (S-attention-handling).
+      assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [entry.status, entry.revision], "the owner's row is as it was");
+      const handled = new AttentionDispositions(store.db).get(projectId, entry.owner_plugin_uuid, entry.entry_id);
+      assert.equal(handled?.status, "done", "the platform records the person's handling");
       assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-stage-group=active] [data-inbox-row]')"), null);
       const historySummary = "[data-inbox-stage-group=history] summary";
       await inbox.click(historySummary);

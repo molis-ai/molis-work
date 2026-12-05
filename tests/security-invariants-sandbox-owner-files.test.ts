@@ -509,6 +509,50 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.equal(await r.ok(read("read", "catalog.json")), null);
 });
 
+// Beside another publisher's package under the UUID, a version that stopped declaring files no longer tells whose the folder is: an uninstall
+// of the other package that keeps nothing leaves it, both while this Runtime holds that package's Manifest and after a restart (at the
+// reinstall that clears what that uninstall left), and the first publisher's version that declares files again reads what it wrote.
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: after the first publisher's version stops declaring files, an uninstall of another publisher's package that keeps nothing leaves the first publisher's files`, { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "droppedpeer", scope });
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
+  const quiet = ownerFilesProbe("droppedpeer", scope, "1.1.0");
+  quiet.sandboxed();
+  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: quiet.withoutFiles(), grants: quiet.permissions });
+  const bare = r.probe.withoutFiles(), lookalike = { ...bare, manifest: { ...bare.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
+  const installLookalike = () => r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
+  const kept = (when: string) => assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", `the first publisher's files are as it left them ${when}`);
+  const peer = installLookalike();
+  assert.notEqual(peer.install_id, r.install.install_id);
+  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
+  kept("after an uninstall of the other package that keeps nothing");
+  await r.project.restart();
+  assert.equal(installLookalike().install_id, peer.install_id);
+  kept("after a reinstall that clears the other package's earlier installation");
+  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
+  kept("after the other package's second uninstall that keeps nothing");
+  // Back to a version that declares files, run by the rig's own probe so the rig's calls reach it.
+  const back = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, version: "1.2.0", upgrade_compatibility: { compatible_from_versions: ["1.1.0"], migratable_from_versions: [] } } };
+  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: back, grants: r.probe.permissions });
+  await r.project.runtime.start(r.install.install_id);
+  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
+});
+
+// The other side of the same rule: the first publisher's uninstall that keeps nothing, of a version that declares no files, leaves the folder
+// while another publisher's package under the UUID is installed, and the folder goes when that one is uninstalled keeping nothing too.
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a version that stopped declaring files leaves the folder at an uninstall that keeps nothing while another publisher's package is installed, and it goes with that one`, { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "droppedwait", scope });
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
+  const quiet = ownerFilesProbe("droppedwait", scope, "1.1.0");
+  quiet.sandboxed();
+  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: quiet.withoutFiles(), grants: quiet.permissions });
+  const bare = r.probe.withoutFiles(), lookalike = { ...bare, manifest: { ...bare.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
+  const peer = r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
+  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false });
+  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", "another publisher's package is installed under the UUID");
+  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
+  assert.equal(existsSync(r.root), false, "with no one else under the UUID, the folder the person chose to discard goes");
+});
+
 for (const scope of ["project", "home"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";

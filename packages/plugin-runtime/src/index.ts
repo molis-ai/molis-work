@@ -139,16 +139,16 @@ export class PluginRuntime implements PluginRuntimeApi {
    * What a cleanup of `record` may take of what is named for its UUID (S-64): the folder `plugin-files/<uuid>/` is its own when the Manifest
    * it was made from declares owner files (no other publisher's package under the UUID could declare them beside it, `assertUuidStoresFree`).
    * When that Manifest declares none, or this Runtime no longer holds it (an uninstalled edition, a package that cannot be read), the folder is
-   * its own unless another publisher's installation under the UUID that is installed or kept its data declares files, or cannot be read: so a
-   * version of the same plugin that stopped declaring files still takes the folder an earlier version wrote, and a lookalike that declares none
-   * never takes the first publisher's.
+   * its own only while no other publisher's installation under the UUID is installed or kept its data, whatever that one declares now: the
+   * folder may be what it wrote with an earlier version that declared files, so it waits until that one is gone too, and is taken then (a
+   * package declaring files under the UUID is refused until then, so nothing reads the folder the person chose to discard). With no other
+   * publisher, a version of the same plugin that stopped declaring files still takes the folder an earlier version wrote.
    */
   private installationCleanup(record: PluginInstanceRecord): PluginInstallationCleanup {
     if (this.heldManifest(record)?.owner_files !== undefined) return { owner_files: true };
     const holds = (other: PluginInstanceRecord) => other.plugin_id === record.plugin_id && other.publisher_signature !== record.publisher_signature
       && (other.state !== "uninstalled" || other.retain_private_data);
-    const mayKeepFiles = (other: PluginInstanceRecord) => { const manifest = this.heldManifest(other); return !manifest || manifest.owner_files !== undefined; };
-    return { owner_files: !this.repository.list().some(other => holds(other) && mayKeepFiles(other)) };
+    return { owner_files: !this.repository.list().some(holds) };
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {

@@ -1,5 +1,7 @@
 import { escapeHtml as escapeText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { call, isConflict, messageOf } from "./api.js";
+import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
+import { call, isConflict, messageOf, readPages } from "./api.js";
 import { noteName } from "./markdown.js";
 import { blankNote, civil, clockLabel, homeZone, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
@@ -121,6 +123,7 @@ export function mountJelly(host: JellyHost): void {
   const view = root?.querySelector<HTMLElement>("[data-jelly-page]");
   if (!root || !view || root.dataset.jellyInitialized === "true") return;
   root.dataset.jellyInitialized = "true";
+  const stop = new AbortController();
   const today = civil();
   const state: JellyState = {
     tab: "calendar",
@@ -138,6 +141,7 @@ export function mountJelly(host: JellyHost): void {
     dayNote: blankNote(),
     note: blankNote(),
     notes: [],
+    notesCursor: null,
     noteQuery: "",
     noteRead: false,
     categoriesOpen: false,
@@ -162,12 +166,16 @@ export function mountJelly(host: JellyHost): void {
     else if (contextBefore === null) root.removeAttribute("data-assistant-context");
     else root.setAttribute("data-assistant-context", contextBefore);
   };
-  let calendarSeq = 0;
+  let calendarSeq = 0, noteDaysSeq = 0, notesSeq = 0, dayNoteSeq = 0;
+  let loadedNotesQuery: string | undefined;
   const toast = (key: string, values?: Record<string, string>, undo?: () => void) =>
     host.showToast(uiText.text(key, values), undo ? { undo } : undefined);
   const fail = (error: unknown) => host.showToast(messageOf(error), true);
 
-  function paint(): void {
+  function paint(preserveInputs = false): void {
+    const scroll = view!.querySelector(".jelly-nlist")?.scrollTop;
+    const pendingInputs = preserveInputs ? [...view!.querySelectorAll<HTMLInputElement>("[data-jelly-quick], [data-jelly-category-new] input, [data-jelly-category-name]:focus")]
+      .map(input => [focusKey(input), input.value] as const) : [];
     const focused =
       document.activeElement instanceof HTMLElement && view!.contains(document.activeElement)
         ? focusKey(document.activeElement)
@@ -177,6 +185,12 @@ export function mountJelly(host: JellyHost): void {
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
     view!.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"key" in state.notice ? uiText(state.notice.key) : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    for (const [selector, value] of pendingInputs) {
+      const input = selector && view!.querySelector<HTMLInputElement>(selector);
+      if (input) input.value = value;
+    }
+    const list = view!.querySelector(".jelly-nlist");
+    if (list && scroll !== undefined) list.scrollTop = scroll;
     shareContext();
     if (focused) {
       const again = view!.querySelector<HTMLElement>(focused);
@@ -196,62 +210,101 @@ export function mountJelly(host: JellyHost): void {
   const focusKey = (element: HTMLElement): string | null => {
     for (const name of ["data-jelly-search", "data-jelly-note-search", "data-jelly-note-body", "data-jelly-quick"])
       if (element.hasAttribute(name)) return `[${name}]`;
+    if (element.dataset.jellyCategoryName) return `[data-jelly-category-name="${CSS.escape(element.dataset.jellyCategoryName)}"]`;
+    if (element.matches("[data-jelly-category-new] input")) return "[data-jelly-category-new] input";
+    if (element.closest("[data-jelly-form]") && element.getAttribute("name"))
+      return `[data-jelly-form] [name="${CSS.escape(element.getAttribute("name")!)}"]`;
     return null;
   };
 
-  async function loadCalendar(): Promise<void> {
-    const range = period(state),
-      seq = ++calendarSeq;
+  async function loadCalendar(signal: AbortSignal): Promise<void> {
+    const range = period(state), seq = ++calendarSeq;
+    const current = () => !signal.aborted && seq === calendarSeq && state.tab === "calendar";
     state.load = state.loaded ? state.load : "loading";
     try {
-      const calendar = await call<{ categories: JellyCategory[]; items: JellyOccurrence[] }>(
-        host, "jelly.calendar.list", range,
-      );
-      if (seq !== calendarSeq) return;
-      state.categories = calendar.categories;
-      state.occurrences = calendar.items;
+      let categories: JellyCategory[] = [];
+      const calendar = await readPages<JellyOccurrence>(async cursor => {
+        const page = await call<Page<JellyOccurrence> & { categories: JellyCategory[] }>(host, "jelly.calendar.list", { ...range, cursor });
+        if (cursor === null) categories = page.categories;
+        return page;
+      }, current);
+      if (!calendar || !current()) return;
+      state.categories = categories;
+      state.occurrences = [...new Map(calendar.items.map(entry => [entry.id, entry])).values()];
       state.loaded = range;
       state.load = "ready";
       state.error = "";
     } catch (error) {
-      if (seq !== calendarSeq) return;
+      if (!current()) return;
       state.load = "failed";
       state.error = messageOf(error);
-      return;
-    }
-    if (state.tab === "calendar" && state.mode === "month") {
-      try {
-        const { days } = await call<{ days: string[] }>(host, "jelly.note.days", range);
-        if (seq === calendarSeq) noteDays = new Set(days);
-      } catch (error) {
-        if (seq === calendarSeq) {
-          noteDays.clear();
-          fail(error);
-        }
-      }
     }
   }
-  async function loadDayNote(): Promise<void> {
-    const day = state.selected;
-    const editor = state.dayNote;
-    const { notes } = await call<{ notes: NoteSummary[] }>(host, "jelly.note.list", { day, limit: 1 });
-    const first = notes[0];
+  async function loadDayNote(signal = stop.signal): Promise<void> {
+    const day = state.selected, editor = state.dayNote, original = editor.note, seq = ++dayNoteSeq;
+    const current = () => !signal.aborted && seq === dayNoteSeq && state.tab === "calendar" && state.selected === day &&
+      state.dayNote === editor && original === editor.note && !(editor.day === day && (editor.dirty || editor.saving || editor.conflict));
+    if (!current()) return;
+    const { items } = await call<Page<NoteSummary>>(host, "jelly.note.list", { day, page_size: 1 });
+    if (!current()) return;
+    const first = items[0];
+    if (first && original?.id === first.id && original.revision === first.revision && editor.day === day) return;
     const note = first ? (await call<{ note: JellyNote }>(host, "jelly.note.get", { id: first.id })).note : null;
-    // Typing meanwhile wins: the editor the person is writing in stays, and its own save carries on.
-    if (state.selected !== day || state.dayNote !== editor || (editor.day === day && (editor.dirty || editor.saving)))
-      return;
-    state.dayNote = { ...blankNote(day), note, body: note?.body ?? "" };
+    if (current()) state.dayNote = { ...blankNote(day), note, body: note?.body ?? "" };
   }
-  async function loadNotes(): Promise<void> {
-    state.notes = (
-      await call<{ notes: NoteSummary[] }>(host, "jelly.note.list", state.noteQuery ? { query: state.noteQuery } : {})
-    ).notes;
+  async function loadNotes(append = false, signal = stop.signal, keepDepth = false): Promise<void> {
+    const query = state.noteQuery, cursor = append ? state.notesCursor : null;
+    if (append && (query !== loadedNotesQuery || cursor === null)) return;
+    const seq = ++notesSeq;
+    const previous = state.notes;
+    const current = () => !signal.aborted && seq === notesSeq && query === state.noteQuery;
+    const minimum = keepDepth && query === loadedNotesQuery ? Math.max(1, state.notes.length) : 1;
+    const page = await readPages(next => call<Page<NoteSummary>>(host, "jelly.note.list", { query, cursor: next }), current, cursor, minimum);
+    if (!page || !current()) return;
+    // A local save or deletion landed while this read was in flight. Reread from the current list before applying it.
+    if (state.notes !== previous) return loadNotes(append, signal, keepDepth);
+    const rows = new Map((append ? state.notes : []).map(row => [row.id, row]));
+    for (const row of page.items) rows.set(row.id, row);
+    state.notes = [...rows.values()];
+    state.notesCursor = page.next_cursor;
+    loadedNotesQuery = query;
   }
-  async function refresh(): Promise<void> {
-    await loadCalendar();
-    if (state.tab === "calendar" && state.mode !== "list" && !state.dayNote.dirty) await loadDayNote().catch(fail);
-    if (state.tab === "notes") await loadNotes().catch(fail);
-    paint();
+  async function refreshOpenNote(signal: AbortSignal): Promise<void> {
+    const editor = state.note, original = editor.note;
+    // An active writing session keeps the revision its draft was based on, including before the first keystroke.
+    const current = () => !signal.aborted && state.tab === "notes" && state.noteRead && state.note === editor &&
+      editor.note === original && !editor.dirty && !editor.saving && !editor.conflict;
+    if (!original || !current()) return;
+    try {
+      const { note } = await call<{ note: JellyNote }>(host, "jelly.note.get", { id: original.id });
+      if (current()) state.note = { ...blankNote(note.day), note, body: note.body };
+    } catch (error) {
+      if (!current()) return;
+      if ((error as Failure)?.code !== "jelly.not_found") throw error;
+      state.note = blankNote();
+    }
+  }
+  async function refresh(event?: RefreshEvent): Promise<void> {
+    const signal = event?.signal ?? stop.signal, target = event?.target, tab = state.tab;
+    const topics = target?.topics ?? ["self"];
+    if (signal.aborted || !topics.some(topic => topic === "self" || topic === "view:jelly")) return;
+    const subjects = target?.subjects;
+    const affects = (kind: string) => !subjects?.length || subjects.some(subject => subject.kind === kind);
+    const reads: Promise<void>[] = [];
+    if (tab === "calendar") {
+      if (affects(JELLY_ITEM_SUBJECT_KIND) || affects(JELLY_CATEGORY_SUBJECT_KIND)) reads.push(loadCalendar(signal));
+      if (affects(JELLY_NOTE_SUBJECT_KIND)) {
+        if (state.mode === "month") reads.push(refreshNoteDays(signal));
+        if (state.mode !== "list") reads.push(loadDayNote(signal));
+      }
+    } else if (affects(JELLY_NOTE_SUBJECT_KIND)) {
+      reads.push(loadNotes(false, signal, true));
+      if (!subjects?.length || subjects.some(subject => subject.kind === JELLY_NOTE_SUBJECT_KIND && subject.id === state.note.note?.id))
+        reads.push(refreshOpenNote(signal));
+    }
+    if (!reads.length) return;
+    await Promise.all(reads.map(read => read.catch(error => { if (!signal.aborted) fail(error); })));
+    if (!signal.aborted && state.tab === tab) paint(Boolean(event));
   }
 
   // ---- notes ----
@@ -301,12 +354,18 @@ export function mountJelly(host: JellyHost): void {
       await pending;
     }
   }
-  async function refreshNoteDays(): Promise<void> {
-    const range = state.loaded ?? (state.tab === "calendar" && state.mode === "month" ? period(state) : null);
-    if (!range) return;
-    const seq = calendarSeq;
-    const { days } = await call<{ days: string[] }>(host, "jelly.note.days", range);
-    if (seq === calendarSeq) noteDays = new Set(days);
+  async function refreshNoteDays(signal = stop.signal): Promise<void> {
+    if (state.tab !== "calendar" || state.mode !== "month") return;
+    const range = period(state), seq = ++noteDaysSeq;
+    const current = () => !signal.aborted && seq === noteDaysSeq && state.tab === "calendar" && state.mode === "month";
+    try {
+      const days = await readPages(cursor => call<Page<string>>(host, "jelly.note.days", { ...range, cursor }), current);
+      if (days && current()) noteDays = new Set(days.items);
+    } catch (error) {
+      if (!current()) return;
+      noteDays.clear();
+      throw error;
+    }
   }
   async function writeNote(editor: NoteEditor): Promise<void> {
     clearTimeout(editor.timer);
@@ -349,7 +408,7 @@ export function mountJelly(host: JellyHost): void {
         else Object.assign(other, { note, body: note.body, base: undefined, day: other === state.dayNote ? state.selected : note.day });
       }
       if (note.day) noteDays.add(note.day);
-      if (previousDay && previousDay !== note.day) {
+      if (previousDay !== note.day) {
         await refreshNoteDays().catch(fail);
       }
       const needle = state.noteQuery.trim().toLowerCase();
@@ -667,15 +726,11 @@ export function mountJelly(host: JellyHost): void {
       }
     });
   });
-  // The Assistant changed Jelly: read again. A note being written keeps its text; saving it then says if it was changed meanwhile.
-  window.addEventListener("molis:assistant-effect", (event) => {
-    const capability = (event as CustomEvent<{ capability_id?: unknown } | null>).detail?.capability_id;
-    if (typeof capability === "string" && capability.startsWith("jelly.")) run(refresh);
-  });
-  const stop = new AbortController();
+  const unsubscribe = host.onRefresh(refresh);
   window.addEventListener(
     "pagehide",
     () => {
+      unsubscribe();
       stop.abort();
       void saveNote(state.dayNote).catch(() => undefined);
       void saveNote(state.note).catch(() => undefined);

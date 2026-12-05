@@ -6,6 +6,7 @@ import { JELLY_ACTIONS, JELLY_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { JELLY_DATABASE } from "./database.js";
+import { jellySearchSource } from "./search.js";
 export const jellyManifest: PluginManifest = {
   summary: "日历和随手记，按天安排。", summary_text: { key: "jelly.directory.summary" },
   plugin_uuid: JELLY_PLUGIN_ID, version: "0.1.0", name: "Jelly", kind: "native",
@@ -39,7 +40,8 @@ export const jellyManifest: PluginManifest = {
   ],
   // Each partition's own calendar and notes (specs/unified-partition-plugins §4.2, batch 108); its open entries are the overview's events.
   databases: { partition: JELLY_DATABASE },
-  overview_projection: { kinds: ["event"], rolling_window: true },
+  overview_projection: { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } },
+  search: { sources: [jellySearchSource] },
   sync: jellySync,
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
@@ -53,5 +55,5 @@ export const jellyManifest: PluginManifest = {
           { id: "scope", heading: { key: "common.help.section-scope" }, body: { key: "jelly.help.scope" } },
         ],
       }],
-    }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal" }] },
+    }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", hue: "mint", order: 34, group: "personal", refresh: { revalidate_on_visible: true } }] },
 };

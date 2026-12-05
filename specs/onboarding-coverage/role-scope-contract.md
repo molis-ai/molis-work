@@ -69,7 +69,7 @@ type EffectiveCharacterSelection =
 
 ```ts
 type BlueprintSource =
-  | { kind: "package"; plugin_id: string; version: string }
+  | { kind: "package"; plugin_id: string }
   | { kind: "draft"; draft_id: string; revision: number };
 type BlueprintPartOrigin = { source: BlueprintSource; part_id: string };
 
@@ -99,7 +99,7 @@ type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
 ## 4. Schema、允许路径与验证
 
-公开 `BLUEPRINT_SOURCE_SCHEMA`、`BLUEPRINT_PART_ORIGIN_SCHEMA`、`CHARACTER_ROLE_VERSION_REF_SCHEMA`、`CHARACTER_DEFAULT_SELECTION_SCHEMA`、`CHARACTER_EFFECTIVE_SELECTION_SCHEMA`、`CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA` 及 `CHARACTER_ROLE_READ_INPUT_SCHEMA`／`CHARACTER_ROLE_READ_RESULT_SCHEMA`／`CHARACTER_ROLE_READ_OUTPUT_SCHEMA`。共用同一组叶 schema，按判别字段使用闭合分支。ID、revision 凭据、请求键和来源字符串非空，数值版本与草稿 revision 为正安全整数。来源的真实包 id、SemVer 和草稿版本由接入片沿已有来源检查确认。项目、操作者、安装身份、当前授权等字段在输入的任何分支都不接收。保存、恢复、选择的实际动作输入与 owner 持久化由接入片按上面的边界完成。
+公开 `BLUEPRINT_SOURCE_SCHEMA`、`BLUEPRINT_PART_ORIGIN_SCHEMA`、`CHARACTER_ROLE_VERSION_REF_SCHEMA`、`CHARACTER_DEFAULT_SELECTION_SCHEMA`、`CHARACTER_EFFECTIVE_SELECTION_SCHEMA`、`CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA` 及 `CHARACTER_ROLE_READ_INPUT_SCHEMA`／`CHARACTER_ROLE_READ_RESULT_SCHEMA`／`CHARACTER_ROLE_READ_OUTPUT_SCHEMA`。共用同一组叶 schema，按判别字段使用闭合分支。ID、revision 凭据、请求键和来源字符串非空，数值版本与草稿 revision 为正安全整数。来源的真实包 id 和草稿版本由接入片沿已有来源检查确认。项目、操作者、安装身份、当前授权等字段在输入的任何分支都不接收。保存、恢复、选择的实际动作输入与 owner 持久化由接入片按上面的边界完成。
 
 | 允许路径 | 内容 |
 | --- | --- |

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
@@ -124,7 +124,7 @@ test("BSH-03 Dataset refuses the joined row write and the next pin uses the edit
   const { dataset } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = dataset.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).dataset;
   await bound.invoke(actions.promote, { id: sentinel.id });
-  const db = openPartitionLibraryDatabase(home, ref.project_id, "dataset");
+  const db = openPartitionLibraryDatabase(home, ref.project_id, DATASET_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON datasets ((1)) WHERE artifact_version > 0");
     await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
@@ -148,7 +148,7 @@ test("Dataset deletion rolls version removal back when the SQL boundary refuses 
   const { bound, home, ref } = await fixture(t);
   const { dataset } = await bound.invoke(actions.create, {});
   const saved = await bound.invoke(actions.snapshot, { id: dataset.id });
-  const db = openPartitionLibraryDatabase(home, ref.project_id, "dataset");
+  const db = openPartitionLibraryDatabase(home, ref.project_id, DATASET_PLUGIN_ID);
   try {
     db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON datasets BEGIN SELECT RAISE(ABORT, 'fixture delete failure'); END");
     await assert.rejects(bound.invoke(actions.delete, { id: dataset.id }), /not authorized/);

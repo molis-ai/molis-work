@@ -36,7 +36,7 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
   const id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`, type = `${short}.capture`, preview = artifactPreview(id, type);
   const gate = { entered: deferred(), release: deferred(), hook: () => {}, inner: undefined as unknown, value: undefined as unknown };
   let services: PluginHostServices | undefined;
-  const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
+  const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
   const define = (name: string, permissions: readonly string[], concurrent: boolean, operation: "command" | "query" = "command"): ActionDefinition<ProbeInput, boolean> => ({
     capability_id: `${id}.${name}`, version: 1, operation, action: { scope: "project", audiences: ["user"], permissions: [write, ...permissions], subject_kinds: [],

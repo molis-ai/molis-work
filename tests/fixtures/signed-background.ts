@@ -22,7 +22,6 @@ export const BACKGROUND_PERMISSIONS = ['jobs:read', 'jobs:write', 'owner-files:r
 /** The package's actions, by the part after `bgjobs.`. */
 export const BACKGROUND_ACTIONS = { list: 'bgjobs.list', launch: 'bgjobs.launch', status: 'bgjobs.status', cancel: 'bgjobs.cancel', release: 'bgjobs.release',
   inspect: 'bgjobs.inspect', queryStart: 'bgjobs.query-start' } as const;
-const STORE = 'background-jobs';
 const schema = `CREATE TABLE jobs(job_id TEXT PRIMARY KEY, state TEXT NOT NULL, execution_id TEXT NOT NULL DEFAULT '', runs INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE starts(seq INTEGER PRIMARY KEY, job_id TEXT NOT NULL); CREATE TABLE parents(id INTEGER PRIMARY KEY);
 CREATE TABLE results(id TEXT PRIMARY KEY, text TEXT NOT NULL, parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);`;
@@ -125,15 +124,15 @@ export function signedBackgroundPackage(publisher = newPublisher(), options: { v
     return { ...manifest, name: 'Background jobs',
       permissions: BACKGROUND_PERMISSIONS.map(permission => ({ permission, reason: 'Keep and run background jobs' })),
       actions: declaredActions(),
-      databases: { partition: { store_name: STORE, version: 1, schema, read_permission: 'jobs:read', write_permission: 'jobs:write' } },
-      owner_files: { store_name: 'files', entries: [{ name: 'data', kind: 'directory' }], read_permission: 'owner-files:read', write_permission: 'owner-files:write' },
+      databases: { partition: { version: 1, schema, read_permission: 'jobs:read', write_permission: 'jobs:write' } },
+      owner_files: { entries: [{ name: 'data', kind: 'directory' }], read_permission: 'owner-files:read', write_permission: 'owner-files:write' },
     } as PluginManifest;
   }, { pluginId: options.id ?? BACKGROUND_ID, version: options.version });
 }
 
 /**
  * Batch 109-3: the background package is installed into a project through that project's own doors, so it runs in that partition and keeps
- * its jobs in the partition's own library (`<partition root>/libraries/<store>.db`); its owner files are `<partition root>/plugin-files/<installation>/files/`.
+ * its jobs in the partition's own library (`<partition root>/libraries/<plugin_uuid>.db`); its owner files are `<partition root>/plugin-files/<plugin_uuid>/`.
  */
 export async function backgroundRig(t: TestContext) {
   const h = await fixture(t);
@@ -161,10 +160,10 @@ export async function backgroundRig(t: TestContext) {
   const call = (id: keyof typeof BACKGROUND_ACTIONS,input: unknown,who=caller(),project: TestProject = main) =>
     client(project).invoke(who,{capability_id:BACKGROUND_ACTIONS[id],version:1},input);
   const root = (project: TestProject = main) => partitionRoot(realpathSync(h.home),project.project_id);
-  const dbPath = (project: TestProject = main) => join(root(project),'libraries',STORE+'.db');
+  const dbPath = (project: TestProject = main) => join(root(project),'libraries',BACKGROUND_ID+'.db');
   const read = (sql: string,parameters: string[]=[],project: TestProject = main) => {const db=new DatabaseSync(dbPath(project),{readOnly:true});try{return db.prepare(sql).all(...parameters)}finally{db.close()}};
   /** One file the package wrote into its `data` directory in this partition. */
-  const ownerFile = async (name: string) => join(root(),'plugin-files',(await installation()).install_id,'files','data',name);
+  const ownerFile = async (name: string) => join(root(),'plugin-files',BACKGROUND_ID,'data',name);
   const until = async (check:()=>boolean|Promise<boolean>) => {const deadline=Date.now()+15000;while(!await check()){assert.ok(Date.now()<deadline,'background condition completed');await new Promise(resolve=>setTimeout(resolve,40))}};
   return {h,main,client,caller,install,installation,control,set,call,read,ownerFile,until,dbPath,project:(name:string)=>served.createProject(name),
     deleteProject:(projectId:string)=>served.web.post(`/api/settings/projects/${projectId}/delete`,{delete_confirmed:true,idempotency_key:'background398-'+projectId}),

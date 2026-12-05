@@ -2,10 +2,10 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
 
 /**
  * The 灵光 store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing ones
- * must already be at its version. Each partition (the personal space or a project) has its own copy (`<partition>/libraries/lingguang.db`),
+ * must already be at its version. Each partition (the personal space or a project) has its own copy (`<partition>/libraries/<plugin_uuid>.db`),
  * so no row names its project; deleting a project takes its whole library with every brainstorm in it.
  */
-export const LINGGUANG_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "lingguang", deletion: { label: { key: "lingguang.project-deletion.data" }, order: 80 }, version: 1, read_permission: "lingguang:read", write_permission: "lingguang:write", schema: `
+export const LINGGUANG_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "lingguang.project-deletion.data" }, order: 80 }, version: 1, read_permission: "lingguang:read", write_permission: "lingguang:write", schema: `
   CREATE TABLE sparks (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

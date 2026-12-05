@@ -54,7 +54,7 @@ interface PagesReplay {
 const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或文件夹已改变，请重新预览后导入", removed: "这批导入已完成，但部分文档已删除；不会重新创建" };
 
 /**
- * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/pages.db`, that partition's documents and
+ * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
  * nothing else, so no row names its project. `partition` is the instance's own partition, which the Host gave it; records say it.
  */
 export class PagesStore extends PagesGenerationStore {

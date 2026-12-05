@@ -92,8 +92,8 @@ export function stageProjectDatabaseDiscard(db: PluginRuntimeDatabase, owner: Ow
         }
         for (const object of objects.filter(item => item.type !== "table")) db.exec(object.sql);
         const r = old.record;
-        db.prepare("INSERT INTO plugin_project_databases(plugin_id,publisher_signature,store_name,version,tables_json,created_at) VALUES(?,?,?,?,?,?)")
-          .run(r.plugin_id, r.publisher_signature, r.store_name, r.version, JSON.stringify(r.objects), r.created_at);
+        db.prepare("INSERT INTO plugin_project_databases(plugin_id,publisher_signature,version,tables_json,created_at) VALUES(?,?,?,?,?)")
+          .run(r.plugin_id, r.publisher_signature, r.version, JSON.stringify(r.objects), r.created_at);
       });
     },
     close() {

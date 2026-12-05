@@ -13,7 +13,7 @@ import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@moli
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withOwnerFiles, withStage } from "./fixtures/code-package.js";
 import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { installedPackageHost, projectInstallation } from "./fixtures/signed-package-host.js";
@@ -171,13 +171,14 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
 
 test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
   const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher));
+  await r.install(signedPackage(publisher, withOwnerFiles));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
-  // The installation's owner-file folder resolves outside the Home: the clean-up refuses it and stops there.
+  // The plugin declares its own files, so its clean-up removes their folder (S-64); that folder (keyed by its UUID) resolves outside the
+  // Home: the clean-up refuses it and stops there.
   const external = mkdtempSync(join(tmpdir(), "bl915-outside-")), parent = join(r.home, "plugin-files"), held = parent + "-held";
   t.after(() => rmSync(external, { recursive: true, force: true }));
-  mkdirSync(join(external, installId));
+  mkdirSync(join(external, PACKAGE_PLUGIN_ID));
   const moved = existsSync(parent);
   if (moved) renameSync(parent, held);
   symlinkSync(external, parent);
@@ -191,8 +192,8 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
 
   await assert.rejects(r.uninstall({ keep_data: true, target: pending.uninstall_target }), failsWith("plugin.state_invalid"), "the other choice is not a retry");
   await assert.rejects(r.enable(), (error: Failure) => error.status !== 500 && error.code !== undefined);
-  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
-  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
+  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
+  await assert.rejects(r.install(signedPackage(publisher, withOwnerFiles, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
   assert.deepEqual(r.record(installId), record, "none of those changed the row");
 
   unlinkSync(parent); if (moved) renameSync(held, parent);
@@ -204,7 +205,7 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.equal(await r.row(), undefined);
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
   assert.equal(r.record(installId).last_error_code, null);
-  await r.install(signedPackage(publisher));
+  await r.install(signedPackage(publisher, withOwnerFiles));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 

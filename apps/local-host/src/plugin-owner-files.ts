@@ -25,8 +25,8 @@ function readOwnerFile(file: string): Uint8Array {
 }
 
 /** No retained descriptors, root creation, authority or secondary lifetime lives in this synchronous IO port. */
-export function openPluginOwnerFiles(home: string, declaration: PluginOwnerFilesDeclaration): PluginOwnerFilesWriter {
-  const paths = ownerFilePaths(home, declaration);
+export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFilesDeclaration): PluginOwnerFilesWriter {
+  const paths = ownerFilePaths(base, declaration);
   const create = (file: string, bytes: Uint8Array) => {
     withOwnerFile(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, "file", fd => writeFileSync(fd, bytes));
   };

@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 for (const width of [1440, 390]) {
   test(`AC-T3-04 Pages ${width}px: an interrupted pin leaves no partial version, and a new pin after reload includes later edits`, { timeout: 90_000 }, async t => {
@@ -28,7 +29,7 @@ for (const width of [1440, 390]) {
     await click('[data-pages-editor] .ProseMirror');
     await command("Input.insertText", { text: "本次成果只包含已经确认的研究结论。" }, sessionId);
     await waitFor("document.querySelector('[data-pages-editor-status]').textContent === '已保存'");
-    const pages = openPagesStore(homeDirectory, projectId!), db = openPartitionLibraryDatabase(homeDirectory, projectId!, "pages");
+    const pages = openPagesStore(homeDirectory, projectId!), db = openPartitionLibraryDatabase(homeDirectory, projectId!, PAGES_PLUGIN_ID);
     try {
       const original = pages.list()[0]!;
       // A real constraint interrupts only the final publication write; arbitrary triggers are rightly refused by the SQL port.

@@ -79,3 +79,37 @@ test('PCSYNC-20 an abandoned mutation admission cannot invoke its saved commit a
  assert.equal(f.replica.cursor(),0);assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM items').get()!.n,0);
  assert.ok(f.client.status().error,'not committing must not be reported as successful synchronization');
 });
+
+// Decision 105 §5: keys this device alone writes. Another device or the server sending one changes nothing here and raises no conflict;
+// this device's row goes out again once and lands after it. The fake server, like the real one, takes a copy on an older base.
+const mine=(key:string)=>key.startsWith('device-a:');
+test('a copy of a key this device owns, arriving while ours is in flight, changes nothing and ours lands after it',async t=>{
+ const f=fixture(t,undefined,mine);f.edit('device-a:accepted','mine');const frozen=f.replica.next()!;
+ f.events.push({operationId:'forged:1',key:'device-a:accepted',base:0,revision:1,value:'forged'});
+ await f.client.run();
+ assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-a:accepted')?.value,'mine');
+ assert.deepEqual([f.replica.conflicts().length,f.replica.counts().conflicts,f.replica.counts().pending],[0,0,0]);
+ assert.deepEqual(f.events.map(e=>[e.operationId,e.revision]),[['forged:1',1],[frozen.operationId,2]],'the copy in flight is sent once, as it was, and acknowledged at the higher revision');
+ assert.equal(f.replica.next(),null);
+});
+test('a copy of a key this device owns is answered by one resend; later copies are held until this device edits it again',async t=>{
+ const f=fixture(t,undefined,mine);f.edit('device-a:accepted','mine');await f.client.run();assert.equal(f.events.length,1);
+ const forge=async(n:number)=>{for(let i=0;i<n;i++){f.events.push({operationId:`forged:${f.events.length}`,key:'device-a:accepted',base:f.events.length,revision:f.events.length+1,value:`forged ${i}`});await f.client.run();}await f.client.run();};
+ await forge(1);
+ const resent=f.events.at(-1)!;assert.deepEqual([resent.value,resent.base,f.events.length],['mine',2,3],'one forged copy, exactly one resend on its revision');
+ assert.deepEqual([f.replica.conflicts().length,f.replica.counts().conflicts],[0,0]);
+ await forge(3);
+ assert.equal(f.events.filter(e=>e.value==='mine').length,2,'three more forged copies add no resend: a device sharing this identity cannot loop');
+ assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-a:accepted')?.value,'mine');
+ assert.equal(f.db.prepare('SELECT held FROM replica_reasserts WHERE key=?').get('device-a:accepted')?.held,1,'held, with no content');
+ f.edit('device-a:accepted','mine again');await f.client.run();assert.equal(f.events.at(-1)!.value,'mine again');
+ assert.equal(f.db.prepare('SELECT 1 FROM replica_reasserts').get(),undefined,'an edit of this device\'s own ends the hold');
+ await forge(1);assert.deepEqual([f.events.at(-1)!.value,f.replica.conflicts().length],['mine again',0],'and the next forged copy is answered once more');
+});
+test('a copy of a key this device owns that matches it, or of a key it does not own, takes the ordinary path',async t=>{
+ const f=fixture(t,undefined,mine);f.edit('device-a:accepted','mine');f.edit('device-b:accepted','theirs');await f.client.run();
+ f.events.push({operationId:'same:1',key:'device-a:accepted',base:1,revision:3,value:'mine'},{operationId:'b:1',key:'device-b:accepted',base:2,revision:4,value:'theirs, edited'});
+ await f.client.run();await f.client.run();
+ assert.equal(f.events.length,4,'nothing to resend when the copy already says what this device has');
+ assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-b:accepted')?.value,'theirs, edited');
+});

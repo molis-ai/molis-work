@@ -113,3 +113,23 @@ test("S-40 the page hands back the token and nothing else: a body that names an 
   assert.equal(spent.status, 200);
   assert.equal(fake.removed(), 1);
 });
+
+test("S-40 removing the card releases only its owner's token: another project or person is refused, extra fields are 400, nothing is undone", async t => {
+  const fake = owner(), token = await made(fake);
+  const servers = new Map<string, string>();
+  for (const [name, scope, actor] of [["owner", OWNER.project, OWNER.actor], ["project-b", "project-b", OWNER.actor], ["person-b", OWNER.project, "person-b"]] as const) {
+    const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"),
+      { scope, actor_id: actor, actions: () => fake.actions }); });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+    servers.set(name, `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/undo`);
+  }
+  const release = (who: string, body: unknown) => fetch(servers.get(who)!, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await release("project-b", { undo_token: token })).status, 409);
+  assert.equal((await release("person-b", { undo_token: token })).status, 409);
+  const extra = await release("owner", { undo_token: token, capability_id: "notes.remove" });
+  assert.equal(extra.status, 400);
+  assert.equal((await extra.json() as { code?: string }).code, "contextual.input_invalid");
+  assert.equal(fake.removed(), 0, "nothing undone by any of them");
+  assert.deepEqual(await undoCreated(OWNER, token, fake.actions), { undone: true }, "the token is still its owner's");
+});

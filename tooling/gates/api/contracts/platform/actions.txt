@@ -6351,6 +6351,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
 
 export declare const isWorkTerminalPromptAction: (action: {
@@ -6398,6 +6400,8 @@ export declare const placementRelationType: (role: PlacementRelationRole, side: 
 export declare function placementSourceProject(caller: ActionCallContext, to: string): string;
 
 export declare function platformErrorKind(code: string): ActionErrorKind | undefined;
+
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
 
 export declare function presentActionResult(view: ActionResultView | undefined, result: unknown, projectId?: string): ActionResultPresentation | undefined;
 

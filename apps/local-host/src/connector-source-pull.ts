@@ -109,15 +109,20 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           ...(scope.origins ? { origins: scope.origins } : {}), install_id: scope.install_id, granted: permission => scope.granted(permission) }, options.requests);
         const control = { ...call, account: createSourceAccountClient(sending, call) };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
+        // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
+        // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
+        const stopped = () => connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 在这次拉取进行中停了，这次拉取没有采用`);
         let result: ConnectorPullReceipt["result"];
         try { result = source ? await withObservationSource(source, poll) : await poll(); }
         catch (error) {
           if (signal.aborted) throw signal.reason;
           if (error && typeof error === "object" && ours.has(error)) throw error;
+          if (!scope.live()) throw stopped();
           hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
           throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
         }
         await run.beforeEffect(); current();
+        if (!scope.live()) throw stopped();
         assertProviderEvents(result);
         const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
           result: structuredClone(result) };

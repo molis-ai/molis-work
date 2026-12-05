@@ -9113,6 +9113,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare const isSkillAppliesTo: (value: unknown) => value is SkillAppliesTo;
 
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
@@ -9277,6 +9279,8 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly upgrade_validation_failed: "invalid";
     readonly upgrade_validation_missing: "invalid";
 }>;
+
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
 
 export declare function pluginRouteBase(pluginId: string): string;
 

@@ -300,8 +300,10 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/INTERFACES" }, sessionId));
   await waitFor(dom(rowTrigger("INTERFACES")));
+  // The trash entry sits in the Goal's work view. Opening that view may navigate the page, so each phase opens it before
+  // installing its cursor hold: a navigation after the hold would drop the hold with the old page.
+  await browser.openGoalWork();
   const openTrash = async () => {
-    await browser.openGoalWork();
     if (!await evaluate(dom(".goal-more") + ".open")) await click(".goal-more > summary");
     await click(rowTrigger("INTERFACES"));
     await waitFor(dom("[data-goal-trash-dialog]") + ".open");
@@ -340,6 +342,7 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   const freshPhase = async () => {
     await reloadPage();
     await waitFor(dom(rowTrigger("INTERFACES")));
+    await browser.openGoalWork();
     await holdBoardCursor();
   };
 
@@ -354,9 +357,9 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await waitFor(dom("[data-goal-trash-dialog]") + ".open === false");
 
   // Phase 2: take the return point away while the close's refresh is held, then release and settle: the redrawn-away
-  // summary falls back to the same Goal's own visible info summary — the package's way back when the original entry
-  // is gone on a Goal's page — not to the list-page create entry.
-  const shownInfo = `document.activeElement?.matches('[data-goal-view="INTERFACES"] [data-goal-info] > summary') && document.activeElement.getClientRects().length > 0`;
+  // summary falls back to the same Goal's own visible 目标要求 entry beside it — the package's way back when the
+  // original entry is gone on a Goal's page — not to the list-page create entry.
+  const shownInfo = `document.activeElement?.matches('[data-goal-view="INTERFACES"] .goal-info-actions > [data-event-reader="description"]') && document.activeElement.getClientRects().length > 0`;
   await freshPhase();
   await openTrash();
   await pressEscape();

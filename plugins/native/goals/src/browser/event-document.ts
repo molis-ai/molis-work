@@ -173,7 +173,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     syncPanelPresence();
     if (restoreFocus) requestAnimationFrame(() => requestAnimationFrame(() => {
       if (root() !== article || article.classList.contains("is-editing-goal")) return;
-      const target = returnFocusTarget?.isConnected ? returnFocusTarget : article.querySelector<HTMLElement>("[data-record-menu] > summary, [data-goal-info] > summary");
+      const target = returnFocusTarget?.isConnected ? returnFocusTarget : article.querySelector<HTMLElement>("[data-record-menu] > summary, .goal-info-actions > [data-event-reader=description]");
       target?.focus({ preventScroll: true });
     }));
   };

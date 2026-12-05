@@ -9,7 +9,7 @@ import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TAB
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, isHeldEffect } from "./plugin-service-permissions.js";
+import { HELD_SERVICES, hostServiceEffect, isHeldEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { spaceOf } from "./personal-space.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -178,7 +178,7 @@ function holdsService(permissions: UnifiedPermissionService, pluginUuid: string,
     subject: permissionSubjectOf(principal),
     caller: { principal, project_id: space },
     capability: capability.service(permission),
-    effect,
+    effect: serviceEffectClass(effect),
   }).verdict === "allow";
 }
 

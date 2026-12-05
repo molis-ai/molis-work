@@ -722,6 +722,18 @@ test("RAC-518 the platform's clock wakes Feed on the exact earliest source due t
   assert.equal(nextScheduleDueAt(f.store.db), nextSchedule.next_pull_at);
 });
 
+test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: another plugin, or the person, asking to wake it is refused and nothing is pulled", async t => {
+  const f = await syncing(t, { clock: true });
+  const wake = feedManifest.actions!.find(action => action.capability_id === "feed.sources.wake")!;
+  const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { next_pull_at: string } } };
+  const input = { job_id: "feed-wakeup", plugin_id: FEED_PLUGIN_ID, capability_id: wake.capability_id, object_ref: "sources", due_at: scheduled.source.schedule.next_pull_at };
+  const before = f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
+  const other = { ...caller(CONFIGURE).context, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: "5f0c1c55-0000-4000-8000-000000000001" } };
+  await assert.rejects(f.client.invoke(other, wake, input), { code: "actions.forbidden" }, "another plugin cannot wake Feed");
+  await assert.rejects(f.client.invoke({ ...caller(CONFIGURE).context, audience: "plugin" }, wake, input), { code: "actions.forbidden" }, "nor the person, through the plugin audience");
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), before, "a refused wake pulls nothing");
+});
+
 test("BL-feed-precise-wakeup recomputes the exact earliest wake job across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
   const f = await syncing(t, { clock: true });
   const second = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {

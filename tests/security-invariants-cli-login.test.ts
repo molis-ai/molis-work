@@ -6,7 +6,7 @@ import { useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "cli-connector", runtime_session_id: "cli-login-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
 type Setup = { authorization_id: string; url: string };
 type Status = { status: string; connection_id: string; completion_ready?: boolean };
 

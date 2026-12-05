@@ -12,6 +12,8 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
 import { mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
@@ -85,6 +87,25 @@ test("S-96 RAC-1060 a plugin that does not declare projects:exist is answered on
   assert.deepEqual(await createPluginProjectsClient(port, gate).exist(["kept"]), { kept: true });
   const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { kind: "forbidden" }); } };
   await assert.rejects(createPluginProjectsClient(port, refused).exist(["kept"]), { code: "actions.forbidden" });
+});
+
+// User decision 12-05 「同空间默认能问」 keeps `projects:exist` on the space's default; what it never widens: the person turning it off for
+// the plugin in the space still refuses (C-09, C-11 a narrowing holds), and a plugin of another Home (one Home is one account) is never told
+// this Home's projects: the id reads as not a project there (C-11).
+test("S-96 RAC-1060 the person turning projects:exist off still refuses, and a plugin of another Home or account is not told this Home's projects", async t => {
+  const asking = projectsProbe("projectsoff", false), served = await serveHomeRuntime(t, { pluginFixtures: { project: [asking.entry()] } });
+  const space = await served.project("S-96 turned off");
+  await grantPartitionFixture(served.host, space, asking.id);
+  assert.deepEqual(await asking.client().exist([space.project_id]), { [space.project_id]: true }, "the space's default answers first");
+  await served.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(asking.id), capability: capability.service(PLUGIN_PROJECTS_EXIST_PERMISSION), enabled: false });
+  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => typeof error.code === "string",
+    "the person's narrowing refuses with no answer");
+  const outsider = projectsProbe("projectselsewhere", false), elsewhere = await serveHomeRuntime(t, { pluginFixtures: { project: [outsider.entry()] } });
+  const theirs = await elsewhere.project("S-96 another Home");
+  await grantPartitionFixture(elsewhere.host, theirs, outsider.id);
+  assert.deepEqual(await outsider.client().exist([space.project_id, theirs.project_id]), { [space.project_id]: false, [theirs.project_id]: true },
+    "another Home's plugin hears nothing of this Home's project");
 });
 
 // Batch 113 P3: `projects:exist` is a read service in the Host's service table, so a declaring plugin enabled in the partition is answered

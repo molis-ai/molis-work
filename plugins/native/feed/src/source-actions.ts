@@ -1,5 +1,6 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors } from "./contract/feed.js";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
 import { ActionError, retainActionAuthority, type ActionAudience, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
@@ -146,6 +147,9 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     bindWaiting(a.tick, (_, caller) => tick(caller)),
     // Each source records its own failure, so a wakeup that got as far as pulling is `ok`.
     ...(ports.wake ? [bindWaiting(ports.wake, async (input, caller) => {
+      // Only the platform's clock, which wakes Feed as Feed itself, or Feed itself wakes its sources (12-05 review): another plugin is refused
+      // before anything is pulled.
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "只有平台的定时器或 Feed 自己能叫醒 Feed 拉取来源");
       const at = ports.wakeAt ? ports.wakeAt(input) : new Date();
       try {
         const result = await tick(caller, at);

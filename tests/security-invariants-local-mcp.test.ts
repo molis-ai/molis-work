@@ -15,7 +15,7 @@ import { newPublisher } from "./fixtures/plugin-publisher.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 
 const caller: ActionCallContext = { actor_id: "local-mcp-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
 const source = `import {createInterface} from 'node:readline';
 import {appendFileSync,writeFileSync} from 'node:fs';
 if(process.env.ASC_PARENT_PRIVATE||process.env.SERVICE_KEY!=='fixture-local-credential')process.exit(3);

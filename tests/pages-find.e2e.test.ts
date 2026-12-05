@@ -40,14 +40,14 @@ test("W5-10-PGF-02: find cycles, replaces and undoes through the bundled editor;
     findEditor.view.focus();
   })()`);
   const mod = await b.evaluate<number>("/Mac/.test(navigator.platform) ? 4 : 2");
-  const query = ".pages-find input[type=search]";
-  const replacement = ".pages-find input[type=text]";
+  const query = ".pages-find [data-pages-find-query]";
+  const replacement = ".pages-find [data-pages-find-replace]";
   const text = () => b.evaluate<string>("findEditor.view.state.doc.textContent");
   const count = (value: string) => b.waitFor(`document.querySelector('.pages-find-count')?.textContent===${JSON.stringify(value)}`);
   const openFind = async () => {
     await b.evaluate("findEditor.view.focus()");
     await press(b, "f", "KeyF", 70, mod);
-    await b.waitFor("document.activeElement===document.querySelector('.pages-find input[type=search]') && !document.querySelector('.pages-find').hidden");
+    await b.waitFor("document.activeElement===document.querySelector('.pages-find [data-pages-find-query]') && !document.querySelector('.pages-find').hidden");
   };
   const undo = async () => {
     await b.evaluate("findEditor.view.focus()");
@@ -56,6 +56,8 @@ test("W5-10-PGF-02: find cycles, replaces and undoes through the bundled editor;
   };
 
   await openFind();
+  // A passing query in either box is not text the page keeps: a reload or a language switch never asks about it.
+  assert.deepEqual(await b.evaluate(`[${JSON.stringify(query)}, ${JSON.stringify(replacement)}].map(selector => document.querySelector(selector).type)`), ["search", "search"]);
   await fill(b, query, "ALPHA");
   await count("1/3");
   assert.equal(await b.evaluate("document.querySelectorAll('#find-editor-fixture .pages-find-hit').length"), 3);
@@ -75,7 +77,7 @@ test("W5-10-PGF-02: find cycles, replaces and undoes through the bundled editor;
   await undo();
 
   await openFind();
-  assert.equal(await b.evaluate("document.querySelector('.pages-find input[type=text]').value"), "delta");
+  assert.equal(await b.evaluate("document.querySelector('.pages-find [data-pages-find-replace]').value"), "delta");
   await b.click(".pages-find button:last-of-type");
   assert.equal(await text(), "delta beta delta gamma delta");
   await count("0");
@@ -98,7 +100,7 @@ test("W5-10-PGF-02: find cycles, replaces and undoes through the bundled editor;
     findEditor=window.MolisWorkPagesEditor.mount(document.querySelector('#find-editor-fixture'),{doc:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'beta only'}]}]}});
   })()`);
   await openFind();
-  assert.equal(await b.evaluate("document.querySelector('.pages-find input[type=search]').value"), "");
+  assert.equal(await b.evaluate("document.querySelector('.pages-find [data-pages-find-query]').value"), "");
   await fill(b, query, "beta");
   await count("1/1");
   assert.equal(await text(), "beta only");
@@ -122,8 +124,8 @@ test("QA-033: Pages find remains usable under the real workbench tabs and after 
   })();
   const url = `${b.origin}/projects/${projectId}/?openPlugin=pages`;
   const editor = "[data-pages-editor] .ProseMirror";
-  const query = ".pages-find input[type=search]";
-  const replacement = ".pages-find input[type=text]";
+  const query = ".pages-find [data-pages-find-query]";
+  const replacement = ".pages-find [data-pages-find-replace]";
   const one = ".pages-find button:first-of-type";
   const count = (value: string) => frame.waitFor(`document.querySelector('.pages-find-count')?.textContent === ${JSON.stringify(value)}`);
   const shots = new URL("../.impeccable/qa/review/batch27-pages-find/", import.meta.url);

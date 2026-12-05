@@ -15,12 +15,8 @@ export function createFunctionsRouteHandlers(
     "functions.catalog": call(functionContextActions.catalog, () => ({})),
     "functions.published": call(functionsActions.list, () => ({})),
     "functions.get": call(functionAuthoringActions.get, ({ params }) => ({ id: params.id })),
-    "functions.update": call(functionAuthoringActions.update, ({ params, request }) => {
-      const { expected_updated_at, ...patch } = request.body;
-      return { id: params.id, expected_updated_at, patch };
-    }),
+    "functions.update": call(functionAuthoringActions.update, ({ params, request }) => ({ id: params.id, patch: request.body })),
     "functions.preview": call(functionAuthoringActions.preview, revision),
-    "functions.publish": call(functionAuthoringActions.publish, revision),
     "functions.delete": call(functionAuthoringActions.delete, revision),
     "functions.sample.add": call(functionAuthoringActions.addSample, revision),
     "functions.sample.delete": call(functionAuthoringActions.removeSample, revision),

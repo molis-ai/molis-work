@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
+  ASSET_MANAGE_PERMISSIONS, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -22,6 +22,11 @@ export interface PermissionHost {
    * link (`isPathInsideRoot` on the resolved path) and the other C-02..C-07 refusals.
    */
   pathFloor(request: PermissionCheckRequest): PermissionDenyFloor | undefined;
+  /**
+   * Whether the subject, enabled in this scope, holds `permission` now by the Host's own record of what its installation was granted. Only a
+   * plugin holds one; anything the Host cannot answer is false.
+   */
+  holdsPermission(subject: PermissionSubject, scope: PermissionScope, permission: string): boolean;
 }
 
 /** A stored row as the evaluation needs it. */
@@ -134,8 +139,13 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     const once = grants.spendOnce(request.once_grant_id, { scopeKey, subjectKey, capability, callId: caller.call_id });
     if (once) return { verdict: "allow", grantId: once.grantId, via: "once" };
   }
-  // Who may change a Skill, a Character or a judgment rule is the person alone unless a grant says otherwise: refused, not asked.
-  if (assetEdit) return deny("explicit_deny", "asset_edit");
+  // Who may change a Skill, a Character or a judgment rule is the person alone unless a grant says otherwise, or an enabled plugin that holds
+  // the kind's manage permission (user decision 103; step 1 already refused a disabled one, C-09): anyone else is refused, not asked.
+  if (assetEdit) {
+    const kind = editableAssetKindOf(capability), manage = kind && ASSET_MANAGE_PERMISSIONS[kind];
+    if (manage && request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, manage)) return { verdict: "allow", via: "manage_permission" };
+    return deny("explicit_deny", "asset_edit");
+  }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
   const defaults = inScope(request);

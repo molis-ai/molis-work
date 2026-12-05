@@ -126,7 +126,7 @@ test('FSS-36 held judgments are drawn in each language and keep the run, verdict
     title: '判断原名', description: '真实流程判断夹具', kind: 'judgment', effect: "local_write", scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
     input_schema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] },
     output_schema: { type: 'object', properties: { data: { type: 'object', properties: { choice: { type: ['string', 'null'], enum: [choice, 'pass', null] } } } } },
-  } }, (_caller, { content }) => ({ status: content.includes('Needs person') ? 'needs_review' : 'ok', function_key: 'fixture', version: 1,
+  } }, (_caller, { content }) => ({ status: content.includes('Needs person') ? 'needs_review' : 'ok', function_key: 'fixture',
     data: { choice: content.includes('No choice') ? null : choice }, confidence: 0.9 }));
   const remove = b.localHost!.actionRegistry(reference).registerProvider({ provider: { provider_id: 'workflow-hold-fixture', kind: 'system', title: '判断提供方', project_id: project },
     definitions: [judge.definition], handlers: [judge.handler] });

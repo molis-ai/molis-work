@@ -27,7 +27,7 @@ export interface JudgmentRecord {
     readonly recommended_actions?: JudgmentRuleInvokeResult["recommended_actions"];
     readonly judgment_id: string;
     readonly function_key: string;
-    readonly function_version: number;
+    readonly function_config_hash: string | null;
     readonly subject: JudgmentSubject;
     readonly scene_id: string | null;
     readonly outcome: JudgmentRuleOutcome;
@@ -127,7 +127,6 @@ export interface JudgmentRuleInvokeResult {
     readonly suggested_behavior_ids?: readonly string[];
     readonly status: JudgmentRuleOutcome;
     readonly function_key: string;
-    readonly version: number;
     readonly model: string;
     readonly config_hash: string;
     readonly primitive: JudgmentRulePrimitive;
@@ -184,13 +183,10 @@ export interface JudgmentRuleSettingsStatus {
     readonly source: JudgmentRuleCredentialSource;
 }
 
-export type JudgmentRuleStatus = "draft" | "published";
-
 export interface JudgmentRuleSummary {
     readonly function_key: string;
     readonly name: string;
     readonly primitive: JudgmentRulePrimitive;
-    readonly version: number;
     readonly model: string;
 }
 
@@ -273,8 +269,6 @@ interface JudgmentRuleRecordBase {
     readonly id: string;
     readonly name: string;
     readonly function_key: string;
-    readonly status: JudgmentRuleStatus;
-    readonly version: number | null;
     readonly model: string;
     readonly instructions: string;
     readonly scene_id: string | null;
@@ -286,7 +280,7 @@ interface JudgmentRuleRecordBase {
     readonly config_hash: string;
     readonly last_preview: JudgmentRulePreviewRecord | null;
     readonly samples: readonly JudgmentRuleSample[];
-    readonly published_at: string | null;
+    readonly declared_by: string | null;
     readonly created_at: string;
     readonly updated_at: string;
 }

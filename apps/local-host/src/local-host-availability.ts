@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -169,7 +169,8 @@ export class HostAvailability {
       const subCollector = bindingCollectors?.[index];
       if (!binding.availability.available) return binding.availability;
       const fn = firstAction(binding.function);
-      if (!fn) return { available: false as const, code: "actions.binding_invalid", reason: "已绑定的判断能力不可访问" };
+      // The binding's own availability already says when its rule was deleted (`usages`); reaching here, it is gone from this caller's view.
+      if (!fn) return sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_missing" });
       const fnState = await this.resolve(caller, fn, path, policy, dependencies, subCollector);
       if (!fnState.available) return fnState;
       if (scene.definition.recommendation_source === "subject-offers") {

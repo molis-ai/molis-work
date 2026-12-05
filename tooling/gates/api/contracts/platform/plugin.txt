@@ -14,6 +14,7 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.unauthenticated": "forbidden";
     readonly "actions.missing": "not_found";
     readonly "actions.binding_missing": "not_found";
+    readonly "actions.judgment_deleted": "not_found";
     readonly "actions.scene_missing": "not_found";
     readonly "actions.recommendation_missing": "not_found";
     readonly "actions.subject_unavailable": "not_found";
@@ -52,7 +53,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.gateway_mismatch": "invalid";
     readonly "actions.home_required": "invalid";
     readonly "actions.dependency_cycle": "invalid";
-    readonly "actions.function_unpublished": "invalid";
     readonly "actions.provider_ambiguous": "invalid";
     readonly "actions.input_too_large": "too_large";
     readonly "actions.rate_limited": "rate_limited";
@@ -113,7 +113,7 @@ export declare const ACTION_REFERENCE_SCHEMA: {
     readonly required: readonly ["capability_id", "version"];
 };
 
-export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
+export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
 
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
     readonly type: "object";
@@ -692,6 +692,7 @@ export interface ActionProviderRegistration {
     readonly scenes?: readonly ActionSceneDefinition[];
     readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
     availability?(context: ActionCallContext): ActionAvailability;
+    deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 export interface ActionReference {
@@ -2459,13 +2460,6 @@ export declare const DUE_REMINDER_WINDOW_SCHEMA: {
     };
     readonly required: readonly ["from", "to"];
 };
-
-export interface DeclaredUndo {
-    readonly reference: ActionReference & {
-        readonly provider_id: string;
-    };
-    readonly input: Record<string, unknown>;
-}
 
 export interface DeliveredIntake {
     readonly intake_id: string;
@@ -5921,6 +5915,8 @@ export interface PluginSyncCollectionCopy {
 }
 
 export interface PluginSyncCollectionDefinition {
+    readonly statusScope?: 'library';
+    statusRevision?(): string | null;
     readonly copy?: PluginSyncCollectionCopy;
     readonly tracking: readonly SyncTrackedTable[];
     create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
@@ -8798,8 +8794,6 @@ export type WorkflowStationCreate = boolean | {
     readonly title_text?: TextRef;
 };
 
-export declare function actionDotPathValue(value: unknown, path: string): unknown;
-
 export declare function actionFieldInput(declared?: unknown): "date" | "datetime" | null;
 
 export declare function actionFieldLabel(key: string, declared?: {
@@ -8888,8 +8882,6 @@ export declare function bindWorkflowContentHandlers(definitions: WorkflowContent
 export declare function browserSiteDeclarations(manifest: {
     readonly permissions: readonly PluginPermissionDeclaration[];
 }): readonly string[];
-
-export declare function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | null;
 
 export declare function defineActionUsagesAction(capabilityId: string, version: number, title: string, permissions: string[], scope?: "project" | "home"): ActionDefinition<ActionUsagesInput, {
     usages: ActionUsage[];

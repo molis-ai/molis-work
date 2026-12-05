@@ -102,7 +102,6 @@ export interface WorkflowVerdict {
   readonly passed: boolean;
   readonly status: "ok" | "needs_review";
   readonly function_key: string;
-  readonly version: number;
   readonly confidence: number | null;
 }
 

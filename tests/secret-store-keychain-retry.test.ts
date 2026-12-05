@@ -179,12 +179,12 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     assert.deepEqual(calls(), [], "fixture has not used Keychain");
     const live = await withFunctionsServiceAsync(home, async (service) => {
       const draft = service.createChoice({ name: "无需凭据浏览的函数", function_key: "lazy_keychain" });
-      service.updateDraft(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] }, service.get(draft.id).updated_at);
-      await service.preview(draft.id, "publish fixture", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at);
+      service.update(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] });
+      await service.preview(draft.id, "publish fixture");
+      return service.get(draft.id);
     }, setup);
     assert.deepEqual(calls(), [], "environment-authenticated preview must not use Keychain");
-    assert.equal(withFunctionsService(home, service => service.listPublished()).some(row => row.function_key === live.function_key), true);
+    assert.equal(withFunctionsService(home, service => service.summaries()).some(row => row.function_key === live.function_key), true);
     assert.deepEqual(calls(), [], "listing published rules must not use Keychain");
     assert.ok(withFunctionsService(home, service => service.list().length > 0));
     assert.deepEqual(calls(), [], "construction and environment credentials never unlock the unrelated Keychain");

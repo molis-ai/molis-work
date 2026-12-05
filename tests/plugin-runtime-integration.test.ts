@@ -137,7 +137,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       const firstContribution = runtime.contribution(installId);
       assert.equal(firstContribution?.kind, "integration");
       if (!firstContribution || firstContribution.kind !== "integration") return;
-      const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, config: {} };
+      const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
       const firstBound = firstContribution.bind(binding);
       const signals = new SignalsModule(fromProjectConnection(store.db));
       const firstListener = new ListenerHost(

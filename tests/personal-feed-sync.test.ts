@@ -173,7 +173,7 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
       subject_type: 'feed_item',
       subject_id: 'item-3',
       reason: 'source_rule',
-      detail: { rule_id: 'rule-2', rule_name: '评审', judgment_id: 'jdg-1', function_key: 'triage', function_version: 2, needs_review: true },
+      detail: { rule_id: 'rule-2', rule_name: '评审', judgment_id: 'jdg-1', function_key: 'triage', needs_review: true },
     },
     {
       entry_id: 'att-failure',

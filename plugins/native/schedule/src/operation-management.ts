@@ -39,7 +39,7 @@ export function createScheduledOperationManagement(options: {
         const current = view(run), target = current.installation, job = current.job;
         // Only an operation waiting for the person is recovered: a repeated or late confirmation leaves a later pause or resume as it is.
         if (run.state === 'enabled' || run.state === 'paused') return current;
-        if (!job || job.plugin_id !== run.jobOwner) throw scheduleErrors.job_invalid('原闹钟已不存在，历史记录已保留，请新建定时');
+        if (!job || job.plugin_id !== run.jobOwner) throw scheduleErrors.job_invalid('原提醒已不存在，历史记录已保留，请新建定时');
         if (schedule.isExecuting(job.job_id)) throw scheduleErrors.job_invalid('本次操作仍在执行，请等待结果后刷新');
         if (!target) throw scheduleErrors.job_invalid('请先安装并启用对应插件，再刷新查看当前安装');
         if (target.installationId !== input.expected_installation_id || target.generation !== input.expected_generation) {

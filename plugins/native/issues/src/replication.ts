@@ -13,6 +13,7 @@ const LIMIT = 100000000;
 type Row = Record<string, string | number | null>;
 
 export const issuesCollection: PluginSyncCollectionDefinition = {
+  statusScope: "library",
   tracking: [{table:"issues", key:[{literal:"issue"},{column:"id"}],
     where:[{column:"submitter_id",op:"eq",value:{actorId:true}}],
     revision:{table:"issue_editor_versions",key:[{column:"id",rowColumn:"id"}],column:"version",rowColumn:"version"}}],

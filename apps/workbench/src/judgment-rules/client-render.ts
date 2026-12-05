@@ -30,8 +30,8 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
   };
   const paintPalette = (rec) => {
     paletteEl.replaceChildren();
-    if (paletteInfo) paletteInfo.hidden = prim(rec) !== "choice" || rec.status === "published";
-    if (prim(rec) !== "choice" || rec.status === "published") return;
+    if (paletteInfo) paletteInfo.hidden = prim(rec) !== "choice" || Boolean(rec.declared_by);
+    if (prim(rec) !== "choice" || rec.declared_by) return;
     const dst = destKey() || rec.scene_id || "";
     const kinds = readKinds();
     const used = new Set(readKeys());
@@ -124,14 +124,13 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         select.append(missing);
       }
       select.value = current;
-      select.disabled = rec.status === "published";
+      select.disabled = Boolean(rec.declared_by);
       line.append(title, select);
       mapEl.append(line);
     });
   };
   const renderCriteria = (rec) => {
     const kind = prim(rec);
-    const locked = rec.status === "published";
     critEl.replaceChildren();
     addCrit.hidden = kind === "noul";
     if (criteriaHead) criteriaHead.hidden = kind === "noul";
@@ -156,8 +155,9 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         : [{ key: "yes", description: "" }, { key: "no", description: "" }];
       rows.forEach((row) => addChoice(row.key, row.description || ""));
     }
-    critEl.querySelectorAll("input, textarea, button").forEach((node) => { node.disabled = locked; });
-    addCrit.disabled = locked;
+    const fixed = Boolean(rec.declared_by);
+    critEl.querySelectorAll("input, textarea, button").forEach((node) => { node.disabled = fixed; });
+    addCrit.disabled = fixed;
     paintPalette(rec);
     renderMap(rec);
     syncHint(rec.scene_id || "", hints(rec.scene_id || "", readKinds()));
@@ -198,17 +198,17 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       const dest = destOf(id, ref);
       const related = dest && dest.subject_kinds && dest.subject_kinds.some((item) => kindSet.has(item));
       node.classList.toggle("is-related", Boolean(related && !on));
-      node.disabled = rec.status === "published" || dest?.availability?.available === false || (kind === "score" && dest && dest.kind === "event");
+      node.disabled = Boolean(rec.declared_by) || dest?.availability?.available === false || (kind === "score" && dest && dest.kind === "event");
     });
     if (choiceOnlyHint) choiceOnlyHint.hidden = kind !== "score";
     destinationHint.textContent = destOf(dst)?.availability?.available === false ? (unavailableText(destOf(dst).availability)) : dst === "agent.mcp"
       ? say("workbench.client-render.returns-suggestion-agent-without-running-tools-calls-depend")
-      : dst ? say("workbench.client-render.results-suggest-page-actions-activate-project-after-publishing")
-      : say("workbench.client-render.save-test-without-binding-page-published-functions-can");
+      : dst ? say("workbench.client-render.results-suggest-page-actions-turn-on-in-project")
+      : say("workbench.client-render.save-test-without-binding-page");
     bench.querySelectorAll("[data-functions-source]").forEach((node) => {
       const kindId = node.dataset.functionsSource;
       node.checked = kindSet.has(kindId);
-      node.disabled = rec.status === "published";
+      node.disabled = Boolean(rec.declared_by);
       const dest = destOf(dst);
       node.closest(".functions-chip")?.classList.toggle("is-related", Boolean(dest?.subject_kinds?.includes(kindId)));
     });
@@ -245,6 +245,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
   const renderPreview = (rec) => {
     const peek = rec?.last_preview;
     lastPreview.replaceChildren();
+    paintTrial(rec);
     if (!peek) {
       lastPreview.hidden = true;
       if (rec && !sampleText.value) sampleText.value = "";
@@ -301,18 +302,6 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     if (!rec) return;
     const dst = rec.scene_id || "";
     const dest = destOf(dst, rec);
-    const canOneStep = rec.status !== "published" && Boolean(dest && dest.kind === "event" && dest.availability?.available !== false);
-    if (pubActivateBtn) {
-      pubActivateBtn.hidden = !canOneStep;
-      if (canOneStep) {
-        pubActivateBtn.textContent = say("workbench.client-records.publish-and-activate", { destination: dest.title });
-      }
-    }
-    if (pubBtn && rec.status !== "published") {
-      pubBtn.classList.toggle("mw-btn--primary", !canOneStep);
-      pubBtn.classList.toggle("mw-btn--secondary", canOneStep);
-      pubBtn.textContent = say(canOneStep ? "workbench.client-records.publish-only" : "workbench.client-records.publish-first-version");
-    }
     const section = document.createElement("section");
     section.className = "mw-facts";
     section.dataset.slot = "facts";
@@ -341,30 +330,35 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
     } else {
       addRow("", say("workbench.client-render.release-fact-scope-standalone"), say("workbench.client-render.release-fact-scope-standalone-detail"));
     }
-    addRow("", say("workbench.client-render.release-fact-version", { version: rec.version || 1 }), say("workbench.client-render.release-fact-version-detail"));
     releaseFactsEl.append(section);
   };
+  /** What the Home checks before offering a rule (isReadyToEvaluate): instructions, and a description for every option or level. */
+  const saysWhatItDecides = (rec) => Boolean(rec?.instructions?.trim()) && (rec.primitive === "choice"
+    ? rec.criteria.every((item) => item.description?.trim()) : rec.primitive === "score" ? rec.criteria.every((level) => level.trim()) : true);
+  /** A rule is live once saved; a trial run is optional, so not having one is only mentioned here, never asked for (D-16). */
+  const paintTrial = (rec) => {
+    if (!trialHint) return;
+    const key = !saysWhatItDecides(rec) ? "workbench.client-render.not-in-effect-yet" : rec?.last_preview ? "" : "workbench.client-render.not-tried-yet";
+    trialHint.hidden = !key;
+    trialHint.textContent = key ? say(key) : "";
+  };
   const ruleRequest = (rec, suffix, method = "GET", body) => {
-    const path = "/api/functions/" + encodeURIComponent(rec.id) + "/" + suffix;
-    return api ? api(path, method, body) : req(method, path, body);
+    return write(method, "/api/functions/" + encodeURIComponent(rec.id) + "/" + suffix, body);
   };
   const paintUses = async (rec) => {
     if (!usagesEl) return;
     const sequence = ++usagesSeq;
     const current = () => sel?.id === rec.id && sequence === usagesSeq;
-    usagesEl.replaceChildren();
-    const head = document.createElement("strong"); head.textContent = say("workbench.client-render.usage-status"); usagesEl.append(head);
-    const line = (text) => { const p = document.createElement("p"); p.textContent = say(text); usagesEl.append(p); return p; };
-    if (rec.status !== "published") {
-      line("workbench.client-render.draft-not-active-places-can-configure-will-appear");
-      return;
-    }
+    // Built aside and swapped in whole, so a redraw never blanks the panel while its two reads are on the way.
+    const box = document.createDocumentFragment();
+    const head = document.createElement("strong"); head.textContent = say("workbench.client-render.usage-status"); box.append(head);
+    const line = (text) => { const p = document.createElement("p"); p.textContent = say(text); box.append(p); return p; };
     try {
       const [uses, locations] = await Promise.all([ruleRequest(rec, "usages"), ruleRequest(rec, "targets")]);
       if (!current()) return;
       const usages = uses.usages || [];
       const sameRule = (binding) => binding?.function?.capability_id === "functions.published." + rec.function_key
-        && binding.function.version === rec.version && binding.function.provider_id === "system.functions";
+        && binding.function.provider_id === "system.functions";
       const targets = (locations.targets || []).filter(aim => aim.availability.available || sameRule(aim.binding) || aim.scene_id === rec.scene_id);
       const title = (container, row) => {
         if (row.href?.startsWith("/") && !row.href.startsWith("//")) {
@@ -397,7 +391,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         btnEl.disabled = !availability.available;
         configReads.set(btnEl, { id: rec.id, scene_id: aim.scene_id, scene_version: aim.scene_version,
           provider_id: aim.provider_id, binding_id: aim.binding_id, expected_revision: aim.revision, enabled: !active });
-        section.append(btnEl); usagesEl.append(section);
+        section.append(btnEl); box.append(section);
         if (own) shown.add(targetKey(aim));
       });
       usages.filter(row => !shown.has(targetKey(row))).forEach(row => {
@@ -409,14 +403,15 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
           if (unavailable && !row.availability.text_key) badge.translate = false;
           summary.append(" · ", badge);
         }
-        usagesEl.append(summary);
+        box.append(summary);
       });
       if (!targets.length && !usages.length) line(rec.scene_id === "agent.mcp"
-        ? "workbench.client-render.published-authorized-agents-returns-judgment-recommended-capabil"
+        ? "workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"
         : rec.scene_id ? "workbench.client-render.scope-has-no-places-configure-create-rule-matching"
         : "workbench.client-render.no-consuming-scene-bound-scope-so-can-be");
+      usagesEl.replaceChildren(box);
     } catch (error) {
-      if(current()) { const status=document.createElement("p");molisWorkRequest.show(status,error,say("workbench.client-render.couldn-t-load-where-actually-used-please-retry"));usagesEl.append(status); }
+      if(current()) { const status=document.createElement("p");molisWorkRequest.show(status,error,say("workbench.client-render.couldn-t-load-where-actually-used-please-retry"));usagesEl.replaceChildren(head, status); }
     }
   };
 `;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { pageConfirmAnswerer } from './fixtures/page-dialog-answers.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
@@ -320,12 +321,17 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   const browser=await openGoalBrowser(t,true);if(!browser)return;
   const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
   await setViewport(1280, 900);
+  // The account menu closes when the page asks, so each choice opens it again first.
+  const choose = async (action: string) => {
+    if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+    await click(`[data-personal-action=${action}]`);
+  };
   // Presentation harness: the separate HTTP/cohort tests exercise the real participant owner and lease.
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window), Source=window.EventSource;
     window.preparationProbe={confirm:false,acks:0,cancels:0,logins:0,connections:0};
     const probe=window.preparationProbe;
-    window.confirm=()=>probe.confirm;
+    window.pageConfirmAnswer=()=>probe.confirm;
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
     window.EventSource=function(url,options){
       if(new URL(url,location.href).pathname==='/api/personal/events'){probe.connections++;return probe.events={close(){}};}
@@ -344,17 +350,29 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
       if(url.pathname==='/api/personal/switch'){probe.logins++;return Promise.resolve(Response.json({loginUrl:location.origin+'/health',loginAttempt:'prepared-attempt'}));}
       return original(input,init);
     };
+    ${pageConfirmAnswerer}
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
   await evaluate("const dirty=document.createElement('div');dirty.dataset.accountDirtyProbe='';dirty.setAttribute('data-assistant-context',JSON.stringify({unsaved:true}));document.body.append(dirty)");
-  await click('.bar-account [data-account-link]');
-  await click('[data-personal-action=switch]');
+  await choose('switch');
   await waitFor("window.preparationProbe.cancels===1 && !document.querySelector('[data-personal-action=switch]').disabled");
   assert.equal(await evaluate("window.preparationProbe.logins"),0);
   assert.equal(await evaluate("molisWorkAccountTransition.preparing"),false);
-  await evaluate("window.preparationProbe.confirm=true");
-  await click('[data-personal-action=switch]');
+  // The question is asked inside the page, so a preparation cancelled while it is open (here the Host's) closes it unanswered.
+  await evaluate("window.pageConfirmAnswer=()=>new Promise(()=>{})");
+  await choose('switch');
+  await waitFor("Boolean(document.querySelector('dialog[data-page-dialog=confirm][open]'))");
+  assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,'while the page asks, the please-wait notice and its second Cancel are not shown');
+  assert.deepEqual(await evaluate("(() => { const dialog = document.querySelector('dialog[data-page-dialog=confirm][open]'); return [dialog.querySelector('h2').textContent, dialog.querySelector('.mw-form__body').textContent, dialog.querySelector('button[type=submit]').textContent]; })()"),
+    await evaluate("['switch-accounts-question','switch-unsaved-or-running','switch-accounts-confirm'].map(key => globalThis.t.text('workbench.personal-account.' + key))"),
+    'the question names the step, the body says what is lost, and the accept button says what it does');
+  assert.equal(await evaluate("document.querySelector('#mw-account-menu').hidden"),true,'the account menu closes before the page asks');
+  await evaluate("window.preparationProbe.preparation=null;window.preparationProbe.events.onmessage({data:JSON.stringify({type:'cancelled',reason:'timeout',preparation:null})})");
+  await waitFor("!document.querySelector('dialog[data-page-dialog]') && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=switch]').disabled");
+  assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.logins]"),[0,0],'a dialog closed by the cancellation acknowledges nothing');
+  await evaluate("window.pageConfirmAnswer=()=>window.preparationProbe.confirm;window.preparationProbe.confirm=true");
+  await choose('switch');
   await waitFor("window.preparationProbe.acks===1");
   assert.equal(await evaluate("window.preparationProbe.logins"),0,'this page ACK cannot substitute for other Host participants');
   assert.equal(await evaluate("molisWorkAccountTransition.preparing && document.querySelector('[data-account-dirty-probe]').inert"),true);
@@ -365,7 +383,7 @@ test('ASR-04/05 account switching waits for the Host preparation and cancellatio
   assert.equal(await evaluate("document.querySelector('[data-account-dirty-probe]').inert"),false);
   assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true);
   await waitFor("window.preparationProbe.connections===2");
-  await click('[data-personal-action=switch]');
+  await choose('switch');
   await waitFor("window.preparationProbe.acks===2");
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");
   await waitFor("window.preparationProbe.logins===1");
@@ -377,11 +395,16 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
   const browser=await openGoalBrowser(t,true);if(!browser)return;
   const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,click,setViewport}=browser;
   await setViewport(1280, 900);
+  // The account menu closes when the page asks, so each choice opens it again first.
+  const choose = async (action: string) => {
+    if (await evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) await click('.bar-account [data-account-link]');
+    await click(`[data-personal-action=${action}]`);
+  };
   // Presentation harness as in ASR-04/05 above; the Host's participant set and lease are covered by the HTTP/cohort tests.
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{
     const original=window.fetch.bind(window), Source=window.EventSource;
     const probe=window.preparationProbe={confirm:false,asked:[],acks:0,cancels:0,sent:0};
-    window.confirm=message=>{probe.asked.push(message);if(probe.confirm)probe.dwell?.();return probe.confirm;};
+    window.pageConfirmAnswer=(...question)=>{probe.asked.push(question);if(!probe.confirm)return false;probe.dwell?.();return new Promise(resolve=>probe.later(()=>resolve(true),50));};
     // A Cache write that never lands, before the page wraps Cache.put for its account (account-cache.ts).
     const put=Cache.prototype.put;Cache.prototype.put=function(request,response){return String(request).endsWith('/stuck-draft')?new Promise(()=>{}):put.call(this,request,response);};
     window.open=()=>({closed:false,opener:null,location:{replace(){}},close(){this.closed=true;}});
@@ -403,13 +426,13 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
       if(url.pathname==='/api/personal/${intent}'){probe.sent++;return new Promise(()=>{});}
       return original(input,init);
     };
+    ${pageConfirmAnswerer}
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
   await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.preparationProbe.events");
   // An input that saves to the page's draft cache hands a Cache write that never lands; nothing else on the page is unsaved. The page's deadline
   // is shortened to now; the 30 seconds other windows have to answer (account-cohort.ts) are kept, and the person going ahead
-  // reads the question for longer than that: every such wait already running is overdue the moment they answer, as a real
-  // confirm leaves it.
+  // reads the question for longer than that: every such wait already running runs out while the question is still open.
   await evaluate(`(() => {
     document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(caches.open('molis-plugin-page:probe:drafts').then(cache => cache.put('/stuck-draft', new Response('typed')))));
     const later = window.setTimeout, stop = window.clearTimeout, armed = new Map();
@@ -420,19 +443,20 @@ for (const intent of ['switch', 'logout'] as const) test(`ASR-04 ${intent} asks 
       return id;
     };
     window.clearTimeout = id => { const record = armed.get(id); armed.delete(id); stop(record ? record.real : id); };
+    window.preparationProbe.later = (job, wait) => later(job, wait);
     window.preparationProbe.dwell = () => { for (const [id, record] of armed) { stop(record.real); record.real = later(() => { armed.delete(id); record.job(); }, 0); } };
   })()`);
-  const late = await evaluate<string>("globalThis.t.text('workbench.personal-account.some-text-not-saved-yet-lost-leave')");
-  await click('.bar-account [data-account-link]');
-  await click(`[data-personal-action=${intent}]`);
+  const keys = intent === 'switch' ? ['switch-accounts-question', 'switch-accounts-confirm'] : ['sign-out-question', 'sign-out-confirm'];
+  const late = await evaluate<string[]>(`[${JSON.stringify(keys[0])}, 'text-not-saved-lost-on-leaving', ${JSON.stringify(keys[1])}].map(key => globalThis.t.text('workbench.personal-account.' + key))`);
+  await choose(intent);
   await waitFor("window.preparationProbe.cancels===1 && !molisWorkAccountTransition.preparing");
-  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, about text that has not finished saving");
+  assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late],"the person is asked once, under this step's own title and button, about text that has not finished saving");
   assert.deepEqual(await evaluate("[window.preparationProbe.acks, window.preparationProbe.sent]"),[0,0],"cancelling keeps account A: nothing is acknowledged or sent");
   assert.equal(await evaluate("document.querySelector('[data-account-transition-notice]').hidden"),true,"editing is available again");
   assert.equal(await evaluate("[...document.body.children].some(node => node.inert)"),false,"the page lock is released");
   await waitFor(`!document.querySelector('[data-personal-action=${intent}]')?.disabled`);
   await evaluate("window.preparationProbe.confirm=true");
-  await click(`[data-personal-action=${intent}]`);
+  await choose(intent);
   await waitFor("window.preparationProbe.acks===1");
   assert.deepEqual(await evaluate("window.preparationProbe.asked"),[late,late],"going ahead is asked the same way");
   await evaluate("const probe=window.preparationProbe;probe.preparation.ready=true;probe.events.onmessage({data:JSON.stringify({type:'changed',preparation:probe.preparation})})");

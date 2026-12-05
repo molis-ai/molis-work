@@ -331,6 +331,7 @@ export interface StagePageDrawing {
         readonly label?: string;
         readonly plugin_id: string;
     }[];
+    renderTerminalPane: (model: StageTerminalPaneModel) => string;
     renderHint: (options: {
         id: string;
         label: string;
@@ -369,6 +370,8 @@ export interface StagePageModel<Data = unknown> {
 export interface StagePagePresentation {
     readonly title?: string;
     readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
+    readonly workspace_classes?: readonly string[];
+    readonly terminal_client?: boolean;
     readonly open_stage?: boolean;
     readonly bootstrap?: {
         readonly id: string;
@@ -389,6 +392,37 @@ export interface StagePagePrimitives {
 
 export interface StagePagePublisher {
     publish(parts: StagePagePresentation): void;
+}
+
+export interface StageTerminalChoice {
+    readonly href: string;
+    readonly title: string;
+    readonly subtitle: string;
+    readonly action_label: string;
+}
+
+export interface StageTerminalPaneModel {
+    readonly plugin_id: string;
+    readonly subject_kind: string;
+    readonly selected?: {
+        readonly id: string;
+        readonly title: string;
+        readonly status_html?: string;
+    };
+    readonly read_only?: StageTerminalReadOnlyGuard;
+    readonly cliAvailability: Record<string, boolean>;
+    readonly text: (value: string, vars?: Record<string, string | number>) => string;
+    readonly icon: (name: "chevron-right" | "target" | "plus" | "tree" | "play" | "copy" | "refresh" | "terminal") => string;
+}
+
+export interface StageTerminalReadOnlyGuard {
+    readonly reason: string;
+    readonly heading: string;
+    readonly summary: string;
+    readonly empty_summary: string;
+    readonly add_disabled_title: string;
+    readonly empty_choices_text: string;
+    readonly choices: readonly StageTerminalChoice[];
 }
 
 export type StateRingFamily = typeof STATE_RING_FAMILIES[number]["key"];
@@ -555,9 +589,11 @@ export declare const UI_VIEW_RAILS: readonly ["core", "extend"];
 
 export declare const UI_VIEW_SLOTS: readonly ["navigator", "stage", "settings", "island", "side"];
 
+export interface UiAppearanceApplied {
+    readonly selection: UiAppearanceSelection;
+}
+
 export interface UiAppearanceApplyInput {
-    readonly expected_revision: number;
-    readonly request_id: string;
     readonly choice: UiAppearanceChoice;
 }
 
@@ -572,21 +608,6 @@ export type UiAppearanceChoice = {
 } | {
     readonly kind: "restore";
 };
-
-export interface UiAppearanceGetInput {
-    readonly request_id?: string;
-}
-
-export interface UiAppearanceReceipt {
-    readonly request_id: string;
-    readonly selection_revision: number;
-    readonly selection: UiAppearanceSelection;
-}
-
-export interface UiAppearanceRecovery {
-    readonly applied: UiAppearanceReceipt;
-    readonly undone?: UiAppearanceReceipt;
-}
 
 export interface UiAppearanceSelection {
     readonly skin: UiDefinitionRef;
@@ -603,21 +624,14 @@ export interface UiAppearanceSkin extends UiAppearanceBuiltin {
     readonly recommended_font: UiDefinitionRef;
 }
 
-export interface UiAppearanceUndoInput {
-    readonly expected_revision: number;
-    readonly applied_request_id: string;
-}
-
 export interface UiAppearanceView {
     readonly selection: UiAppearanceSelection | null;
-    readonly selection_revision: number | null;
     readonly effective_selection: UiAppearanceSelection;
     readonly builtins: {
         readonly skins: readonly UiAppearanceSkin[];
         readonly fonts: readonly UiAppearanceBuiltin[];
     };
     readonly problems: readonly UiEnvironmentProblem[];
-    readonly recovery?: UiAppearanceRecovery;
 }
 
 export interface UiClientMount {
@@ -1523,9 +1537,8 @@ export interface WorkbenchDocumentRenderRequest {
 }
 
 export declare const appearanceSelectionActions: {
-    readonly get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView>;
-    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt>;
-    readonly undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt>;
+    readonly get: ActionDefinition<Record<string, never>, UiAppearanceView>;
+    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceApplied>;
 };
 
 export declare function declaresOwner(declaration: object): boolean;

@@ -2,7 +2,6 @@ import type { TextRef, UiAppearanceSelection, UiDefinitionRef, UiEnvironmentSnap
 
 export interface WorkbenchAppearance {
   readonly snapshot: UiEnvironmentSnapshot;
-  readonly selection_revision: number | null;
   readonly selection: UiAppearanceSelection;
   readonly stylesheet: string | null;
 }

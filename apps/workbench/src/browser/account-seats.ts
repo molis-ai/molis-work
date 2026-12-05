@@ -1,6 +1,7 @@
 import type { Subscription, PlanVersion, SeatPool, Assignment, Membership, TenantView } from "@molis-ai/molis-work-contracts/services/account";
 import { tenantPath, type TenantPanel } from "./account-tenant-panel.js";
 import { canAssign, seatName } from "./account-billing-fields.js";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 export async function seatOperation(panel: TenantPanel, tenant: TenantView, pools: SeatPool[], members: Membership[], subscriptions: Subscription[], plans: PlanVersion[], assignment: Assignment | undefined, reload: () => Promise<void>) {
@@ -14,7 +15,7 @@ export async function seatOperation(panel: TenantPanel, tenant: TenantView, pool
   if (poolSelect) poolSelect.onchange = populate;populate();
   if (assignment) form.append(node('p', seatName(assignment.subscriptionId, assignment.seatTypeId, subscriptions, plans)));
   submit('workbench.account.confirm-seat-change', async () => {
-    if (!window.confirm(uiText.text(assignment ? "workbench.account-seats.end-assignment-reassign-selected-member" : "workbench.account-seats.assign-seat-selected-member"))) return;
+    if (!await pageConfirm({ title: uiText.text(assignment ? "workbench.account-seats.end-assignment-reassign-selected-member" : "workbench.account-seats.assign-seat-selected-member"), ...(assignment ? { tone: 'danger' as const } : {}) })) return;
     const pool = pools[Number(poolSelect?.value)];
     await change(tenantPath(tenant.tenantId) + '/seat-assignments' + (assignment ? '/' + encodeURIComponent(assignment.assignmentId) + '/reassign' : ''), assignment ? { targetMembershipId: target.value, expectedVersion: assignment.version } : { subscriptionId: pool!.subscriptionId, seatTypeId: pool!.seatTypeId, membershipId: target.value, expectedVersion: pool!.version }, 'workbench.account.seat-updated', false, reload);
   });

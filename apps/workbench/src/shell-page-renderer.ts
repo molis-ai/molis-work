@@ -19,7 +19,7 @@ import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirect
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
 import { homeToolKeysScript, homePluginSideTabs } from "./home-plugin-navigation.js";
 import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-directory.js";
-import { renderAppearanceRecovery, renderRuntimePlanDialog } from "./settings-appearance.js";
+import { renderAppearanceNotice, renderRuntimePlanDialog } from "./settings-appearance.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
 import { appearanceHead, type WorkbenchAppearancePorts } from "./appearance-document.js";
 import { knowledgeClientTag } from "./settings-knowledge.js";
@@ -283,7 +283,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${page?.before_global_search ?? ""}
   ${renderGlobalSearchOverlay(primitives)}
   ${page?.after_global_search ?? ""}
-  <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceRecovery(readText, appearance)}
+  <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }

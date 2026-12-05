@@ -5,6 +5,7 @@ import { tenantPath } from "./account-tenant-panel.js";
 import { subscriptionRow, unavailable, seatName, canAssign, assignmentLabels } from "./account-billing-fields.js";
 import { renderEntitlements } from "./account-entitlements.js";
 import { seatOperation } from "./account-seats.js";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 export async function renderSubscriptions(panel: TenantPanel, tenant?: TenantView, history = false) {
@@ -33,7 +34,7 @@ export async function renderSubscriptions(panel: TenantPanel, tenant?: TenantVie
     button(history ? 'workbench.account.current-assignments' : 'workbench.account.assignment-history', () => perform(() => renderSubscriptions(panel, view, !history)));
     if (!assignments.length) form.append(node('p', uiText.text(history ? "workbench.account-subscriptions.no-assignment-history" : "workbench.account-subscriptions.no-current-assignments")));
     for (const a of assignments) { const row = node('div', '', 'account-method'); row.append(node('strong', seatName(a.subscriptionId, a.seatTypeId, subscriptions, plans)), node('p', a.userId), node('p', uiText.text(a.status === "ENDED" ? assignmentLabels[a.endReason] : "workbench.account.assignment-retained", { at: dateArg(a.endedAt ?? a.assignedAt, "datetime-with-seconds") })));
-      if (manager && a.status === 'ASSIGNED') { button('workbench.account.release-seat', () => { if (window.confirm(uiText.text("workbench.account-subscriptions.release-seat-end-its-entitlements"))) return perform(() => panel.change(path + '/seat-assignments/' + encodeURIComponent(a.assignmentId) + '/release', { expectedVersion: a.version }, 'workbench.account.seat-updated', false, reload)); }, row);
+      if (manager && a.status === 'ASSIGNED') { button('workbench.account.release-seat', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-subscriptions.release-seat-end-its-entitlements"), tone: 'danger' })) return perform(() => panel.change(path + '/seat-assignments/' + encodeURIComponent(a.assignmentId) + '/release', { expectedVersion: a.version }, 'workbench.account.seat-updated', false, reload)); }, row);
         if (canAssign(a.subscriptionId, subscriptions)) button('workbench.account.reassign-seat', () => perform(() => seatOperation(panel, view, pools, members, subscriptions, plans, a, reload)), row); } form.append(row);
     }
   } catch (error) { if (current()) unavailable(panel, reload); throw error; }

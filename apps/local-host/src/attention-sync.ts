@@ -78,11 +78,15 @@ function attentionCollection(projectId: string, declaration: PluginAttentionDecl
   };
 }
 
+/**
+ * Reads only what this version knows: the space, and the entry's own columns, each checked as a written entry is. A newer device may add
+ * fields to the value or the entry; they are let be, so a newer and an older device keep syncing (decision 105).
+ */
 function wire(value: unknown, entryId: string, spaceId: string, declaration: PluginAttentionDeclaration): AttentionOwnedEntry {
-  if (!isPlainRecord(value) || Object.keys(value).length !== 3 || value.format !== 1) invalid();
+  if (!isPlainRecord(value) || !isPlainRecord(value.entry)) invalid();
   if (value.spaceId !== spaceId) throw errors.attention_sync_scope("同步空间不匹配");
-  if (!isPlainRecord(value.entry) || Object.keys(value.entry).length !== COLUMNS.length || COLUMNS.some(column => !Object.hasOwn(value.entry as object, column))) invalid();
-  const checked = checkAttentionEntry(value.entry, declaration);
+  const entry = value.entry;
+  const checked = checkAttentionEntry(Object.fromEntries(COLUMNS.filter(column => Object.hasOwn(entry, column)).map(column => [column, entry[column]])), declaration);
   if ("problem" in checked || checked.entry.entry_id !== entryId) invalid();
   return checked.entry;
 }

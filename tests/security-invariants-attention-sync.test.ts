@@ -118,6 +118,9 @@ test('S-132 an owner\'s own library syncs its entries as written; a received rev
   assert.throws(() => target.owner.apply(JSON.stringify(['another-project', 'attention', 'entry-1']), value));
   assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, revision: 0 } }));
   assert.deepEqual(target.row('entry-1'), { status: 'done', revision: 4 }, 'a refused value changes nothing');
+  // A newer device's value may carry fields this version does not know, on the value or the entry: they are let be (decision 105).
+  target.owner.apply(key, { ...value, format: 2, added: true, entry: { ...value.entry, added_column: 'newer' } });
+  assert.deepEqual(target.row('entry-1'), { status: 'done', revision: 4 }, 'the same content with fields this version does not know keeps its revision');
   target.owner.apply(key, null);
   assert.equal(target.row('entry-1'), undefined, 'a removal removes it');
 });

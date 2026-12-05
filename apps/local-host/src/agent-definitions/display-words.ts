@@ -84,6 +84,35 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
   return result;
 }
 
+/**
+ * Where each of an owner's prompts is used, in the reader's language: the roles it makes up by their shown names; else each declared
+ * place by the owner's `used-by-<n>` words, a place that is the prompt's own title by its shown title. A place without words stays as declared.
+ */
+export function agentPromptPlaces(owner: AgentDefinitionRegistration, locale?: string): Record<string, string[]> {
+  const shown = agentDisplayModel([owner], locale)[owner.owner_id], result: Record<string, string[]> = {};
+  for (const prompt of owner.prompts) {
+    const source = sources.get(prompt);
+    const names = compositions.get(prompt)?.map(id => shown?.roles[id]?.name);
+    if (!source || !sameSource(source.source, owner.source)) result[prompt.prompt_id] = [...prompt.used_by];
+    else if (names?.length && names.every((name): name is string => name !== undefined)) result[prompt.prompt_id] = names;
+    else {
+      const places = words(source, "prompt", prompt.prompt_id, Object.fromEntries(prompt.used_by.map((place, index) => [`used-by-${index + 1}`, place])), locale);
+      const title = shown?.prompts[prompt.prompt_id]?.title;
+      result[prompt.prompt_id] = prompt.used_by.map((place, index) => place === prompt.title && title ? title : places[`used-by-${index + 1}`]!);
+    }
+  }
+  return result;
+}
+
+/** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */
+export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: string): string {
+  const source = [...owner.roles, ...owner.prompts].map(row => sources.get(row)).find(row => row && sameSource(row.source, owner.source));
+  if (!source?.namespace) return owner.source.title;
+  const { reader, namespace } = source, key = `${reader.textOwner.prefix}.agent-${namespace}.source-title`;
+  const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
+  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : owner.source.title;
+}
+
 export function displayAgentRole(role: AgentRoleView, model: DisplayModel): AgentRoleView {
   const owner = model[role.owner_id], words = owner?.roles[role.role_id];
   return owner && words?.version === role.version && sameSource(owner.source, role.source) ? { ...role, name: words.name, purpose: words.purpose } : role;

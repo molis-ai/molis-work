@@ -99,7 +99,8 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
       ...(upgraded ? { upgraded } : {}) };
   });
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))
-    .map(record => ({ source: kitPluginSource(record, undefined, context), description: "", status: "uninstalled" as const }));
+    // Named by its kept package's verified Manifest, as it was installed; the UUID only when that package is not kept.
+    .map(record => ({ source: kitPluginSource(record, store.installedManifest(record), context), description: "", status: "uninstalled" as const }));
   // The Skill packs that come with the system have no installation; each is a pack of its own, always there (batch 41).
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
     const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id, version } = pack.manifest;

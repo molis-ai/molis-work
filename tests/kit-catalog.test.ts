@@ -103,8 +103,21 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   const gone = await h.kit(), header = packOf(gone, CONTENT_PLUGIN_ID);
   assert.deepEqual(header.state, { kind: "uninstalled" });
+  assert.equal(header.name, before.name, "named as it was installed, from its kept package, not by its UUID");
+  assert.notEqual(header.name, CONTENT_PLUGIN_ID);
   assert.deepEqual([header.roles, header.skills, header.mcp, header.tools], [[], [], [], []], "only the header is left");
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
+});
+
+// Three languages: where a prompt is used and a platform source's own name come in the reader's language, from the owner's words.
+test("an English reader sees where each prompt is used and each platform source's name in English", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const kit = await h.kit({ ...h.person, locale: "en" });
+  const prompts = kit.entries.filter(row => row.kind === "prompt");
+  assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
+    "a platform source's name and place");
+  assert.equal(prompts.some(row => row.where.some(place => /[一-鿿]/u.test(place))), false, "no place left in Chinese");
 });
 
 test("CPK-04: prompts count their recent uses with the rows kept per key; tools are never counted; characters say their last run", { timeout: 120_000 }, async t => {

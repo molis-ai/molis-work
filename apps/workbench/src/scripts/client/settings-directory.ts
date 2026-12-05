@@ -36,7 +36,7 @@ import {
 } from "../../settings-address-params.js";
 
 import { settingsContentOf } from "../../settings-content.js";
-import { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
+import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, UNLISTED_SETTINGS_ROWS } from "../../platform-settings-registry.js";
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
@@ -71,6 +71,8 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const keptHash = (hash, section) => !hash ? "" : (declared(ADDRESS_HASHES, section) + " " + addressOf(section).hash).split(" ").includes(hash) || (section === PROJECT_ID_HASH_SECTION && /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$/u.test(hash)) ? hash : "";
   const keptAddress = (url, defaults, extras, section) => keptQuery(url.search, defaults, extras, section) + keptHash(url.hash, section);
   const UNLISTED_ROWS = ${JSON.stringify(UNLISTED_SETTINGS_ROWS)};
+  // 能力包 and its pages are the bar's 能力包 key's: 设置 reopens on the last page of its own, never on one of these.
+  const KIT_SECTIONS = ${JSON.stringify(KIT_SETTINGS_SECTIONS)};
   const MOVED = ${JSON.stringify(MOVED_SETTINGS_ADDRESSES)};
   const PROJECT_SECTIONS = ${JSON.stringify(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(section => section.id))};
   let lastSettingsSection = "appearance";
@@ -160,7 +162,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     let active = options.preset;
     let loading = null;
     const markNav = (section) => {
-      if (options.kind === "settings" && section) lastSettingsSection = section;
+      if (options.kind === "settings" && section && !KIT_SECTIONS.includes(section)) lastSettingsSection = section;
       nav?.querySelectorAll("[data-settings-section]").forEach((button) => {
         const current = button.dataset.settingsSection === section;
         if (current) {
@@ -487,7 +489,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     const globalOpener = event.target.closest("[data-directory-open=settings]");
     if (globalOpener) {
       const active = globalSettings?.getActive() || "";
-      openShell("settings", active || lastSettingsSection);
+      openShell("settings", active && !KIT_SECTIONS.includes(active) ? active : lastSettingsSection);
       return;
     }
     const link = event.target.closest("a[href]");

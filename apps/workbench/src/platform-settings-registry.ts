@@ -95,6 +95,13 @@ export const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: 
   Object.fromEntries(PLATFORM_SETTINGS_REGISTRY.flatMap(section => Object.entries(section.moved ?? {})
     .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const)));
 
+/**
+ * The pages the bar's 能力包 key opens: 能力包 and the pages that sit under it. While one of them is up, that key (not 设置) is the
+ * cover's opener, and 设置 does not reopen on one of them.
+ */
+export const KIT_SETTINGS_SECTIONS: readonly string[] = PLATFORM_SETTINGS_REGISTRY
+  .filter(section => section.id === "kit" || section.under === "kit").map(section => section.id);
+
 /** The row the directory shows for a page it has no row for: pages reached from links. */
 export const UNLISTED_SETTINGS_ROWS: Readonly<Record<string, string>> = Object.fromEntries(PLATFORM_SETTINGS_REGISTRY
   .filter(section => !section.row).map(section => [section.id, section.under ?? section.id]));

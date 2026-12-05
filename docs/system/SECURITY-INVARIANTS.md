@@ -23,6 +23,10 @@
 
 
 
+### 刷新总线和插件页面
+
+C-01、C-10 要求 `/api/events` 核对回环、同源和 Home 凭据，插件页与生成的首页返回 403。页面失效只接受本插件的页面授权。C-11 和 D-13 要求外壳按实际安装分区与插件转发，个人空间和普通项目双向隔离。C-09 要求撤权或停用立即中止动作、丢弃迟到结果，重放前再次核对激活。拒绝测试见 `tests/security-invariants-plugin-pages.test.ts`、`tests/plugin-ui-invalidate.test.ts` 和 `tests/plugin-frame-browser-diagnostics.test.ts`。
+
 ### S-15 插件权限
 
 详细规则、调用者、权限交集、内置信任与代码包说明随该边界的独立记录维护：[S-15](security-invariants/S-15.md)。

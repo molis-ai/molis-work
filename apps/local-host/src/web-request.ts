@@ -1,3 +1,5 @@
+import { serveShellEvents } from "./attention-http.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
@@ -83,6 +85,10 @@ export async function handleMolisWorkWebRequest(
   const handle = async () => {
     const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, webViewCache, projectSchedules,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
+    if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
+      serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events);
+      return;
+    }
     if (await homePluginsRoute.handle(context)) return;
     const resolved = await resolveOrChooser(context);
     if (!resolved || redirectFunctionsPage(request.method, response, url, resolved)) return;

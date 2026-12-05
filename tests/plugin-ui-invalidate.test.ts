@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -18,10 +18,10 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  * A project plugin with one view (unless `views` is false) and a command whose handler makes its pages read again; with `tells: false` it
  * leaves that to the Host.
  */
-function viewProbe(name: string, views = true, options: { readonly tells?: boolean } = {}) {
+function viewProbe(name: string, views = true, options: { readonly tells?: boolean; readonly invalidates?: readonly import("@molis-ai/molis-work-contracts/platform/refresh").InvalidateTopic[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
-    action: { title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
+    action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
@@ -91,11 +91,11 @@ test("PG061-03 the call is bound to its activation: after a restart the old one 
   assert.notEqual(await revision(probe), before, "the running activation's call counts");
 });
 
-test("PG061-04 a plugin whose Manifest declares no view is refused", { timeout: 60_000 }, async t => {
+test("PG061-04 X1-07 an active plugin with no view quietly skips invalidation", { timeout: 60_000 }, async t => {
   const probe = viewProbe("viewsnone", false), { revision } = await viewRig(t, [probe]);
   const before = await revision(probe);
-  assert.deepEqual(probe.atStart.map(item => (item as { code?: string }).code), ["ui_host.plugin_denied"], "refused during start too");
-  assert.throws(() => probe.current().invalidate(), { code: "ui_host.plugin_denied" });
+  assert.deepEqual(probe.atStart, ["quiet"]);
+  assert.doesNotThrow(() => probe.current().invalidate());
   assert.equal(await revision(probe), before);
 });
 
@@ -150,4 +150,54 @@ test("BL-schedule-view-refresh-followups MR21-10 after a command the Host has th
   homePlugins.invalidateView = () => { throw new Error("the plugin is being stopped"); };
   try { assert.equal(await invoke(), "touched", "a refresh that fails does not turn the command into a failure"); }
   finally { Reflect.deleteProperty(homePlugins, "invalidateView"); }
+});
+
+test("X1-06 successful commands default to self, empty invalidates stays quiet and targeted service writes coalesce", async t => {
+  const probe = viewProbe("commandrefresh", true, { tells: false }), silent = viewProbe("silentrefresh", true, { tells: false, invalidates: [] });
+  const definition = silent.definition.manifest.actions![0]!;
+  const { s, project, revision } = await viewRig(t, [probe, silent]);
+  await revision(probe); await revision(silent);
+  const pages = pluginPagesFor(s.home);
+  const received: Extract<import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame, { kind: "invalidate" }>[] = [];
+  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate") received.push(frame); }));
+  const caller = await s.host.localPersonContext(project.reference), client = s.host.actionClient(project.reference);
+  await client.invoke(caller, probe.definition.manifest.actions![0]!, {}); await client.invoke(caller, definition, {});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(received.map(frame => [frame.plugin_uuid, frame.partition_id, frame.topics]), [[probe.id, project.project_id, ["self"]]]);
+  received.length = 0;
+  probe.current().invalidate({ topics: ["home"], subjects: [{ kind: "note", id: "one" }] });
+  probe.current().invalidate({ topics: ["search"], subjects: [{ kind: "note", id: "two" }] });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(received.map(({ topics, subjects }) => ({ topics, subjects })), [{ topics: ["home", "search"], subjects: [{ kind: "note", id: "one" }, { kind: "note", id: "two" }] }]);
+});
+
+test("X1-06 a declared refresh query publishes only changed output, using its revision and returned topics", async t => {
+  const probe = viewProbe("readrefresh"), original = probe.definition.start;
+  const action: ActionDefinition<{ topics: string[]; trigger: string }, { changed: boolean; revision: string; refreshed_at: string; invalidated_topics: string[] }> = {
+    capability_id: "readrefresh.reload", version: 1, operation: "query",
+    action: { title: "Reload", description: "Read the fixture revision", kind: "query", effect: "read", scope: "project", audiences: ["user"],
+      permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+  };
+  const manifest = probe.definition.manifest;
+  probe.definition.manifest = { ...manifest, actions: [...manifest.actions!, action], ui: { ...manifest.ui,
+    views: manifest.ui.views!.map(view => ({ ...view, refresh: { action: action.capability_id } })) } };
+  let changed = false, revision = "one";
+  probe.definition.start = async context => {
+    const contribution = await original(context);
+    assert.equal(contribution.kind, "app");
+    if (contribution.kind !== "app") throw new Error("missing fixture app");
+    return { ...contribution, actions: [...contribution.actions ?? [], { ...action, handle: async () => ({
+      changed, revision, refreshed_at: "2026-12-05T00:00:00Z", invalidated_topics: ["home"],
+    }) }] };
+  };
+  const rig = await viewRig(t, [probe]); await rig.revision(probe);
+  const bus = pluginPagesFor(rig.s.home).events, client = rig.s.host.actionClient(rig.project.reference), caller = await rig.s.host.localPersonContext(rig.project.reference);
+  const results: unknown[] = [];
+  t.after(bus.listen(frame => { if (frame.kind === "invalidate" && frame.plugin_uuid === probe.id) results.push([frame.topics, frame.revision]); }));
+  const invoke = async () => { await client.invoke(caller, action, { trigger: "manual", topics: ["self"] }); await new Promise<void>(resolve => setImmediate(resolve)); };
+  await invoke(); assert.deepEqual(results, []);
+  changed = true; await invoke(); await invoke();
+  assert.deepEqual(results, [[["home"], "one"]]);
+  changed = false; revision = "two"; await invoke(); assert.equal(results.length, 1);
+  changed = true; await invoke(); assert.deepEqual(results, [[["home"], "one"], [["home"], "two"]]);
 });

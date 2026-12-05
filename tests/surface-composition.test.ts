@@ -1,10 +1,16 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationValuesAction, type PresentationObject, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription, SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectionsSnapshot, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectionsSnapshot, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const pluginId = "a8cc26cb-5dc2-431e-896d-48ce7879fded";
@@ -280,4 +286,45 @@ test("IUI-02 Attention uses its existing list beyond fifty subject reads", async
   assert.deepEqual(group(result).items.map(item => item.subject), subjects);
   assert.equal(h.counts.attention, 1);
   assert.equal(h.counts.directory, 1);
+});
+
+test("X1-09 the home returns after three seconds and hands off a late unversioned slice once, under the same reader and partition", async t => {
+  const home = await mkdtemp(join(tmpdir(), "late-home-slice-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const pages = pluginPagesFor(home), probe = partitionProbe("latehomeslice");
+  const activate = (partition: string) => {
+    t.after(pages.connect({ manifest: probe.definition.manifest, install_id: partition, project_id: partition, actor_id: "reader", assertCurrent() {} }));
+    return pages.refreshOwner(probe.id, partition)!.owner;
+  };
+  const a = activate("project"), b = activate("personal"), session = new AbortController();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const deadline = startSurfaceRead(session.signal, "home"), slow = Promise.withResolvers<{ value: string; revision?: string }>();
+  t.after(() => { deadline.dispose(); session.abort(); });
+  const frames: Extract<ShellEventFrame, { kind: "invalidate" }>[] = [];
+  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate") frames.push(frame); }));
+  let calls = 0;
+  const read = (owner: typeof a, load: () => Promise<{ value: string; revision?: string }>, late = () => false) =>
+    pages.events.slices.read(owner, "home", session.signal, "overview", "{}", () => {}, () => { calls++; return load(); }, late,
+      revision => pages.events.late(owner, "home", revision));
+  const displayed: string[] = [];
+  const first = deadline.read(["overview"], () => {}, () => read(a, () => slow.promise, () => !deadline.active),
+    (_job, result) => { if ("value" in result) displayed.push(result.value.value); });
+  t.mock.timers.tick(3000); await first;
+  assert.deepEqual(displayed, []); assert.equal(a.current(), true);
+  slow.resolve({ value: "project answer" }); await new Promise<void>(resolve => setImmediate(resolve));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(frames.map(frame => [frame.partition_id, frame.topics]), [["project", ["home"]]]);
+  const hit = await read(a, () => assert.fail("the pending unversioned answer is used once"));
+  assert.equal(hit.value, "project answer");
+  assert.equal((await read(a, async () => ({ value: "read again" }))).value, "read again");
+  assert.equal((await read(b, async () => ({ value: "personal", revision: "r" }))).value, "personal");
+  assert.equal((await read(a, async () => ({ value: "project", revision: "r" }))).value, "project");
+  assert.equal((await read(b, () => assert.fail("same revision"))).value, "personal");
+  assert.equal(calls, 4);
+  const blocked = Promise.withResolvers<{ value: string }>();
+  pages.events.slices.invalidate(a, { topics: ["home"] });
+  const outstanding = read(a, () => blocked.promise, () => true);
+  pages.revokeRefresh(probe.id, "project"); blocked.resolve({ value: "after revocation" });
+  await assert.rejects(outstanding, { name: "AbortError" });
+  await new Promise<void>(resolve => setImmediate(resolve)); assert.equal(frames.length, 1);
 });

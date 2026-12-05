@@ -1,3 +1,5 @@
+import { constants as bufferLimits } from "node:buffer";
+import { invalidationTarget } from "./shell-events.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
@@ -55,6 +57,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   shown?: () => Promise<readonly string[]>): Promise<boolean> {
   const { request, response, url, localHost, serverOptions } = context;
   if (url.pathname === "/api/ui/locales") { await handlePageLocales(context, project?.project_id ?? null, shown); return true; }
+  const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
@@ -64,10 +67,19 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const taskGrants = url.pathname === "/api/host/plugin-page-task-grants" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!invalidate && !install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
+    if (invalidate) {
+      const page = pluginPageRequest(request);
+      if (!page || page.plugin_id !== invalidate[1]) throw new ActionError("actions.forbidden", "刷新需要该插件自己的页面授权");
+      const target = invalidationTarget(await readLocalWebBody(request, bufferLimits.MAX_LENGTH));
+      await page.beforeEffect();
+      page.checkRefresh(undefined);
+      pages.events.invalidate(page.refreshOwner, target, page.origin_page);
+      sendLocalWebJson(response, 200, {}); return true;
+    }
     // A signed package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
@@ -92,12 +104,18 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (workspace) { sendLocalWebJson(response, 200, await changePageWorkspace(context, project, body, shown)); return true; }
     if (check) {
       const page = pluginPageRequest(request);
-      if (!page || !body || Object.keys(body).some(key => key !== "object_surface")) throw new ActionError("actions.forbidden", "需要当前插件页面");
+      if (!page || !body || Object.keys(body).some(key => !["object_surface", "refresh_activation", "refresh_source"].includes(key))) throw new ActionError("actions.forbidden", "需要当前插件页面");
+      await page.beforeEffect();
+      if (body.refresh_activation !== undefined) {
+        if (page.refreshOwner.generation !== body.refresh_activation)
+          throw new ActionError("actions.forbidden", "插件的页面授权已变化");
+        page.checkRefresh(body.refresh_source);
+      }
       if (body.object_surface !== undefined) {
         if (typeof body.object_surface !== "string") throw new ActionError("actions.input_invalid", "表面无效");
         page.objectPresentation(body.object_surface);
       }
-      await page.beforeEffect(); sendLocalWebJson(response, 200, { current: true }); return true;
+      sendLocalWebJson(response, 200, { current: true }); return true;
     }
     if (files) {
       const page = pluginPageRequest(request);

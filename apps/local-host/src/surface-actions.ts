@@ -1,3 +1,5 @@
+import { webSurfaceSession } from "./web-sessions.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, bindActionClient, bindActionHandler, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -80,8 +82,18 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       requireSynchronous(caller.assert_authority_current?.(undefined, needsAttention ? [PLUGIN_ATTENTION_READ_PERMISSION] : undefined));
     };
     const reader = bindActionClient(client, () => ({ ...caller, query_only: true, read_only_effects: true }));
-    const read = <Input, Output>(view: ActionView, input: Input, signal: AbortSignal, assertCurrent: () => void) =>
-      reader.invoke<Input, Output>({ ...view, ...exact(view) }, input, { ...caller, signal, assert_authority_current: assertCurrent });
+    const read = <Input, Output>(view: ActionView, input: Input, signal: AbortSignal, assertCurrent: () => void) => {
+      const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...exact(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
+      const session = webSurfaceSession(), id = view.provider.plugin_id, deadline = sample?.deadline;
+      if (!ports.homeDirectory || !id || !deadline?.progressive || !session) return invoke(signal);
+      const pages = pluginPagesFor(ports.homeDirectory), live = pages.refreshOwner(id, view.provider.project_id ?? null);
+      if (!live) return invoke(signal);
+      const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(exact(view), view.action.permissions)); };
+      const query = JSON.stringify(input);
+      return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, view.version, query]), query,
+        check, () => invoke(AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
+        revision => pages.events.late(live.owner, "home", revision));
+    };
     const home = ports.homeDirectory && slot === "home" ? homePorts(ports, ports.homeDirectory, sample, read) : undefined;
     return {
       caller, current, beforeEffect: caller.beforeEffect, signal: sample?.request?.signal ?? caller.signal,
@@ -139,7 +151,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
   read: (view: ActionView, input: Record<string, never>, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverview>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, assertCurrent) => read(view, {}, signal, assertCurrent),
+    overview: (view, signal, current) => read(view, {}, signal, current),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

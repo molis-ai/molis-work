@@ -9,7 +9,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT, CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -190,9 +190,15 @@ test("W4-10-01 QA-022 where a page has no plugins, no board or no line, those pa
 test("WLN-27 the attention stream says changed once on opening and on each change of its own, and lets go when the page goes", async t => {
   const projectA = `wln27-a-${randomUUID()}`, projectB = `wln27-b-${randomUUID()}`;
   let listening = 0;
-  const counted = (projectId: string | null) => (listener: () => void) => { listening++; const stop = onAttentionChange(projectId, listener); return () => { listening--; stop(); }; };
-  const page = await serveAttentionStream(t, { notices: async () => [], changes: counted(projectA) });
-  const homePage = await serveAttentionStream(t, { notices: async () => [], changes: counted(null) });
+  const counted = (project: string | null): Parameters<typeof serveShellEvents>[2] => ({ subscribe(_cursor, listener) {
+    listening++;
+    let seq = 0;
+    const send = () => listener({ seq: ++seq, kind: "attention", partition_id: project });
+    const off = onAttentionChange(project, send); send();
+    return () => { off(); listening--; };
+  } });
+  const page = await serveAttentionStream(t, counted(projectA));
+  const homePage = await serveAttentionStream(t, counted(null));
   const a = await page.open(), home = await homePage.open();
   await a.next("the stream opens with a word, so a page that comes back reads at once");
   await home.next("the Home page's too");
@@ -245,27 +251,35 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
 });
 
 /** The stream route alone over loopback: `open` reads its `changed` words as they come. */
-async function serveAttentionStream(t: TestContext, sources: AttentionSources) {
-  const server = createServer((request, response) => { void handleAttentionHttp(request, response, new URL(request.url ?? "/", "http://127.0.0.1"), sources); });
+async function serveAttentionStream(t: TestContext, events: Parameters<typeof serveShellEvents>[2]) {
+  const server = createServer((request, response) => serveShellEvents(request, response, events));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
   const address = server.address();
   assert.ok(address && typeof address === "object");
   return {
-    async open() {
+    async open(after?: number) {
       const control = new AbortController();
-      const response = await fetch(`http://127.0.0.1:${address.port}/api/attention/events`, { signal: control.signal });
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/events`, { signal: control.signal, headers: after === undefined ? {} : { "last-event-id": String(after) } });
       assert.equal(response.status, 200);
       assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
       let count = 0, consumed = 0, buffer = "";
+      const frames: { id: number; event: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame }[] = [];
       void (async () => {
         const reader = response.body!.getReader(), decoder = new TextDecoder();
         try { for (;;) { const part = await reader.read(); if (part.done) break; buffer += decoder.decode(part.value, { stream: true });
-          for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) { if (/^event: changed$/m.test(buffer.slice(0, end))) count++; buffer = buffer.slice(end + 2); } } }
+          for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) { const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+            const data = block.split("\n").find(line => line.startsWith("data: "));
+            if (data) { const event = JSON.parse(data.slice(6)); frames.push({ id: Number(/^id: (.+)$/m.exec(block)?.[1]), event }); if (event.kind === "attention") count++; } } } }
         catch { /* closed */ }
       })();
       return {
         heard: () => count,
+        async frame() {
+          for (let i = 0; i < 200 && !frames.length; i++) await pause(5);
+          const next = frames.shift(); assert.ok(next, "an SSE frame arrived"); assert.equal(next.id, next.event.seq);
+          return next.event;
+        },
         async next(what: string) { for (let i = 0; i < 200 && count <= consumed; i++) await pause(5); assert.ok(count > consumed, what); consumed = count; },
         close: () => control.abort(),
       };
@@ -281,7 +295,7 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   await home.web.get(`${base}/api/attention`);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/delete`, { delete_confirmed: true, idempotency_key: "bl-attention-404-by-code" });
-  for (const path of [`${base}/api/attention`, `${base}/api/attention/events`, "/projects/never-was/api/attention", "/projects/never-was/api/attention/events"]) {
+  for (const path of [`${base}/api/attention`, `${base}/api/events`, "/projects/never-was/api/attention", "/projects/never-was/api/events"]) {
     await assert.rejects(home.web.get(path), (error: { status?: number; code?: string }) => {
       assert.deepEqual([error.status, error.code], [404, "catalog.project_not_found"], path);
       return true;
@@ -291,21 +305,37 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   assert.ok(Array.isArray((await home.web.get<Attention>("/api/attention")).notices));
 });
 
-test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/attention/events", async t => {
+test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
   const server = createServer((request, response) => {
-    void handleAttentionHttp(request, response, new URL(request.url ?? "/", "http://127.0.0.1"), {
-      notices: async () => [],
-      changes: () => () => {},
-    });
+    serveShellEvents(request, response, { subscribe: () => () => {} });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  const res = await fetch(`http://127.0.0.1:${address.port}/api/attention/events`, {
+  const res = await fetch(`http://127.0.0.1:${address.port}/api/events`, {
     headers: { "x-molis-home-page": "hp-session-forbidden" },
   });
-  assert.equal(res.status, 403, "GET /api/attention/events with x-molis-home-page must be refused with 403");
+  assert.equal(res.status, 403, "GET /api/events with x-molis-home-page must be refused with 403");
   const body = (await res.json()) as { error?: string };
   assert.equal(body.error, "当前没有这项操作的权限，可以在设置里检查授权。", "the refusal is said in the person's words, not as a code");
+});
+
+test("X1-02 Last-Event-ID replays retained frames and a missed window produces one reset followed by live frames", async t => {
+  const home = await mkdtemp(join(tmpdir(), "events-ring-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bus = pluginPagesFor(home).events, route = await serveAttentionStream(t, bus);
+  const initial = await route.open(); t.after(initial.close);
+  assert.deepEqual(await initial.frame(), { kind: "attention", partition_id: null, seq: 0 });
+  bus.attention("one"); const cursor = (await initial.frame()).seq; initial.close();
+  bus.attention("two"); bus.directory("three");
+  const resumed = await route.open(cursor); t.after(resumed.close);
+  assert.deepEqual(await resumed.frame(), { kind: "attention", partition_id: "two", seq: cursor + 1 });
+  assert.deepEqual(await resumed.frame(), { kind: "directory", partition_id: "three", seq: cursor + 2 });
+  resumed.close();
+  for (let i = 0; i < 300; i++) bus.attention("project");
+  const gap = await route.open(cursor); t.after(gap.close);
+  const recovery = await gap.frame(); assert.equal(recovery.kind, "reset");
+  bus.attention("back");
+  assert.deepEqual(await gap.frame(), { kind: "attention", partition_id: "back", seq: recovery.seq + 1 });
 });

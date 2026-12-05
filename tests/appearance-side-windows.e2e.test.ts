@@ -4,6 +4,7 @@ import type { ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { issueView, ISSUE_FRAME, personalIssues, type IssueBrowser } from "./fixtures/issue-browser.js";
@@ -77,7 +78,7 @@ function observeAppearance(b: IssueBrowser) {
     if (request.method !== "GET") return;
     const { pathname, search } = new URL(request.url ?? "/", b.origin);
     const source = new URL(request.headers.referer ?? "/", b.origin);
-    if (pathname.endsWith("/api/attention/events")) {
+    if (pathname.endsWith("/api/events")) {
       attention.set(response, pathname + search);
       response.once("close", () => attention.delete(response));
     }
@@ -195,7 +196,7 @@ test("FSS-06 FSS-07 QEA-169 three chooser windows keep their selected project an
   const fourth = await openOutputFile(t, b, project + "/", file);
   assert.deepEqual(chooserStreams, ["/", "/", "/"]);
   assert.equal(traffic.streams.size, 4);
-  assert.deepEqual([...traffic.attention.values()], ["/api/attention/events"], "these four windows share a single attention stream");
+  assert.deepEqual([...traffic.attention.values()], ["/api/events"], "these four windows share a single attention stream");
   assert.ok(traffic.opened.every(source => source.pathname === "/" || source.pathname === project + "/"));
 
   const readsBeforeChange = traffic.reads.length;
@@ -303,4 +304,39 @@ test("FSS-07 FSS-27 a side view reads after the parent reconnects and applies ap
   assert.equal(await settled(readsBeforeBurst + 1), readsBeforeBurst + 1, "fifty signals cause one reread of the embedded side");
   assert.equal(await b.evaluate(`${issueDocument}?.documentElement.dataset.uiSkin`), "soft-workbench@1", "the reread takes nothing a sender wrote");
   t.diagnostic(JSON.stringify({ parentStreams: topStreams(), parentFailures, authorizedSideRead: true, sameIssueFrame: true, standaloneRead: true, burstRereads: 1 }));
+});
+
+test("X1-03 two windows share one shell stream and the successor resumes after the last delivered id", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded");
+  assert.ok(b, "the isolated test browser is required");
+  singleHomeAccounts(b);
+  const requests: { source: string; cursor?: string; closed: boolean }[] = [];
+  b.server.prependListener("request", (req, res) => {
+    if (req.method !== "GET" || req.url !== "/api/events") return;
+    const source = new URL(req.headers.referer ?? "/", b.origin).searchParams.get("window");
+    if (!source) return;
+    const entry = { source, cursor: req.headers["last-event-id"]?.toString(), closed: false };
+    requests.push(entry); res.once("close", () => { entry.closed = true; });
+  });
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/?window=first" }, b.sessionId));
+  await b.waitFor("window.molisShellStreams?.size > 0");
+  const peer = await openTab(t, b, "/?window=second");
+  await peer.wait("window.molisShellStreams?.size > 0");
+  const current = () => requests.filter(row => !row.closed);
+  const until = async (condition: () => boolean) => {
+    for (let i = 0; i < 400 && !condition(); i++) await delay(25);
+    assert.ok(condition());
+  };
+  await until(() => current().length === 1);
+  const first = current()[0]!, pages = pluginPagesFor(b.homeDirectory);
+  let cursor = -1;
+  const off = pages.events.listen(frame => { if (frame.kind === "attention" && frame.partition_id === b.projectId) cursor = frame.seq; });
+  pages.events.attention(b.projectId!); off();
+  const saved = `Object.keys(localStorage).some(key => key.includes('molis-work-events') && Number(localStorage.getItem(key)) >= ${cursor})`;
+  await peer.wait(saved);
+  const peerIsLeader = first.source === "second";
+  const original = await b.command<{ targetInfo: { targetId: string } }>("Target.getTargetInfo", {}, b.sessionId);
+  await b.command("Target.closeTarget", { targetId: peerIsLeader ? peer.targetId : original.targetInfo.targetId });
+  await until(() => first.closed && current().length === 1 && current()[0]!.source !== first.source);
+  assert.ok(Number(current()[0]!.cursor) >= cursor, "the successor used the cursor of a delivered frame");
 });

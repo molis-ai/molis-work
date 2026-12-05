@@ -7,9 +7,9 @@ import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-
 import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginOwnerFilesClient, StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { pluginHostActions } from "./plugin-actions-client.js";
+import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, currentPluginInvocation, outsidePluginAction, pluginActivationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginOwnerFilesFor, removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
@@ -40,6 +40,7 @@ import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { disposeWorkTerminalsForOwner, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
+import { refreshOnDelivery } from "./plugin-refresh.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 import { pluginTextFor, pluginTextViews } from "./plugin-host-services.js";
@@ -93,7 +94,12 @@ export class HomePluginExecutor implements PluginExecutor {
       context.requireGrant(permission);
     };
     const ui = createPluginUiClient(new UiHost(), context, manifest,
-      { invalidate: () => this.options.invalidateView(manifest.plugin_uuid), active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
+      { invalidate: target => {
+        assertPluginActionCurrent(context);
+        const pages = pluginPagesFor(this.options.home), live = pages.refreshOwner(manifest.plugin_uuid, null);
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {})?.origin_page);
+        this.options.invalidateView(manifest.plugin_uuid);
+      }, active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
     let database: ReturnType<typeof openPluginDatabase> | undefined;
     let background: ReturnType<typeof pluginBackgroundFor>;
     let terminal: ReturnType<typeof pluginTerminalFor>;
@@ -158,7 +164,7 @@ export class HomePluginExecutor implements PluginExecutor {
       }) });
       // What a connection card binds an image target under (§13.5 C2): the namespace this instance's own image service binds under, nothing when it has none.
       const image_generation = imageGeneration ? manifest.image_generation : undefined;
-      withdrawPages = pluginPagesFor(this.options.home).connect({ manifest, install_id: context.install_id, instance: context, project_id: null, actor_id: this.options.actorId, image_generation,
+      withdrawPages = pluginPagesFor(this.options.home).connect({ manifest, provider_id: context.provider_id, install_id: context.install_id, instance: context, project_id: null, actor_id: this.options.actorId, image_generation,
         release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
         resolveFiles: owned ? pluginPageFiles(this.options.home, owned.declaration, authorize) : undefined,
         invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id }),
@@ -175,7 +181,7 @@ export class HomePluginExecutor implements PluginExecutor {
         requireGrant: permission => authorize(permission),
       });
       this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
-      return { contribution: pluginTextViews(contribution, context) };
+      return { contribution: pluginTextViews(refreshOnDelivery(contribution, manifest, given, null, pluginPagesFor(this.options.home)), context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }
       throw error;

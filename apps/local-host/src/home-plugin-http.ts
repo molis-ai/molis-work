@@ -68,6 +68,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   host: MolisWorkLocalHost, controlToken: string, csp: string, projectPlugins?: HomeRouteProjectPlugins, accountRegistration=false, appearance?: WorkbenchAppearancePorts): Promise<boolean> {
   const prefixed = /^\/projects\/([^/]+)(\/(?:api\/plugins\/[^/]+\/.*|side\/[^/]+\/[^/]+|plugins\/[^/]+))$/u.exec(incomingUrl.pathname);
   const url = prefixed ? new URL(prefixed[2]! + incomingUrl.search, incomingUrl) : incomingUrl;
+  if (request.method === "POST" && /^\/api\/plugins\/[^/]+\/invalidate$/u.test(url.pathname)) return false;
   // A page's key is a shipped plugin's project key or another Home plugin's id (dotted); see HomePluginHost.registered.
   const sidePage = /^\/side\/([a-z0-9][a-z0-9.-]*)\/([a-z0-9-]+)$/u.exec(url.pathname);
   const page = sidePage ?? /^\/plugins\/([a-z0-9][a-z0-9.-]*)$/u.exec(url.pathname);
@@ -155,7 +156,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
       if (!project || !prefixed) return;
       const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
       if (found instanceof ActionError) throw found;
-    }, caller, { id: randomUUID() });
+    }, caller, { id: randomUUID() }, pageAuthority);
     const execution = routed?.control ?? plain;
     const dispatch = () => dispatchRuntimePluginRoute(platform, pluginId, operation, request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
       execution,

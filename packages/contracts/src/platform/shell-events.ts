@@ -1,5 +1,5 @@
 import type { ActionSubject } from "./action-subject.js";
-import type { InvalidateTopic } from "./refresh.js";
+import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
@@ -22,3 +22,26 @@ export type ShellEventFrame =
    * with a registered onRefresh handler. Aggregates mark revisioned slices dirty and check them when next opened.
    */
   | { readonly seq: number; readonly kind: "reset" };
+
+/** Merge notifications waiting for the same handler. An unspecified subject list covers every subject of its topics. */
+export function mergeInvalidateTargets(first: InvalidateTarget, next: InvalidateTarget): InvalidateTarget {
+  const topics = [...new Set<InvalidateTopic>([...(first.topics ?? ["self"]), ...(next.topics ?? ["self"])])];
+  const subjects = first.subjects && next.subjects
+    ? [...new Map([...first.subjects, ...next.subjects].map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()]
+    : undefined;
+  return { topics, ...(subjects ? { subjects } : {}), ...(first.revision !== undefined && first.revision === next.revision ? { revision: first.revision } : {}) };
+}
+
+export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
+  return typeof value === "string" && (["self", "home", "overview", "search", "mainline", "badges"].includes(value)
+    || (value.startsWith("view:") && value.length > 5));
+}
+
+/** Trusted shell metadata returned with a page grant. The echo identifier cannot authorize a request. */
+export interface PageRefreshScope {
+  readonly origin_page: string;
+  readonly activation: string;
+  readonly partition_id: string | null;
+  readonly embedded: readonly string[];
+  readonly views: readonly { readonly view_id: string; readonly contribution_id?: string; readonly action?: { readonly capability_id: string; readonly version: number }; readonly refresh?: PluginRefreshPolicy }[];
+}

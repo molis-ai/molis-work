@@ -1,7 +1,7 @@
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
-import { collapsePage } from "./view.js";
+import { collapsePage, frameRefresh } from "./view.js";
 import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
@@ -284,7 +284,7 @@ async function openFrameGrant(root: HTMLElement, pack: FramePack, scope: FrameSc
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
-  const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<{ page_id: string; storage_scope: string }>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
+  const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<NonNullable<FramePack["authorization"]>>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
   scope.own(() => {
     const closing = leaving();
     void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: closing ? { closing } : {}, keepalive: true }).catch(() => { /* Host shutdown already revokes the activation. */ });
@@ -445,6 +445,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
+  const refresh = frameRefresh(root, port, scope, pack, grant, route, visible, error => {
+    if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+  });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // One registry of framed areas a page: the reads area and the connection card share its four places, layer and checks (§13.5).
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -538,6 +541,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { returns.receive(message); return; }
+    if (message.type === "refresh-subscribe" || message.type === "invalidate") { refresh(message); return; }
     if (message.type === "fetch" || message.type === "abort" || message.type === "pull") { void requests(message); return; }
     if (message.type === "draft") {
       if (transition.preparing && draftsPrepared) { port.postMessage({type: "draft-result", id: message.id, error: "Account is switching"}); return; }

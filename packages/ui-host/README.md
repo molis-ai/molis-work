@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-UiHost.register 保存 contribution，render 调用对应渲染器；mount 检查 surface 与目标 slot 的兼容性；mountDeclared 只要 contribution 与 surface，按 surface 声明的 `target_slot_id` 从宿主构造时给的 slot 里取出那一个，再走 mount 的同一套检查，调用方不再自己维护 surface→slot 表（W5-06）。createPluginUiClient 为 Plugin 提供受权限约束的注册接口，以及让自己页面重新读取的 `invalidate()`：宿主给它这次激活的推送函数和「是否仍在运行」，client 检查声明了视图、激活没停，再推。
+UiHost.register 保存 contribution，render 调用对应渲染器；mount 检查 surface 与目标 slot 的兼容性；mountDeclared 只要 contribution 与 surface，按 surface 声明的 `target_slot_id` 从宿主构造时给的 slot 里取出那一个，再走 mount 的同一套检查，调用方不再自己维护 surface→slot 表（W5-06）。createPluginUiClient 为 Plugin 提供受权限约束的注册接口，以及让自己页面重新读取的 `invalidate()`：宿主给它这次激活的推送函数和「是否仍在运行」，client 检查激活仍有效，有声明视图时再推。
 
 ## 从哪里读代码
 
@@ -86,7 +86,7 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts tests/plugin-host
   - `mountDeclared` 只在宿主自己的 slot 里找 surface 声明的那一个；找不到就拒绝（`ui_host.slot_incompatible`），不退回别的 slot。
   - 注册与渲染协议不等于任意 HTML 或脚本获得隔离执行。
   - 插件客户端的注册释放由 Host 生命周期负责；不解释 Goal、Feed、Artifact 状态。
-  - `invalidate()` 只推调用者自己的 revision，没有参数；没声明 `ui.views`、激活已停时拒绝（`ui_host.plugin_denied`），不记任何东西。
+  - `invalidate(target?)` 只通知本次激活所在的分区。运行中的插件没有声明 `ui.views` 时安静返回，停用后调用仍拒绝（`ui_host.plugin_denied`）。
   - 请求助手只发本页同源，cookie 配对的页面 CSRF 证明不随它发到别的源；不读取宿主控制令牌；不自动重试；诊断编号只取错误体的 `call_id`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts tests/plugin-host-executor.test.ts tests/plugin-declarative-mounting.test.ts tests/ui-client-lifecycle.e2e.test.ts tests/ui-request-client.test.ts tests/security-invariants-browser-request.test.ts tests/client-script-undeclared.test.ts tests/ui-request-client-pages.test.ts tests/ui-request-client.e2e.test.ts tests/request-failure-call-id.e2e.test.ts tests/ui-call-id.test.ts tests/plugin-ui-invalidate.test.ts`
 - 相关手册：[docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、[skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

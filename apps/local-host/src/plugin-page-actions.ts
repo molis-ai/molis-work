@@ -4,7 +4,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginActionClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { checkedReference } from "./plugin-action-query.js";
 import { pluginActionView } from "./plugin-action-provider.js";
-import { projectRouteControl } from "./plugin-actions-client.js";
+import { projectRouteControl, withPageCommand } from "./plugin-actions-client.js";
 import { routedPluginCaller } from "./plugin-callers.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
 import { declaresActionDelegation } from "./plugin-action-delegation.js";
@@ -12,6 +12,7 @@ import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
 
 export type PageActionRequest = {
+  origin_page?: string;
   reference: ActionReference;
   input: unknown;
   mode?: "availability";
@@ -68,10 +69,10 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
       ? await request.person() : undefined;
     if (person) { await request.beforeEffect(); check(undefined, view.action.permissions); }
     const route = projectRouteControl(pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent),
-      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid });
+      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page });
     try {
-      const result = await options.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
-        operation: view.operation, action: view.action }, request.input, route.control);
+      const result = await withPageCommand({ plugin_id: manifest.plugin_uuid, origin_page: request.origin_page }, () => options.actions!.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
+        operation: view.operation, action: view.action }, request.input, route.control));
       await request.beforeEffect(); return result;
     } finally { route.end(); }
   };

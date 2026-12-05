@@ -255,6 +255,8 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 
 ## 开发要求
 
+- Register `host.onRefresh(handler)` on the page port and cancel reads with the supplied signal. Call `host.invalidate(target?)` after reading your own change. Sibling pages receive the notification. Each handler can run once at a time and has one merged follow-up. While hidden it holds pending work until visible. Unsubscribe, revocation and unmount abort its signal.
+
 统一输入的 `ComposerOutcome.failed.feedback: "page"` 仅用于调用页面已展示完整失败和恢复操作的场景；输入框继续保留草稿/材料并标记 unreadable，不重复错误及通用重试。普通失败、未知结果和成功受理不变。实际消费者及框桥/直接输入回归见 `tests/coding-composer-materials.e2e.test.ts`、`tests/composer.e2e.test.ts` 与 `tests/plugin-frame-input-receipt.e2e.test.ts`（QEA-65/66）。
 
 对象状态声明与对象正文声明分别严格校验：状态只接受项目内单对象 query 及 `molis.subject-state.v1` 的精确输入输出；混用正文输出、额外字段或错误输入仍拒绝。直接回归：`tests/subject-state-protocol.test.ts`。

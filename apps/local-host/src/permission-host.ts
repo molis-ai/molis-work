@@ -1,3 +1,4 @@
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -114,7 +115,11 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     },
   });
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    if (event.subjectKey.startsWith("plugin:")) {
+      const plugin = event.subjectKey.slice("plugin:".length);
+      pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"));
+    }
   });
   const close = () => {
     stopAborts();

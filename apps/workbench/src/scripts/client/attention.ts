@@ -3,7 +3,7 @@
  * plugin in front and the plugin deliveries waiting in the market in one request; on a project page also the project's work line
  * and the tasks behind it (the bottom line and the task panel paint from them, browser/work-bar.ts), on the Home page the
  * background tasks of open and resting projects. It is read again whenever the Host says something it shows may have changed (one stream,
- * `GET /api/attention/events`, WLN-27: no beat), when the person moves to another plugin, and when a reader asks (`molis-work:attention-refresh`, after the person acted on something). The Assistant's bell, with the plugin
+ * `GET /api/events`, WLN-27: no beat), when the person moves to another plugin, and when a reader asks (`molis-work:attention-refresh`, after the person acted on something). The Assistant's bell, with the plugin
  * notification count, paints from `molis-work:attention`; this module paints the Home page's background-tasks tab (a project page has none: specs/work-line §4.5): its
  * badge counts the tasks not finished (running plus waiting on the person), and its view lists them across open and resting
  * projects, with the background commands they left running and a button to stop each (the row's own command, through the mainline service). It knows no plugin: each row names where it opens, the words under its title and whether
@@ -20,10 +20,13 @@
  * (`molis-work:attention-unreachable`, as of the last read) and connected again, twice as long after each loss (up to two minutes);
  * a hidden page keeps no stream (N54).
  */
+import { rankWorkLineEvents, placeWorkLineEvents, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
+import { pageSessionScope } from "../../account-cache-key.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
-  const { translate: readText, projectId, openItem, route: contextRoute, home = false, eventsPath = "/api/attention/events" } = host;
+  const { translate: readText, projectId, openItem, route: contextRoute, home = false, eventsPath = "/api/events" } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
   if (document.body.dataset.paneEmbedded === "true") return;
   const tab = document.querySelector('[data-side-tab="tasks"]');
@@ -121,14 +124,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     void read(true);
   });
   const gone = new Set(), GONE = "catalog.project_not_found";
-  const LONGEST = 120000;
-  // A stream that spoke and was lost connects again at once; one the Host never answered waits 30 s, then twice as long each time (N54).
-  let heard = null, stream = null, listening = false, retry = 0, delay = 1000, lost = false, spoke = false;
-  // The Home's content-free stream is shared by visible windows of this origin (FSS-06).
-  // The window holding the lock relays a notice. Each window still reads under its own current page scope.
-  // Where a browser has neither, each window listens itself.
-  const shared = typeof BroadcastChannel === "function" && Boolean(navigator.locks);
-  let lease = null, ear = null;
+  let heard = null, stream = null, lost = false;
   const readAddress = () => {
     const scopedItem = currentWorkItemId && document.body.dataset.workLineScope !== "project" ? "&item=" + encodeURIComponent(currentWorkItemId) : "";
     return route("/api/attention?surface=" + encodeURIComponent(surface()) + scopedItem);
@@ -137,6 +133,38 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     const previous = reading; reading = null; previous?.controller.abort();
     clearTimeout(scheduled?.timer); scheduled = null; again = false;
   };
+  const pendingLine = new Map(), dirtyLine = new Set();
+  const linePartition = id => id === null || (home
+    ? contextRoute("/api/attention") === "/projects/" + encodeURIComponent(id) + "/api/attention" : id === projectId);
+  let lastAttention, patching = false, lineController;
+  const patchLine = async () => {
+    if (patching || reading || document.hidden || !lastAttention) return;
+    patching = true;
+    try {
+      while (!reading && lastAttention && !document.hidden && pendingLine.size) {
+        const [key, frame] = pendingLine.entries().next().value;
+        pendingLine.delete(key);
+        const base = lastAttention, address = readAddress();
+        const rows = base.line?.slices?.filter(slice => slice.plugin_uuid === frame.plugin_uuid && slice.partition_id === frame.partition_id) ?? [];
+        if (!rows.length || !base.line.read_at) continue;
+        if (frame.revision !== undefined && rows.every(slice => slice.revision === frame.revision) && !dirtyLine.has(key)) continue;
+        const controller = lineController = new AbortController();
+        const reply = await molisWorkRequest(address + "&line_source=" + encodeURIComponent(frame.plugin_uuid) + "&line_partition=" + encodeURIComponent(frame.partition_id ?? "") + "&line_at=" + encodeURIComponent(base.line.read_at), { signal: controller.signal });
+        if (controller.signal.aborted || document.hidden || address !== readAddress() || lastAttention !== base || !reply.line) continue;
+        const ref = value => value && JSON.stringify([value.provider_id, value.capability_id, value.version]);
+        const sources = new Set(rows.map(ref));
+        const replace = (before, next) => [...before.filter(item => !sources.has(ref(item.source))), ...next.filter(item => sources.has(ref(item.source)))];
+        const table = { tasks: replace(base.line.table.tasks, reply.line.table.tasks), issues: replace(base.line.table.issues, reply.line.table.issues) };
+        const events = (${rankWorkLineEvents.toString()})((${placeWorkLineEvents.toString()})(replace(base.line.events, reply.line.events), table, ${JSON.stringify(WORK_LINE_UNDER_WAY_STATES)}));
+        const line = { ...base.line, events, table, issues: replace(base.line.issues, reply.line.issues),
+          slices: [...base.line.slices.filter(slice => slice.plugin_uuid !== frame.plugin_uuid || slice.partition_id !== frame.partition_id), ...reply.line.slices ?? []] };
+        dirtyLine.delete(key);
+        lastAttention = { ...base, line, tasks: table, started: performance.now(), sequence: ++readSequence };
+        document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: lastAttention }));
+      }
+    } catch { /* A closed or revoked slice leaves the other providers' display alone. */ }
+    finally { patching = false; lineController = undefined; }
+  };
   const read = async (immediate = false) => {
     if (document.hidden || gone.has(route("/api/attention"))) return;
     const address = readAddress();
@@ -144,11 +172,12 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     if (immediate && scheduled) { clearTimeout(scheduled.timer); scheduled = null; }
     if (reading || scheduled) { again = true; return; }
     const current = { address, controller: new AbortController() };
-    reading = current; again = false;
+    lineController?.abort(); reading = current; again = false;
     const started = performance.now(), sequence = ++readSequence;
     try {
       const data = await molisWorkRequest(address, { signal: current.controller.signal });
       if (reading !== current || address !== readAddress()) return;
+      lastAttention = data; dirtyLine.clear();
       showTasks(data.background_tasks, sequence);
       again ||= data.background_tasks?.updating === true;
       document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: Object.assign(data, { started, sequence }) }));
@@ -162,87 +191,38 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     // Let the Host do other work between passive reads. Changes during the read or the next half second share one follow-up.
     finally {
       if (reading === current) {
-        reading = null;
+        reading = null; void patchLine();
         scheduled = { address, timer: setTimeout(() => { scheduled = null; if (again) void read(); }, 500) };
       }
     }
   };
   const unreachable = () => { if (!lost) { lost = true; document.dispatchEvent(new CustomEvent("molis-work:attention-unreachable", { detail: { since: heard } })); } };
-  const close = () => {
-    clearTimeout(retry); listening = false;
-    if (stream) { const open = stream; stream = null; open.abort(); }
-    if (lease) { lease.abort(); lease = null; }
-    if (ear) { ear.close(); ear = null; }
-  };
-  // The Host's word that something here may have changed (WLN-27): one stream, read again on each word. There is no beat; a lost
-  // stream is the page losing the Host (said once, as of the last read), and it connects again, waiting longer each time.
-  const connect = async () => {
-    clearTimeout(retry);
-    if (!listening || stream) return;
-    const connection = new AbortController(); stream = connection;
-    try {
-      const reply = await molisWorkRequest(eventsPath, { as: "response", signal: connection.signal, headers: { accept: "text/event-stream" } });
-      if (stream !== connection || !listening) return;
-      if (reply.status === 404 && (await reply.json().catch(() => null))?.code === GONE) { if (stream === connection) { gone.add(route("/api/attention")); discardRead(); close(); } return; }
-      if (reply.status !== 200 || !reply.body) throw new Error("no stream");
-      const reader = reply.body.getReader(), decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const part = await reader.read(); if (part.done) break;
-        buffer += decoder.decode(part.value, { stream: true });
-        for (let end = buffer.indexOf("\\n\\n"); end >= 0; end = buffer.indexOf("\\n\\n")) {
-          const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-          // The stream opens with a word: only then is the Host there, so one that answers and closes at once keeps backing off.
-          if (/^event: changed$/m.test(block)) { delay = 1000; lost = false; spoke = true; ear?.postMessage("changed"); void read(); }
+  const close = () => { stream?.close(); stream = null; };
+  const listen = () => {
+    if (document.hidden || gone.has(route("/api/attention"))) { discardRead(); return; }
+    if (stream) { void read(true); return; }
+    const account = (${pageSessionScope.toString()})(document.querySelector('meta[name="molis-work-page-session"]')?.content);
+    stream = (${subscribeShellEvents.toString()})({
+      frame(frame) {
+        if (frame.kind === "reset") {
+          for (const slice of lastAttention?.line?.slices ?? []) if (slice.revision !== undefined) dirtyLine.add(JSON.stringify([slice.plugin_uuid, slice.partition_id]));
         }
-      }
-    } catch { /* told below */ }
-    finally {
-      if (stream === connection) {
-        stream = null;
-        if (!connection.signal.aborted && listening && !document.hidden && !gone.has(route("/api/attention"))) {
-          unreachable(); ear?.postMessage("lost");
-          if (!spoke) delay = Math.max(delay, 30000);
-          spoke = false;
-          retry = setTimeout(() => void connect(), delay); delay = Math.min(delay * 2, LONGEST);
+        if (frame.kind === "invalidate" && frame.topics.includes("mainline") && linePartition(frame.partition_id)) {
+          pendingLine.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame); void patchLine();
         }
-      }
-    }
-  };
-  const listen = (preserveHeard = false) => {
-    if (document.hidden || gone.has(route("/api/attention"))) { discardRead(); close(); return; }
-    if (listening) { void read(true); return; }
-    if (!preserveHeard) heard = null;
-    listening = true;
-    if (!shared) { void connect(); return; }
-    const name = "molis-work-attention:" + eventsPath, held = new AbortController(), channel = new BroadcastChannel(name);
-    lease = held; ear = channel;
-    channel.onmessage = (event) => { if (event.data === "changed") { lost = false; void read(); } else if (event.data === "lost") unreachable(); };
-    // Holding the lock is listening: it is given back when this window stops (hidden or gone), and the next
-    // window waiting takes the stream, whose first word everyone reads.
-    const lead = () => new Promise((release) => {
-      if (held.signal.aborted) { release(); return; }
-      held.signal.addEventListener("abort", () => release(), { once: true });
-      void connect();
-    });
-    // A window that joins another one already listening reads once itself, then waits its turn.
-    navigator.locks.request(name, { ifAvailable: true }, (lock) => {
-      if (lock) return lead();
-      if (held.signal.aborted) return;
-      void read();
-      navigator.locks.request(name, { signal: held.signal }, lead).catch(() => {});
-    }).catch(() => {});
+        if (frame.kind === "attention" && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
+      },
+      status(state) {
+        if (state === "gone") { gone.add(route("/api/attention")); discardRead(); close(); }
+        else if (state === "lost") unreachable();
+      },
+    }, eventsPath, account);
+    void read(true);
   };
   document.addEventListener("molis-work:attention-refresh", (event) => {
     if (event?.detail?.reconnected === true) {
-      delay = 1000;
       lost = false;
-      if (!document.hidden && !gone.has(route("/api/attention"))) {
-        // Re-enter via close()+listen(true) so navigator.locks single-leader ownership is preserved,
-        // any wedged stream is replaced, and prior heard state survives a transient first read failure.
-        close();
-        listen(true);
-      }
+      stream?.reconnect();
     }
     void read(true);
   });
@@ -252,6 +232,9 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   document.querySelector(".plugin-rail-items")?.addEventListener("click", () => setTimeout(read, 300));
   // The chooser reads the new project at once, independent of the shared stream.
   const chooser = document.querySelector(".chooser");
-  if (chooser) new MutationObserver(() => { discardRead(); heard = null; listen(); }).observe(chooser, { attributes: true, attributeFilter: ["data-selected"] });
+  if (chooser) new MutationObserver(() => {
+    discardRead(); lineController?.abort(); pendingLine.clear(); dirtyLine.clear(); lastAttention = undefined;
+    heard = null; listen();
+  }).observe(chooser, { attributes: true, attributeFilter: ["data-selected"] });
   listen();
 }`;

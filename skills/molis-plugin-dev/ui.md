@@ -26,7 +26,7 @@
 - **窄屏可用**：可点目标约 44px，列表行在窄屏把操作换到下一行；工具条放不下时名称收成图标（名称仍是可访问名称）。
 - **悬停才出现的操作，键盘和触控也拿得到**：行里平时藏起、指针停上去才出现的按钮，同一条规则也要写 `:focus-within`（焦点进到行里就出现），并在 `@media (hover: none)` 里一直显示；只有选中后才出现的（选中即点一下）可以不写。键盘停点之外的按钮（如标签上的关闭）在行上用 `aria-keyshortcuts` 写明等价的键。
 - **不干涉原则与创作台软指引（决定 70）**：平台不干涉插件的使用过程、行为、决定与表现（只守 `C-01..C-12` 硬安全底线，不盲注全局 DOM/滚动条劫持脚本、不以审美/颜色/布局/文案拒装或拒渲），插件也不替用户做判断（不拒存未完成草稿、不叠冗余弹窗）。本节工艺标准在插件创作台（特化 Coding Agent）中以用户可配的 **Advanced Settings** 注入 Builder Prompt，并经隔离测试沙箱实时预览，绝不锁死用户试装或自定义外观。
-- **刷新与业务限额主权归插件（`S01..S22` 按需适配）**：按需在 Manifest 声明 `refresh` 策略并响应统一 `refresh` 动作与前端 `onRefresh`，数据变更用精准作用域 `invalidate(target)` 局部刷新（**禁用 `setInterval` 盲轮询与 `location.reload()`**）；列表走游标分页、大文件走流式/`BlobHandle`、文本溢出仅由 CSS 裁剪而非静默截断数据（细则见 [elements.md](elements.md#manifest-scenarios)）。
+- Declare the refresh policy on the participating view or aggregate. Register `host.onRefresh`, send precise changes with `host.invalidate(target)`, page lists by cursor and stream large files through `BlobHandle`. The plugin controls its own timers and business limits. See [elements.md](elements.md#manifest-scenarios).
 - **被截的名字找得回来**：名称、路径、摘要可以用省略号或限定行数截短，但要放在能按下或能移到的控件或行里，平台的提示会在指针停留、键盘聚焦和触控按住时给出全文；不给被截的文字另写 `title` 或自己的提示，错误、状态与操作的标签不截在没有控件包着的地方。
 
 ## 槽：人从哪进来
@@ -190,11 +190,11 @@ Feed / Inbox：随迁到 Plugin Runtime（FI-6）后，列表、详情、来源�
 
 原生插件 factory 使用 Host 注入的 `mountPluginClient(root)`，返回 null 就退出，避免同一 DOM 重复绑定。用 scope 的 listen、timeout、frame、observe、own 管理资源；不要留下全局监听、SSE 或观察器。Workbench 和独立页面都由 UI Host 提供同一实现。
 
-进度查询放在 `whenVisible(signal => cleanup)` / `poll` 中：隐藏停止轮询与订阅，再次显示读取权威状态。请求用 `scope.fetch`，读取 body 后 `scope.assertCurrent(signal)` 才消费结果。普通写入只绑定挂载取消，不因隐藏页面重放命令；UI 卸载不等于服务端业务任务已取消。保留业务幂等和结果未知的提示。参考 Images、Coding、Builder 与 Shelf 当前客户端、`packages/ui-host/README.md`；用真实浏览器验证隐藏祖先、重复挂载、卸载、延迟返回与恢复。
+Use `host.onRefresh(async ({ signal, target }) => …)` to read progress under the current page authority. Check the signal after each asynchronous read before changing the display. Unmounting or revocation aborts the handler. Keep write attempts separate from display refresh so showing the view again preserves their receipts.
 
 Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂载。Host 审查组件接收调用方生命周期和当前可见性 signal，并以自己的容器管理监听与卸载；不要用审查容器因空数据而 hidden 来判断是否该读取，也不要让旧显示世代的决定回调操作重新进入的界面。普通刷新不使同一显示世代的在途决定失效，过期回执只可触发读取当前状态，不能重放命令。
 
-需要事件刷新时，现役过渡期可复用公开的 `UiClientScope.watchRevision(read, refresh)`（类型从 `@molis-ai/molis-work-contracts/platform/ui` 取），可见时只查轻量 revision，变化后读原状态，隐藏/卸载停止，重连重新读当前事实；忙碌时 refresh 返回 false，避免丢失发生在当前读取期间的通知；revision 不是业务执行身份或成功回执，不能重放写命令。插件的命令在项目里完成后，宿主自己让它在这个项目里的页面重新读取（查询、被拒或取消的命令不算），命令里不必再调；命令以外的变化（事件回调、监视器、定时器）才由插件自己让页面重新读取。第 `113-4`/`113-5` 批起全面收口为**插件自控刷新与精准失效协议**：外壳改用单条复用 SSE 与专用 `molis-work:view-refresh` 事件（彻底淘汰浏览器固定 `1500ms`/`2000ms` `/view-revision` 轮询、`host.invalidateView()` 全局广播风暴及对 `molis-work:select-item` 的劫持），插件在 Manifest 自主声明 `refresh` 策略（`manual` / `event` / `interval` / `push`、是否 `revalidate_on_visible`），前端注册 `host.onRefresh(...)` 响应手动或失效刷新，服务端调带精准作用域的 `context.services.ui.invalidate(target?)`（指定 `topics` / `subjects` / `revision`，见 [elements.md](elements.md#manifest-scenarios)）；Manifest 声明了 `ui.views` 就能调，不要权限；动作里、事件回调或定时器里都行。`start()` 里还没运行时调用什么也不做，激活停了（停用、重启）再调被拒，版本号不动。`stop` 钩子里被拒是同步抛错（`ui_host.plugin_denied`）；钩子返回以后，留下的定时器、监听器再调什么也不做、不抛错，在还没返回的动作或还没答复的路由里调照常抛错（BL-411，见 [host.md](host.md)「停止以后」）。会调它的定时器、监听器仍要在 `stop` 一开始清掉：它们停用后白跑，日志里留下这个插件。
+An invalidation matches the current installation and partition. The shell skips the originating page. While hidden or busy, the SDK merges pending topics and subjects and runs one follow-up. A whole-view request covers narrower requests. A replay gap refreshes visible registered handlers with `trigger: "invalidated"` and no target. Choose interval, focus or visibility refresh explicitly in the Manifest. Plugin-owned timers remain available.
 
 ## 对象的呈现
 

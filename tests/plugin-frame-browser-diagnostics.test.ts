@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { createRefreshHandlers, durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -1013,4 +1015,50 @@ test("the steady-press fixture's steady time and floor are the framed area's own
   const { FRAMED_AREA_STEADY_MS, FRAMED_AREA_BODY_LEAST } = ctx.framedAreaMod as { FRAMED_AREA_STEADY_MS: number; FRAMED_AREA_BODY_LEAST: number };
   assert.equal(STEADY_MS, FRAMED_AREA_STEADY_MS);
   assert.equal(BODY_LEAST, FRAMED_AREA_BODY_LEAST);
+});
+
+test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
+  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, view: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
+    runInNewContext(script + "; RefreshPort.viewRefreshNotice");
+  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], views: [] };
+  const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
+  assert.equal(notice(frame, grant, "owner", "list", true), undefined);
+  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", "list", true), undefined);
+  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", "list", true), undefined);
+  const own = { ...frame, partition_id: "personal" };
+  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", "list", true), undefined);
+  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", "list", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", "list", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", "list", true), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", "list", true)?.trigger, "invalidated");
+  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", "list", true), undefined);
+  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", "list", false), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", "list", true))), { trigger: "invalidated" });
+});
+
+test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {
+  const subscriptions: boolean[] = [], calls: import("@molis-ai/molis-work-contracts/platform/refresh").RefreshEvent[] = [];
+  const handlers = createRefreshHandlers(new AbortController().signal, value => subscriptions.push(value), error => { throw error; });
+  const gate = Promise.withResolvers<void>();
+  const stop = handlers.onRefresh(async event => { calls.push(event); await gate.promise; });
+  handlers.receive({ trigger: "manual" });
+  handlers.setVisible(false);
+  for (const id of ["a", "b", "a"]) handlers.receive({ trigger: "invalidated", target: { topics: ["self"], subjects: [{ kind: "note", id }] } });
+  gate.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  handlers.setVisible(true);
+  assert.deepEqual(calls[1]?.target, { topics: ["self"], subjects: [{ kind: "note", id: "a" }, { kind: "note", id: "b" }] });
+  handlers.setVisible(false);
+  handlers.receive({ trigger: "invalidated", target: { topics: ["self"] } }); handlers.receive({ trigger: "manual" });
+  await new Promise<void>(resolve => setImmediate(resolve)); handlers.setVisible(true);
+  assert.equal(calls[2]?.trigger, "manual"); assert.equal(calls[2]?.target, undefined);
+  stop(); assert.equal(calls[0]?.signal.aborted, true); assert.deepEqual(subscriptions, [true, false]);
+  handlers.receive({ trigger: "invalidated" }); assert.equal(calls.length, 3);
+  handlers.onRefresh(event => { calls.push(event); });
+  handlers.revoke();
+  handlers.onRefresh(() => assert.fail("a revoked activation cannot subscribe again"));
+  handlers.receive({ trigger: "manual" });
+  assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
 });

@@ -37,6 +37,8 @@ pnpm --filter @molis-ai/molis-work-service-mainline build
 
 ## 开发要求
 
+- Each event provider has five seconds in the first line response. A late authorized result updates only that provider in the same partition and time window. Only provider revisions allow reuse across reads.
+
 - 负责：发现事件登记方与任务提供方、并行只读调用与限时、逐行检查、给事件定位置与先后、把读不到的来源写进 `issues`；执行命令前重读提供方并核对命令；安放时按声明找到任务的主人、核对事件读得到、让主人记下去处；主线的事项、排列与「装进」关联，以及它们的库。
 - 不负责：事件与任务本身、它们的状态和命令的效果（都归登记方与提供方：Coding、助理、待办、平台调度等）；对象的内容、完成与否和下一步（归来源插件）；动作的注册与授权（Host 装配，授权走动作网关）；哪些安装在这个项目里可达（Host 给 `declarations`）；任务面板与主线的界面。
 - 公开入口：`@molis-ai/molis-work-service-mainline`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/services/mainline`、`@molis-ai/molis-work-contracts/platform/actions`。

@@ -329,3 +329,5 @@ export function durationMs(raw: string, fallback: number): number {
   if (!Number.isFinite(value) || value <= 0) return fallback;
   return text.endsWith("ms") ? value : text.endsWith("s") ? value * 1000 : value;
 }
+
+export { createRefreshHandlers } from "./ui/refresh.js";

@@ -242,10 +242,10 @@ function isGuardedMutationPath(pathname: string): boolean {
 }
 const SELF_GUARDED_MOUNT = /^\/im(?:\/|$)/;
 
-/** Account reads expose cloud identity, so they require the same local control proof as writes.
+/** Account reads and the shell event bus require the same local control proof as writes.
  * Browsers omit Origin on same-origin GET; only an exact same-origin Referer may replace it.
  */
-function authorizeAccountRead(request: IncomingMessage, response: ServerResponse, host: string, controlToken: string): boolean {
+function authorizePrivateRead(request: IncomingMessage, response: ServerResponse, host: string, controlToken: string): boolean {
   const locale = requestRefusalLocale(request);
   if (!webRequestAuthenticated(request, controlToken)) return refuse(response, locale);
   const site = request.headers["sec-fetch-site"];
@@ -274,8 +274,8 @@ export function authorizeLocalWebRequest(
   if (request.headers["x-molis-work-page-session"] !== undefined && !webRequestAuthenticated(request, controlToken)) return refuse(response, locale);
   if (!request.method || ["GET", "HEAD"].includes(request.method)) {
     if (request.headers["sec-fetch-site"] !== undefined && isGuardedMutationPath(url.pathname) && !webBrowserReadAuthenticated(request, controlToken)) return refuse(response, locale);
-    const allowed = url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
-      ? authorizeAccountRead(request, response, host, controlToken) : true;
+    const allowed = /^(?:\/projects\/[^/]+)?\/api\/events$/u.test(url.pathname) || url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
+      ? authorizePrivateRead(request, response, host, controlToken) : true;
     if (allowed) renewWebSession(request, response);
     return allowed;
   }

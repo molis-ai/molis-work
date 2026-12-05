@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -21,14 +22,24 @@ import { matchingActions, type HostActionClient } from "./local-host-types.js";
  * The plugin whose own open page sent the request a call acts for, by the act the route's entry made (`user_action.message_ref`, one per
  * request, carried into every call the route makes), while that route runs. Host-only, never read from input or written anywhere.
  */
-const pageCommands = new Map<string, string>();
+type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
+const pageCommands = new Map<string, CommandPage>();
+const activePageCommand = new AsyncLocalStorage<{ page: CommandPage; active: boolean }>();
+
+/** A non-delegating page still owns its echo exemption; carrying its page id grants no action authority. */
+export async function withPageCommand<T>(page: CommandPage, run: () => Promise<T>): Promise<T> {
+  const source = { page, active: true };
+  try { return await activePageCommand.run(source, run); }
+  finally { source.active = false; }
+}
 
 /**
  * The plugin whose own page sent this call's request, if one did. A page refreshes itself after a write of its own (BL-131), so the Host's
  * refresh after a command (batch 109) leaves that plugin's pages out: it would only read the page that asked a second time.
  */
-export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
-  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_action">, includePageRequest = true): CommandPage | undefined {
+  const source = activePageCommand.getStore();
+  return (caller.user_action && pageCommands.get(caller.user_action.message_ref)) ?? (includePageRequest && source?.active ? source.page : undefined);
 }
 
 const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillRef[]; original_action?: ActionReference }>();
@@ -68,14 +79,14 @@ export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: re
  * one message per request, given here and nowhere else; what the caller or the route's body says about it is not read.
  */
 export function projectRouteControl(control: Omit<PluginExecutionControl, "project_id">, projectId: string | null, client: ActionClient,
-  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: { readonly plugin_id: string }): { control: PluginExecutionControl; end(): void } {
+  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: CommandPage): { control: PluginExecutionControl; end(): void } {
   // The page's entry is the person (`actor_kind: "user"`, as the Host's own `/api` exits say) and the act it names is the one message
   // this request carries: a retry with the same one-time key reports the same act, and only the whole-confirmation control flags the
   // whole being confirmed. Plugins' bodies, queries and own callers never decide this.
   const state = { client, caller: caller && { ...caller, actor_kind: "user" as const, user_action: entryUserAction("web", projectId ?? "home", message) },
     ended: false };
   const asked = page && state.caller?.user_action?.message_ref;
-  if (asked) pageCommands.set(asked, page.plugin_id);
+  if (asked) pageCommands.set(asked, page!);
   const routed: PluginExecutionControl = Object.freeze({ ...control, ...(projectId ? { project_id: projectId } : {}),
     beforeEffect: async () => {
       if (state.ended) throw ended();

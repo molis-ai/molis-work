@@ -143,10 +143,10 @@ function oneOffAt(value: string | undefined, now: number): Date {
   const raw = value?.trim() ?? "";
   const at = Date.parse(raw);
   if (!raw || !Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
-    throw scheduleErrors.task_invalid("一次性任务的时间要写成带时区的时间，例如 2026-12-01T09:00:00+08:00");
+    throw scheduleErrors.task_invalid("一次性任务的时间要写成带时区的时间，例如 2026-12-01T09:00:00+08:00", undefined, { key: "schedule.error.time-zone" });
   }
-  if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了");
-  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内");
+  if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
+  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
   return new Date(at);
 }
 
@@ -208,7 +208,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
     bind(scheduleActions.updateTask, input => {
       const current = ports.getTask(input.task_id);
-      if (!current) throw scheduleErrors.task_not_found("定时任务不存在");
+      if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
     bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; },

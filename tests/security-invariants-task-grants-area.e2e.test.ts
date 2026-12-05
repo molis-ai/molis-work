@@ -147,7 +147,7 @@ test("S-task-grants-area TGA-01 TGA-06 TGA-07 TGA-11 TGA-12 TGA-16 the area is t
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(p.control("switch", target))}).checked`), false, "TGA-06 the switch shows the records, not the scripted click");
   assert.deepEqual(await p.sets(), [], "nor does it write");
 
-  // TGA-07: made-up messages from the frame: a write, an open that names categories, a bad key, a bad id, a fifth area.
+  // TGA-07: made-up messages from the frame: a write, an open that names categories, a bad key, a bad id.
   await child.evaluate(`(() => { const port = window.tgaPort;
     port.postMessage({ type: "task-grants-set", id: 1, categories: [{ provider_id: "system.search" }] });
     port.postMessage({ type: "task-grants-open", id: 90, key: "forged", categories: [{ provider_id: "system.search" }] });
@@ -156,13 +156,22 @@ test("S-task-grants-area TGA-01 TGA-06 TGA-07 TGA-11 TGA-12 TGA-16 the area is t
     port.postMessage({ type: "task-grants-open", id: 0.5, key: "fraction" });
   })()`);
   for (const id of ["two", "three", "four", "five"]) await p.place(id, "k" + id, `left:${700 + 10}px;top:${["two", "three", "four", "five"].indexOf(id) * 120}px;width:300px;height:1px`);
-  assert.equal(await p.placed("five"), "refused: 暂时不能显示", "a fifth area on one page is not shown");
+  // No per-page limit, only what is in view is mounted (总规范 §5.9 第 127 条，用户 12-05「去掉上限，只挂可见」).
+  assert.equal(await p.placed("five"), "shown", "a fifth area on one page is shown");
   const refusals = (await p.down()).filter(message => message.type === "task-grants-shown" && "error" in message);
   assert.deepEqual(new Set(refusals.map(message => message.error)), new Set(["common.task-grants.cannot-display-this-right-now"]), "every refusal carries the same text key without details");
   assert.ok(refusals.some(message => message.id === 90) && refusals.some(message => message.id === 91), "the forged and the bad opens are refused");
   assert.equal(refusals.some(message => message.id === -1 || message.id === 0.5), false, "a bad id gets no answer at all");
-  assert.equal(await browser.evaluate("document.querySelectorAll('[data-framed-area]').length"), 4);
-  for (const id of ["two", "three", "four"]) await child.evaluate(`document.getElementById(${JSON.stringify(id)}).remove()`);
+  await browser.waitFor("document.querySelectorAll('[data-framed-area]').length === 5");
+  // A sixth place below the frame's view is not mounted; brought into view it is, and sent out again it is taken down.
+  await p.place("six", "ksix", "left:710px;top:5000px;width:300px;height:1px");
+  await p.settle(250);
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-framed-area]').length"), 5, "an area whose place is out of view is not mounted");
+  await child.evaluate(`document.getElementById("six").style.top = "0px"`);
+  await browser.waitFor("document.querySelectorAll('[data-framed-area]').length === 6");
+  await child.evaluate(`document.getElementById("six").style.top = "5000px"`);
+  await browser.waitFor("document.querySelectorAll('[data-framed-area]').length === 5");
+  for (const id of ["two", "three", "four", "five", "six"]) await child.evaluate(`document.getElementById(${JSON.stringify(id)}).remove()`);
   await browser.waitFor("document.querySelectorAll('[data-framed-area]').length === 1");
   assert.deepEqual(await p.sets(), [], "TGA-07 nothing the frame sends writes");
   assert.equal(await p.records(), none);

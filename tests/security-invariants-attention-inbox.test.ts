@@ -316,6 +316,18 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
   assert.equal(next?.status, "in_progress");
   assert.equal(next?.revision, 2);
   assert.equal(next?.handling?.seen_revision, 1);
+
+  // The owner reporting the same state again is a new revision too: an item the person reopened shows as the owner's again.
+  // What the person does after that, on the new revision, holds over the owner's repeat.
+  inbox.attention.commands.setStatus(PROJECT, row.entry_id, "done", 2);
+  assert.equal((await inbox.setStatus(inbox.caller(), row, "open")).status, "open");
+  inbox.attention.commands.setStatus(PROJECT, row.entry_id, "done", 3);
+  const repeated = await shown();
+  assert.equal(repeated?.revision, 4, "the owner's repeat of the same state is a new revision");
+  assert.equal(repeated?.status, "done", "the owner's repeat is shown over the person's earlier reopening");
+  const after = await inbox.setStatus(inbox.caller(), row, "open");
+  assert.equal(after.handling?.seen_revision, 4);
+  assert.equal((await shown())?.status, "open", "the person's handling after the owner's repeat holds");
 });
 
 test("RAC-809 a Manifest's attention.waiting lists some of its attention.subjects, each once", () => {

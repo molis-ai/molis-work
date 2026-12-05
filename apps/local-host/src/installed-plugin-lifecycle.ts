@@ -32,14 +32,6 @@ import type { RecoveryErrors } from './installed-recovery-errors.js';
 export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
   item.execution === 'sandbox' && item.state === 'uninstalled' && item.last_error_code === UNINSTALL_PENDING;
 
-/**
- * Whether another publisher's installation under the same UUID is installed or kept its data. A package that declares no store may run beside one
- * that does (Plugin Runtime `assertUuidStoresFree`), so what is named for the UUID (its library in every partition) is not this one's to take while
- * that one holds it: the last installation under the UUID to let go takes it (S-91).
- */
-const uuidHeldByAnother = (records: readonly PluginInstanceRecord[], record: PluginInstanceRecord): boolean => records.some(item =>
-  item.plugin_id === record.plugin_id && item.publisher_signature !== record.publisher_signature && (item.state !== 'uninstalled' || item.retain_private_data));
-
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
 export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
 
@@ -245,7 +237,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       // Every root is checked before anything is held aside: a link in any of them refuses the reinstall with nothing moved (C-03).
       const ownerFilesRoots = cleanup.owner_files ? checkedOwnerFilesRoots(c.home) : [];
       // Its library in every partition, named for its UUID alone (S-91): whatever the Manifest declares now, none of the discarded data is reopened.
-      if (!uuidHeldByAnother(platform.runtime.list(), previous)) staged.push(stagePartitionLibraries(c.home, previous.plugin_id));
+      staged.push(stagePartitionLibraries(c.home, previous.plugin_id));
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
       // The folder named for its UUID only when it is the discarded installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
@@ -395,7 +387,7 @@ async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: strin
   if (!record.retain_private_data) {
     // Its library in every partition, named for its UUID alone: what the Manifest declares now does not decide it (S-91). Checked first, so a
     // refusal leaves this clean-up unfinished with its private data still there, for the retry.
-    if (!uuidHeldByAnother(c.platform.runtime.list(), record)) discardPartitionLibraries(c.home, record.plugin_id);
+    discardPartitionLibraries(c.home, record.plugin_id);
     c.privateStorage.deleteInstallationData(record.install_id);
   }
   c.recoveryErrors.delete(pluginId);

@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryBatchPreview, AgentMemoryClearResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryBatchPreview, MemoryBatchRequest, MemoryBatchResult, MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBatchRequest, MemoryBatchResult, MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendPort } from "./backend.js";
 import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
@@ -9,9 +10,9 @@ import { assertManagedMemorySession } from "./classification.js";
 import { memoryErrors } from "./errors.js";
 import { personOnly, placeOf } from "./places.js";
 
-type Group = { scope: MemoryScope; owner: string; preview: AgentMemoryBatchPreview; results: MemoryBatchResult["items"] };
+type Group = { scope: MemoryScope; owner: string; preview: AgentMemoryBatchPreview; active: string[]; results: MemoryBatchResult["items"] };
 type Plan = { scope: MemoryScope; owner: string; action: MemoryBatchRequest["action"]; operation_id: string;
-  binding: string; selection: string[]; groups: Group[]; started: boolean; complete: boolean };
+  binding: string; selection: MemoryBatchRequest["items"]; groups: Group[]; started: boolean; complete: boolean };
 const prefix = "memory-batch:";
 const binding = (caller: MemoryCaller) => JSON.stringify([caller.actor_id, caller.project_id, caller.consumer, caller.current_scene ?? "common",
   ...(caller.memory_session ? [caller.memory_session] : [])]);
@@ -20,16 +21,12 @@ const finished = (outcome: string) => outcome === "completed" || outcome === "al
 /** Selected-version preview, original SDK operations and their ledger closure; no second mutation engine. */
 export class MemoryBatch {
   constructor(private readonly ports: { backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-    scopes: MemoryScopeCommands; forgetting: MemoryForgetting; newId(): string; now(): Date; beforeEffect?(): void | Promise<void>;
-    record(caller: MemoryCaller, item: { scope: MemoryScope; owner: string; memory_id: string; action: "disable" | "remove"; text: string; version?: number }): void }) {}
+    scopes: MemoryScopeCommands; forgetting: MemoryForgetting; newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; bindEditTargets?(ids: readonly string[]): void;
+    record(caller: MemoryCaller, item: { scope: MemoryScope; owner: string; memory_id: string; action: "disable" | "remove"; text: string; version?: number; undoable: boolean }): string | undefined }) {}
 
-  async preview(caller: MemoryCaller, request: MemoryBatchRequest): Promise<MemoryBatchPreview> {
-    personOnly(caller, "只有本人能预览记忆批量操作");
-    const { signal, ...identity } = this.ports.operations.caller(caller);
-    caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
-    request = structuredClone(request);
-    if (!["disable", "remove"].includes(request.action) || !Array.isArray(request.items) || !request.items.length || request.items.length > 100)
-      throw memoryErrors.invalid("请选择不超过100条记忆并明确停用或遗忘");
+  private async prepare(caller: MemoryCaller, request: MemoryBatchRequest): Promise<Plan> {
+    if (!["disable", "remove"].includes(request.action) || !Array.isArray(request.items) || !request.items.length)
+      throw memoryErrors.invalid("请选择记忆并明确停用或遗忘");
     const where = placeOf(caller, request.scope), scopes = this.ports.scopes.scopesFor(caller, request.scope === "project" ? ["project", "character"] : [request.scope]);
     const groups: Group[] = [], seen = new Set<string>();
     const backend = this.ports.backend.withCaller(caller);
@@ -44,26 +41,22 @@ export class MemoryBatch {
       let group = groups.find(one => one.scope === located.scope && one.owner === located.owner);
       if (!group) {
         group = { scope: located.scope, owner: located.owner, preview: { operation_id: this.ports.newId(), items: [],
-          decision: { version: 1, binding: "", scope: located.scope === "personal" ? "user" : located.scope, owner: located.owner, items: [] } }, results: [] };
+          decision: { version: 1, binding: "", scope: located.scope === "personal" ? "user" : located.scope, owner: located.owner, items: [] } }, active: [], results: [] };
         groups.push(group);
       }
+      if (!located.entry.disabled) group.active.push(item.memory_id);
       group.preview.items.push({ memory_id: item.memory_id, version: item.expected_version });
     }
     for (const group of groups) group.preview = await backend.previewBatch({ ...group, items: group.preview.items,
       action: request.action, operation_id: group.preview.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-    const preview_id = this.ports.newId(), plan: Plan = { scope: where.scope, owner: where.owner, action: request.action, operation_id: caller.operation_id!,
-      binding: binding(caller), selection: request.items.map(item => item.memory_id), groups, started: false, complete: false };
-    this.ports.ledger.setMarker(caller.actor_id, prefix + preview_id, plan, this.ports.now().toISOString());
-    return { preview_id, action: request.action, count: request.items.length };
+    return { scope: where.scope, owner: where.owner, action: request.action, operation_id: caller.operation_id!,
+      binding: binding(caller), selection: request.items, groups, started: true, complete: false };
   }
 
-  private load(caller: MemoryCaller, preview_id: string): { plan: Plan; at: string } {
-    const stored = this.ports.ledger.marker(caller.actor_id, prefix + preview_id), plan = stored?.body as Plan | undefined;
-    if (!plan || !["disable", "remove"].includes(plan.action) || plan.binding !== binding(caller) || !Array.isArray(plan.groups) || !plan.groups.length
-      || !Array.isArray(plan.selection) || typeof plan.started !== "boolean" || typeof plan.complete !== "boolean" || typeof plan.operation_id !== "string"
-      || Object.keys(plan).some(key => !["scope", "owner", "action", "operation_id", "binding", "selection", "groups", "started", "complete"].includes(key)))
-      throw memoryErrors.conflict("原批量预览不可核验，请核对原操作");
+  private verify(caller: MemoryCaller, request: MemoryBatchRequest, plan: Plan): void {
+    if (plan.binding !== binding(caller) || plan.scope !== request.scope || plan.action !== request.action
+      || !isDeepStrictEqual(plan.selection, request.items) || !Array.isArray(plan.groups) || !plan.groups.length)
+      throw memoryErrors.conflict("批量操作号已用于另一份选择");
     const scopes = this.ports.scopes.scopesFor(caller, plan.scope === "project" ? ["project", "character"] : [plan.scope]);
     const ids = new Set<string>();
     for (const group of plan.groups) {
@@ -81,9 +74,8 @@ export class MemoryBatch {
         ids.add(item.memory_id);
       }
     }
-    if (plan.selection.length !== ids.size || new Set(plan.selection).size !== ids.size || plan.selection.some(id => !ids.has(id)))
+    if (plan.selection.length !== ids.size || plan.selection.some(item => !ids.has(item.memory_id)))
       throw memoryErrors.conflict("原批量选择顺序缺失或不一致");
-    return { plan: structuredClone(plan), at: stored!.at };
   }
 
   private result(caller: MemoryCaller, plan: Plan): MemoryBatchResult {
@@ -92,16 +84,32 @@ export class MemoryBatch {
       ?? { memory_id: item.memory_id, outcome: "not-executed" as const,
         forgetting: accepted.some(one => one.actor_id === caller.actor_id && one.operation_id === group.preview.operation_id) ? "accepted" as const : "not-accepted" as const,
         cleanup: "pending" as const }));
-    items.sort((left, right) => plan.selection.indexOf(left.memory_id) - plan.selection.indexOf(right.memory_id));
+    const positions = new Map(plan.selection.map((item, index) => [item.memory_id, index]));
+    items.sort((left, right) => positions.get(left.memory_id)! - positions.get(right.memory_id)!);
     return { complete: items.every(item => finished(item.outcome) && item.cleanup === "complete"), items };
   }
 
-  async apply(caller: MemoryCaller, preview_id: string): Promise<MemoryBatchResult> {
-    personOnly(caller, "只有本人能执行记忆批量操作");
-    const { signal, ...identity } = caller;
+  async change(caller: MemoryCaller, request: MemoryBatchRequest): Promise<MemoryBatchResult> {
+    if (request.action !== "disable" || !this.ports.bindEditTargets) personOnly(caller, "当前调用方没有管理所选记忆的权限");
+    const { signal, ...identity } = this.ports.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
-    caller.signal?.throwIfAborted();
-    const { plan, at } = this.load(caller, preview_id);
+    request = structuredClone(request);
+    this.ports.bindEditTargets?.(request.items.map(item => item.memory_id));
+    const key = prefix + caller.operation_id;
+    let marker = this.ports.ledger.marker(caller.actor_id, key);
+    if (!marker) {
+      const prepared = await this.prepare(caller, request);
+      await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
+      marker = this.ports.ledger.transaction(() => {
+        const existing = this.ports.ledger.marker(caller.actor_id, key);
+        if (existing) return existing;
+        const at = this.ports.now().toISOString();
+        this.ports.ledger.setMarker(caller.actor_id, key, prepared, at);
+        return { at, body: prepared };
+      });
+    }
+    const plan = marker.body as Plan, at = marker.at;
+    this.verify(caller, request, plan);
     if (plan.complete) return this.result(caller, plan);
     if (plan.action === "disable") for (const group of plan.groups) {
       const current = await this.ports.backend.withCaller(caller).list(group.scope, group.owner);
@@ -110,9 +118,8 @@ export class MemoryBatch {
         if (entry) assertManagedMemorySession(caller, entry.meta);
       }
     }
-    const save = () => this.ports.ledger.setMarker(caller.actor_id, prefix + preview_id, plan, at);
+    const save = () => this.ports.ledger.setMarker(caller.actor_id, key, plan, at);
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
-    plan.started = true; save();
     if (plan.action === "remove") for (const group of plan.groups) {
       try { await this.ports.forgetting.accept({ ...caller, operation_id: group.preview.operation_id }, { scope: group.scope, owner: group.owner }, group.preview.items); }
       catch (error) { caller.signal?.throwIfAborted(); this.ports.forgetting.failed({ ...caller, operation_id: group.preview.operation_id }, error); }
@@ -160,14 +167,15 @@ export class MemoryBatch {
       closed.push({ memory_id: item.memory_id, outcome: item.outcome, forgetting: action === "remove" ? "accepted" : "not-accepted",
         cleanup: finished(item.outcome) ? known ? "complete" : "needs-reconcile" : "pending" });
     }
-    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+    await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     this.ports.ledger.transaction(() => {
       for (const item of closed) if (finished(item.outcome) && item.cleanup === "complete") {
         const actual = result.items.find(one => one.memory_id === item.memory_id)!;
         if (action === "remove") this.ports.ledger.forget(item.memory_id, "related");
         const entry = entries.find(one => one.memory_id === item.memory_id && one.version === actual.version);
-        this.ports.record(caller, { scope: group.scope, owner: group.owner, memory_id: item.memory_id, action,
+        const changeId = this.ports.record(caller, { scope: group.scope, owner: group.owner, memory_id: item.memory_id, action, undoable: group.active.includes(item.memory_id),
           text: action === "remove" ? "" : entry?.text ?? fallbackTexts.get(item.memory_id) ?? "", ...(actual.version === undefined ? {} : { version: actual.version }) });
+        if (changeId) item.change_id = changeId;
       }
       group.results = closed; save();
     });

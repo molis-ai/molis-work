@@ -93,7 +93,7 @@ export type HeldKind = "memory" | "written" | "button" | "ids" | "saved" | "anno
 
 // This resource combines base/role/Character/project instructions, selected
 // methods and recovery context. The SDK default is for one instruction file;
-// it must not silently cut a valid 20,000-character published Character.
+// it must not silently cut a valid 20,000-character Character instruction.
 export const MAX_COMPOSED_INSTRUCTION_CHARS = 64_000;
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */

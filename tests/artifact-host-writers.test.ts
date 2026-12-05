@@ -11,7 +11,6 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** Why each Host file may still register a version. Feed pins its captures itself, through `services.artifacts.join` (RAC-510). */
 const HOST_WRITERS: Readonly<Record<string, string>> = {
-  "apps/local-host/src/characters-host.ts": "Characters is a Host producer, not a plugin (PG-085)",
   "apps/local-host/src/demo-deliverable.ts": "seeds the demo project",
   "apps/local-host/src/project-version-stores.ts": "the restore from a work-assets bundle (S-81)",
   "apps/local-host/src/system-materials-actions.ts": "the platform materials service (system.materials) pins its own snapshots; it is a Host producer, not a plugin (batch 06)",

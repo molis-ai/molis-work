@@ -38,37 +38,38 @@ function reply(text = "好的。"): Response {
 }
 
 // The person's original 「严格的编辑」 and its member in this project (role-service-design §2): a round names the stable choice and the
-// Host pins the version. A second member, 旧编辑, is turned off.
-const EDITOR_VERSION = { kind: "project" as const, member_id: "m-editor", member_version: 2, original: { kind: "personal" as const, character_id: "editor", version: 2 } };
-const EDITOR: AgentFrozenCharacter = { version: EDITOR_VERSION, character_id: "editor", title: "严格的编辑", instructions: "你是严格的编辑：每次回答先列出三处可改进的地方。", host_tools: null,
+// Host captures its content at startup. A second member, 旧编辑, is turned off.
+const EDITOR_REF = { kind: "project" as const, member_id: "m-editor", original: { kind: "personal" as const, character_id: "editor" } };
+const EDITOR: AgentFrozenCharacter = { ref: EDITOR_REF, character_id: "editor", title: "严格的编辑", instructions: "你是严格的编辑：每次回答先列出三处可改进的地方。", host_tools: null,
   project_id: "project", owner_actor_id: "web-user", saved_at: "2026-09-28T00:00:00.000Z" };
-const ORIGINAL: AgentFrozenCharacter = { ...EDITOR, version: EDITOR_VERSION.original, project_id: null };
+const ORIGINAL: AgentFrozenCharacter = { ...EDITOR, ref: EDITOR_REF.original, project_id: null };
 const editorRef = { kind: "project" as const, member_id: "m-editor" }, oldRef = { kind: "project" as const, member_id: "m-old" };
 const editorChoice = { ref: editorRef, title: "严格的编辑", character_id: "editor" };
 type MemberState = "active" | "disabled" | "removed";
 
 /** What Characters answers for the person: the original, and in the project its members (旧编辑 turned off). */
 function roleCatalog(project: unknown, editor: MemberState): CharacterRoleCatalog {
-  const original = { ref: { kind: "personal" as const, character_id: "editor" }, title: EDITOR.title, state: "active" as const, draft_revision: 2, version: 2, origin: null,
+  const original = { ref: { kind: "personal" as const, character_id: "editor" }, title: EDITOR.title, state: "active" as const, origin: null,
     use: { projects: 1, changed: 0 }, host_tools: null, availability: { available: true as const } };
   const member = (member_id: string, state: "active" | "disabled", title: string) => ({ title, host_tools: null,
-    role: { layer: "project" as const, state, revision: "r2", current: { ...EDITOR_VERSION, member_id }, origin: null, sections: { work_style: { mode: "follow" as const }, capabilities: { mode: "follow" as const } } },
+    role: { layer: "project" as const, state, current: { ...EDITOR_REF, member_id }, origin: null, sections: { work_style: { mode: "follow" as const }, capabilities: { mode: "follow" as const } } },
     availability: state === "active" ? { available: true as const } : { available: false as const, reason: "disabled" as const } });
   return { in_project: Boolean(project), originals: [original],
     members: project ? [...(editor === "removed" ? [] : [member("m-editor", editor, EDITOR.title)]), member("m-old", "disabled", "旧编辑")] : [],
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 }
 
-/** Characters' two answers to the Host: the current version of a choice (a turned-off one is refused), and a fixed version (gone once removed). */
+/** Characters resolves a new selection and checks whether the running round's member still exists. */
 function roleAuthority(state: () => MemberState, tools: () => string[] | null = () => null) {
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return { ...structuredClone(EDITOR), host_tools: tools() };
-      throw new Error("所选角色已停用或不在本项目里");
+      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new Error("角色已移出");
+      if (state() === "disabled") throw new Error("所选角色已停用");
+      return { ...structuredClone(EDITOR), host_tools: tools() };
     },
-    characterVersion: (version: AgentFrozenCharacter["version"]) => {
-      if (version.kind === "personal") return structuredClone(ORIGINAL);
+    readCharacter: (ref: AgentFrozenCharacter["ref"]) => {
+      if (ref.kind === "personal") return structuredClone(ORIGINAL);
       if (state() === "removed") throw new Error("角色已移出");
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
@@ -136,7 +137,7 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
       return view.rounds.length === 3 && view.work.state === "completed" ? view : undefined;
     }, "the same role resumed");
     assert.deepEqual(last.rounds.map(round => round.text), ["保留这一轮", "下一轮原话", "还是请原来的编辑"]);
-    assert.deepEqual(last.rounds[2]?.character, { ...editorChoice, version: EDITOR_VERSION });
+    assert.deepEqual(last.rounds[2]?.character, editorChoice);
   } finally { await f.close(); }
 });
 
@@ -149,7 +150,7 @@ test("a Character the person chose really carries the round: its instructions re
     assert.deepEqual(sent.work.character, editorChoice, "the work keeps the stable choice, never a version");
     const done = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "completion");
     assert.ok(JSON.stringify(f.requests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions are part of the role the model runs");
-    assert.deepEqual(done.rounds[0]!.character, { ...editorChoice, version: EDITOR_VERSION }, "the round says which version the Host pinned");
+    assert.deepEqual(done.rounds[0]!.character, editorChoice, "the round identifies the role it ran with");
 
     // The choice stays with the work; clearing it hands the next round back to the Assistant itself.
     const again = await f.service.send({ text: "继续", request_id: "req-character-2", work_id: sent.work.work_id, character: null }, {});
@@ -160,7 +161,7 @@ test("a Character the person chose really carries the round: its instructions re
   } finally { await f.close(); }
 });
 
-test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for another; personal work has roles too; a role turned off mid-work keeps its version, one removed stops it", { timeout: 60_000 }, async t => {
+test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for another; personal work has roles too; turning off or removing the role stops the next round", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   try {
     await assert.rejects(f.service.send({ text: "用旧编辑", request_id: "req-character-3", character: oldRef }, { project_ref: f.project }),
@@ -169,14 +170,14 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: { kind: "personal" }, character: { kind: "personal", character_id: "editor" } }, {});
     assert.deepEqual(personal.work.character, { ref: { kind: "personal", character_id: "editor" }, title: "严格的编辑", character_id: "editor" });
     await until(async () => (await f.service.read(personal.work.work_id)).work.state === "completed", "personal round");
-    // Chosen while available, turned off before the next round: the work goes on with the version it started with.
     const sent = await f.service.send({ text: "第一轮", request_id: "req-character-5", character: editorRef }, { project_ref: f.project });
-    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "first round");
+    const first = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "first round");
+    assert.deepEqual(first.rounds[0]!.character, editorChoice);
     f.set("disabled");
-    await f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {});
-    const second = await until(async () => { const view = await f.service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "second round");
-    assert.deepEqual(second.rounds[1]!.character?.version, EDITOR_VERSION);
-    // Removed from the project: its version is gone, and the round refuses rather than running as someone else.
+    const calls = f.requests.length;
+    await assert.rejects(f.service.send({ text: "第二轮", request_id: "req-character-6", work_id: sent.work.work_id }, {}));
+    assert.equal(f.requests.length, calls);
+    // Removing the member prevents the next round from starting under it.
     f.set("removed");
     const before = f.requests.length;
     await assert.rejects(f.service.send({ text: "第三轮", request_id: "req-character-7", work_id: sent.work.work_id }, {}), /已移出/);
@@ -245,7 +246,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     assert.equal(done.work.character, undefined, "the parent itself carries no role");
     const child = await service.read(done.delegated![0]!.work_id);
     assert.deepEqual(child.work.character, editorChoice);
-    assert.deepEqual(child.rounds[0]!.character, { ...editorChoice, version: EDITOR_VERSION }, "the sub-task's round says who carried it");
+    assert.deepEqual(child.rounds[0]!.character, editorChoice, "the sub-task's round says who carried it");
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the role's instructions reach the sub-task's model");
     assert.deepEqual(child.work.delegated_by?.work_id, sent.work.work_id, "where it came from stays visible");
     assert.equal(done.delegated!.length, 1, "the role not on offer started nothing");
@@ -284,7 +285,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     // The task names no role: it is done by the one the person is talking to, and the board of that conversation has it.
     const child = await service.read(done.delegated![0]!.work_id);
     assert.deepEqual(child.work.character, editorChoice);
-    assert.deepEqual(child.rounds[0]!.character, { ...editorChoice, version: EDITOR_VERSION }, "the task's round says who carried it");
+    assert.deepEqual(child.rounds[0]!.character, editorChoice, "the task's round says who carried it");
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions reach the task's model");
     assert.equal(child.work.delegated_by?.work_id, sent.work.work_id, "it reports back to the Character's conversation");
     // Said with no conversation named: a new one, with nothing of the Character's (there is no standing conversation to find).

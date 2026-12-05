@@ -65,7 +65,7 @@
 | Agent role | 插件或系统声明的 Agent 工作方式，起跑时被冻结 | 角色（「系统与插件带来的角色」） | 角色、role、Character（指它时） |
 | 写后检查器 | 人在平台的项目设置里、和项目的目录一起，给一个已授权文件夹存的检查命令：Agent 写完一个它适用的文件后，经命令审查跑一次 | 无（设置页未做） | 检查器（裸写）、checker、诊断器 |
 | 等待检查器 | Agent 的一步在等一个条件时，由宿主按 SDK 的节奏去看那个条件的代码，只看不改 | 无 | 检查器（裸写）、condition checker |
-| Character | 个人拥有的 AI 做事方式，每次保存是一个版本（原件）；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。选角色只给稳定引用，起跑时由 Host 钉住版本；可另外发布成成果库里的固定版本。是宿主设置里的一节（设置 › 角色、项目设置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
+| Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、项目设置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
 | 项目（Project） | 唯一的工作边界与身份，`project_id` | 项目 | Board（指项目时） |
 | 项目的目录（输入目录、输出目录） | 项目关联的本机文件夹，各带角色：输入只读、可以有多个；输出唯一，Agent、终端、Git 在这里写和跑。没选过输出时就是默认输出目录 `<Home>/outputs/<project_id>`，第一次用到才建；读写都经 `projects.directories.get@1` 和本人的六个 `projects.directories.*` 动作，带 `expected_revision`（[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3） | 项目设置 →「输入与输出」 | 工作区、工作目录（都指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
@@ -247,7 +247,7 @@
 
 **Character**
 
-- 定义：个人拥有的 AI 做事方式：标题、指令、可选的内置工具范围和动作范围（用来限制，不授予权限）、可附带导入的规则与 Skill 快照。原件、版本及项目成员归 `modules/characters`。任务存原件或成员的稳定引用，由 Agent Host 在运行开始时钉固定版本。项目成员的做事方式与能用什么默认各自跟随原件，项目改过的一节可恢复跟随。发布为成果 `character.definition.v1` 是独立操作。插件须在 Manifest 的 `characters.role_ids` 声明哪些 Agent role 接受个人角色。
+- 定义：个人拥有的 AI 做事方式：标题、指令、可选的内置工具范围和动作范围（用来限制，不授予权限）、可附带导入的规则与 Skill 快照。原件及项目成员归 `modules/characters`。任务存原件或成员的稳定引用，每轮启动时由 Agent Host 读取最新指令与工具并保留在本轮。项目成员的做事方式与能用什么默认各自跟随原件，项目改过的一节可恢复跟随。插件须在 Manifest 的 `characters.role_ids` 声明哪些 Agent role 接受个人角色。
 - 归属（2026-10-08 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「Characters 的代码身份」）：Characters 不是插件，是宿主设置里的一节，界面仍是「设置 › 角色」；代码并进宿主或一个 Module（2026-10-18 定为 `modules/characters`），它的安装记录与 Runtime 条目一起删。文档按「设置的一节」写；只有讲落地前的代码时才写「Characters 插件」。（CHR-1 已落地，2026-10-22；旧安装记录改走维护，见 `docs/releases/CHECKLIST.md`。）
 - 现行代码（CHR-1，2026-10-22 已落地；之前是 `plugins/native/characters`，一个经 Plugin Runtime 装配的插件）：Characters 没有自己的包、Manifest、`registration` 和监督器条目。动作声明、处理器与归属绑定在 `modules/characters`，宿主侧有 5 个文件：`apps/local-host/src/characters-host.ts`（为每个项目注册动作提供方）、`apps/local-host/src/characters-http.ts`（页面 14 个地址的门）、`apps/local-host/src/character-import-discovery.ts`、`apps/local-host/src/character-import-plugins.ts`、`apps/local-host/src/character-native-execution.ts`。动作提供方仍叫 `system.characters`（`kind: "plugin"`，标题 Characters，D1），所以动作引用、MCP 工具名与已发布的生产者继续对得上；有了 Module 这一种之后叫什么，是 BL-378。已发布的版本里存着生产者身份（`CHARACTER_PLUGIN_ID`、`CHARACTER_PUBLISHER_SIGNATURE`，`packages/contracts/src/modules/characters.ts:14-15`），`modules/characters/src/publications.ts:26` 读取时核对，两个值保留；发布写入的 `producer_plugin_version` 是产品版本（D4）。这是代码身份，不属于术语改名。
 - 代码：`CharacterDraft`、`CharacterContent`（`packages/contracts/src/modules/characters.ts`）。

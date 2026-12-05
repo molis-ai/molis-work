@@ -52,7 +52,7 @@ test("real Memory settings pages filter and paginate, then preserve a conditiona
   await select(page, row(id) + " select[aria-label=类别]", "habit");
   await page.click(row(id) + ' [data-memory-scene][value="assistant"]');
   await page.click(row(id) + " button[type=submit]");
-  await page.wait("document.querySelector('[data-memory-confirm-yes]')"); await page.click("[data-memory-confirm-yes]");
+  await page.wait("document.querySelector('[data-toast-action]') && !document.querySelector('[data-memory-confirm-yes]')");
   await page.wait(`!document.querySelector('${row(id)} textarea')`); await ready(page);
   await select(page, root + ' [data-memory-filter="scene"]', "assistant"); await ready(page);
   assert.deepEqual(await ids(page), [id]);

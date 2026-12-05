@@ -28,7 +28,7 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
     list: async (scope, owner) => { fullLists++; return bound.list(scope, owner); },
   });
   const bind = memory.withCaller.bind(memory);
-  t.mock.method(memory, "withCaller", caller => observe(bind(caller)));
+  t.mock.method(memory, "withCaller", (caller: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observe(bind(caller)));
   t.mock.method(MemoryService.prototype, "list", async () => { assert.fail("HTTP management must not use the old full list"); });
   let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });
@@ -94,12 +94,12 @@ test("B4 selected batch and discovery use the actual protected HTTP Actions and 
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "HTTP选中批量真实正文", kind: "preference" })).memory!;
   const input = { scope: "personal", action: "disable", items: [{ memory_id: saved.memory_id, expected_version: saved.version }] };
-  // An owner the body names is dropped before the Service (W1-b): the preview is the person's own batch and keeps no "someone-else".
-  const response = await env.request("/api/memory/batch/preview", { method: "POST", body: { ...input, owner: "someone-else" } });
-  const preview = await response.json() as { preview_id: string }; assert.equal(response.status, 200, JSON.stringify(preview));
-  assert.doesNotMatch(JSON.stringify(preview), /someone-else/u);
-  const applied = await env.request("/api/memory/batch/apply", { method: "POST", body: { preview_id: preview.preview_id } });
-  const done = await applied.json() as { complete: boolean }; assert.equal(applied.status, 200, JSON.stringify(done)); assert.equal(done.complete, true);
+  const response = await env.request("/api/memory/batch", { method: "POST", body: { ...input, owner: "someone-else", operation_id: crypto.randomUUID() } });
+  const done = await response.json() as { complete: boolean; items: { memory_id: string; outcome: string }[] };
+  assert.equal(response.status, 200, JSON.stringify(done));
+  assert.equal(done.complete, true);
+  assert.deepEqual(done.items.map(item => [item.memory_id, item.outcome]), [[saved.memory_id, "completed"]]);
+  assert.equal(JSON.stringify(done).includes("someone-else"), false);
   assert.notEqual((await env.request("/api/memory/operations?scope=app")).status, 200);
   const operations = await env.request("/api/memory/operations?scope=personal");
   assert.equal(operations.status, 200); assert.equal(JSON.stringify(await operations.json()).includes(saved.text), false);

@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
@@ -50,15 +49,14 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
 }
 
 /** Whether a run found under a request's panel answers this same request; a lost response may only reattach to it. */
-function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; projectId: string }, content: CharacterContent, reference: ArtifactReference,
+function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; projectId: string }, content: CharacterContent,
   input: { workspace_id: string; task: string }): boolean {
   return previous.owner_actor_id === owner.actorId && previous.project_id === owner.projectId && previous.character_id === content.character_id
-    && previous.run.reference.artifact_id === reference.artifact_id && previous.run.reference.version === reference.version
     && previous.task === input.task && previous.workspace_id === input.workspace_id;
 }
 
 /**
- * Native launches of a published Character. Characters records each run in its own store (`openCharacterRuns`); the terminal
+ * Native launches use the Character content admitted at startup. Characters records each run in its own store (`openCharacterRuns`). The terminal
  * is reached by the run's panel alone, so nothing of the run goes to the Sessions registry and its output is not recorded.
  * A native Agent writes where it runs, so it starts only in the project's output (SSC-15): a folder that is only an input is refused.
  */
@@ -76,7 +74,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
       workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: CHARACTER_NATIVE_NOTICE }),
     runs: async characterId => runs(store => store.list(characterId)),
-    async launch(content, reference, input, control) {
+    async launch(content, input, control) {
       if (!content.import_snapshot) throw characterErrors.invalid("此角色不是从外部 AI 工具导入的");
       const snapshot = content.import_snapshot;
       const incomplete = snapshot.skills.filter(skill => skill.reason?.startsWith("部分资源未读取"));
@@ -106,12 +104,12 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       return runs(store => {
         const previous = store.byPanel(panelId);
         if (previous) {
-          if (!sameRequest(previous, options, content, reference, input)) throw characterErrors.invalid("该执行请求已用于其他任务，请创建新请求");
+          if (!sameRequest(previous, options, content, input)) throw characterErrors.invalid("该执行请求已用于其他任务，请创建新请求");
           // A lost HTTP response can only reattach; it never reruns a completed task.
           return { run: previous.run, spawn };
         }
         const bundle = writeCharacterBundle(options.home, content);
-        const { run } = store.start({ panel_id: panelId, title: content.title, reference, workspace_path: cwd, character_id: content.character_id,
+        const { run } = store.start({ panel_id: panelId, title: content.title, workspace_path: cwd, character_id: content.character_id,
           task: input.task, workspace_id: workspace.workspace_id, runtime_id: snapshot.runtime_id, bundle_path: bundle.path });
         try {
           options.spawn({ panelId, command: executable, args: characterNativeArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\n本次任务：\n" + input.task), cwd });

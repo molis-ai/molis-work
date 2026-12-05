@@ -6,8 +6,6 @@ import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 export const pageRequest = (): UiRequest => molisWorkRequest;
 
 export type Method = "GET" | "POST" | "PUT";
-/** A failure the page answers in place: someone changed the role elsewhere since it was read. */
-export const isConflict = (error: unknown): boolean => typeof error === "object" && error !== null && "code" in error && error.code === "characters.conflict";
 /** One Characters request: the page's API prefix is already applied; a failure says `角色请求失败` unless the answer explains itself. */
 export type CharacterRequest = <T>(method: Method, path: string, body?: unknown) => Promise<T>;
 /** `[data-character-<name>]` in the page, or null when the markup lacks it. */
@@ -28,9 +26,6 @@ export function partsOf(root: HTMLElement): { find: FindPart; q: Part } {
 
 /** An exact action reference, as a Character keeps it. */
 export interface ActionRef { capability_id: string; version: number; provider_id: string }
-/** A published version of a Character package (an Artifact reference). */
-export interface ArtifactVersionRef { artifact_id: string; version: number }
-
 export interface SnapshotFile { path: string; bytes?: number | null }
 export interface SnapshotRule { path: string; scope: string; content: string; condition?: string | null }
 export interface SnapshotSkill {
@@ -49,15 +44,7 @@ export interface CharacterContent {
 }
 /** A saved personal draft. */
 export interface CharacterRecord extends CharacterContent {
-  character_id: string; revision: number; state: CharacterState; import_snapshot?: ImportSnapshot;
-}
-
-export interface PublicationPayload extends CharacterContent {
-  character_id: string; source: { draft_revision: number }; import_snapshot?: ImportSnapshot;
-}
-/** A published, fixed version of a Character in the current project. */
-export interface CharacterPublication {
-  artifact_id: string; version: number; lifecycle_state: string; availability: string; payload: PublicationPayload;
+  character_id: string; state: CharacterState; import_snapshot?: ImportSnapshot;
 }
 
 /** What a failure says: the message of whatever was thrown, empty when it has none. */

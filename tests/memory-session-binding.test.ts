@@ -101,19 +101,20 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
     scope: "personal", text: "助理本会话保留内容", kind: "preference", classification: { scenes: ["assistant"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(own.status, 200, JSON.stringify(own.body)); assert.equal(own.body.outcome, "written");
   const overview = await f.call<{ changes: Array<{ memory_id: string | null }> }>(project, assistant + "/overview?scope=project");
-  const batch = await f.call(project, "/api/memory/batch/preview", { scope: "project", action: "disable", items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] });
+  const batch = await f.call(project, "/api/memory/batch", { scope: "project", action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: memory.memory_id, expected_version: again.body.memory.version }] });
   assert.ok(overview.status === 200 && !overview.body.changes.some(one => one.memory_id === memory.memory_id) && batch.status !== 200,
     JSON.stringify({ overview: overview.body, batch }));
   const ref = { project_id: project, storage_key: f.project.database_path };
   await f.host.actionClient(ref).invoke(await f.host.localPersonContext(ref), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: true });
   assert.notEqual((await f.call(project, base + "/change", { action: "reclassify", memory_id: memory.memory_id, expected_version: again.body.memory.version,
     kind: "preference", classification: { scenes: ["coding"], lifecycle: "long-term" }, operation_id: crypto.randomUUID() })).status, 200);
-  const preview = await f.call<{ preview_id: string; memory_count: number }>(project, base + "/clear/preview", {});
-  assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.memory_count, 1);
-  assert.notEqual((await f.call(project, assistant + "/clear/apply", { preview_id: preview.body.preview_id })).status, 200);
-  const cleared = await f.call<{ complete: boolean }>(project, base + "/clear/apply", { preview_id: preview.body.preview_id });
+  const originalClear = { operation_id: crypto.randomUUID() };
+  const cleared = await f.call<{ complete: boolean; items: { memory_id: string }[] }>(project, base + "/clear", originalClear);
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body)); assert.equal(cleared.body.complete, true);
-  const remaining = await f.call<{ memory_count: number }>(project, assistant + "/clear/preview", {}); assert.equal(remaining.status, 200, JSON.stringify(remaining.body)); assert.equal(remaining.body.memory_count, 1);
+  assert.deepEqual(cleared.body.items.map(item => item.memory_id), [memory.memory_id]);
+  assert.notEqual((await f.call(project, assistant + "/clear", originalClear)).status, 200);
+  const remaining = await f.call<{ items: { memory_id: string }[] }>(project, assistant + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "personal" })));
+  assert.equal(remaining.status, 200, JSON.stringify(remaining.body)); assert.deepEqual(remaining.body.items.map(item => item.memory_id), [own.body.memory!.memory_id]);
 });
 
 test("A4-M global selected-remove and scope-clear retain their existing person selection and related-decision chain", { timeout: 60_000 }, async t => {
@@ -146,37 +147,36 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   const outside = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, "/api/memory/items", {
     scope: "personal", text: "Personal outside project scope remains", kind: "preference", operation_id: crypto.randomUUID() });
   assert.equal(outside.status, 200, JSON.stringify(outside.body));
-  const selected = await write("Global selected Session removal"), batch = await f.call<{ preview_id: string; action: string; count: number }>(project, "/api/memory/batch/preview", {
-    scope: "project", action: "remove", items: [{ memory_id: selected.memory_id, expected_version: selected.version }] });
-  assert.equal(batch.status, 200, JSON.stringify(batch.body)); assert.equal(batch.body.count, 1); assert.equal(batch.body.action, "remove");
-  const applied = await f.call<{ complete: boolean; items: unknown[] }>(project, "/api/memory/batch/apply", { preview_id: batch.body.preview_id });
+  const selected = await write("Global selected Session removal");
+  const applied = await f.call<{ complete: boolean; items: unknown[] }>(project, "/api/memory/batch", {
+    scope: "project", action: "remove", operation_id: crypto.randomUUID(), items: [{ memory_id: selected.memory_id, expected_version: selected.version }] });
   assert.equal(applied.status, 200, JSON.stringify(applied.body)); assert.equal(applied.body.complete, true);
   assert.deepEqual(applied.body.items, [{ memory_id: selected.memory_id, outcome: "completed", forgetting: "accepted", cleanup: "complete" }]);
   const afterBatch = await rows(); assert.equal(afterBatch.some(one => one.memory_id === selected.memory_id), false);
   assert.ok(afterBatch.some(one => one.memory_id === keep.memory_id)); assert.ok(afterBatch.some(one => one.memory_id === long.memory_id));
   const batchFact = inspectMemoryForgetting(f.home).decisions.find(one => one.memories.some(item => item.memory_id === selected.memory_id))!;
   assert.equal(batchFact.selection_mode, "related"); assert.deepEqual(batchFact.memories, [{ memory_id: selected.memory_id, version: selected.version }]);
-  const old = await write("A valid old non-session disable preview", "long-term"), disable = await f.call<{ preview_id: string }>(project, "/api/memory/batch/preview", {
-    scope: "project", action: "disable", items: [{ memory_id: old.memory_id, expected_version: old.version }] });
-  assert.equal(disable.status, 200, JSON.stringify(disable.body));
+  const old = await write("Previously selected non-session memory", "long-term");
+  const disable = { scope: "project", action: "disable", operation_id: crypto.randomUUID(), items: [{ memory_id: old.memory_id, expected_version: old.version }] };
   const moved = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryChangeResult>(project, base + "/change", { action: "reclassify", memory_id: old.memory_id,
     expected_version: old.version, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   for (let retry = 0; retry < 2; retry++) {
-    const refused = await f.call<{ code: string }>(project, "/api/memory/batch/apply", { preview_id: disable.body.preview_id });
+    const refused = await f.call<{ code: string }>(project, "/api/memory/batch", disable);
     assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "memory.forbidden");
   }
   assert.equal((await rows()).find(one => one.memory_id === old.memory_id)!.version, moved.body.memory!.version);
-  const later = await write("Global scope Session removal"), preview = await f.call<{ fingerprint: string; count: number }>(project, "/api/memory/preview", { scope: "project" });
-  assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.count, 4);
-  const scope = await f.call<{ removed: number; complete: boolean; items: Array<{ memory_id: string; outcome: string }> }>(project, "/api/memory/clear", { scope: "project", fingerprint: preview.body.fingerprint });
+  const later = await write("Global scope Session removal");
+  assert.equal((await rows()).length, 4);
+  const scope = await f.call<{ removed: number; complete: boolean; items: Array<{ memory_id: string; outcome: string }> }>(project, "/api/memory/clear", { scope: "project", operation_id: crypto.randomUUID() });
   assert.equal(scope.status, 200, JSON.stringify(scope.body)); assert.equal(scope.body.complete, true); assert.equal(scope.body.removed, 4);
   assert.deepEqual(scope.body.items.map(one => one.memory_id).sort(), [keep.memory_id, long.memory_id, old.memory_id, later.memory_id].sort());
   assert.ok(scope.body.items.every(one => one.outcome === "completed")); assert.deepEqual(await rows(), []);
   assert.ok((await raw.list("user", LOCAL_PERSON_ACTOR_ID)).some(one => one.memory_id === outside.body.memory!.memory_id));
   const facts = inspectMemoryForgetting(f.home).decisions;
   assert.ok([keep, long, later].every(item => facts.some(one => one.selection_mode === "related" && one.memories.some(ref => ref.memory_id === item.memory_id && ref.version === item.version))));
-  const after = await f.call<{ memory_count: number }>(project, base + "/clear/preview", {}); assert.equal(after.status, 200, JSON.stringify(after.body)); assert.equal(after.body.memory_count, 0);
+  const after = await f.call<{ items: unknown[] }>(project, base + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
+  assert.equal(after.status, 200, JSON.stringify(after.body)); assert.deepEqual(after.body.items, []);
 });
 
 test("bound single remove replays the same complete HTTP body and refuses other Session, new operation and changed version", { timeout: 60_000 }, async t => {
@@ -453,8 +453,8 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     alive: () => true,
     projectExists: async () => true,
     deletingProject: () => undefined,
-    forgettingPhase: () => { throw new Error("not read by session-preview"); },
-    prefsFor: () => { throw new Error("not read by session-preview"); },
+    forgettingPhase: () => { throw new Error("not read by session-only purge authorization"); },
+    prefsFor: () => { throw new Error("not read by session-only purge authorization"); },
     owners: () => [],
     candidateOwners: () => [],
   };
@@ -482,13 +482,12 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
     "purge inspection cannot cross into another plugin declaring the same scene");
 
   // Clear Alt Coder session memories: Coding's session memory survives untouched.
-  const altPreview = await f.call<{ preview_id: string; memory_count: number }>(project, altBase + "/clear/preview", {});
-  assert.equal(altPreview.status, 200, JSON.stringify(altPreview.body));
-  assert.equal(altPreview.body.memory_count, 2, "Alt Coder preview includes its session memory + long-term memory learned there");
-  assert.notEqual((await f.call(project, codingBase + "/clear/apply", { preview_id: altPreview.body.preview_id })).status, 200, "Coding cannot apply Alt Coder's preview");
-  const altCleared = await f.call<{ complete: boolean }>(project, altBase + "/clear/apply", { preview_id: altPreview.body.preview_id });
+  const altClear = { operation_id: crypto.randomUUID() };
+  const altCleared = await f.call<{ complete: boolean; items: { memory_id?: string }[] }>(project, altBase + "/clear", altClear);
   assert.equal(altCleared.status, 200, JSON.stringify(altCleared.body));
   assert.equal(altCleared.body.complete, true);
+  assert.deepEqual(altCleared.body.items.map(item => item.memory_id).sort(), [altMem.body.memory!.memory_id, acceptedAlt.body.memory.memory_id].sort(), "Alt Coder also clears the long-term memory learned in its session");
+  assert.notEqual((await f.call(project, codingBase + "/clear", altClear)).status, 200, "Coding cannot replay Alt Coder's confirmed command");
   const codingAfterClear = await f.call<{ items: Array<{ memory_id: string }> }>(project, codingBase + "/page?input=" + encodeURIComponent(JSON.stringify({ scope: "project" })));
   assert.equal(codingAfterClear.status, 200);
   assert.equal(codingAfterClear.body.items.some(item => item.memory_id === codingMem.body.memory!.memory_id), true, "Coding's colliding session memory survives Alt Coder clear");

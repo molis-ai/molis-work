@@ -203,12 +203,12 @@ test("the Characters store refuses tables without a version and a newer version,
   };
   const state = (root: string) => {
     const db = new DatabaseSync(join(root, "characters", "characters.sqlite"), { readOnly: true });
-    try { return { version: (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, rows: (db.prepare("SELECT count(*) AS n FROM character_drafts").get() as { n: number }).n }; }
+    try { return { version: (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, rows: (db.prepare("SELECT count(*) AS n FROM character_records").get() as { n: number }).n }; }
     finally { db.close(); }
   };
   const mismatch = (error: unknown) => (error as { code?: string }).code === "storage.schema_version_mismatch";
   const tooNew = (error: unknown) => (error as { code?: string }).code === "storage.store_too_new";
-  const unversioned = store("unversioned", "CREATE TABLE character_drafts (id TEXT PRIMARY KEY, body TEXT); INSERT INTO character_drafts VALUES ('old', '旧草稿');");
+  const unversioned = store("unversioned", "CREATE TABLE character_records (id TEXT PRIMARY KEY, body TEXT); INSERT INTO character_records VALUES ('old', '旧草稿');");
   assert.throws(() => openCharacters(unversioned, "actor"), mismatch);
   assert.deepEqual(state(unversioned), { version: 0, rows: 1 }, "the unversioned store keeps its row and is not stamped");
   const missingTrigger = store("missing-trigger", CHARACTERS_STORE_BASELINE.schema + `DROP TRIGGER characters_sync_delete; PRAGMA user_version=${CHARACTERS_STORE_BASELINE.version};`);

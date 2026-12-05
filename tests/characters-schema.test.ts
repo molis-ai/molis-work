@@ -44,7 +44,7 @@ for (const version of [0, 1, 2, 3, 5]) test(`W1-18-CHARACTER-SCHEMA-01 an existi
     try {
       assert.equal(check.prepare("PRAGMA user_version").get()?.user_version, version);
       assert.equal(check.prepare("SELECT value FROM retained").get()?.value, "kept");
-      assert.equal(check.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'character_drafts'").get(), undefined);
+      assert.equal(check.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'character_records'").get(), undefined);
     } finally { check.close(); }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

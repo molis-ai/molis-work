@@ -4,7 +4,7 @@ import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/
 import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
-  isActionStation, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
+  isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
   type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
@@ -195,14 +195,19 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const undoStep = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<{ instance: WorkflowInstance }> => {
     const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
     const retry = input.retry === true;
-    const { reference, input: undoInput } = undoable(current.steps[input.step], retry);
+    const checked = undoable(current.steps[input.step], retry), { reference, input: undoInput } = checked;
     if (!await reach.find(reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
     await reach.check(reference, undoInput);
     await caller.beforeEffect();
     // Marked on the run before the owner is called, so the undo is sent once: a call stopped after sending leaves the mark, and the page
-    // asks the person to look at the owner before sending it again.
+    // asks the person to look at the owner before sending it again. The write checks the stored step again first: it must still be
+    // undoable, and its undo the one `find` and `check` just passed, or nothing is written and nothing is sent.
     const sentAt = new Date().toISOString();
-    await markUndo(caller, input.id, input.step, step => { undoable(step, retry); return { ...withoutSent(step), undo_sent_at: sentAt }; });
+    await markUndo(caller, input.id, input.step, step => {
+      if (!sameUndo(undoable(step, retry), checked))
+        throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+      return { ...withoutSent(step), undo_sent_at: sentAt };
+    });
     const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
     try { await reach.invoke(reference, undoInput); }
     catch (error) {

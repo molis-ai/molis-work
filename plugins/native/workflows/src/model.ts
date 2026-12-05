@@ -147,6 +147,9 @@ const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: 
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
 
+/** The same undo command and input, however its objects were built: what was checked is what is sent. */
+export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);
+
 /** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
 export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
   return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title

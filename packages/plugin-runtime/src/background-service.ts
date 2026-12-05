@@ -46,7 +46,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       let lifetime: ReturnType<typeof createExecutionLifetime>, control: ActionExecutionContext, check: () => void, running = true;
       try {
         await caller.beforeEffect();
-        scope.signal?.throwIfAborted(); assertActive(); controller.signal.throwIfAborted();
+        scope.caller.signal?.throwIfAborted(); assertActive(); scope.signal?.throwIfAborted(); controller.signal.throwIfAborted();
         const authority = caller.retainBackgroundAuthority!();
         check = () => {
           if (!running) throw new ActionError("actions.expired", "这次后台执行已经结束");

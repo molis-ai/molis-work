@@ -155,7 +155,7 @@ async function withoutEnvironmentModel<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); } finally { for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name]; }
 }
 
-test("services.model is for a plugin the Host runs itself that declares model:invoke, on a platform that reaches a Home: not for a plugin that declares no model, a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
+test("services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
   withDirectory(async directory => {
     const item = platformIn(directory), declared = probe(), undeclared = probe({ name: "nomodel", declares: false });
     try {
@@ -163,7 +163,10 @@ test("services.model is for a plugin the Host runs itself that declares model:in
       const model = declared.model();
       assert.deepEqual(Object.keys(model).sort(), ["availability", "choices", "complete"]);
       assert.equal(Object.isFrozen(model), true, "what the plugin holds cannot be extended into a way round the Host");
-      assert.equal(undeclared.started.at(-1)?.model, undefined, "the Manifest is the account of what a plugin reaches");
+      // Batch 113 P3 (统筹 12-05 裁定 5): the model is a local_write service given to every enabled plugin (was: none to a plugin that
+      // declares no model); a call from an action that does not name model:invoke is still refused before anything reaches the model.
+      assert.deepEqual(Object.keys(undeclared.model()).sort(), ["availability", "choices", "complete"]);
+      await assert.rejects(item.invoke(undeclared.ask), refusal("permission_undeclared"));
 
       // The preflight of an upgrade is read-only: it is given no model.
       const next = probe({ version: "1.1.0" });

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -62,8 +62,10 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const supervisor = { enabledPluginIds: () => enabled,
     manifest: (id: string) => enabled.includes(id) ? { permissions: [{ permission: "functions:manage", reason: "" }, { permission: "functions:invoke", reason: "" }] } : undefined,
     grantsOf: (id: string) => enabled.includes(id) ? grants[id] ?? [] : undefined };
+  // The person's rules are kept in the personal space (统筹 12-05 ruling 2, batch 113 P3): the plugins here are enabled there and call from
+  // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
+    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never, beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -74,7 +76,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
   const granted = { ...owner, actor_id: "caller" };
   const others: Record<string, ActionCallContext> = {
-    plugin: { ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin } },
+    plugin: { ...granted, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin } },
     assistant: { ...granted, audience: "agent", principal: { kind: "assistant" } },
     mcp: { ...granted, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     workflow: { ...granted, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
@@ -98,7 +100,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   const { function: theirs } = await as(others.plugin!).invoke(authoring.create, { primitive: "noul" });
   // The person allows the plugin this one rule; it saves, and the person's other rules stay theirs.
   const me: PermissionCaller = { principal: owner.principal, project_id: null };
-  const grant = await permissions.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${plugin}`,
+  const grant = await permissions.recordGrant(me, { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `plugin:${plugin}`,
     capability: capability.assetEdit("judgment-rule", rule.id), origin: "explicit_grant" });
   assert.equal((await as(others.plugin!).invoke(authoring.update, { id: rule.id, patch: { name: "Allowed" } })).function.name, "Allowed");
   await assert.rejects(as(others.plugin!).invoke(authoring.update, { id: theirs.id, patch: { name: "Not this one" } }), { code: "functions.edit_not_allowed" });
@@ -113,8 +115,11 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   assert.equal(rules.get(rule.id).name, "Allowed");
   // User decision 103: a plugin granted `functions:manage` changes any rule, the person's included, with no grant for it
   // (deleting is not open to plugin callers at all, so only the save is asked here).
-  const managing = as({ ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } });
+  const managing = as({ ...granted, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } });
   assert.equal((await managing.invoke(authoring.update, { id: rule.id, patch: { name: "Managed" } })).function.name, "Managed");
+  // Ruling 2: the same managing plugin calling from the Home, not from the personal space, is refused before the rule is looked at.
+  await assert.rejects(as({ ...granted, audience: "plugin", principal: { kind: "plugin", plugin_uuid: manager } }).invoke(authoring.update,
+    { id: rule.id, patch: { name: "From the Home" } }), { code: "actions.plugin_permission" });
   // A rule a plugin declared stays fixed for it too (M3, decided before the permission service is asked).
   rules.seedDeclaredRules([{ declarer: manager, scene_id: "declared-scene", rule: { function_key: "declared.rule", name: "Declared", instructions: "Declared",
     options: [{ key: "yes", description: "Yes" }], subject_kinds: ["note"] } }], () => ({}));
@@ -145,8 +150,9 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   }) as PluginDefinition;
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
   assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
+  // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never }));
+    homePlugins: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -155,7 +161,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
     mayEdit: hostJudgmentRuleEditPermission(permissions) }));
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
-  const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
+  const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
   const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
   // What the store holds on disk: the database and its write-ahead log, byte for byte. A refusal leaves both, and the rule's version, as they were.
   const file = homeSqlitePath(home, FUNCTIONS_HOME_STORE.path);

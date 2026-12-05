@@ -47,13 +47,22 @@ async function serve(t: TestContext, probes: Probe[]) {
   return { ...env, space, prefix, platform, files, file, read, installId: (probe: Probe) => platform.supervisor.state(probe.id)!.install_id! };
 }
 
-test("S-45 a plugin that did not declare materials:original has no original-file methods, and one that declared it reads on its partition's default", { timeout: 60_000 }, async t => {
+test("S-45 an action that does not name materials:original keeps and reads no file, and one that names it reads on its partition's default", { timeout: 60_000 }, async t => {
   const none = localOriginalProbe("origonone", { permissions: [] }), fetchOnly = localOriginalProbe("origfetchonly", { permissions: ["materials:fetch"] }), probe = localOriginalProbe("origungranted");
   const env = await serve(t, [none, fetchOnly, probe]), file = env.file("a.txt", "granted bytes");
-  assert.equal(none.contexts.at(-1)!.services!.materials, undefined);
-  const service = fetchOnly.contexts.at(-1)!.services!.materials!;
-  assert.deepEqual(Object.keys(service), ["readSource"]);
-  for (const method of ["claimOriginal", "readOriginal", "releaseOriginal"]) assert.equal(Reflect.get(service, method), undefined, method);
+  // Batch 113 P3, refused → allowed (coordinator ruling 12-05 「删「没声明就不发服务」：read/local_write 平台服务对同空间已启用插件一律发出、
+  // 每次只问权限服务」): every plugin enabled in the partition is given the original-file methods, declared or not (was: none without the declaration).
+  for (const plugin of [none, fetchOnly]) {
+    const service = plugin.contexts.at(-1)!.services!.materials!;
+    for (const method of ["claimOriginal", "readOriginal", "releaseOriginal"]) assert.equal(typeof Reflect.get(service, method), "function", method);
+  }
+  // What still refuses: the action the call runs in must name `materials:original` (so its Manifest declares it). The person's import into a
+  // plugin whose claim action names nothing registers nothing, and its read action reads nothing.
+  for (const plugin of [none, fetchOnly]) {
+    const refused = await importFile(env, plugin, "doc", file);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.materials_permission_undeclared");
+    await assert.rejects(env.read(plugin, "doc"), { code: "plugin.materials_permission_undeclared" });
+  }
   assert.deepEqual(await importFile(env, probe, "doc", file), { status: 200, body: { claimed: "doc" } });
   assert.equal((await env.read(probe, "doc")).text, "granted bytes");
   const platform = env.platform, id = env.installId(probe);

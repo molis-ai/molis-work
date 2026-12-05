@@ -14,6 +14,8 @@ export const imagesErrors = defineErrorCodes("images", {
   connection_pending: "conflict",
   connection_changed: "conflict",
   connection_invalid: "conflict",
+  /** Only the person, on the settings page, changes a saved service's address (user decision 108); anyone else saving one keeps it. */
+  address_person_only: "forbidden",
   /** The Host's edge answers an unexpected failure with this and a plain sentence, never the failure's own text. */
   internal: "internal",
   invalid: "invalid",

@@ -1,6 +1,6 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability, permissionSubjectOf, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { spaceOf } from "./permission-host.js";
+import { spaceOf } from "./personal-space.js";
 
 /** Whose conversation is calling (its session owner, from the runtime's own index) and whose board it reaches. */
 export interface BoardPermissionAsk {

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -330,6 +330,9 @@ test("the Workbench's own call context, built from the permissions Feed declares
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   try {
+    // The person turned Feed on in the project, as its plugin switch records it (batch 113 P3): Feed sends out, which passes only on the stored
+    // allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+    await recordInstallConsent(host.permissions!.service, feedManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
     // The Feed route is bound with what Feed's own actions declare (apps/local-host/src/web-request.ts): promotion adds nothing to it from outside.
     const declared = [...new Set(feedManifest.actions!.flatMap(definition => definition.action.permissions))];
     const person = await localWebActionContext(host, reference, declared);

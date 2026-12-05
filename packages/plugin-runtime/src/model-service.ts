@@ -64,11 +64,11 @@ export interface PluginModelGate extends PluginInstance {
 }
 
 /**
- * `services.model` for one installation. The executor builds it only for a Manifest that declares `model:read` or `model:invoke`,
- * a definition the Host runs itself, and a platform that reaches a Home.
+ * `services.model` for one installation. The executor builds it for every enabled plugin of a platform that reaches a Home, and a
+ * definition the Host runs itself; whether a call goes through is the permission service's answer, asked on every call (batch 113 P3).
  *
- * `choices()` and `availability()` need either of the two, declared and held now: a plugin that only lists and picks models
- * declares the read-only `model:read`, not the permission that sends requests. `complete()` needs `model:invoke` alone, and every
+ * `choices()` and `availability()` need either of `model:read` or `model:invoke`, allowed now: listing and picking models is a read, sending
+ * a request is an ordinary local write, both on the space's default unless the person refused it. `complete()` needs `model:invoke` alone, and every
  * call passes these gates before the port is asked: the code is inside an action of this installation, that action declares
  * `model:invoke` and is concurrent, the instance is running with the grant, the call's `beforeEffect()` agrees, the prompt is
  * the plugin's own instruction, the limits hold. After the model answered the same authority is asked again, and only then is
@@ -82,12 +82,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     await caller.beforeEffect();
     gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
   };
-  const declared = new Set(manifest.permissions.map(item => item.permission));
-  /** Either permission that lets the plugin read the list, if the Manifest declares it and the installation holds it now. */
+  /** Either permission that lets the plugin read the list, if the permission service lets the installation use it now. */
   const requireRead = () => {
     let refusal: unknown;
     for (const permission of [MODEL_READ, MODEL_INVOKE]) {
-      if (!declared.has(permission)) continue;
       try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
     }
     throw refusal ?? pluginErrors.grant_denied(`Plugin 没有 ${MODEL_READ} 或 ${MODEL_INVOKE} grant`);

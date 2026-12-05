@@ -18,7 +18,7 @@
 ## 实现
 
 - 动作用 SDK 的 `defineAction(定义, 处理器)` 写：`input_schema` 是字面量时输入类型自动推导；查询只读，命令写明效果类别（`local_write`、`external_send`、`destructive` 等）。`start(context)` 返回本插件的动作与页面贡献。
-- 平台服务都从 `start(context)` 的 `context.services` 取（`database`、`model`、`connections`、`materials`、`artifacts`、`background`、`ownerFiles` 等），每项先在 Manifest 声明对应权限，没声明就没有这项服务。写法见 [host.md](host.md) 与开发手册。
+- 平台服务都从 `start(context)` 的 `context.services` 取（`database`、`model`、`connections`、`materials`、`artifacts`、`background`、`ownerFiles` 等），同空间已启用的插件都拿得到，每次调用由权限服务判断：读与本机写按同空间默认放行；执行命令、本机工具与外发（`terminal:run`、`vcs:run`、`local-tools:read`、`materials:fetch*`、`connections:use`、`sources:*`）要在 Manifest 声明、经本人安装或启用时同意才有。动作的 `permissions` 写了的许可，Manifest 也要声明。写法见 [host.md](host.md) 与开发手册。
 - 存储：Manifest 声明 `databases.partition`（`schema` 写 `CREATE TABLE IF NOT EXISTS`，开发前阶段固定 v1），经 `services.database` 读写；写入走 `transaction(caller.beforeEffect, tx => …)`，回调同步。
 - 等模型或外部服务的动作声明 `scheduling: "concurrent"`，拿到结果后 `await caller.beforeEffect()` 再写。
 - 错误：用 `defineErrorCodes(前缀, …)` 声明一次，抛 `ActionError`，由平台出口按当前语言转译。

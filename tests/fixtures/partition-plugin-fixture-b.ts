@@ -70,8 +70,8 @@ export async function partitionOwnerFiles(f: { home: string; host: MolisWorkLoca
  * project (`/projects/<id>` before the path), `homeRequest` at the Home's own paths, and `grant` gives a probe's installation there its grants.
  */
 export async function servePartition(t: TestContext, definitions: PluginDefinition[], options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {},
-  title = "Plugin page", plugins: readonly string[] = []) {
-  const served = await serveHomeRuntime(t, { ...options, pluginFixtures: { project: definitions } });
+  title = "Plugin page", plugins: readonly string[] = [], webOptions: Parameters<typeof serveHomeRuntime>[2] = {}) {
+  const served = await serveHomeRuntime(t, { ...options, pluginFixtures: { project: definitions } }, webOptions);
   const space = await served.project(title, plugins), prefix = `/projects/${space.project_id}`;
   const request: typeof served.request = (path, input) => served.request(prefix + path, input);
   return { ...served, space, prefix, request, homeRequest: served.request,

@@ -1,7 +1,5 @@
 // Manifest permission names the Host's plugin services are built for.
 
-export const MODEL_PERMISSIONS: readonly string[] = ["model:read", "model:invoke"];
-export const MATERIAL_PERMISSIONS: readonly string[] = ["materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 export const AGENT_RUN_PERMISSION = "agent:run";
 export const SCHEDULE_READ_PERMISSION = "schedule:read";
 export const SCHEDULE_WRITE_PERMISSION = "schedule:write";
@@ -34,7 +32,7 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
 
 /**
  * The effect a platform service string is asked with; none for a string the table does not list (one a plugin names itself for its own
- * actions or slots, such as `goals:read`), which is no platform service and is answered from the installation's grants as before.
+ * actions or slots, such as `notes:read` of a plugin named notes), which is no platform service and is answered from the installation's grants as before.
  */
 export function hostServiceEffect(permission: string): HostServiceEffect | undefined {
   return Object.hasOwn(HOST_SERVICE_EFFECTS, permission) ? HOST_SERVICE_EFFECTS[permission] : undefined;
@@ -42,3 +40,13 @@ export function hostServiceEffect(permission: string): HostServiceEffect | undef
 
 /** Whether a service's effect passes only on what the plugin holds (running a command or a local tool, sending out), never on the scope's default. */
 export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "exec" | "external_send" => effect === "exec" || effect === "external_send";
+
+/** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
+export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));
+
+/**
+ * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
+ * tools): their allow is kept in the Home scope, like the plugin's own `local_access`, and holds in every space it is enabled in. Every other
+ * held service is kept in the space the plugin was installed or enabled in.
+ */
+export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read"];

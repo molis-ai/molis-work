@@ -17,7 +17,7 @@ const permission = AGENT_RUN_PERMISSION;
 /** A run belongs to its invocation, including cancellation; only this service retains its cleanup handle. */
 export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, manifest: PluginManifest, context: PluginStartContext,
   caller: HostPluginCaller, record: () => PluginInstanceRecord | null) {
-  if (!home || !manifest.permissions.some(item => item.permission === permission)) return undefined;
+  if (!home) return undefined;
   const generation = record()?.installation_generation, controllers = new Set<AbortController>();
   let active = true;
   const client = Object.freeze<PluginAgentClient>({

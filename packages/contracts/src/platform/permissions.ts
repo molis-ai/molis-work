@@ -128,7 +128,7 @@ export type PermissionDenyFloor = `C-${string}` | "explicit_deny" | "cross_space
  * A refusal carries a text key for the page, never free text.
  */
 export type PermissionDecision =
-  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" | "install_grant" }
+  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" }
   | {
       readonly verdict: "prompt";
       readonly promptKey: string;
@@ -208,9 +208,10 @@ export interface UnifiedPermissionService {
    *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
    *    or step 5);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
-   * A platform service a plugin uses (`service:<permission>`) that runs a command, sends out or deletes passes only on a step-2 grant or on
-   * what the plugin holds (`install_grant`: its Manifest declares the permission and its installation was granted it), and is refused, not
-   * asked, otherwise; a service that reads or writes ordinarily is step 3 like any call between enabled parts of one scope.
+   * A platform service a plugin uses (`service:<permission>`) that runs a command, sends out or deletes passes only on a stored allow: the one
+   * the person's install, enable or add of the plugin recorded in the `home` scope under `plugin:<uuid>` (for each such service its Manifest
+   * declares), or a same-key grant in the request's scope. A deny on either holds. It is refused, not asked, otherwise; a service that reads
+   * or writes ordinarily is step 3 like any call between enabled parts of one scope.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind

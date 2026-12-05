@@ -15,6 +15,8 @@ import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixt
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
 test("ASR-07 page storage scopes isolate identical installations and projects by Home", () => {
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
@@ -48,7 +50,9 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     if (contribution.kind !== "app") throw new Error("Expected app");
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "collision", handle: () => ({ status: 200, body: {} }) }] };
   };
-  const f = await servePartition(t, [a.definition, b.definition]);
+  const chosen = mkdtempSync(join(tmpdir(), "page-chosen-")), picks: string[] = [];
+  t.after(() => rmSync(chosen, { recursive: true, force: true }));
+  const f = await servePartition(t, [a.definition, b.definition], {}, undefined, [], { chooseDirectory: async () => { picks.push(chosen); return { status: "picked", path: chosen }; } });
   await f.grant(a); await f.grant(b);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: a.id } });
   assert.equal(opened.status, 200, await opened.clone().text());
@@ -60,16 +64,36 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     const response = await send(path, { method: path.endsWith("disable") || path.endsWith("plugin-pages") ? "POST" : "GET", headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
-  assert.equal((await f.request("/api/host/directory-grants", { method: "POST", body: { plugin_id: a.id }, headers })).status, 403, "undeclared directory permission");
+  // Batch 113 P3 (ruling 5; user 12-05 「改测仍存在的拒绝」, applied by the coordinator to this row): the folder chooser opens for a page of
+  // any enabled plugin of the space, declared `directory:read` or not. What stays refused: a page asking for another plugin or another
+  // project, a page listing or taking back folder grants, and a path the page names itself.
+  const grants = "/api/host/directory-grants";
+  assert.equal((await f.request(grants, { method: "POST", body: { plugin_id: b.id }, headers })).status, 403, "a page asks for another plugin's folder");
+  assert.equal((await f.homeRequest(grants, { method: "POST", body: { plugin_id: a.id }, headers })).status, 403, "a page asks outside its own project");
+  for (const [path, method] of [[grants, "GET"], [`${grants}/plugin/${encodeURIComponent(a.id)}`, "DELETE"]] as const) {
+    assert.equal((await f.request(path, { method, headers })).status, 403, `a page cannot ${method === "GET" ? "list" : "take back"} folder grants`);
+    assert.equal((await f.homeRequest(path, { method, headers })).status, 403, `nor on the Home's address: ${method}`);
+  }
+  assert.equal((await f.request(grants, { method: "POST", body: { plugin_id: a.id, path: tmpdir() }, headers })).status, 400, "the page cannot name a path");
+  assert.deepEqual(picks, [], "none of those reached the chooser");
+  const picked = await f.request(grants, { method: "POST", body: { plugin_id: a.id }, headers });
+  assert.equal(picked.status, 200, await picked.clone().text());
+  assert.equal((await picked.json()).status, "picked");
+  assert.deepEqual(picks, [chosen], "the folder is the one the person picked in the system chooser, and only that");
   // S-plugin-page-person-routes: a plugin page cannot write another plugin's settings, the project's guidance, or drive work terminals as the person.
+  // Nor can it make the sample project: the person's press there is their agreement to the plugins it turns on (batch 113 P3, user 12-05
+  // popup 「算作允许」), so a page's request makes no project and records no allow.
+  const projectsBefore = await (await f.homeRequest("/api/settings/projects")).json();
   for (const [path, body] of [
     ["/api/settings/plugin-entries/write", { plugin_id: b.id, key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }],
+    ["/api/settings/demo", { action: "create", user_confirmed: true }],
     ["/api/project-guidance", { kind: "context", content: "from a plugin page" }],
     [`/api/work-terminals/${b.id}/item/one`, { runtime: "codex" }],
   ] as const) {
     const response = await (path.startsWith("/api/settings/") ? f.homeRequest : f.request)(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
+  assert.deepEqual(await (await f.homeRequest("/api/settings/projects")).json(), projectsBefore, "a page's request to make the sample project made none");
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers: { "x-molis-plugin-page": "invented" } })).status, 403);
   await f.grant(a);
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers })).status, 403, "same installation after activation restart");
@@ -334,31 +358,43 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
 });
 
 
-test("SYS-15-U8 S-47 required actions need the consumer's grant; no Manifest list is asked for (batch 113 P 0b)", async t => {
-  for (const mode of ["allowed", "ungranted"] as const) await t.test(mode, async t => {
+test("SYS-15-U8 S-47 required actions pass on the space default; one the person turned off is a stored deny, lifted only when they turn it back on (batch 113 P 0b, P3 U8)", async t => {
+  for (const mode of ["allowed", "turned off"] as const) await t.test(mode, async t => {
     const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
     leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
     Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
     target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
     for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
     const start = target.definition.start;
+    let ran = 0;
     target.definition.start = async context => {
       const contribution = await start(context); assert.equal(contribution.kind, "app");
       if (contribution.kind !== "app") throw new Error("Expected app");
       return {...contribution, actions:contribution.actions?.map(action => action.capability_id === target.state.capability_id
-        ? {...action,handle:() => context.services!.actions!.invoke(leaf.state,{})} : action)};
+        ? {...action,handle:() => { ran++; return context.services!.actions!.invoke(leaf.state,{}); }} : action)};
     };
     const f = await servePartition(t, [source.definition,target.definition,leaf.definition]);
     await f.grant(leaf); await f.grant(target,[...target.permissions,leaf.permissions[1]!]);
-    await f.grant(source,[...source.permissions,target.permissions[1]!,...(mode === "ungranted" ? [] : [leaf.permissions[1]!])]);
+    await f.grant(source,[...source.permissions,target.permissions[1]!,leaf.permissions[1]!]);
     await f.request(`/api/plugins/${leaf.id}/save`, {method:"POST",body:{text:"declared dependency data"}});
     const opened = await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:source.id}});
     const {page_id} = await opened.json();
-    const result = await f.request("/api/host/plugin-page-actions", {method:"POST",headers:{"x-molis-plugin-page":page_id},
+    const call = () => f.request("/api/host/plugin-page-actions", {method:"POST",headers:{"x-molis-plugin-page":page_id},
       body:{reference:{capability_id:target.state.capability_id,version:1},input:{}}});
-    assert.equal(result.status, mode === "allowed" ? 200 : 403, await result.clone().text());
-    if (mode === "allowed") assert.equal((await result.json()).value,"declared dependency data");
-    else assert.equal((await result.json()).code,"actions.plugin_permission", "113 P 0a: the permission service's refusal");
+    // The person's own toggle on this one action for the page's plugin (batch 113 P3 U8, 统筹 12-05 ruling A).
+    const toggle = (enabled: boolean) => f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id },
+      { scope: { kind: "partition", partitionId: f.space.project_id }, subjectKey: pluginSubjectKey(source.id), capability: capability.action(target.state.capability_id), enabled });
+    if (mode === "turned off") {
+      await toggle(false);
+      const refused = await call();
+      assert.equal(refused.status, 403, await refused.clone().text());
+      assert.equal((await refused.json()).code, "actions.plugin_permission", "the permission service's refusal");
+      assert.equal(ran, 0, "refused before the provider ran: nothing written");
+      await toggle(true);
+    }
+    const result = await call();
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal((await result.json()).value, "declared dependency data");
   });
 });
 

@@ -16,8 +16,7 @@ export function bindPluginNotificationDelivery(db: object, delivery: Notificatio
 
 export function pluginNotificationsFor(manifest: PluginManifest, context: PluginStartContext, database: PluginDatabase | undefined,
   connection: object | undefined, projectId: string, assertActive: () => void, record: () => PluginInstanceRecord | null, installations?: InstallationDirectoryClient): PluginNotificationClient | undefined {
-  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
-    || !manifest.permissions.some(entry => entry.permission === NOTIFICATIONS_WRITE_PERMISSION)) return undefined;
+  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function") return undefined;
   const db = connection as SqliteDatabase, generation = record()?.installation_generation;
   const check = (scope: ReturnType<typeof currentPluginInvocation>) => {
     assertActive(); context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);

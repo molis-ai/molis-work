@@ -61,8 +61,8 @@ export class HomePluginHost {
   constructor(private readonly options: { home: string; actorId: string; registry: SurfaceInstallRegistry; client: ActionClient;
     entries: readonly HomePluginEntry[];
     ownerClosing?(): boolean;
-    /** The Host's permission service for the platform services a Home plugin uses (batch 113 P3, `servicePermission` in the Home's space). */
-    servicePermits?: PluginServicePermits;
+    /** The Host's permission service for the platform services a Home plugin uses (batch 113 P3, `servicePermission` in the Home's space); required, so a Home host never answers from the installation's grants. */
+    servicePermits: PluginServicePermits;
     /** The open projects' 成果库, for what a Home instance consumes (`homePluginArtifactsFor`). */
     projectArtifacts?: import("./plugin-home-artifacts.js").HomeProjectArtifactStores }) {
     this.homeDirectory = options.home;
@@ -226,7 +226,7 @@ async function startHomePlatformRuntime(input: {
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", owners: HOST_CODE_OWNERS, notice: pluginStartNotices(options.home, null), releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)),
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
-    actions: { registry: options.registry }, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
+    actions: { registry: options.registry }, servicePermits: options.servicePermits });
   const releaseProjectOwners = registerPluginProjectCleanup(options.home, runtime, entries.map(entry => ({
     definition: entry.definition, project_data: identity.projectDataFor(entry.definition), localePacks: identity.localePacks(entry.definition),
   })), executor);

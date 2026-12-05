@@ -124,7 +124,6 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
     select(request) {
       const declared = outputs.find(item => item.port === request.port);
       if (!declared) throw new PluginWiringError("plugin.port_unknown", `${pluginId} 没有输出端口 ${request.port}`);
-      if (!manifest.permissions.some(item => item.permission === "artifact:write")) throw new PluginWiringError("plugin.port_binding_invalid", "未声明发布成果权限");
       input.requireGrant("artifact:write");
       const artifact = artifacts.read(request.reference);
       if (!artifact || artifact.availability !== "available" || artifact.lifecycle_state !== "active"

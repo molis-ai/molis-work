@@ -126,7 +126,7 @@ test("EVD-32: refused without a session the Host bound the call to, for a plugin
   // A person, an MCP client, a workflow of its own: no round, so no session to answer about.
   for (const audience of ["agent", "workflow"] as const) await assert.rejects(check(caller(audience), "r1", ["c-pass"]), { code: "agent.session_unknown" }, `${audience} with no session`);
   for (const audience of ["user", "mcp"] as const) await assert.rejects(check(caller(audience, "s1"), "r1", ["c-pass"]), { code: "actions.forbidden" }, audience);
-  await assert.rejects(plugin.actions(PROJECT).invoke(agent.checkEvidence, { run_id: "r1", command_call_ids: ["c-pass"] }), { code: "actions.dependency_missing" }, "a plugin: the action is not there for plugins at all");
+  await assert.rejects(plugin.actions(PROJECT).invoke(agent.checkEvidence, { run_id: "r1", command_call_ids: ["c-pass"] }), { code: "agent.session_unknown" }, "a plugin reaches the action as Agent-facing ones do, and the handler refuses it: no session the Host bound is its own");
   // A session an external client names for itself is not one the Host bound: not over MCP handed on by a plugin, not a workflow's own (review M5).
   for (const [audience, delegated] of [["workflow", "mcp"], ["workflow", "user"], ["workflow", undefined]] as const) {
     await assert.rejects(check(caller(audience, "s1", delegated), "r1", ["c-pass"]), { code: "agent.session_unknown" }, `${audience} for ${delegated}`);

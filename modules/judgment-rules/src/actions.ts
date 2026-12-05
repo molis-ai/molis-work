@@ -20,15 +20,15 @@ const resultSchema = { type: "object", properties: {
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
-/** Which of the person's rules use the judgment connection, for the connection card on the settings page: never offered to a plugin. */
-const personOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
+/** Which of the person's rules use the judgment connection, for the connection card on the settings page: the personal space's (C-11). */
+const personOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, space: "personal" } });
 
 function define<Input, Output>(id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>, judgment = false): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(id, judgment ? "local_write" : "query", {
     title, description, kind: judgment ? "judgment" : "query", scope: "home", audiences: ["user", "agent", "workflow", "mcp"],
-    // The person's rules, kept on the Home and in no project: reading their names, models and wording is not offered to a plugin calling as
-    // itself (C-11). Running a published rule is, with `functions:invoke`, so Feed and Inbox judge their entries as before.
-    ...(judgment ? {} : { plugin: false }),
+    // The person's rules, kept in the personal space: reading their names, models and wording reaches a plugin enabled there and no other
+    // (C-11). Running a published rule reaches any, with `functions:invoke`, so Feed and Inbox judge their entries as before.
+    ...(judgment ? {} : { space: "personal" as const }),
     permissions: judgment ? ["functions:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: output,
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
   }, version);

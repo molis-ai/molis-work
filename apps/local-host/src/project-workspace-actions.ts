@@ -138,7 +138,12 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
 export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatalogOwner,
   refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>,
   /** The open project's signed packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
-  refreshOpenInstalledPlugins: (projectId: string) => Promise<void>): ActionProviderRegistration {
+  refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
+  /**
+   * The person's agreement to what the plugins they just turned on in the space use only on a stored allow (`recordInstallConsent`, batch 113
+   * P3): enabling is the grant, for a built-in plugin as for a package. Written before the plugins start, so their first call is answered.
+   */
+  recordConsent: (caller: ActionExecutionContext, projectId: string, enabled: readonly string[]) => Promise<void>): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
   const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
@@ -151,6 +156,8 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
         caller.signal?.throwIfAborted();
         return { before, saved: write(catalog, projectId) };
       }, caller.beforeEffect));
+      const enabled = saved.plugins.filter(key => !before.plugins.includes(key));
+      if (enabled.length) await recordConsent(caller, projectId, enabled);
       const home = catalogOwner()?.home;
       const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
       if (moved.packages) {

@@ -43,6 +43,8 @@ interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+/** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
+const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
@@ -292,8 +294,10 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       }
       write(db => {
         const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning local file or network access off is kept as an explicit deny, so a reinstall never turns it back on by itself.
-        if (input.capability.startsWith("local:")) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+        // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
+        // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
+        // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
+        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         else if (slot?.allow) remove(db, slot.allow);
       });
     },
@@ -308,7 +312,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       write(db => {
         const row = byId.get(grantId);
         if (!row) return;
-        if (row.effect === "allow" && row.capability.startsWith("local:")) {
+        if (row.effect === "allow" && keptOff(row.capability)) {
           store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         } else remove(db, row);
       });

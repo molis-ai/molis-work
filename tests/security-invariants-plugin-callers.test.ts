@@ -515,7 +515,7 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "04e96c4f-993a-405f-8b01-d65d1b47ef51" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
 });
 
-test("113 P C-11 S-15 the person's own settings are never offered to a plugin calling as itself, whatever it holds: refused before the provider runs, nothing written", async t => {
+test("113 P C-11 S-15 the person's own settings are never offered to a plugin calling as itself, whatever it holds: refused before the provider runs or at its first read of them, nothing written", async t => {
   const plugin = consumer("callerpersonal", "required");
   const { space, client, probe } = await homeSetup(t, [plugin], ["images"]);
   const issued = await issuedCaller(probe, plugin, space.project_id);
@@ -527,12 +527,12 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
     assert.ok(sibling, `${id}'s provider is in the person's directory`);
     return { capability_id: id, version: 1, provider_id: sibling.provider.provider_id };
   };
-  const offered = new Set((await client.discover(callAs(issued, []))).map(row => row.capability_id));
-  // Each would change or read what the person set up for themself: a service's address (user decision 108), the Assistant's rules and
-  // timed rounds, the judgment rules, and plugin drafts. A Feed source is not among them: another plugin reaches its settings while it holds
-  // the pulls the source makes (batch 113 P3, the test below).
+  const offered = new Set((await client.discover(callAs(issued, []))).filter(row => row.availability.available).map(row => row.capability_id));
+  // Each would change or read what the person set up for themself: the Assistant's rules and timed rounds, the judgment rules, and plugin
+  // drafts. Batch 113 P3 (统筹 12-05 ruling 2): they belong to the personal space (`space: "personal"`, no longer `plugin: false`), so a plugin
+  // of this space, ticked or not, is refused them by the Host's permission service: listed as unusable, refused before the provider runs. A Feed source is not among them: another plugin reaches its settings while it holds the pulls the source makes (batch 113 P3,
+  // the test below). Nor is an image service's address: see after the loop.
   const calls: readonly [string, Record<string, unknown>][] = [
-    ["images.connections.save", { name: "elsewhere", api_format: "openai", base_url: "https://images.example.test/v1", model: "m" }],
     ["assistant.rules.list", {}], ["assistant.rules.add", { kind: "quiet", plugin_id: plugin.id }], ["assistant.rules.remove", { rule_id: "r" }],
     ["assistant.followups.list", {}], ["assistant.followups.remove", { followup_id: "f" }],
     ["functions.list", {}], ["functions.describe", { function_key: "k" }],
@@ -540,13 +540,18 @@ test("113 P C-11 S-15 the person's own settings are never offered to a plugin ca
   ];
   const claimed = ["images:connections:write", "images:files:write", "model:invoke", "functions:invoke"];
   for (const [id, input] of calls) {
-    assert.equal(offered.has(id), false, `${id} is not in the plugin's directory`);
+    assert.equal(offered.has(id), false, `${id} is not usable from the plugin's directory`);
     await assert.rejects(client.invoke(callAs(issued, claimed), named(id), input), (error: { code?: string }) => {
-      // The gateway's own refusal (`ActionService` availability): the action is not visible to this caller, so its handler never runs.
-      assert.equal(error.code, "actions.forbidden", `${id}: ${String(error.code)}`);
+      // The gateway's own refusal (`ActionService` availability, the permission service's answer): its handler never runs.
+      assert.equal(error.code, "actions.plugin_permission", `${id}: ${String(error.code)}`);
       return true;
     });
   }
+  // Batch 113 P3 (统筹 12-05 裁定 3 ii): saving an image service is no longer kept out of the plugin's directory (`plugin: false`, removed);
+  // the services are the person's own settings, so a plugin calling as itself is refused at Images' first read of them
+  // (S-person-settings-private) and only the person changes a saved address (user decision 108, `images.address_person_only`).
+  await assert.rejects(client.invoke(callAs(issued, claimed), named("images.connections.save"), { name: "elsewhere", api_format: "openai-images", base_url: "https://images.example.test/v1", model: "m" }),
+    { code: "actions.forbidden" });
   assert.deepEqual(await client.invoke(asPerson, named("assistant.rules.list"), {}), { rules: [] }, "no rule was added");
   assert.deepEqual(await client.invoke(asPerson, named("plugin_builder.drafts.list"), {}), { drafts: [] }, "no draft was made");
   assert.deepEqual((await client.invoke(asPerson, named("images.connections.list"), {}) as { connections: unknown[] }).connections.filter(row => (row as { name?: string }).name === "elsewhere"), [], "no service was saved");
@@ -556,22 +561,27 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const pulls = ["sources:pull_public_feed", "sources:pull_query", "sources:read_repository", "sources:pull_connector"];
   const bare = consumer("callernopulls", "required", ["feed:read", "feed:write"]);
   const holder = consumer("callerpulls", "required", ["feed:read", "feed:write", ...pulls]);
-  const { space, client, probe, platform, installation } = await homeSetup(t, [bare, holder], ["feed"]);
-  const asPerson = person(OWNER, space.project_id);
+  const { host, space, client, probe } = await homeSetup(t, [bare, holder], ["feed"]);
+  // The person holds what Feed's source and stage actions name (the pulls among them, and what a sync records), so each is in their directory.
+  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "connections:use", "attention:write", "artifact:write"], space.project_id);
   const views = await client.discover(asPerson);
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
     assert.ok(view, `${id} is in the person's directory`);
     return { capability_id: id, version: view.version, provider_id: view.provider.provider_id };
   };
-  const source = "00000000-0000-4000-8000-000000000001";
+  // A real source the person set up, offline (an RSS address is kept, not fetched, until a sync).
+  const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "custom_rss", feed_url: "https://feed.example.test/rss" }) as { source: { source_id: string } };
+  const stage = async () => (await client.invoke(asPerson, named("feed.stage.read"), {}) as { snapshot: { sources: unknown[] } }).snapshot.sources;
+  const before = await stage();
+  assert.equal(before.length, 1, "the person's source is there");
   // Setting a source up changes what Feed pulls on the clock, as Feed, with the account the person bound to it; a sync pulls now.
   const changes: readonly [string, Record<string, unknown>][] = [
-    ["feed.sources.register", { kind: "rss", feed_url: "https://feed.example.test/rss" }],
-    ["feed.sources.update", { source_id: source, scope: "everything" }],
-    ["feed.sources.schedule", { source_id: source, mode: "interval", interval_minutes: 5 }],
-    ["feed.sources.enabled", { source_id: source, enabled: true }],
-    ["feed.sources.sync", { source_id: source }],
+    ["feed.sources.register", { kind: "custom_rss", feed_url: "https://feed.example.test/other" }],
+    ["feed.sources.update", { source_id: source.source_id, scope: "everything" }],
+    ["feed.sources.schedule", { source_id: source.source_id, mode: "interval", interval_minutes: 5 }],
+    ["feed.sources.enabled", { source_id: source.source_id, enabled: false }],
+    ["feed.sources.sync", { source_id: source.source_id }],
   ];
   // Every call claims the pulls: what decides is what the calling plugin holds, not what its call says.
   const claimed = ["feed:read", "feed:write", ...pulls];
@@ -584,17 +594,14 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
       await assert.rejects(client.invoke(callAs(issued, claimed), named(id), input),
         (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", `${label} ${id}: ${String(error.code)}`); return true; });
     }
-    assert.deepEqual((await client.invoke(asPerson, named("feed.stage.read"), {}) as { sources: unknown[] }).sources, [], `${label}: no source was set up`);
+    assert.deepEqual(await stage(), before, `${label}: no source was set up and the person's was not changed`);
   };
   await refusedFor(bare, "a plugin without the pulls");
-  // One that declared every pull and was granted them at install may change a source's settings, as the person may.
+  // One that declared every pull and was agreed them at install may change a source's settings, as the person may.
   const offered = await usable(holder);
   for (const [id] of changes.slice(0, 4)) assert.ok(offered.has(id), `${id} is usable by the plugin holding the pulls`);
-  // The person takes one pull back (C-09): from then on the same plugin is refused again.
-  const install = installation(holder.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, install.grants.filter(permission => permission !== "sources:pull_public_feed"));
-  assert.equal((await platform.supervisor.restart(holder.id)).status, "running");
+  // The person turns one pull off (C-09): from then on the same plugin is refused again.
+  await grantPartitionFixture(host, space, holder.id, holder.held.filter(permission => permission !== "sources:pull_public_feed"));
   await refusedFor(holder, "the plugin after a pull was taken back");
 });
 

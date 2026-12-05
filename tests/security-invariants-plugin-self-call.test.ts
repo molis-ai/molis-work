@@ -136,13 +136,21 @@ test("RAC-584 S-73 an Agent's, an MCP client's or a workflow's call cannot reach
 test("RAC-585 PW-4 S-73 a call another plugin made (plugin audience) stays plugin through the callee's own action, whose directory call is then the callee's own plugin call and reaches only what the permission service lets that plugin reach", async t => {
   const callee = selfCallProbe("callee", { delegate: true }), caller = selfCallProbe("calleruser");
   const s = await setup(t, [callee, caller]);
+  callee.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.inner, {}, execution) as Promise<unknown>;
+  callee.behavior.inner = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
+  caller.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.outer, {}, execution) as Promise<unknown>;
+  // The control first: with no deny the same chain reaches the target, called for the callee and handed in by it. The refusal below then
+  // rests on the deny alone, not on the chain failing for some other reason.
+  assert.equal(await s.run(caller, caller.actions.outer, "user"), "done");
+  assert.deepEqual(s.targetRan, [OPEN.capability_id]);
+  const reached = s.targetCallers.at(-1)!;
+  assert.equal(reached.principal?.kind === "plugin" ? reached.principal.plugin_uuid : null, callee.id, "the target is called for the callee");
+  assert.equal(reached.delegated_by, callee.id, "the callee handed the call in");
+  s.targetRan.length = 0; s.targetCallers.length = 0;
   // The person denies the callee, as a plugin calling on its own, the target (batch 113 P 0a, PW-4): its directory call made inside a plugin's
   // call is its own new call of the target (S-43), so that deny is what it meets, as a missing `consumes` was before 0b.
   await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: s.project.project_id },
     { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: `plugin:${callee.id}`, capability: capability.action(OPEN.capability_id), origin: "explicit_grant", effect: "deny" });
-  callee.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.inner, {}, execution) as Promise<unknown>;
-  callee.behavior.inner = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
-  caller.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.outer, {}, execution) as Promise<unknown>;
   // The directory keeps that call a plugin's own (user decision 2026-10-26, S-43), never the person's: the permission service does not let it through.
   await assert.rejects(s.run(caller, caller.actions.outer, "user"), { code: "actions.plugin_permission" });
   const inner = callee.saw(callee.actions.inner).at(-1)!;
@@ -152,6 +160,23 @@ test("RAC-585 PW-4 S-73 a call another plugin made (plugin audience) stays plugi
   callee.behavior.outer = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
   assert.equal(await s.run(callee, callee.actions.outer, "user"), "done");
   assert.deepEqual(s.targetRan, [OPEN.capability_id]);
+});
+
+test("RAC-585 PW-4 S-73 after the callee's self-call hop its directory call is judged for the callee alone: the person's deny of the calling plugin for the target does not reach past that hop", async t => {
+  const callee = selfCallProbe("hopcallee", { delegate: true }), caller = selfCallProbe("hopcaller");
+  const s = await setup(t, [callee, caller]);
+  // The person denies the calling plugin (A) the target; the callee (B) keeps its default in the space.
+  await s.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: s.project.project_id },
+    { scope: { kind: "partition", partitionId: s.project.project_id }, subjectKey: `plugin:${caller.id}`, capability: capability.action(OPEN.capability_id), origin: "explicit_grant", effect: "deny" });
+  callee.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.inner, {}, execution) as Promise<unknown>;
+  callee.behavior.inner = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
+  caller.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.outer, {}, execution) as Promise<unknown>;
+  // A reaches B's own action; B's self call, then B's directory call, is B's own new call of the target (S-43), asked for B.
+  assert.equal(await s.run(caller, caller.actions.outer, "user"), "done");
+  assert.deepEqual(s.targetRan, [OPEN.capability_id]);
+  const reached = s.targetCallers.at(-1)!;
+  assert.equal(reached.principal?.kind === "plugin" ? reached.principal.plugin_uuid : null, callee.id, "the target is called for the callee, not the calling plugin");
+  assert.equal(reached.delegated_by, callee.id);
 });
 
 test("RAC-586 S-73 a call made in a timer set up in start is the installation's own (plugin), and an action only the person is offered is refused without running", async t => {

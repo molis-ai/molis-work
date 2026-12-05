@@ -62,6 +62,9 @@ export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 const SERVICE_PREFIX = capabilities.service("");
 
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
+/** The effects a platform service is held for (batch 113 P3): anything but reading and ordinary writing. */
+const ASKS_HELD: ReadonlySet<EffectClass> = new Set(["exec", "external_send", "destructive"]);
+const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
 const allowed = (grant: GrantView): PermissionDecision => ({ verdict: "allow", grantId: grant.grantId, via: grant.origin === "action_as_grant" ? "action_as_grant" : "persistent_grant" });
@@ -113,7 +116,12 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (crossing) return crossing;
   // 1. An explicit deny, a disabled plugin, or a write into a folder set to read-only.
   const own = grants.find(scopeKey, subjectKey, capability);
-  if (own.deny) return deny("explicit_deny", "explicit");
+  // A platform service that runs a command or sends out (batch 113 P3) is held by a lasting allow the person's install, enable or add recorded
+  // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
+  // computer itself (`materials:fetch_local`, `local-tools:read`), read here for every space. A deny in either, the person turning it off, refuses.
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = capability.startsWith(SERVICE_PREFIX) && ASKS_HELD.has(effect) && scopeKey !== HOME_SCOPE_KEY
+    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
+  if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
@@ -150,12 +158,11 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
-  // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on what the plugin holds: declared in its Manifest
-  // and granted at install, read from the Host's record of its installation (step 1 already refused a disabled one, C-09). It is never the
-  // scope's default and never asked. A service that reads or writes ordinarily goes on to step 3.
+  // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on the lasting allow the person's install, enable
+  // or add recorded: one in this space passed at step 2; one in the Home scope passes here (step 1 already refused a disabled plugin, C-09,
+  // and a deny). It is never the scope's default and never asked. A service that reads or writes ordinarily goes on to step 3.
   if (capability.startsWith(SERVICE_PREFIX) && effect !== "read" && effect !== "local_write") {
-    return request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, capability.slice(SERVICE_PREFIX.length))
-      ? { verdict: "allow", via: "install_grant" } : deny("explicit_deny", "service_not_held");
+    return held.allow ? allowed(held.allow) : deny("explicit_deny", "service_not_held");
   }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.

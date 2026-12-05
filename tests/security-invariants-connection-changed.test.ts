@@ -18,6 +18,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
@@ -183,19 +184,34 @@ function asker(name: string, permissions: string[]) {
   return { id, action, definition };
 }
 
-test("RAC-493a PW-6 PW-4 S-54 connectors.connection.availability answers a plugin in the project yes or no and nothing else, unless the person denies it", async t => {
+test("RAC-493a PW-6 PW-4 S-54 connectors.connection.availability answers a plugin in the project yes or no and nothing else, only for a connection bound to that plugin's own installation, unless the person denies it", async t => {
   const holder = asker("connholder", [HOST_CONNECTIONS_OBSERVE_PERMISSION]), without = asker("connwithout", []);
   // Both run in a project's partition (batch 109-3), each granted everything it declares.
   const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [holder.definition, without.definition] } } });
   const project = await served.createProject("Connection availability"), client = served.host.actionClient(project.reference);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["storage:private"] };
   await served.host.inspectActions(caller, project.reference);
-  for (const probe of [holder, without]) await (await partitionInstallation(served.host, project, probe.id)).regrant(probe.definition.manifest.permissions.map(row => row.permission));
+  const installs: string[] = [];
+  for (const probe of [holder, without]) {
+    const installation = await partitionInstallation(served.host, project, probe.id);
+    await installation.regrant(probe.definition.manifest.permissions.map(row => row.permission));
+    installs.push(installation.install.install_id);
+  }
   const ask = (probe: typeof holder, id: string) => client.invoke(caller, probe.action, { connection_id: id });
   const account = withConnectorConnections(served.home, store => store.createToken({ serviceId: "github", displayName: "Work account label", token: "fixture-private-token" }));
+  const bind = (scopeId: string, pluginId = holder.id) => withConnectorConnections(served.home, store => store.bind({ scopeId, pluginId, slotId: "account", serviceId: "github", connectionId: account.connection_id }));
+  // Batch 113 P3: the person's connections are Home-wide, not the space's. One bound to no slot of this plugin, or to a record of this
+  // installation in another project, is answered as an unknown one is.
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "a connection bound to no slot of the plugin");
+  bind(pluginBindingScope({ install_id: installs[0]!, project_id: "another-project", record_key: "source-1" }));
+  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "a connection bound in another project");
+  bind(pluginBindingScope({ install_id: installs[0]! }));
   const answer = await ask(holder, account.connection_id);
   assert.deepEqual(answer, { connection_id: account.connection_id, available: true });
   assert.doesNotMatch(JSON.stringify(answer), /fixture-private-token|Work account label|github|credential_ref/);
+  // PW-6: a plugin that never declared connections:observe is answered the same yes for the connection bound to it.
+  bind(pluginBindingScope({ install_id: installs[1]! }), without.id);
+  assert.deepEqual(await ask(without, account.connection_id), { connection_id: account.connection_id, available: true });
   withConnectorConnections(served.home, store => store.disconnect(account.connection_id));
   assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false });
   assert.deepEqual(await ask(holder, "no-such-connection"), { connection_id: "no-such-connection", available: false }, "an unknown connection is not told apart from an unusable one");

@@ -271,9 +271,7 @@ export class PluginHostExecutor implements PluginExecutor {
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
     if (!definition.validateUpgrade) return;
     const manifest = definition.manifest;
-    const services = manifest.permissions.some(item => item.permission === "storage:private")
-      ? { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) }
-      : {};
+    const services = { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) };
     const hostedContext: PluginUpgradeContext = Object.freeze({
       ...context,
       project_id: this.options.project_id,

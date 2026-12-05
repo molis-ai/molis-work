@@ -42,9 +42,9 @@ test("RAC-691 the page scripts list no search row by plugin; Feed declares its o
 
 test("RAC-692 a record's tab title is read from the row its plugin declared, not from Feed's and Inbox's selectors", () => {
   const text = tabWorkspaceSource();
-  assert.doesNotMatch(text, /data-feed-entry-id|data-inbox-row|data-inbox-entry-id/u);
+  assert.doesNotMatch(text, /data-feed-entry-id|data-inbox-row|data-inbox-entry-key/u);
   assert.deepEqual(pack("feed")?.recordRow, { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" });
-  assert.deepEqual(pack("inbox")?.recordRow, { selector: "[data-inbox-row][data-inbox-entry-id]", idDataset: "inboxEntryId" });
+  assert.deepEqual(pack("inbox")?.recordRow, { selector: "[data-inbox-row][data-inbox-entry-key]", idDataset: "inboxEntryKey" });
   assert.match(text, /RECORD_ROWS\.find\(\(\[id\]\) => id === plugin\)/u);
 });
 

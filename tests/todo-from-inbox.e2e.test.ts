@@ -8,6 +8,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { specEvidenceDirectory } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 for (const width of [1440, 390]) test(`RAC-135 RAC-136 Todo ${width}px: an Inbox entry and a 灵光 become todos that keep where they came from; neither original is handled for the person`, { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null);
@@ -45,16 +46,16 @@ for (const width of [1440, 390]) test(`RAC-135 RAC-136 Todo ${width}px: an Inbox
 
   // Inbox: the entry's own detail offers it next to its other choices.
   // A link to the entry opens it the way search and other plugins do.
-  await load(`?openPlugin=inbox&openItem=${encodeURIComponent(entry.entry_id)}`, "inbox");
+  await load(`?openPlugin=inbox&openItem=${encodeURIComponent(attentionEntryKey(entry))}`, "inbox");
   await waitFor("document.body.dataset.desktopSurface === 'inbox'");
-  const detail = `[data-inbox-detail="${entry.entry_id}"]`;
+  const detail = `[data-inbox-detail="${attentionEntryKey(entry)}"]`;
   await inbox.waitFor(visible(`${detail} [data-context-intake=todo]`));
   await inbox.click(`${detail} [data-context-intake=todo]`);
   await waitFor(`Boolean(${CARD("已记成待办")})`, 10_000);
   const [fromInbox] = todos();
   assert.equal(fromInbox!.title, "供应商报价需要回复");
   assert.equal(personalTitles().includes(fromInbox!.title), false, "Inbox 属于项目，转成的待办也在这个项目");
-  assert.deepEqual([fromInbox!.sources[0]!.kind, fromInbox!.sources[0]!.title, fromInbox!.sources[0]!.subject, fromInbox!.sources[0]!.open], ["material", "供应商报价需要回复", { kind: "inbox_entry", id: entry.entry_id }, null]);
+  assert.deepEqual([fromInbox!.sources[0]!.kind, fromInbox!.sources[0]!.title, fromInbox!.sources[0]!.subject, fromInbox!.sources[0]!.open], ["material", "供应商报价需要回复", { kind: "inbox_entry", id: attentionEntryKey(entry) }, null]);
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).status, "open", "转为待办不替你处理 Inbox 条目");
   assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "不横向滚动");
   await screenshot("inbox");
@@ -71,7 +72,7 @@ for (const width of [1440, 390]) test(`RAC-135 RAC-136 Todo ${width}px: an Inbox
   await todo.waitFor("document.querySelector('[data-todo-field=title]')?.value === '供应商报价需要回复'");
   await todo.waitFor(`document.querySelector('[data-todo-sources]').textContent.includes('供应商报价需要回复')`);
   await screenshot("inbox-todo");
-  await todo.click(`[data-todo-sources] [data-workbench-item-plugin=inbox][data-workbench-item-id="${entry.entry_id}"]`);
+  await todo.click(`[data-todo-sources] [data-workbench-item-plugin=inbox][data-workbench-item-id="${attentionEntryKey(entry)}"]`);
   await waitFor("document.body.dataset.desktopSurface === 'inbox'");
   await inbox.waitFor(visible(`${detail} .mw-detail-header`));
 

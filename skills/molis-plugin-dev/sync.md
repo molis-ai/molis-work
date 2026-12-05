@@ -78,7 +78,7 @@ Coding 的固定 `coding.plan.v1` 可携带计划、原任务和会话/轮次引
 
 `ProjectReplicaDefinition.contentRefs` 仅返回本 owner 验证过的确切证据正文引用。Feed/Signal 消费此端口：Host 将选定引用的原字节交给共同 JSON/R2 codec，下载完整校验并复查账号后，使用目标 Home 自己的密钥重加密。密钥与本机密文不上传；不扫描文件或任意 JSON 猜附件，未知引用、缺原件和坏摘要保留原内容并报错。公共 Storage 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的列沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；不认识的表、列原样保留并回传。这不授予读取权限。`contentRefs` 读的是补齐前的副本，只读在场的单元格。写入按键原地比对，`beforeClear`/`restore` 拿到的是同事务捕获的本机行。
 
-Inbox 的 `attention` 集合是 Module owner 描述符路径的另一个消费者：只恢复 Attention 自己的引用、处置与事件，关联对象由原查询解析，缺失时保留定位。同步写入不触发判断或执行；恢复同键记录抬高目标编辑修订，旧页面仍按原版本提交并被拒绝，不能临保存时替旧内容重取当前版本。
+Attention entries sync with their owner's library: an owner lists `ATTENTION_SYNC_COLLECTION` in `sync.collections` and the platform gives the binding (see [partitions.md](partitions.md#attention-entries-items-that-wait-on-the-person)). A received entry never lowers the local revision: different content moves past it, the same content keeps it. The person's handling syncs separately, with the platform identity `system.attention`; restoring never resolves the subject, judges or executes anything.
 
 内置 Module 内容在唯一目录用 `scope:'project-sections'`、`owners`、`kind`、`namespace` 描述，不把业务 Module 实现引入工作台。Host 的现有项目库组合根解析公开 owner 身份，公共 Storage `createProjectContentReplicaFactory` 负责事务技术；日志安装也从同一目录派生，不另建逐插件名单。
 

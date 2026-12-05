@@ -2,22 +2,22 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION,
-  type PluginAttentionClient, type PluginAttentionWriter, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginInstanceRecord,
+  type PluginAttentionClient, type PluginAttentionEntriesWriter, type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginInstanceRecord,
   type PluginManifest, type PluginProjectDatabase, type PluginStartContext,
-  type PluginAttentionEntryInput, type PluginAttentionSubjectReference,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { assertAttentionTransition, attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { createContextLedger, contextEdgeQueryKeys } from "@molis-ai/molis-work-module-context-ledger";
-import { AttentionModule, type AttentionSqliteDatabase } from "@molis-ai/molis-work-module-attention-resumption";
+import { AttentionDispositions, AttentionModule, attentionContentDigest, type AttentionSqliteDatabase } from "@molis-ai/molis-work-module-attention-resumption";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginNamespace } from "./plugin-namespace.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
-import { inboxDeclarationsOf } from "./plugin-inbox-declarations.js";
-import { readWorkbenchText } from "./ui-error-words.js";
-import type { PluginRuntimeDatabase, PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { attentionChanged } from "./attention-changes.js";
+import { attentionReader } from "./attention-reader.js";
+import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 
 /**
  * What the Host gives `services.attention` and `services.contextLedger` of one installation (PG-087, PG-094 S9-0b): the project and the
@@ -83,75 +83,95 @@ const declared = (manifest: PluginManifest, permission: string) => manifest.perm
 const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_actor_id ?? scope.caller.actor_id : fallback;
 
 /**
- * `services.attention`: the project's Inbox entries. Reads need `attention:read`; every write needs `attention:write`, joins the plugin's
- * current project transaction, and asks the original caller again at each call. Adding/deleting checks the declared kind and the
- * installation's recorded plugin owner. Reads show explicitly owned entries of every plugin; unassigned entries remain with their
- * direct owner paths until explicit maintenance assigns them. Closing/reopening by global id still belongs to any attention:write holder.
+ * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`attention-reader.ts`):
+ * every owner's entries, read from where the owner keeps them, a page at a time. `setStatus` is the person's handling: it needs
+ * `attention:write` in a writable concurrent call and waits for that call's `beforeEffect` (a scene callback's has already returned) before it
+ * writes, checking the call again right after; it writes only the platform's `attention_dispositions` with the
+ * call's actor and the platform clock, and never touches the owner's row. `join` is the shared-library owner's write into the
+ * platform's `attention_entries`; it goes with that table in the Goals-move PR.
  */
 export function pluginAttentionFor(manifest: PluginManifest, context: PluginStartContext, database: PluginProjectDatabase | undefined, ports: PluginProjectServicePorts,
-  assertActive: () => void, record: () => PluginInstanceRecord | null): PluginAttentionClient | undefined {
+  home: string | undefined, assertActive: () => void, record: () => PluginInstanceRecord | null): PluginAttentionClient | undefined {
   const connection = ports.connection;
-  if (!database || !connection || !("transaction" in connection) || typeof connection.transaction !== "function"
+  if (!connection || !("prepare" in connection) || typeof connection.prepare !== "function"
     || !declared(manifest, PLUGIN_ATTENTION_READ_PERMISSION) && !declared(manifest, PLUGIN_ATTENTION_WRITE_PERMISSION)) return undefined;
-  const projectId = ports.project_id, owner = manifest.plugin_uuid, gate = gateFor(context, projectId, assertActive, record), subjects = manifest.attention?.subjects ?? [];
+  const main = connection as AttentionSqliteDatabase & PluginRuntimeDatabase;
+  const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record);
+  const reading = () => { gate.read(PLUGIN_ATTENTION_READ_PERMISSION); return attentionReader(main, home, projectId); };
+  const client: PluginAttentionClient = {
+    list: page => reading().page(page),
+    get: entry => reading().get(entry),
+    listWaiting: page => { const reader = reading(); return reader.page(page, reader.waiting); },
+    getWaiting: entry => reading().getWaiting(entry),
+    findActiveForSubject: subject => reading().findActiveForSubject(subject),
+    findForSubject: subject => reading().findForSubject(subject),
+    setStatus: async (entry, status, seenRevision) => {
+      const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
+      if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "处理所对应的修订号要是正整数");
+      // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
+      if ("definition" in scope) { await scope.caller.beforeEffect(); gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION); }
+      const reader = attentionReader(main, home, projectId);
+      const current = reader.get(entry);
+      if (current.status === status) return current;
+      assertAttentionTransition(current.status, status);
+      // What the person saw is never past what the owner has written: a revision from the future is the one in effect now.
+      const seen = Math.min(seenRevision, current.revision);
+      new AttentionDispositions(main).record(projectId, current.owner_plugin_uuid, current.entry_id, {
+        status, seen_revision: seen, seen_incarnation: current.incarnation, content_digest: attentionContentDigest({ ...current, status: current.owner_status }),
+        by: actorOf(scope, ports.actor_id), at: new Date().toISOString(),
+      });
+      attentionChanged(projectId);
+      return reader.get(entry);
+    },
+  };
+  const join = sharedLibraryJoin(manifest, database, main, ports, gate);
+  return Object.freeze<PluginAttentionClient>(join ? { ...client, join } : client);
+}
+
+/**
+ * The shared-library path (deleted by the Goals-move PR): an owner with `databases.project` writes its entries into the platform's `attention_entries` inside its project transaction,
+ * each change also an event in the project journal. Deleted with that table by the Goals-move PR (batch 113 item 20).
+ */
+function sharedLibraryJoin(manifest: PluginManifest, database: PluginProjectDatabase | undefined, main: AttentionSqliteDatabase, ports: PluginProjectServicePorts, gate: Gate):
+  PluginAttentionClient["join"] {
+  if (!database || !manifest.databases?.project || !manifest.attention?.subjects.length || typeof main.transaction !== "function") return undefined;
+  const projectId = ports.project_id, owner = manifest.plugin_uuid, subjects = manifest.attention.subjects;
   let actor = ports.actor_id;
-  const attentionModule = new AttentionModule(connection as AttentionSqliteDatabase, { exists: () => true }, { eventSink: event => {
+  const attention = new AttentionModule(main, { exists: () => true }, { eventSink: event => {
     if (!ports.journal) throw new ActionError("actions.service_unavailable", "这个项目库没有日志");
     ports.journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: event.project_id, actorId: actor, objectType: "attention_entry", objectId: event.entry_id,
       type: event.type, reason: event.reason, payload: event.payload, at: event.at });
   } });
-  const reading = () => { gate.read(PLUGIN_ATTENTION_READ_PERMISSION); };
-  const inboxLibrary = connection as AttentionSqliteDatabase & PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase;
-  const owns = (subject: PluginAttentionSubjectReference, reason?: string) => {
-    if (subject.owner_plugin_id !== owner) throw new ActionError("actions.forbidden", "插件只能添加或删除自己的对象");
-    const declaredType = subjects.find(item => item.type === subject.subject_type);
+  const declares = (subjectType: string, reason?: string) => {
+    const declaredType = subjects.find(item => item.type === subjectType);
     if (!declaredType) throw new ActionError("actions.forbidden", "插件没有在 Manifest 里声明这种对象");
     if (reason !== undefined && !declaredType.reasons.some(item => item.id === reason)) throw new ActionError("actions.forbidden", "插件没有为这种对象声明这个原因");
   };
-  return Object.freeze<PluginAttentionClient>({
-    list: () => { reading(); return attentionModule.query.list(projectId).filter(hasAttentionOwner); },
-    get: entryId => { reading(); return assignedEntry(attentionModule.query.get(projectId, entryId)); },
-    listWaiting: () => { reading(); return attentionModule.query.listWaiting(projectId, inboxDeclarationsOf(inboxLibrary)); },
-    getWaiting: entryId => { reading(); return attentionModule.query.getWaiting(projectId, entryId, inboxDeclarationsOf(inboxLibrary)); },
-    findActiveForSubject: subject => {
-      reading(); const entry = attentionModule.query.findActiveForSubject(projectId, subject.subject_type, subject.subject_id, subject.owner_plugin_id);
-      return entry && hasAttentionOwner(entry) ? entry : null;
-    },
-    findForSubject: subject => { reading(); return attentionModule.query.findForSubject(projectId, subject.subject_type, subject.subject_id, subject.owner_plugin_id).filter(hasAttentionOwner); },
-    events: entryId => { reading(); return attentionModule.events.list(projectId, entryId).filter(hasAttentionOwner); },
-    join: (transaction, write) => joinPluginTransaction(database, transaction, (_afterCommit, live) => {
-      const permit = () => { live(); const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION); actor = actorOf(scope, ports.actor_id); };
-      permit();
-      return write(Object.freeze<PluginAttentionWriter>({
-        create: input => {
-          permit(); owns(input, input.reason); assertEntryIdAvailable(attentionModule, projectId, owner, input);
-          const result = attentionModule.commands.create({ ...input, owner_plugin_id: owner, project_id: projectId });
-          return { ...result, entry: assignedEntry(result.entry) };
-        },
-        setStatus: (entryId, status, expectedRevision) => { permit(); return attentionModule.commands.setStatus(projectId, entryId, status, expectedRevision); },
-        deleteSubject: subject => { permit(); owns(subject); return attentionModule.commands.deleteSubject(projectId, subject.subject_type, subject.subject_id, owner); },
-      }));
-    }),
+  const own = (entryId: string) => {
+    if (attention.query.get(projectId, entryId).owner_plugin_uuid !== owner) throw attentionErrors.entry_not_found("Inbox Entry 不存在");
+  };
+  return (transaction, write) => joinPluginTransaction(database, transaction, (_afterCommit, live) => {
+    const permit = () => { live(); actor = actorOf(gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION), ports.actor_id); };
+    permit();
+    return write(Object.freeze<PluginAttentionEntriesWriter<AttentionEntryRecord>>({
+      create: input => {
+        permit(); assertAttentionEntryInput(input); declares(input.subject_type, input.reason);
+        if (input.entry_id !== undefined) {
+          const taken = attention.query.findForSubject(projectId, input.subject_type, input.subject_id, owner).find(entry => entry.reason === input.reason);
+          if (!taken || taken.entry_id !== input.entry_id) assertEntryIdFree(attention, projectId, input.entry_id);
+        }
+        return attention.commands.create({ ...input, owner_plugin_uuid: owner, project_id: projectId });
+      },
+      setStatus: (entryId, status, expectedRevision) => { permit(); own(entryId); return attention.commands.setStatus(projectId, entryId, status, expectedRevision); },
+      deleteSubject: (subjectType, subjectId) => { permit(); declares(subjectType); return attention.commands.deleteSubject(projectId, subjectType, subjectId, owner); },
+    }));
   });
 }
 
-function hasAttentionOwner<T extends { owner_plugin_id: string | null }>(entry: T): entry is T & { owner_plugin_id: string } {
-  return entry.owner_plugin_id !== null;
-}
-
-function assignedEntry(entry: AttentionEntryRecord): AttentionEntryRecord & { owner_plugin_id: string } {
-  if (!hasAttentionOwner(entry)) throw attentionErrors.entry_not_found(readWorkbenchText("common.error.not-found"));
-  return entry;
-}
-
-function assertEntryIdAvailable(attention: AttentionModule, projectId: string, owner: string, input: PluginAttentionEntryInput): void {
-  if (input.entry_id === undefined) return;
-  let entry: AttentionEntryRecord;
-  try { entry = attention.query.get(projectId, input.entry_id); }
+function assertEntryIdFree(attention: AttentionModule, projectId: string, entryId: string): void {
+  try { attention.query.get(projectId, entryId); }
   catch (error) { if (error instanceof ActionError && error.code === "attention.entry_not_found") return; throw error; }
-  if (entry.owner_plugin_id !== owner || entry.subject_type !== input.subject_type || entry.subject_id !== input.subject_id || entry.reason !== input.reason) {
-    throw new ActionError("actions.forbidden", "条目 ID 已用于另一个对象");
-  }
+  throw new ActionError("actions.forbidden", "条目 ID 已用于另一个对象");
 }
 
 /**

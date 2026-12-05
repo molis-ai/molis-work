@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/search-sources";
+import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
 import { FEED_ACTION_PERMISSIONS, feedContentActions } from "@molis-ai/molis-work-plugin-feed";
@@ -119,7 +120,8 @@ test("W4-6-05 Inbox records who handed a delivery in from the call's audience, a
   for (const [audience, addedBy, source] of expected) {
     const entry = await f.as(audience).invoke(inboxContentActions.receive, { title: `${audience} 交来的事项`, body: "正文", source: "工作流程", request_id: `${audience}:call-1` });
     const recorded = await f.feed(feed => {
-      const stored = feed.getInboxEntry(f.project, entry.subject.id);
+      // The Inbox names an entry by its owner and id (`attentionEntryKey`); the owner's own library knows it by the id.
+      const stored = feed.getInboxEntry(f.project, attentionEntryOfKey(entry.subject.id)!.entry_id);
       return { added_by: stored.detail?.added_by, source: feed.getFeedItem(f.project, stored.subject_id).source_label };
     });
     assert.deepEqual(recorded, { added_by: addedBy, source }, `${audience}`);

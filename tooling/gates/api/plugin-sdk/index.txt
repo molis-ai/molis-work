@@ -342,6 +342,12 @@ export declare const PLUGIN_ROUTE_STREAM_LIMITS: Readonly<{
 
 export { PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
 
+export interface PackagedPrompts {
+    paths: ReadonlySet<string>;
+    prompts: AgentPromptText[];
+    problems: PluginDeclarationProblem[];
+}
+
 export interface PackagedSkillBody {
     skill_id: string;
     version: number;
@@ -716,6 +722,8 @@ export declare function actionErrorResponse(error: unknown, options?: ActionErro
 
 export declare function actionHttpStatus(error: unknown): number;
 
+export declare function agentPromptPath(promptId: string, locale?: string): string;
+
 export declare function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[];
 
 export declare function arraySchema<const I>(items: I): {
@@ -1076,6 +1084,8 @@ export declare function readFields<F extends string>(value: unknown, fields: rea
 };
 
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
+
+export declare function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts;
 
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
 

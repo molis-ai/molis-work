@@ -7,7 +7,7 @@
  */
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { agentBodyIn } from '@molis-ai/molis-work-contracts/platform/model-prompts';
+import { agentBodyIn, type PromptPlaceText } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { SKILL_EXCERPT_CHARS } from '@molis-ai/molis-work-contracts/services/skills';
 import { agentRegistration } from './agent-definitions/agent-definitions.js';
 
@@ -15,8 +15,8 @@ export interface AgentPromptInstallPreview {
   prompt_id: string;
   /** The name “Prompt 与 Character” lists it by: the role it makes up, else its id. Publisher text. */
   title: string;
-  /** The names of the roles it makes up. Publisher text. */
-  used_by: string[];
+  /** The places it is used in (the roles it makes up), as stored text translated when shown (`PromptPlaceText`). */
+  used_by: PromptPlaceText[];
   /** The opening of the body in the person's language, as much as a Skill's (`SKILL_EXCERPT_CHARS` characters). */
   excerpt: string;
   change?: 'added' | 'body_changed' | 'removed';

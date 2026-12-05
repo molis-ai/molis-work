@@ -49,7 +49,7 @@ function project(directory: string, partition?: PluginManifest) {
     processItems,
     ui: new UiHost(),
     home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } : null,
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(partition && home && installs ? { installDatabase: installs.db,
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),

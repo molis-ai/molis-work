@@ -97,7 +97,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     home: { directory, completeText: () => model.complete, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const outcomes: Outcome[] = [], refused: string[][] = [];
   const answered = { resolve: () => {}, promise: Promise.resolve() }, held = Promise.withResolvers<void>();

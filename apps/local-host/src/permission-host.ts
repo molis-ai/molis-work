@@ -10,7 +10,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import { bindHomePermissionService, endStoredServiceUses } from "./plugin-service-allow.js";
+import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -102,6 +102,8 @@ function isPlainRealPath(path: string): boolean {
  */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
+  /** The stored service allows on `service` (terminal, local tools): the Host's plugin services are given it through the Home they run in. */
+  readonly storedAllows: StoredServiceAllows;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
@@ -116,21 +118,21 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
       return stop;
     },
   });
-  // The platform services a plugin uses only on a stored allow ask this one service at every call (`assertStoredServiceAllow`).
-  const unbind = bindHomePermissionService(home, service);
+  // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
+  const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
     if (!event.subjectKey.startsWith("plugin:")) return;
     abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
     // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
-    if (event.capability.startsWith("service:")) endStoredServiceUses(home, event);
+    if (event.capability.startsWith("service:")) storedAllows.end(event);
   });
   const close = () => {
-    unbind();
+    storedAllows.close();
     stopAborts();
     stop?.();
     stop = undefined;
   };
-  return { service, close };
+  return { service, storedAllows, close };
 }
 
 /**

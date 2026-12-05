@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { PLUGIN_LOCAL_TOOLS_PERMISSION, type PluginDefinition, type PluginLocalToolsClient, type PluginLocalToolsDeclaration, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginLocalToolsClient, currentPluginInvocation, inPluginInstance, type PluginLocalToolsPort } from "@molis-ai/molis-work-plugin-runtime";
-import { assertStoredServiceAllow } from "./plugin-service-allow.js";
+import { assertStoredServiceAllow, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 
 /** `off` finds nothing. */
@@ -18,7 +18,7 @@ const ANSWER_MS = 30_000;
  * the same way (总规范 §5.9 item 69): its Manifest declares it, and installing grants `local-tools:read` (with the person's stored
  * allow, `service:local-tools:read`, which they can turn off).
  */
-export function pluginLocalToolsFor(home: string | undefined, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
+export function pluginLocalToolsFor(storedAllows: StoredServiceAllowsOf, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
   partitionId?: string): PluginLocalToolsClient | undefined {
   const declaration = definition.manifest.local_tools;
   if (!declaration) return undefined;
@@ -33,7 +33,7 @@ export function pluginLocalToolsFor(home: string | undefined, definition: Plugin
   return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(), { assertActive, requireGrant: permission => {
     context.requireGrant(permission);
     // The person's stored allow from the install sheet, asked of the Home's one permission service at every call (C-09, C-11).
-    if (permission === PLUGIN_LOCAL_TOOLS_PERMISSION) assertStoredServiceAllow(home, definition.manifest.plugin_uuid, space(), permission, "read");
+    if (permission === PLUGIN_LOCAL_TOOLS_PERMISSION) assertStoredServiceAllow(storedAllows, definition.manifest.plugin_uuid, space(), permission, "read");
   } }, declaration);
 }
 

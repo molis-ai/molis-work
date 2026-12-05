@@ -28,7 +28,8 @@ export function assertHomeOnlyDeclarations(projectEntries: readonly { definition
     // (总规范 §5.9 item 69).
     if (definition.manifest.databases?.partition) continue;
     for (const [field, service] of HOME_ONLY) {
-      // An installed code package's files use its installation-scoped port in either scope, never the native Home root.
+      // An installed code package's files use its installation-scoped port in either scope, never the native Home root: this branch is
+      // C-04's (path traversal and the Home's own files stay out of a package's reach), not an exception to the platform's equal treatment.
       if (field === "owner_files" && definition.execution === "sandbox") continue;
       if (definition.manifest[field] !== undefined) throw pluginErrors.declaration_invalid(`项目插件 ${id} 不能声明${service}`);
     }

@@ -54,7 +54,7 @@ function platformIn(home: string) {
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: { directory: home, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
   const installId = (pluginId = PLUGIN_ID) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   return { store, platform, installId };
 }

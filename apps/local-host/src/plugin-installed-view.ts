@@ -1,6 +1,6 @@
 import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { platformPermissionMeaning, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import { type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, UNINSTALL_PENDING, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
@@ -18,14 +18,14 @@ function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView
 }
 
 /**
- * What a Manifest asks for, each with the plugin's reason and what the platform says the permission is. Install means grant (user
+ * What a Manifest asks for, each with the plugin's reason (the screen names the permission in its own words). Install means grant (user
  * decision 2026-11-28): an installation holds every one of them while it is enabled, so there is no per-permission state to show.
  */
 export const permissionViews = (manifest: PluginManifest, resolve?: ManifestTextResolver): PluginPermissionView[] => {
   const owner = pluginTextOwner(manifest);
   return manifest.permissions.map(item => ({
     permission: item.permission,
-    reason: resolveManifestText(owner, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
+    reason: resolveManifestText(owner, item.reason, item.reason_text, resolve),
   }));
 };
 

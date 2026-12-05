@@ -12,7 +12,7 @@ import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 const row = (permission: string, reason: string, more: Partial<PackageInstallPermission> = {}): PackageInstallPermission =>
-  ({ permission, reason, meaning: null, fresh: false, ...more });
+  ({ permission, reason, fresh: false, ...more });
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
@@ -27,7 +27,7 @@ const view = (stage: PackageInstallView["stage"], sheet: PackageInstallSheet | n
 
 /** One sheet as the shell holds it: a fixed width, the height that width and its rows get, the sheet's markup inside. */
 function card(readText: Say, entry: PackageInstallView, width: number): string {
-  return `<div class="mw-platform-area install-sheet" data-install-sheet-specimen="${entry.stage}" data-stage="${entry.stage}" style="width:${width}px;height:${packageInstallHeight(entry, width)}px">${packageInstallHtml(readText, uiText.text("workbench.package-install-specimens.plugin-studio"), entry)}</div>`;
+  return `<div class="mw-platform-area install-sheet" data-install-sheet-specimen="${entry.stage}"${entry.sheet?.origins ? " data-specimen-addresses" : ""} data-stage="${entry.stage}" style="width:${width}px;height:${packageInstallHeight(entry, width)}px">${packageInstallHtml(readText, uiText.text("workbench.package-install-specimens.plugin-studio"), entry)}</div>`;
 }
 
 const figure = (caption: string, body: string) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-is-board__stage">${body}</div></figure>`;
@@ -41,13 +41,24 @@ export function renderPackageInstallSection(readText: Say): string {
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
     row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
+  // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
+  // account, one address of it new.
+  const sites = sample({ version: "1.1.0", from_version: "1.0.0", jobs: [], permissions: [row("storage:private", ""),
+    ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net",
+      "auth.calendar.example.com", "rooms.calendar.example.com", "people.example.com", "files.example.com", "maps.example.com",
+      "translate.example.com", "events.example.org", "hooks.example.org"]
+      .map(host => row(`network:${host}`, s("workbench.package-install-specimens.read-meetings-in-your-calendar")))],
+    origins: [{ title: s("workbench.package-install-specimens.meeting-check-in"), origins: ["https://mail.example.com", "https://files.example.com"], added: ["https://files.example.com"] }] });
   const nothing = sample({ permissions: [], jobs: [] });
-  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false }, permissions: [row("storage:private", "")] });
+  // A package from someone else (its author is the package's own words, after the chips) with a permission of its own (「它说：」).
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false },
+    permissions: [row("storage:private", ""), row("meetings:write", s("workbench.package-install-specimens.save-check-ins-to-meeting-notes"))] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), view("review", home), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-the-most"), view("review", most), [720, 375]],
+    [s("workbench.package-install-specimens.reaches-sites-and-an-account"), view("review", sites), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-nothing"), view("review", nothing), [720, 375]],
     [s("workbench.package-install-specimens.installing-three-steps"), view("working", first, { busy: true }), [720, 375]],
     [s("workbench.package-install-card.cannot-read-kept-data"), view("discard", sample({ kept_data_incompatible: true })), [720, 375]],

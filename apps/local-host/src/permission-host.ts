@@ -1,13 +1,16 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, permissionScopeKey, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors, PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
+import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -99,6 +102,8 @@ function isPlainRealPath(path: string): boolean {
  */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
+  /** The stored service allows on `service` (terminal, local tools): the Host's plugin services are given it through the Home they run in. */
+  readonly storedAllows: StoredServiceAllows;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
@@ -113,13 +118,48 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
       return stop;
     },
   });
+  // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
+  const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    if (!event.subjectKey.startsWith("plugin:")) return;
+    abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
+    if (event.capability.startsWith("service:")) storedAllows.end(event);
   });
   const close = () => {
+    storedAllows.close();
     stopAborts();
     stop?.();
     stop = undefined;
   };
-  return { service, close };
+  return { service, storedAllows, close };
+}
+
+/**
+ * The Manifest permissions whose platform service a plugin uses only on a stored allow (`service:<permission>`): running a command in a work
+ * terminal and reading this computer's local tools. Installing is the person's agreement to them, recorded like `local_access`. The Host's
+ * service table will name them by their effect (batch 113 P3); until then this is the list.
+ */
+export const INSTALL_CONSENT_SERVICES: readonly string[] = [TERMINAL_RUN_PERMISSION, PLUGIN_LOCAL_TOOLS_PERMISSION];
+
+/**
+ * The install sheet's one agreement, kept as lasting allows under the plugin's UUID (install means grant, user decision 2026-11-28): its own
+ * use of this computer's files or network (Manifest `local_access`, spec §3.4) in the Home scope, and each platform service of
+ * `needsStoredAllow` its Manifest declares in the space it is installed in. Only an item with no record yet is written: an item the person
+ * turned off keeps its deny, and an allow it already has stays as it is, so reinstalling neither asks again nor turns a revocation back on.
+ */
+export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "local_access" | "permissions">,
+  partitionId: string, caller: PermissionCaller, needsStoredAllow: readonly string[] = INSTALL_CONSENT_SERVICES): Promise<void> {
+  const home: PermissionScope = { kind: "home" }, space: PermissionScope = { kind: "partition", partitionId };
+  const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
+  const items: Array<readonly [PermissionScope, string]> = [
+    ...(declared?.files ? [[home, capability.localFiles] as const] : []),
+    ...(declared?.network ? [[home, capability.localNetwork] as const] : []),
+    ...manifest.permissions.filter(item => needsStoredAllow.includes(item.permission)).map(item => [space, capability.service(item.permission)] as const),
+  ];
+  for (const [scope, item] of items) {
+    const held = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+    if (held.items.some(row => row.capability === item)) continue;
+    await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
+  }
 }

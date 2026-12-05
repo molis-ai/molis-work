@@ -151,7 +151,7 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 <a id="签名-app-包的文字资料"></a>
 ## 插件包的文字资料与扩展声明
 
-插件包内的 `agent` 角色模板是含 `{ name, purpose, body }` 的数组，正文放在包内 `agent/` 资源中（名字 80、用途 300、正文 8000 UTF-16 单元，正文资源上限 32,000 字节）。`methods` 写完整的方法声明（`skill_id`、`description`、`applies_to` 必填，`body` 写 `skills/<skill_id>/SKILL.md`，`tools` 按角色能力收窄），所有插件走同一份解析与校验逻辑。角色资料和方法通过助理材料/读取动作消费，纯文字声明不授予执行、目录或工具权限；用户的角色覆盖保存在用户侧，随时即时生效。
+插件包的角色写在 Manifest `agent` 块（`roles`、`prompts`、`subagents`），与自带插件同一个解析器；`agent.prompts` 声明的每个提示词（子 Agent 角色的也在这里声明）正文是包内 `prompts/<prompt_id>.md`，必须有；`ui.locales.available` 里的语言另放 `prompts/<prompt_id>.<语言>.md`。正文是 UTF-8 文字，平台不设字数上限，空正文也照装（是作者的选择，不拒）；没声明的提示词文件会被当作格式外文件拒绝。安装确认单按角色名列出每份提示词的开头，升级时比较完整正文与译文。`methods` 写完整的方法声明（`skill_id`、`description`、`applies_to` 必填，`body` 写 `skills/<skill_id>/SKILL.md`，`tools` 按角色能力收窄），所有插件走同一份解析与校验逻辑。角色资料和方法通过助理材料/读取动作消费，纯文字声明不授予执行、目录或工具权限；用户的角色覆盖保存在用户侧，随时即时生效。
 
 ### 给插件包加判断、审查和成果
 

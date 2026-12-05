@@ -44,7 +44,6 @@ const sheets = new Map<string, Sheet>();
 export interface PageInstallPermission {
   permission: string;
   reason: string;
-  meaning: string | null;
   fresh: boolean;
 }
 
@@ -62,6 +61,14 @@ export interface PageInstallView {
   publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
+  /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
+  local_access?: { files: boolean; network: boolean; reason: string };
+  /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
+   * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
+  origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change: the same the
+   * settings page's sheet lists under 带来的角色说明. Publisher text. */
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -131,10 +138,15 @@ export async function pagePackageInstall(
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
-        meaning: row.meaning,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
+      // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
+      ...(shown.local_access ? { local_access: shown.local_access } : {}),
+      // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
+      ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
+      ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, change }) => ({ prompt_id, title, excerpt, ...(change ? { change } : {}) })) } : {}),
     };
   }
   if (

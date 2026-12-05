@@ -34,7 +34,7 @@ function imageManifest(pluginId: string, options: { permissions?: readonly strin
 
 function platformHome(directory: string): Parameters<typeof pluginImageGenerationFor>[0] {
   return { directory, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
-    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); } };
+    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); }, storedServiceAllows: () => undefined };
 }
 
 function startContext(pluginId: string, grants: readonly string[]): PluginStartContext {

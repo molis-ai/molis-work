@@ -6,7 +6,9 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { INSTALL_CONSENT_SERVICES, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -167,9 +169,23 @@ export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { p
   if (grants) {
     await platform.runtime.stop(installId);
     platform.runtime.grant(installId, [...grants]);
+    await agreeStoredServices(host, space, pluginId, grants);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
   }
   return { platform, install: platform.runtime.get(installId) };
+}
+
+/**
+ * What the install sheet's agreement records for a granted platform service the plugin uses only on a stored allow (`terminal:run`,
+ * `local-tools:read`): the person's `service:<permission>` allow in the space, in the Host's one permission service, as `recordInstallConsent` does.
+ */
+export async function agreeStoredServices(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
+  grants: readonly string[]) {
+  const services = grants.filter(grant => INSTALL_CONSENT_SERVICES.includes(grant));
+  if (!services.length || !host.permissions) return;
+  const caller = await host.localPersonContext(space.reference);
+  for (const permission of services) await host.permissions.service.recordActionGrant(caller, { scope: { kind: "partition", partitionId: space.project_id },
+    subjectKey: pluginSubjectKey(pluginId), capability: capability.service(permission), source: "install_consent" });
 }
 
 /**

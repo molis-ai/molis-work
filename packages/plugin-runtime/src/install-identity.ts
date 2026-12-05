@@ -56,7 +56,7 @@ export const ownsDefinition = (owners: PluginOwners, definition: PluginDefinitio
  * own may not take a `plugin_uuid` the Host's build ships, nor one under the platform's `system.` prefix, nor one the release's bundled
  * folder carries unless it is that folder's package (`release`, P-13) (`plugin.id_namespace_conflict`),
  * and runs in the Host's process only if the Host's code admitted that very definition (`plugin.in_process_denied`). A Manifest that
- * declares the Home is not installed into a project's Runtime, and only owned code looks for local tools. The consents an install carries must be to the Manifest's own declarations.
+ * declares the Home is not installed into a project's Runtime. The consents an install carries must be to the Manifest's own declarations.
  */
 export function assertInstallIdentity(
   input: { readonly definition: PluginDefinition; readonly consents?: readonly PluginConsentGrant[] },
@@ -80,8 +80,6 @@ export function assertInstallIdentity(
     throw pluginErrors.in_process_denied("在宿主进程里运行的代码只给随宿主发布的插件：别处来的插件要装成代码包，在扩展进程里运行（开发目录与测试夹具是宿主代码逐个放行的例外）");
   }
   assertScopeFitsRuntime(manifest, definition.execution ?? "host", runtimeScope);
-  // Looking for this machine's command-line tools is the Host's own code's alone (PG-112, S-79), wherever the code runs.
-  if (manifest.local_tools !== undefined) throw pluginErrors.declaration_invalid("本机工具查找（local_tools）现在只给随宿主发布的插件，请删掉 Manifest 的 local_tools");
   return false;
 }
 

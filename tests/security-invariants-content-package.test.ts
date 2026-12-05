@@ -32,7 +32,7 @@ const BODY = `skills/${MEETING_NOTES.id}/SKILL.md`, TEMPLATE = `skills/${MEETING
 async function harness(offered: readonly string[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], installed: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
       installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
@@ -162,7 +162,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
 test("SKP-01 S-content-package a Host that cannot say whether a requirement is offered previews no package that has one", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   try {
-    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
+    const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
       installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
     const publisher = newPublisher();
     await assert.rejects(service.preview({ bundle: signedContentPackage(publisher, { requires: [{ capability_id: "records.search", version: 1, reason: "检索" }] }) }, who), refused("plugin.state_invalid"));

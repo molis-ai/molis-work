@@ -30,6 +30,8 @@ import { RECOVERY_BOARD_STYLES, recoverySections } from "./recovery-parts.js";
 import { CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./coding-basics.js";
 import { HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-home-page-adoption.js";
 import { CATALOG_USAGE } from "./catalog-usage.js";
+import { contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection } from "./catalog-display.js";
+import { DIFF_VIEW_STYLES } from "../styles/diff-view.js";
 
 /** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
 const CATALOG_COMPONENTS = BASELINE_SPEC.components;
@@ -293,17 +295,6 @@ function craftSection(say: CatalogSay): string {
   ].map(([token, role]) => `<div class="mw-craft-lift" style="box-shadow: var(${token})"><code>${token}</code><small>${escapeHtml(role)}</small></div>`).join("");
   const radii = [["--r-tag", "6"], ["--r-control", "8"], ["--r-row", "10"], ["--r-card", "12"], ["--r-sheet", "14"], ["--r-composer", "15"], ["--r-dialog", "16"]]
     .map(([token, px]) => `<div class="mw-craft-radius" style="border-radius: var(${token})"><code>${token}</code><small>${px}px</small></div>`).join("");
-  const motion = [
-    ["--dur-press", "130ms", say("workbench.catalog-board.ds.craft-dur-press")],
-    ["--dur-move", "250ms", say("workbench.catalog-board.ds.craft-dur-move")],
-    ["--dur-arrive", "420ms", say("workbench.catalog-board.ds.craft-dur-arrive")],
-    [say("workbench.catalog-board.ds.craft-dur-guide-token"), "130 + 420ms", say("workbench.catalog-board.ds.craft-dur-guide")],
-    ["--dur-moment", "640ms", say("workbench.catalog-board.ds.craft-dur-moment")],
-    ["--dur-stagger", "60ms", say("workbench.catalog-board.ds.craft-dur-stagger")],
-  ].map(([token, value, role]) => `<tr><td><code>${escapeHtml(token!)}</code></td><td>${value}</td><td>${escapeHtml(role!)}</td></tr>`).join("") +
-    // The curves' values are read from the baseline, the one place they are written (POLISH-33).
-    [["ease-quint", say("workbench.catalog-board.ds.craft-ease-quint")], ["ease-spring", say("workbench.catalog-board.ds.craft-ease-spring")]]
-      .map(([name, role]) => `<tr><td><code>--${name}</code></td><td>${escape(baselineToken(name!).replace(/^[^:]*:\s*|;\s*$/gu, ""))}</td><td>${escapeHtml(role!)}</td></tr>`).join("");
   const monograms = [
     [say("workbench.catalog-board.ds.craft-mono-demo"), "project-demo"],
     [say("workbench.catalog-board.ds.craft-mono-growth"), "project-growth"],
@@ -317,14 +308,6 @@ function craftSection(say: CatalogSay): string {
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-space")), `<div class="mw-craft-space" aria-hidden="true"><i class="mw-craft-space__dir"></i><div class="mw-craft-space__main"><i class="mw-craft-space__tabs"></i><div class="mw-craft-space__sheet"><b></b><b></b><b></b></div></div><div class="mw-craft-space__bar"><i></i><em></em><i></i></div></div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-lift")), `<div class="mw-craft-row">${lifts}</div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-radii")), `<div class="mw-craft-row">${radii}</div>`)}
-      ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-motion")), `<div class="mw-lang-scroll"><table class="mw-table mw-craft-motion"><thead><tr><th>Token</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-duration"))}</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-usage"))}</th></tr></thead><tbody>${motion}</tbody></table></div>`)}
-      ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-try")), `<div class="mw-craft-row">
-        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-press"), variant: "primary" })}
-        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-rise"), variant: "secondary", attrs: { "data-craft-demo": "rise" } })}
-        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-land"), variant: "secondary", attrs: { "data-craft-demo": "land" } })}
-        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-celebrate"), variant: "secondary", attrs: { "data-craft-demo": "celebrate" } })}
-      </div>
-      <div class="mw-craft-stage" data-craft-demo-target><span class="mw-craft-stage__title">${escapeHtml(say("workbench.catalog-board.ds.craft-stage-title"))}</span><span class="mw-object-status mw-object-status--in_progress" data-craft-demo-status>${icon("play")}<span>${escapeHtml(say("workbench.catalog-board.ds.craft-stage-status"))}</span></span></div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-monograms")), `<div class="mw-craft-row">${monograms}</div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-tabs-tips")), `<div class="mw-craft-row mw-craft-strip"><span class="mw-craft-tab">${icon("home")}<span>${escapeHtml(say("workbench.catalog-board.ds.craft-tab-home"))}</span></span><span class="craft-tip mw-craft-tip" data-shown>Inbox<kbd>⌥5</kbd></span></div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-inset")), `<div class="mw-section-well" style="max-width:560px"><div class="mw-inset-group">
@@ -377,10 +360,39 @@ function iconInventorySection(pluginIcons: readonly CatalogPluginIcon[], say: Ca
 }
 
 /** Every motion in the product, one specimen each, all on the four durations and two curves. */
+/**
+ * The clocks and curves every motion is written with, and the three one-off motions to try (rise, land, celebrate). They open
+ * the motion section, above the grammar that says which change gets which motion: one table of clocks, one of changes.
+ */
+function motionTokenSpecimens(say: CatalogSay): string {
+  const escape = (value: string) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char] ?? char);
+  const motion = [
+    ["--dur-press", "130ms", say("workbench.catalog-board.ds.craft-dur-press")],
+    ["--dur-move", "250ms", say("workbench.catalog-board.ds.craft-dur-move")],
+    ["--dur-arrive", "420ms", say("workbench.catalog-board.ds.craft-dur-arrive")],
+    [say("workbench.catalog-board.ds.craft-dur-guide-token"), "130 + 420ms", say("workbench.catalog-board.ds.craft-dur-guide")],
+    ["--dur-moment", "640ms", say("workbench.catalog-board.ds.craft-dur-moment")],
+    ["--dur-stagger", "60ms", say("workbench.catalog-board.ds.craft-dur-stagger")],
+  ].map(([token, value, role]) => `<tr><td><code>${escapeHtml(token!)}</code></td><td>${value}</td><td>${escapeHtml(role!)}</td></tr>`).join("") +
+    // The curves' values are read from the baseline, the one place they are written (POLISH-33).
+    [["ease-quint", say("workbench.catalog-board.ds.craft-ease-quint")], ["ease-spring", say("workbench.catalog-board.ds.craft-ease-spring")]]
+      .map(([name, role]) => `<tr><td><code>--${name}</code></td><td>${escape(baselineToken(name!).replace(/^[^:]*:\s*|;\s*$/gu, ""))}</td><td>${escapeHtml(role!)}</td></tr>`).join("");
+  return `
+      ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-motion")), `<div class="mw-lang-scroll"><table class="mw-table mw-craft-motion"><thead><tr><th>Token</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-duration"))}</th><th>${escapeHtml(say("workbench.catalog-board.ds.craft-col-usage"))}</th></tr></thead><tbody>${motion}</tbody></table></div>`)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-try")), `<div class="mw-craft-row">
+        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-press"), variant: "primary" })}
+        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-rise"), variant: "secondary", attrs: { "data-craft-demo": "rise" } })}
+        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-land"), variant: "secondary", attrs: { "data-craft-demo": "land" } })}
+        ${renderButton({ label: say("workbench.catalog-board.ds.craft-try-celebrate"), variant: "secondary", attrs: { "data-craft-demo": "celebrate" } })}
+      </div>
+      <div class="mw-craft-stage" data-craft-demo-target><span class="mw-craft-stage__title">${escapeHtml(say("workbench.catalog-board.ds.craft-stage-title"))}</span><span class="mw-object-status mw-object-status--in_progress" data-craft-demo-status>${icon("play")}<span>${escapeHtml(say("workbench.catalog-board.ds.craft-stage-status"))}</span></span></div>`)}`;
+}
+
 function motionSection(say: CatalogSay): string {
   const demo = (id: string, label: string) => renderButton({ label, variant: "secondary", size: "sm", attrs: { "data-motion-demo": id } });
   const closeLabel = say("common.control.close");
   return section("motion", escapeHtml(say("workbench.catalog-board.ds.motion-title")), `
+    <div class="mw-catalog__specimens">${motionTokenSpecimens(say)}</div>
     <div class="mw-catalog__specimens mw-motion-grid">${motionGrammarSpecimens(say)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.motion-spec-press")), `<div class="mw-craft-row">${renderButton({ label: say("workbench.catalog-board.ds.motion-press-label"), variant: "primary" })}</div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.motion-spec-hover")), `<div class="mw-motion-rows"><button type="button" class="mw-motion-row">${escapeHtml(say("workbench.catalog-board.ds.motion-hover-1"))}</button><button type="button" class="mw-motion-row">${escapeHtml(say("workbench.catalog-board.ds.motion-hover-2"))}</button></div>`)}
@@ -620,7 +632,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say)}\n${chapter.entries.map(entry => drawEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
+    <style>${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_BOARD_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -648,7 +660,7 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
     feedback: [feedbackSection(say), platformFeedbackSection(say), without(keepEdits, "field-wash"), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say)],
     lists: [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
     motion: [motionSection(say), only(keepEdits, "field-wash")],
-    display: [statSection(say), usageSection(say), textCountSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
+    display: [contentStatesSection(say), overflowSection(say), statSection(say), usageSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
     patterns: [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), adoptBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: [examples, connectionCardLink],
     shell: [],

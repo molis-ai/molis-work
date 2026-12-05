@@ -64,6 +64,21 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
     assert.deepEqual(await evaluate(SPILL), [], `nothing runs past the window at ${width}`);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `the page does not scroll sideways at ${width}`);
   }
+
+  // CBC-01, CBC-02, CBC-05: return from the full board, follow an old section link, and keep the count current on resize.
+  await waitFor("document.querySelector('.mw-catalog-top h1 a')?.getBoundingClientRect().height >= 44");
+  await navigate(() => evaluate("document.querySelector('.mw-catalog-top h1 a').click()"));
+  await waitFor("document.querySelector('.mw-catalog')?.dataset.catalogPage === 'overview'");
+  await evaluate("location.hash = 'composition'");
+  await waitFor("document.querySelector('.mw-catalog')?.dataset.catalogPage === 'composition'");
+  const chars = "Number(document.querySelector('#composition [data-budget-key=chars] b')?.textContent)";
+  await waitFor(chars + " > 0");
+  const narrow = await evaluate<number>(chars);
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await waitFor(chars + " > " + narrow);
+  const comparison = await evaluate<number[]>("Array.from(document.querySelectorAll('#composition [data-budget-key=buttons] b'), el => Number(el.textContent))");
+  assert.deepEqual(comparison, [4, 23], "the before/after readouts count the buttons in their own samples");
+
 });
 
 test("UXUP-03 the three motion specimens change what they say: the object is the same one, the page turns, the row becomes yours", { timeout: 120_000 }, async t => {

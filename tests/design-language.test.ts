@@ -83,6 +83,9 @@ test("CBC-04 the composition chapter draws one page the way the language asks: o
   assert.equal(times(good, 'class="mw-item"'), 5, "the other five rows are the same part");
   assert.equal(times(good, 'data-tone="waiting"'), 1, "amber is used once");
   for (const framed of ["mw-card", "mw-badge", "mw-alert"]) assert.ok(!good.includes(framed), `no ${framed} on the sheet`);
+  const railNames = [...good.matchAll(/<strong>([^<]+)<\/strong>/gu)].map(match => match[1]);
+  const cardNames = [...was.matchAll(/mw-comp-was__card"><div><strong>([^<]+)<\/strong>/gu)].map(match => match[1]);
+  assert.deepEqual(cardNames, railNames, "both versions present the same tasks in order");
   assert.ok(was.includes("mw-card") && was.includes("mw-badge") && was.includes("mw-alert"), "the contrast is drawn from the same parts pages used to be made of");
   assert.equal(times(part("composition").split('class="mw-comp-rules"')[1]!, "<li><strong>"), 8, "eight rules");
   assert.equal(times(part("composition-settings"), 'class="mw-well__row"'), 5, "a settings page is rows of a name and its value");

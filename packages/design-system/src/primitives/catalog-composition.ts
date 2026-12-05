@@ -3,7 +3,7 @@
 // four levels, a settings page, and the budget a screen keeps. Drawn by the SDK's renderers; the styles below are scaffolding.
 import {
   escapeHtml, renderAlert, renderBadge, renderButton, renderMenu, renderMenuItem, renderPageHead, renderRails, renderWell,
-  type RailGroup,
+  type RailGroup, type RailRow,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
@@ -21,12 +21,15 @@ function measured(say: CatalogSay, body: string, className = ""): string {
     </div>`;
 }
 
-function groups(say: CatalogSay): RailGroup[] {
+type SampleRow = RailRow & { description?: string };
+type SampleGroup = Omit<RailGroup, "rows"> & { rows: SampleRow[] };
+
+function groups(say: CatalogSay): SampleGroup[] {
   return [
-    { label: say("workbench.catalog-board.cp.g-you"), count: 1, tone: "waiting", rows: [{ state: "answer", name: say("workbench.catalog-board.cp.r-confirm"), lead: { note: say("workbench.catalog-board.cp.r-confirm-note"), action: renderButton({ label: say("workbench.catalog-board.cp.r-confirm-go"), variant: "primary", size: "sm" }) } }] },
+    { label: say("workbench.catalog-board.cp.g-you"), count: 1, tone: "waiting", rows: [{ state: "answer", name: say("workbench.catalog-board.cp.r-confirm"), description: say("workbench.catalog-board.cp.dont-desc-1"), lead: { note: say("workbench.catalog-board.cp.r-confirm-note"), action: renderButton({ label: say("workbench.catalog-board.cp.r-confirm-go"), variant: "primary", size: "sm" }) } }] },
     { label: say("workbench.catalog-board.cp.g-doing"), count: 3, rows: [
-      { state: "running", name: say("workbench.catalog-board.cp.r-notes"), agent: "working", fact: say("workbench.catalog-board.cp.r-notes-fact"), progress: 0.52, end: say("workbench.catalog-board.cp.d-fri") },
-      { state: "running", name: say("workbench.catalog-board.cp.r-copy"), end: say("workbench.catalog-board.cp.d-9") },
+      { state: "running", name: say("workbench.catalog-board.cp.r-notes"), description: say("workbench.catalog-board.cp.dont-desc-2"), agent: "working", fact: say("workbench.catalog-board.cp.r-notes-fact"), progress: 0.52, end: say("workbench.catalog-board.cp.d-fri") },
+      { state: "running", name: say("workbench.catalog-board.cp.r-copy"), description: say("workbench.catalog-board.cp.dont-desc-3"), end: say("workbench.catalog-board.cp.d-9") },
       { state: "waiting", name: say("workbench.catalog-board.cp.r-quote"), agent: "holding", fact: say("workbench.catalog-board.cp.r-quote-fact"), end: say("workbench.catalog-board.cp.d-10") },
     ] },
     { label: say("workbench.catalog-board.cp.g-next"), count: 2, rows: [{ state: "idle", name: say("workbench.catalog-board.cp.r-review"), end: say("workbench.catalog-board.cp.d-11") }, { state: "idle", name: say("workbench.catalog-board.cp.r-faq"), end: say("workbench.catalog-board.cp.d-12") }] },
@@ -41,16 +44,22 @@ function groups(say: CatalogSay): RailGroup[] {
  */
 export function compositionSection(say: CatalogSay): string {
   const tools = `${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-view"), icon: "columns", iconOnly: true, variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.new"), icon: "plus", variant: "secondary", size: "sm" })}`;
-  const good = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.page-title"), count: say("workbench.catalog-board.cp.page-count", { n: 6 }), actions: tools })}${renderRails({ label: say("workbench.catalog-board.cp.page-title"), groups: groups(say) })}`);
-  const card = (name: string, description: string, state: [string, "warning" | "info"], owner: string, due: string) => `<article class="mw-card mw-comp-was__card"><div><strong>${escapeHtml(name)}</strong><p>${escapeHtml(description)}</p>
+  const pageGroups = groups(say);
+  const good = measured(say, `${renderPageHead({ title: say("workbench.catalog-board.cp.page-title"), count: say("workbench.catalog-board.cp.page-count", { n: 6 }), actions: tools })}${renderRails({ label: say("workbench.catalog-board.cp.page-title"), groups: pageGroups })}`);
+  const card = (name: string, description: string, state: [string, "warning" | "info"], owner: string, due: string) => `<article class="mw-card mw-comp-was__card"><div><strong>${escapeHtml(name)}</strong>${description ? `<p>${escapeHtml(description)}</p>` : ""}
       <div class="mw-catalog__row">${renderBadge({ label: state[0], tone: state[1] })}${renderBadge({ label: owner, tone: "neutral" })}${renderBadge({ label: due, tone: "neutral" })}</div></div>
       <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-hand"), variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-more"), icon: "more", variant: "ghost", size: "sm" })}</div></article>`;
+  const cards = pageGroups.flatMap(group => group.rows.map(row => {
+    const status = row.lead ? say("workbench.catalog-board.cp.dont-state-wait")
+      : row.state === "running" ? say("workbench.catalog-board.cp.dont-state-doing") : row.fact ?? group.label;
+    const owner = row.agent || row.lead ? say("workbench.catalog-board.cp.dont-owner-agent") : say("workbench.catalog-board.cp.dont-owner-me");
+    const due = say("workbench.catalog-board.cp.dont-due", { d: row.end ?? say("workbench.catalog-board.cp.d-today") });
+    return card(row.name, row.description ?? row.fact ?? "", [status, row.lead ? "warning" : "info"], owner, due);
+  })).join("");
   const bad = measured(say, `<header class="mw-comp-was__head"><div><h3>${escapeHtml(say("workbench.catalog-board.cp.page-title"))}</h3><p>${escapeHtml(say("workbench.catalog-board.cp.dont-lede"))}</p></div>
         <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.cp.dont-help"), icon: "question", variant: "ghost", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.tool-filter"), icon: "filter", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-sort"), icon: "rows", variant: "secondary", size: "sm" })}${renderButton({ label: say("workbench.catalog-board.cp.dont-new"), icon: "plus", variant: "primary", size: "sm" })}</div></header>
       ${renderAlert({ tone: "info", title: say("workbench.catalog-board.cp.dont-banner"), actions: [{ label: say("workbench.catalog-board.cp.dont-open"), variant: "secondary", size: "sm" }] })}
-      ${card(say("workbench.catalog-board.cp.r-confirm"), say("workbench.catalog-board.cp.dont-desc-1"), [say("workbench.catalog-board.cp.dont-state-wait"), "warning"], say("workbench.catalog-board.cp.dont-owner-agent"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-today") }))}
-      ${card(say("workbench.catalog-board.cp.r-notes"), say("workbench.catalog-board.cp.dont-desc-2"), [say("workbench.catalog-board.cp.dont-state-doing"), "info"], say("workbench.catalog-board.cp.dont-owner-agent"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-fri") }))}
-      ${card(say("workbench.catalog-board.cp.r-copy"), say("workbench.catalog-board.cp.dont-desc-3"), [say("workbench.catalog-board.cp.dont-state-doing"), "info"], say("workbench.catalog-board.cp.dont-owner-me"), say("workbench.catalog-board.cp.dont-due", { d: say("workbench.catalog-board.cp.d-9") }))}`, "mw-comp-was");
+      ${cards}`, "mw-comp-was");
   const rules = `<ol class="mw-comp-rules">${["sheet", "lead", "rails", "words", "colour", "actions", "flow", "flat"].map(id => `<li><strong>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}`))}</strong><span>${escapeHtml(say(`workbench.catalog-board.cp.rule-${id}-body`))}</span></li>`).join("")}</ol>`;
   return section("composition", escapeHtml(say("workbench.catalog-board.cp.title")), `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.cp.do-spec")), good)}
@@ -110,7 +119,7 @@ export const COMPOSITION_BOARD_STYLES = `
   .mw-comp-rules li + li { box-shadow: inset 0 1px 0 var(--hairline, var(--line)); }
   .mw-comp-rules strong { color: var(--ink); font-weight: var(--weight-control, 500); }
   .mw-comp-rules span { color: var(--ink-soft); }
-  .mw-comp-levels { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px 48px; max-width: 880px; padding: 32px 40px; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow, var(--surface-shadow)); }
+  .mw-comp-levels { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 32px 48px; max-width: 880px; padding: 32px 40px; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow, var(--surface-shadow)); }
   .mw-comp-level { display: grid; gap: 12px; align-content: start; min-width: 0; }
   .mw-comp-level > p { display: grid; gap: 2px; margin: 0; font-size: 13px; }
   .mw-comp-level > p strong { color: var(--ink); font-weight: var(--weight-title, 600); }

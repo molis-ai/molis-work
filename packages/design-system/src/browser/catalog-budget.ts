@@ -29,22 +29,28 @@ function measure(stage: HTMLElement): Limits {
 }
 
 export function wireCatalogBudget(): void {
-  const read = () => {
-    for (const readout of document.querySelectorAll<HTMLElement>("[data-budget-readout]")) {
-      const stage = readout.parentElement?.querySelector<HTMLElement>("[data-budget-stage]");
-      if (!stage) continue;
-      const limits = JSON.parse(readout.dataset.budgetLimits ?? "{}") as Limits, labels = JSON.parse(readout.dataset.budgetLabels ?? "{}") as Record<string, string>;
+  const readouts = document.querySelectorAll<HTMLElement>("[data-budget-readout]");
+  if (!readouts.length) return;
+  for (const readout of readouts) {
+    const stage = readout.parentElement?.querySelector<HTMLElement>("[data-budget-stage]");
+    if (!stage) continue;
+    const limits = JSON.parse(readout.dataset.budgetLimits!) as Limits;
+    const labels = JSON.parse(readout.dataset.budgetLabels!) as Record<string, string>;
+    const read = () => {
       const counts = measure(stage);
-      readout.replaceChildren(...Object.keys(limits).map((key) => {
+      readout.replaceChildren(...Object.entries(limits).map(([key, limit]) => {
         const item = document.createElement("span"), count = document.createElement("b");
-        item.textContent = labels[key] ?? key;
-        count.textContent = String(counts[key] ?? 0);
-        if ((counts[key] ?? 0) > limits[key]!) item.setAttribute("data-over", "");
+        item.textContent = labels[key]!;
+        item.dataset.budgetKey = key;
+        count.textContent = String(counts[key]);
+        item.toggleAttribute("data-over", counts[key]! > limit);
         item.append(count);
         return item;
       }));
-    }
-  };
-  if (document.readyState === "complete") read();
-  else addEventListener("load", read, { once: true });
+    };
+    new ResizeObserver(read).observe(stage);
+    new MutationObserver(read).observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-resolved-theme", "data-skin", "data-theme"],
+    });
+  }
 }

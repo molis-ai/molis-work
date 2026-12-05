@@ -144,8 +144,8 @@ export interface CatalogHostSections {
 }
 
 /** Where a chapter's page, or a section on it, is: the host owns the board's address; alone, every chapter is on this page. */
-export type CatalogHref = (chapter: CatalogChapterId, section?: string) => string;
-const samePageHref: CatalogHref = (chapter, section) => `#${section ?? `chapter-${chapter}`}`;
+export type CatalogHref = (chapter?: CatalogChapterId, section?: string) => string;
+const samePageHref: CatalogHref = (chapter, section) => chapter ? `#${section ?? `chapter-${chapter}`}` : "#";
 
 interface CatalogEntry { readonly id: string; readonly title: string; readonly html: string }
 interface CatalogChapter { readonly id: CatalogChapterId; readonly title: string; readonly summary: string; readonly entries: readonly CatalogEntry[] }
@@ -221,7 +221,7 @@ function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, sa
       return `<a href="${escapeHtml(here ? `#${entry.id}` : href(chapter.id, entry.id))}" data-catalog-section="${entry.id}" data-catalog-in="${chapter.id}" title="${description}"${here ? "" : " hidden"}>${entry.title}</a>`;
     }).join("");
   }).join("");
-  const home = `<a class="mw-catalog__index-home" data-catalog-home href="${escapeHtml(page === "all" ? "#" : href("language").replace(/#.*$/u, "").replace(/([?&])chapter=[^&]*&?/u, "$1").replace(/[?&]$/u, "") || "?")}"${page === "overview" ? ' aria-current="page"' : ""}>${icon("grid")}<span>${escapeHtml(say("workbench.catalog-board.ds.index-overview"))}</span></a>`;
+  const home = `<a class="mw-catalog__index-home" data-catalog-home href="${escapeHtml(href())}"${page === "overview" ? ' aria-current="page"' : ""}>${icon("grid")}<span>${escapeHtml(say("workbench.catalog-board.ds.index-overview"))}</span></a>`;
   const find = `<div class="mw-catalog__index-find"><input class="mw-input" type="search" data-catalog-find placeholder="${escapeHtml(say("workbench.catalog-board.ds.index-find-placeholder"))}" aria-label="${escapeHtml(say("workbench.catalog-board.ds.index-find-aria"))}" autocomplete="off"></div>`;
   return `<nav class="mw-catalog__index" data-catalog-index data-catalog-page="${page}" aria-label="${escapeHtml(say("workbench.catalog-board.ds.index-nav-aria"))}" style="grid-row: 1 / span ${rows}">${find}${home}${links}<p class="mw-catalog__index-none" data-catalog-none hidden>${escapeHtml(say("workbench.catalog-board.ds.index-none"))}</p></nav>`;
 }
@@ -577,7 +577,7 @@ const CATALOG_EXTRA_STYLES = `
   .mw-catalog__name code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
   .mw-catalog__name:hover { background: var(--nav-hover); color: var(--ink); }
   .mw-catalog__name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  @media (pointer: coarse) { .mw-catalog__name { min-height: 44px; padding: 0 12px; } }
+  @media (max-width: 760px), (pointer: coarse) { .mw-catalog__name { min-height: 44px; padding: 0 12px; } }
   @media (prefers-reduced-motion: reduce) { .mw-catalog__name { transition: none; } }
   .mw-catalog__overview { display: grid; gap: 32px; }
   .mw-catalog__overview-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -606,7 +606,7 @@ const CATALOG_EXTRA_STYLES = `
   }
   .mw-catalog__chapter-card li a:hover { color: var(--ink); background: var(--nav-hover); }
   .mw-catalog__chapter-card li a:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; color: var(--ink); }
-  @media (pointer: coarse) { .mw-catalog__chapter-card li a { min-height: 44px; padding: 0 12px; } .mw-catalog__chapter-card-head { min-height: 44px; } }
+  @media (max-width: 760px), (pointer: coarse) { .mw-catalog__chapter-card li a { min-height: 44px; padding: 0 12px; } .mw-catalog__chapter-card-head { min-height: 44px; } }
   @media (prefers-reduced-motion: reduce) { .mw-catalog__chapter-card-head, .mw-catalog__chapter-card-head svg, .mw-catalog__chapter-card li a { transition: none; } }
 `;
 

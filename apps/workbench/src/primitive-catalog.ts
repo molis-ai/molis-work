@@ -236,6 +236,8 @@ const SPECIMEN_SCRIPT = `
  * held to the area's height (`cqh` of `.mw-catalog`, whose content box leaves out its 32px and 96px padding).
  */
 const BOARD_PAGE_STYLES = "body.mw-catalog-page .mw-catalog{position:relative;container-type:size}"
+  + ".mw-catalog-top h1 a{display:inline-flex;align-items:center;color:inherit;text-decoration:none}"
+  + "@media (max-width:760px),(pointer:coarse){.mw-catalog-top h1 a{min-height:44px}}"
   + "body.mw-catalog-page .mw-catalog__index{top:16px;max-height:calc(100cqh + 64px);overflow-y:auto;overscroll-behavior:contain}";
 
 /** The board's address for a chapter's page, and for a section on it, in a language (`/__ui/catalog?chapter=<id>&lang=<tag>#<section>`). */
@@ -308,7 +310,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
 <body class="mw-catalog-page settings-page">
   ${renderIconSprite()}
   <header class="mw-catalog-top">
-    <h1>Molis Work ${t("workbench.primitive-catalog.component-board")}</h1>
+    <h1><a href="${catalogPageHref(lang)}">Molis Work ${t("workbench.primitive-catalog.component-board")}</a></h1>
     <div class="mw-catalog-top__tools">${languages}${themes}</div>
   </header>
   ${catalog}

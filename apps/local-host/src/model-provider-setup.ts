@@ -7,7 +7,7 @@ import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { modelCheckReason, modelProviderCheckErrors } from "./model-provider-checks.js";
+import { modelCheckReason, modelCheckStatus, modelProviderCheckErrors } from "./model-provider-checks.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
@@ -125,7 +125,7 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
 /** Why a check failed, in words the person can act on: from the error's code only, never its text. Shared by saving and by "test". */
 export function modelCheckProblem(raw: string): string {
   const code = /^(MODEL_[A-Z_]+)/.exec(raw)?.[1];
-  const status = Number(/\((\d{3})\)/.exec(raw)?.[1] ?? 0);
+  const status = modelCheckStatus(raw);
   const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
     : code === "MODEL_NETWORK_FAILED" ? (/resolved|ENOTFOUND/i.test(raw) ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
       : /ECONNREFUSED/i.test(raw) ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base") : uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network"))

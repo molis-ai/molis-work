@@ -6,6 +6,9 @@
 
 
 > [!IMPORTANT]
+> **2026-12-04 第 113 批 A 线（D-16）取代本书判断规则部分**：判断规则一条一份、保存即生效，`functions.authoring.publish`、`expected_updated_at`、`functions.draft_stale`、`functions.published_immutable` 均已删除，编辑动作后保存的为准、多带的版本字段忽略不拒。第一部分（§1～§3）中关于 `functions` 的版本、过期与发布的规则，以及 AIC-01～09、AIC-16 的判断规则部分，只作历史记录；现行合同见 [modules/judgment-rules](../../modules/judgment-rules/README.md) 与 [合同变更](../../docs/system/CONTRACT-CHANGES.md) 第 8 节。
+
+> [!IMPORTANT]
 > **2026-11-22 / 2026-11-25 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) + 第 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 批）**：§8.2 N22 迁移矩阵排在 [`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 之后收口：① Shelf 收归纯平台 `modules/shelf` 单套动作，解除原 `T06/S6` 双快照锁；② 删除已彻底移除的 Alchemist（原 `N22-Z`）、已退役的 Files 与已于 `#2243` 删除的 Text Stats；③ 第 `112-2` 批将 Jelly 瘦身重构为 4 张关系表（删除私有 AI 与 53 动作 `JellyCommand` 大泥球分发器），§5.1 原「④ Jelly `unknown` 特例」自然消除；④ `T09/S5` 扩展覆盖 `109`（D6=B）迁入 `plugins/native/git` 的工作区 Git 与 `projects.workspace.writers.*` 动作；⑤ `T01`～`T13` / `S1`～`S9` 映射到终态 20 个平等 UPP 分区插件与纯平台 `system.*`。
 
 ## 0. 给人讲清楚

@@ -17,9 +17,6 @@ import {
   checkedGrants,
   homePageRefKey,
   mirrorBasicPage,
-  relabelApprovalDialog,
-  relabelComparison,
-  relabelMergeEditor,
   updateComparison,
   localizeDesignIssueReason,
   renderApprovalDialogHtml,
@@ -684,45 +681,10 @@ export function mountHomePages(host: HomePagesUiHost) {
     }
   };
 
-  const onLanguageChanged = () => {
-    if (!overview) return;
-    renderChrome();
-    if (comparingDraft) {
-      relabelComparison(compareHost, overview);
-      renderCompareChrome();
-      relabelMergeEditor(compareHost);
-      const draftRef = { page_id: comparingDraft.page_id, version: comparingDraft.version };
-      const { signal } = compareLoad;
-      void host.api<InspectResponse>("/api/home-pages/inspect", "POST", draftRef, signal).then(fresh => {
-        if (signal.aborted || !comparingDraft || homePageRefKey(comparingDraft) !== homePageRefKey(draftRef)) return;
-        compareInspect = fresh;
-        renderCompareChrome();
-        if (dialogTarget && dialog?.open && overview && homePageRefKey(dialogTarget.version) === homePageRefKey(draftRef)) {
-          dialogTarget = { ...dialogTarget, inspect: fresh };
-          relabelApprovalDialog(dialog, dialogTarget, overview);
-        }
-      }).catch(() => undefined);
-    }
-    if (dialogTarget && dialog?.open) {
-      const target = dialogTarget;
-      const gen = dialogGeneration;
-      relabelApprovalDialog(dialog, target, overview);
-      if (!comparingDraft || homePageRefKey(comparingDraft) !== homePageRefKey(target.version)) {
-        const ref = { page_id: target.version.page_id, version: target.version.version };
-        void host.api<InspectResponse>("/api/home-pages/inspect", "POST", ref).then(fresh => {
-          if (gen !== dialogGeneration || !dialogTarget || !dialog.open || !overview || homePageRefKey(dialogTarget.version) !== homePageRefKey(ref)) return;
-          dialogTarget = { ...dialogTarget, inspect: fresh };
-          relabelApprovalDialog(dialog, dialogTarget, overview);
-        }).catch(() => undefined);
-      }
-    }
-  };
-
   const dismissDialog = () => { ++dialogGeneration; };
   dialog?.addEventListener("close", dismissDialog);
   host.root.addEventListener("click", onClick);
   document.addEventListener("keydown", onKeydown);
-  document.addEventListener("molis-work:language-changed", onLanguageChanged);
   return {
     sync,
     suspend() {
@@ -738,7 +700,6 @@ export function mountHomePages(host: HomePagesUiHost) {
       dialog?.removeEventListener("close", dismissDialog);
       host.root.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKeydown);
-      document.removeEventListener("molis-work:language-changed", onLanguageChanged);
       disposeLive();
       disposeCompareFrames();
     },

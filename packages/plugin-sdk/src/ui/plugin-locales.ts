@@ -5,7 +5,7 @@ import { directoryPackProblems, type DirectoryWordManifest } from "./directory-w
 import { pluginTextOwner, type TextOwner } from "./text-owner.js";
 
 // A plugin's language files, one set of rules whoever supplies the bytes (specs/font-and-skin-system/a-section-contract.md §6.2): a package's files, a project
-// directory in development. A plugin's code cannot read them itself: a built-in plugin is one module and a sandbox package only holds the files of its format, so
+// directory in development. A plugin's code cannot read them itself: a plugin is a module that does not read its own package, so
 // the platform does. `read` answers a package path's text, or `null` when there is no such file.
 
 /** What these rules read of a Manifest: an installed one or a package's, which have different shapes around these fields. */
@@ -26,7 +26,6 @@ export function pluginLocaleFilePaths(manifest: Pick<PluginLocaleManifest, "ui">
 
 /**
  * Only a content pack's words may hold `<`, `>`, `&`, `"`, `'` (§5.3), and only its parsed Manifest says so: never the language file, never a caller.
- * A sandboxed plugin's `t` has its own words in its index, so it stays strict.
  */
 const isContentPack = (manifest: PluginLocaleManifest): boolean => manifest.kind === "content";
 

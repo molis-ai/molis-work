@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+
+/** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
+export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);
 
 /**
  * A project's guidance (specs/plugin-equal-standing/contract-design.md §9): the platform's own provider over the project library, whichever
@@ -24,7 +27,7 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
     bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
   ];
   return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", kind: "system", project_id: projectId },
-    definitions: Object.values(a), handlers };
+    definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };
 }
 
 /**

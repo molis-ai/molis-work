@@ -15,6 +15,8 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
 import { assistantAuthority, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 function freshMemoryOwner(home: string) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
@@ -41,17 +43,15 @@ async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionC
 function currentMemory(localHost: MolisWorkLocalHost): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const service = () => memoryHostFor(localHost)!.service;
   return { ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy),
-    promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service().promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service().promotion.undo.prepare(caller, request),
-        record: (caller, request) => service().promotion.undo.record(caller, request) } } };
+    promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service().promotion.decide(caller, request) } };
 }
 
 test("the production learning Host queues original identities only, and respects settings changed after enqueue", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-learning-host-")), localHost = new MolisWorkLocalHost({ completeText: null });
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("完成。"));
+  const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
   const storageOwner = freshMemoryOwner(home);
   let adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
     memory: { ...currentMemory(localHost), sources: memorySources(home, () => {
       const current = memoryHostFor(localHost);
       return current && { adapter, policy: current.policy,
@@ -59,7 +59,7 @@ test("the production learning Host queues original identities only, and respects
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID };
     }) },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   const agentHost = new AgentHost(); agentHost.register(adapter);
   const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, ready: async () => {}, executes: () => true, projectExists: async () => true });
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
@@ -222,7 +222,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
     // registration under test gets a Host without a Home of its own: only the controlled SDK adapter below provides memory.
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost),
       modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);
@@ -270,7 +270,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-cleanup-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in cleanup regression"); },
       resolveCredential: () => { throw new Error("no credentials in cleanup regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);
@@ -327,7 +327,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const root = await mkdtemp(join(tmpdir(), "memory-duplicate-effect-")), home = join(root, "controlled");
     const storageOwner = freshMemoryOwner(home);
     const localHost = new MolisWorkLocalHost({ completeText: null });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: currentMemory(localHost), modelConfiguration: async () => { throw new Error("no model in duplicate regression"); },
       resolveCredential: () => { throw new Error("no credentials in duplicate regression"); } });
     const agentHost = new AgentHost(); agentHost.register(adapter);

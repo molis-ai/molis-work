@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+/// <reference lib="dom.iterable" />
 import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentInputModelClaim, AgentInputQuestion, AgentInputTreatment, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { RECEIPT_WORDS, type ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
 import { compactScript } from "./compact-script.js";
 
@@ -10,9 +11,7 @@ function receiptKeys<Code extends string>(group: string, labels: Record<Code, st
 
 /** The browser receipt and the Host delivery note read the same fixed words for the same ledger values. */
 export const RECEIPT_TEXT_KEYS = {
-  FACT: receiptKeys("fact", RECEIPT_WORDS.FACT), TREATMENT: receiptKeys("treatment", RECEIPT_WORDS.TREATMENT),
-  KIND: receiptKeys("kind", RECEIPT_WORDS.KIND), IMPACT: receiptKeys("impact", RECEIPT_WORDS.IMPACT),
-  TARGET: receiptKeys("target", RECEIPT_WORDS.TARGET), QUESTION: receiptKeys("question", RECEIPT_WORDS.QUESTION),
+  FACT: receiptKeys("fact", RECEIPT_WORDS.FACT), QUESTION: receiptKeys("question", RECEIPT_WORDS.QUESTION),
   STEP: receiptKeys("step", RECEIPT_WORDS.STEP), MARK: receiptKeys("mark", RECEIPT_WORDS.MARK),
 } satisfies ReceiptWords;
 
@@ -61,13 +60,6 @@ export interface InputReceipts {
   link(owner: Element, inputId: string, first?: () => void, kind?: "about" | "origin"): HTMLElement | null;
   /** The words for a plan step's state, the same everywhere a step is shown (the receipt, Coding's plan card; stage 3d-4). */
   step(state: AgentStepState): string;
-  /**
-   * 「AI 记下的约定」 (§9.2, stage 3e-1): of the receipts `owner` has drawn, the supplements the AI says it takes as a constraint,
-   * goal or acceptance condition, in the order sent; null when there are none. It is the AI's word, marked so, never shown as
-   * in force. Each opens its receipt, where it is corrected. `runs` are the rounds the surface shows now (a surface may have
-   * drawn another work's before), all it looks at, and it says so.
-   */
-  agreements(owner: Element, runs: readonly string[]): HTMLElement | null;
 }
 
 /**
@@ -75,12 +67,11 @@ export interface InputReceipts {
  * (specs/ai-input-receipts §3.3, §4.2, §4.3; stage 3c).
  *
  * Two layers, never mixed. The fact line says what the runtime's ledger says (`steer.state`: sent, in the context, read,
- * not read by the end of the round, taken back) and never that the model followed it. The model's own statement
- * (`model_claim`) is a second line marked 「AI 说」 with a dashed rule, and its detail sits under 「AI 自己说的，Molis 没有核对」:
- * it is a claim, it moves nothing. Questions asked about the input get their own line while one waits.
+ * not read by the end of the round, taken back) and never that the model followed it. What the round's step board quotes
+ * of the AI about it sits apart under 「AI 自己说的，Molis 没有核对」. Questions asked about the input get their own line while one waits.
  *
- * The receipt is a disclosure (`details`): the summary is the lines, the body answers what it can from the ledger today (how
- * the AI says it handles it, what it points at, what it says it changes, the questions, and the ids behind each line).
+ * The receipt is a disclosure (`details`): the summary is the lines, the body answers what it can from the ledger today (the
+ * questions, the steps that name it, and the ids behind each line).
  * Observed changes come with stage 3d. One polite status region per page says each change once, naming the supplement, and
  * never moves focus; the first paint says nothing, and the receipts themselves are `aria-live=off` so a surrounding log does
  * not say it twice.
@@ -92,8 +83,8 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: (parts: InputReceiptParts) => InputReceipts["tray"], correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: ReceiptWords, board: typeof readBoard, agreements: typeof createAgreements): InputReceipts {
-  const { FACT, TREATMENT, KIND, IMPACT, TARGET, QUESTION, STEP, MARK } = words;
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: (parts: InputReceiptParts) => InputReceipts["tray"], correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: ReceiptWords, board: typeof readBoard): InputReceipts {
+  const { FACT, QUESTION, STEP, MARK } = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = { at: Surface; root: HTMLDetailsElement; said: string; turn: InputReceiptTurn; round?: InputReceiptRound; act?: InputReceiptActions; form?: HTMLFormElement; problem?: string; fix?: { key: string; text: string } };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
@@ -116,15 +107,12 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const node = make("button", "mw-btn mw-btn--sm " + cls, text); node.type = "button"; node.addEventListener("click", click); return node;
   };
   const reveal = (entry: Shown | undefined) => { if (!entry) return; entry.root.open = true; entry.root.scrollIntoView({ block: "nearest" }); entry.root.querySelector("summary")?.focus(); };
-  const treatment = (claim: AgentInputModelClaim) => readText(TREATMENT[claim.treatment]);
-  const impacts = (claim: AgentInputModelClaim) => claim.impacts.map(one => readText(IMPACT[one])).join(readText("common.list.separator"));
-  const claimLine = (claim: AgentInputModelClaim) => treatment(claim) + (claim.impacts.length ? readText("common.input-receipts.affects") + impacts(claim) : "");
   const asking = (questions: readonly AgentInputQuestion[]) => {
     const open = questions.filter(one => one.state === "open").length;
     return open ? readText("common.input-receipts.question-about-waits-answer") : questions.some(one => one.state === "unresolved") ? readText("common.input-receipts.question-about-was-never-answered") : ""; };
   const word = (state: AgentStepState, mine?: boolean) => readText(mine && MARK[state] || STEP[state]), { cites, added } = board(readText, word);
   const body = (steer: AgentTurnSteer, cited: string[][], steps: string[]) => {
-    const part = make("div", "mw-receipt__body"), facts = make("dl", "mw-receipt__facts"), claim = steer.model_claim, beside = Boolean(claim || cited.length);
+    const part = make("div", "mw-receipt__body"), facts = make("dl", "mw-receipt__facts"), beside = cited.length > 0;
     // Side by side with what the AI says, the facts say whose they are.
     part.append(make("p", "mw-receipt__note", readText("common.input-receipts.read-does-not-mean-followed-does-not-undo")), ...beside ? [make("p", "mw-receipt__who", readText("common.input-receipts.records"))] : [], facts);
     row(facts, "common.input-receipts.run-record", readText(FACT[steer.state]) + readText("common.input-receipts.input") + steer.id);
@@ -133,13 +121,6 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     if (!beside) return part;
     const group = make("div", "mw-receipt__claimed"), said = make("dl", "");
     group.append(make("p", "mw-receipt__who", readText("common.input-receipts.what-ai-says-itself-molis-has-not-checked")), said);
-    if (claim) {
-      row(said, "common.input-receipts.handling", (claim.kind ? readText(KIND[claim.kind]) + " · " : "") + treatment(claim));
-      if (claim.targets.length) row(said, "common.input-receipts.points", claim.targets.map(target => readText(TARGET[target.kind]) + " " + target.id).join(readText("common.list.separator")));
-      if (claim.impacts.length) row(said, "common.input-receipts.says-changes", impacts(claim));
-      if (claim.note) row(said, "common.input-receipts.ai-s-words", readText("common.punctuation.quoted", { value: claim.note }));
-      row(said, "common.input-receipts.provenance", (claim.revisions > 1 ? readText("common.input-receipts.stated") + claim.revisions + readText("common.input-receipts.times-latest-stands") : readText("common.input-receipts.stated-once")) + (claim.tool_call_id ? readText("common.input-receipts.tool-call") + claim.tool_call_id : ""));
-    }
     // A step's report is the AI's words about the step, quoted like its own note: it says nothing took effect (D21).
     for (const [index, [step, note]] of cited.entries()) row(said, index ? undefined : "common.input-receipts.step-reports-naming", step + " " + readText("common.punctuation.quoted", { value: note }));
     part.append(group);
@@ -181,16 +162,15 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     const { turn, round, root } = entry, steer = turn.steer!;
     const waits = (round?.awaiting_input ?? []).length > 0 && (steer.state === "received" || steer.state === "applied");
     const fact = readText(waits ? "common.input-receipts.added-turn-question-still-waits-answer" : FACT[steer.state]);
-    const claim = steer.model_claim ? claimLine(steer.model_claim) : "", ask = asking(steer.questions ?? []);
+    const ask = asking(steer.questions ?? []);
     const [about, fixed] = ends(entry), cited = cites(steer, round?.step_board), steps = added(steer, round?.step_board);
     const link = steer.about ? readText("common.input-receipts.corrects")
       + (about ? readText("common.punctuation.quoted", { value: quote(about.turn.text) }) : readText("common.input-receipts.earlier-one"))
       : fixed ? readText("common.input-receipts.changed") + readText("common.punctuation.quoted", { value: quote(fixed.turn.text) }) : "";
-    const key = JSON.stringify([fact, claim, ask, steer, link, Boolean(entry.act), cited, steps]), before = entry.said ? JSON.parse(entry.said) as string[] : null;
+    const key = JSON.stringify([fact, ask, steer, link, Boolean(entry.act), cited, steps]), before = entry.said ? JSON.parse(entry.said) as string[] : null;
     if (!force && entry.said === key) return;
     const summary = make("summary", ""), head = make("span", "mw-receipt__fact", fact), part = body(steer, cited, steps);
     summary.append(head);
-    if (claim) { const line = make("span", "mw-receipt__claim"); line.append(make("b", "", readText("common.input-receipts.ai-says")), claim); summary.append(line); }
     if (ask) summary.append(make("span", "mw-receipt__ask", ask));
     if (link) summary.append(make("span", "mw-receipt__link", link));
     acts(entry, part);
@@ -201,9 +181,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     if (before) { const words = quote(turn.text);
       if (before[0] !== fact) say(readText("common.input-receipts.supplement") + readText("common.punctuation.quoted", { value: words })
         + readText("common.punctuation.label-separator") + fact);
-      if (claim && before[1] !== claim) say(readText("common.input-receipts.ai-says-supplement") + readText("common.punctuation.quoted", { value: words })
-        + readText("common.punctuation.label-separator") + claim);
-      if (ask && before[2] !== ask) say(ask);
+      if (ask && before[1] !== ask) say(ask);
     }
     entry.said = key;
   };
@@ -214,10 +192,9 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     return at ? [...at.byInput.values()].map(entry => ({ turn: entry.turn, round: entry.round, open: () => reveal(at.byInput.get(entry.turn.steer!.id)) })) : [];
   };
   // What the tray and the correction form share of the receipts.
-  const parts = { readText, say, make, button, quote, latest, attempt, redraw, treatment }, correct = correction<Shown>(parts, entry => draw(entry, true));
+  const parts = { readText, say, make, button, quote, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true));
   return {
     tray: tray(parts),
-    agreements: agreements(parts, words),
     step: word,
     link(owner, inputId, first, kind = "about") {
       const at = surfaces.get(owner), entry = at && at.byInput.get(inputId);
@@ -250,12 +227,11 @@ export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptT
  * 「更正…」 (stage 3b-2a): a form in the receipt whose choices fill in a sentence the person can change; what is sent is
  * their words naming this supplement (`about`), under one key until it arrives. Esc or 取消 closes it, focus back on 「更正…」.
  */
-export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button, quote, treatment }: InputReceiptParts, again: (entry: E) => void): (entry: E) => void {
+export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button, quote }: InputReceiptParts, again: (entry: E) => void): (entry: E) => void {
   return (entry: E) => {
-    const steer = entry.turn.steer!, claim = steer.model_claim;
+    const steer = entry.turn.steer!;
     const form = entry.form = make("form", "mw-receipt__body"), area = make("textarea", "mw-textarea"), status = make("p", "mw-receipt__note");
-    const phrases = [claim ? readText("common.input-receipts.not") + readText("common.punctuation.quoted", { value: treatment(claim) })
-      + readText("common.punctuation.clause-separator") + readText("common.input-receipts.but") : readText("common.input-receipts.not-what-i-meant-instead"),
+    const phrases = [readText("common.input-receipts.not-what-i-meant-instead"),
       readText("common.input-receipts.about"), readText("common.input-receipts.one-more-thing")];
     const choices = make("div", "mw-receipt__acts"), send = make("button", "mw-btn mw-btn--sm mw-btn--primary", readText("common.input-receipts.send-correction"));
     for (const phrase of phrases) choices.append(button("mw-btn--secondary", phrase, () => {
@@ -295,18 +271,16 @@ export interface InputReceiptParts {
   latest(owner: Element): Array<{ turn: InputReceiptTurn; round?: InputReceiptRound; open(): void }>;
   attempt(holder: { problem?: string }, work: () => Promise<string | void>): Promise<void>;
   redraw(root: HTMLElement, summary: HTMLElement, part: HTMLElement): void;
-  treatment(claim: AgentInputModelClaim): string;
 }
 
 /**
  * 「N 条还没处理完」 (§4.4, D37, D38; stage 3b-2b), for Coding and the Assistant alike. It lists only what the ledger has:
  * what waits in the session for the next round, which can be taken back one by one before it starts; and from the latest
- * round, what the AI read with no word on how it handles it, what it says it does not adopt yet or needs you to clarify
- * (its own words, marked so), and what a question asked about it still waits on. Each item opens its receipt; its count is
+ * round, what a question asked about it still waits on. Each item opens its receipt; its count is
  * said once when it changes, never on the first paint.
  */
 export function createInputTray({ readText, say, make, button, quote, latest, attempt, redraw }: InputReceiptParts): InputReceipts["tray"] {
-  const GROUPS = ["common.input-receipts.waiting-next-turn-takes-them", "common.input-receipts.read-ai-no-word-how-handles-them", "common.input-receipts.ai-says-does-not-adopt-them-yet-needs", "common.input-receipts.question-about-them-still-waits-answer"];
+  const GROUPS = ["common.input-receipts.waiting-next-turn-takes-them", "common.input-receipts.question-about-them-still-waits-answer"];
   // One tray per surface that draws it, so a Coding page and the Assistant beside it showing the same round each keep their own.
   type Tray = { root: HTMLDetailsElement; said: string; run?: string; count?: number; problem?: string };
   const trays = new WeakMap<Element, Tray>();
@@ -314,12 +288,10 @@ export function createInputTray({ readText, say, make, button, quote, latest, at
     const drawn = latest(owner), groups: { text: string; id: string; open?: () => void; queued?: boolean }[][] = GROUPS.map(() => []);
     for (const one of queued) groups[0]!.push({ text: one.text, id: one.input_id, open: drawn.find(item => item.turn.steer!.id === one.input_id)?.open, queued: true });
     for (const { turn, round: of, open: show } of drawn) {
-      const steer = turn.steer!, claim = steer.model_claim;
+      const steer = turn.steer!;
       // Only the latest round; one waiting in the session is listed with the queue.
       if (of?.run_id !== round?.run_id || queued.some(one => one.input_id === steer.id)) continue;
-      const at = (steer.questions ?? []).some(one => one.state === "open" || one.state === "unresolved") ? 3
-        : claim && (claim.treatment === "not-adopted" || claim.treatment === "needs-clarification") ? 2 : steer.state === "read" && !claim ? 1 : -1;
-      if (at >= 0) groups[at]!.push({ text: turn.text, id: steer.id, open: show });
+      if ((steer.questions ?? []).some(one => one.state === "open" || one.state === "unresolved")) groups[1]!.push({ text: turn.text, id: steer.id, open: show });
     }
     return groups;
   };
@@ -354,42 +326,10 @@ export function createInputTray({ readText, say, make, button, quote, latest, at
       }
       part.append(make("p", "mw-receipt__who", readText(GROUPS[index]!)), list);
     }
-    if (groups[2]!.length) part.append(make("p", "mw-receipt__note", readText("common.input-receipts.what-ai-says-itself-molis-has-not-checked")));
     if (tray.problem) part.append(make("p", "mw-receipt__problem", tray.problem));
     redraw(root, summary, part);
     tray.said = key;
     return root;
-  };
-}
-
-/**
- * 「AI 记下的约定」 (§9.2, stage 3e-1, for the Assistant first): what the AI says it took as a constraint (by its kind or what it
- * says it changes), a goal or an acceptance condition, from each input's latest receipt on the surface, unless the input was
- * taken back or the AI says it does not adopt it, answered it, or needs it clarified. Nothing here is checked: the line is
- * the dashed 「AI 说」 of the receipt, with no mark of taking effect. A later supplement naming it (`about`, the person's
- * own link on the ledger) is said beside it. Changing one is a correction from its receipt; the list keeps nothing.
- */
-export function createAgreements({ readText, make, button, latest }: InputReceiptParts, { IMPACT }: ReceiptWords): InputReceipts["agreements"] {
-  const KEPT = ["constraint", "objective", "acceptance"] as const, OUT: readonly AgentInputTreatment[] = ["not-adopted", "answered", "needs-clarification"];
-  return (owner, runs) => {
-    const drawn = latest(owner).filter(one => runs.includes(one.round?.run_id ?? "")), list = make("ul", "mw-tray__list");
-    for (const { turn, open } of drawn) {
-      const steer = turn.steer!, claim = steer.model_claim;
-      if (!claim || steer.state === "withdrawn" || OUT.includes(claim.treatment)) continue;
-      const as = KEPT.filter(one => claim.impacts.includes(one) || (one === "constraint" && claim.kind === "constraint"));
-      if (!as.length) continue;
-      const item = make("li", ""), said = make("p", "mw-receipt__claim");
-      said.append(make("b", "", readText("common.input-receipts.ai-says")), readText("common.input-receipts.taken") + as.map(one => readText(IMPACT[one])).join(readText("common.list.separator")));
-      item.append(button("mw-btn--link", turn.text, open), said);
-      if (drawn.some(other => other.turn.steer!.about === steer.id)) item.append(make("p", "mw-receipt__link", readText("common.input-receipts.later-correction-points")));
-      list.append(item);
-    }
-    if (!list.childElementCount) return null;
-    const part = make("div", "mw-receipt mw-receipt__body");
-    // Whole sentences, each translated as one: the count has its own for one round, which English does not say as 「rounds」.
-    const seen = runs.length === 1 ? readText("common.input-receipts.only-latest-turn-was-read") : readText("common.input-receipts.only-latest-n-n-read", { n: runs.length });
-    part.append(list, make("p", "mw-receipt__note", readText("common.input-receipts.what-ai-says-itself-molis-has-not-checked-2", { seen })));
-    return part;
   };
 }
 
@@ -416,6 +356,6 @@ function readBoard(readText: InputReceiptParts["readText"], word: (state: AgentS
 }
 
 /** The page program: `(translate) => InputReceipts`. The workbench makes one and hands it to the Assistant and every plugin (`host.receipts`). */
-export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ", " + createAgreements.toString() + ")");
+export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ")");
 
 /** The receipt's words in English (served through the workbench catalog, `apps/workbench/src/i18n/en.ts`). */

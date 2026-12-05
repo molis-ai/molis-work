@@ -202,7 +202,8 @@ test("UPP-06 S-31 S-partition-isolation the project platform gives a plugin with
   const before = existsSync(bLibrary);
   await assert.rejects(inA.invoke({ ...caller, project_id: b.project_id }, datasetActions.create, { title: "写进 B" }), { code: "actions.scope_mismatch" },
     "A's instance never takes the partition from the call");
-  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.scope_mismatch" },
+  // W1-f 口径（九）裁定 ①（统筹裁定，非用户原话）：只有别的项目看得见的登记，解析时按 actions.missing 拒，不透露「别的项目里有」；旧码 actions.scope_mismatch。
+  await assert.rejects(f.host.homeActionClient().invoke({ ...caller, project_id: null }, datasetActions.create, { title: "不在任何项目" }), { code: "actions.missing" },
     "a call in no project reaches no project's instance");
   assert.equal(existsSync(bLibrary), before, "B's library was not made by A's call");
   if (before) assert.deepEqual((await f.host.actionClient(b.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, b.project_id), datasetActions.list, {}) as { datasets: unknown[] }).datasets, [], "and holds nothing of A's");
@@ -359,8 +360,11 @@ test("UPP-34 S-partition-wake-scope a synchronized write into a dormant partitio
     // Sync writes into A while it is dormant: the platform only marks it, and reads it on the next open.
     writeTasks(home, a, [{ id: "a2", title: "同步来的" }]);
     services.partitionChanged(a);
-    assert.equal(services.overview.refreshDirty(libraries), 1, "only the dirty library is read");
-    assert.deepEqual(services.readOverview(person, libraries, () => ({ readable: [a], grants: [] })).rows.map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
+    const readOne = services.overview.refresh.bind(services.overview), read: string[] = [];
+    services.overview.refresh = library => { read.push(library.partition_id); return readOne(library); };
+    const reopened = services.readOverview(person, libraries, () => ({ readable: [a, b], grants: [] }));
+    assert.deepEqual(read, [a], "only the dirty library is read");
+    assert.deepEqual(reopened.rows.filter(row => row.partition_id === a).map(row => row.fields.title).sort(), ["同步来的", "第一条"]);
     // A rebuild (the index lost, as after a restore) reads every library again, read-only.
     services.close();
     rmSync(join(home, "search"), { recursive: true, force: true });

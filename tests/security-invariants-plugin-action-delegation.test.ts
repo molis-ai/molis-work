@@ -316,7 +316,7 @@ function mcpShaped(base: ActionCallContext, granted: () => readonly ActionRefere
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate past its own grants: a target open to workflow but not granted to it is refused and never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The client holds `delegate:read` through some other granted action, so the permission is not what refuses the target: only its grant table is.
-  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, version: 1 }];
+  const granted: ActionReference[] = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }];
   const mcp = mcpShaped(s.caller, () => granted);
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, mcp), { code: "actions.dependency_missing" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -330,7 +330,7 @@ test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client cannot delegate 
 test("W5-01-DELEGATE-05 S-43 a caller shaped like an MCP client whose grant on the target was withdrawn after its action list was made is refused by its own authority check, and the target never runs", async t => {
   const s = await setup(t); s.offer([OPEN]);
   // The target is still in `allowed_actions`, but the client's authority check no longer accepts it (mcp.action_revoked): the nested call asks that check too.
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1 }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
+  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)], accepted: ActionReference[] = [listed[0]!];
   const withdrawn: ActionCallContext = { ...mcpShaped(s.caller, () => accepted), get allowed_actions() { return listed.map(item => ({ ...item })); } };
   await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }, withdrawn), { code: "mcp.action_revoked" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
@@ -630,7 +630,7 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
   const s = await setup(t); s.offer([OPEN]);
   s.probe.behavior.handle = async context => { await context.services!.actions!.directory!.check(ref(OPEN), {}); return "checked"; };
   // Both callers list the target; what refuses it is each caller's own check, made after the list (the action switched off, the grant withdrawn).
-  const listed = [{ capability_id: s.probe.action.capability_id, version: 1 }, ref(OPEN)].map(item => ({ ...item }));
+  const listed = [{ capability_id: s.probe.action.capability_id, version: 1, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
   const off = new Set([OPEN.capability_id]);
   const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销"); };
   const assistant: ActionCallContext = { ...s.caller, actor_id: "assistant:round", audience: "agent", allowed_actions: listed,

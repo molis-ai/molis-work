@@ -101,7 +101,7 @@ test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files witho
   const first=create();
   try{await first.run();assert.equal(applied,false);}finally{first.close();}
   assert.equal(downloaded,parts.length);
-  assert.equal(peak,2);
+  assert.equal(peak,4);
   assert.ok(statSync(join(home,'sync','sync.db')).size<1_000_000);
   assert.equal(statSync(join(stage,'0')).mode & 0o777,0o600);
   ready=true;t.mock.timers.tick(15_000);
@@ -166,4 +166,95 @@ test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and
   assert.equal(seenProgress,true,'byte-level attachment progress is reported during transfer');
   assert.equal(client.indicatorStatus().transfer,null,'transfer progress clears after cycle');
   assert.ok(statSync(join(home,'sync','sync.db')).size<1_000_000,'24 MiB download keeps sync.db under 1 MB');
+});
+
+test('T3 ignore and cursor dispositions advance the stream before attachment work', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'sync-attachment-echo-'));
+  t.after(() => rmSync(home, {recursive:true, force:true}));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(home, space);
+  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const reference = {digest:createHash('sha256').update('x').digest('hex'),size:1};
+  const events = ['ignore', 'cursor'].map((key, i) => ({key, operationId:key, base:0, revision:i+1, value:{}, attachments:[reference]}));
+  let decodes = 0, prepares = 0, refreshes = 0, downloads = 0, cursor = 0;
+  const replica = {
+    inspectReceive(event: {key:string}) { return event.key === 'ignore' ? 'ignore' : 'cursor'; },
+    cursor: () => cursor, next: () => null, acknowledge() {},
+    receive(event: {revision:number}) { cursor = event.revision; },
+    counts: () => ({pending:0, conflicts:0}), conflicts: () => [], resolve() {},
+  };
+  const client = new PersonalSync({home, spaceId:space.spaceId, endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal, assertCurrent() {}, async accessToken() { return 'test'; }},
+    registrations:[{selection, title:'Files', withReplica:run => run(replica),
+      async prepare() { prepares++; }, async refresh() { refreshes++; },
+      content:{encode:(_key,value) => ({value,blobs:[]}), async decode(_key,value,read) { decodes++; await read(reference); return value; }}}],
+    async fetch(input) {
+      const path = new URL(String(input)).pathname;
+      if (path === '/v1/round') return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},2);
+      if (path === '/v1/changes') return Response.json({events,more:false});
+      downloads++;
+      if (path === '/v1/blobs/status') return Response.json({...reference,ready:true,parts:[{part:0,checksum:reference.digest}]});
+      return new Response('x');
+    }});
+  t.after(() => client.close());
+  await client.run();
+  assert.equal(client.status().error, null);
+  assert.deepEqual({decodes,prepares,downloads,cursor,refreshes}, {decodes:0,prepares:0,downloads:0,cursor:2,refreshes:2});
+});
+
+test('T3 sync writers use WAL and NORMAL on existing and reopened connections', async t => {
+  const {openSyncDatabase} = await import('@molis-ai/molis-work-module-sync-replication/testing');
+  const home = mkdtempSync(join(tmpdir(), 'sync-wal-'));
+  t.after(() => rmSync(home, {recursive:true, force:true}));
+  ensureStorageSpace(home, personalStorageSpace('https://auth.example.test', 'work', 'alice'));
+  const original = openBaselineHomeSqlite(home, 'sync', SYNC_STORE_BASELINE);
+  original.exec('PRAGMA journal_mode=DELETE');
+  original.close();
+  for (let round = 0; round < 2; round++) {
+    const db = openSyncDatabase(home);
+    try {
+      assert.deepEqual([db.prepare('PRAGMA journal_mode').get()?.journal_mode, db.prepare('PRAGMA synchronous').get()?.synchronous], ['wal', 1]);
+    } finally { db.close(); }
+  }
+});
+
+test('T3 an attachment write receipt skips only its own echo on a replica without inspection', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'sync-write-echo-'));
+  t.after(() => rmSync(home, {recursive:true, force:true}));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(home, space);
+  const selection = {plugin_id:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',publisher_id:'example',publisher_signature:'synthetic',collection_id:'files',schema_version:1};
+  const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
+  const bytes = Buffer.from('owner file');
+  const ref = {digest:createHash('sha256').update(bytes).digest('hex'), size:bytes.length};
+  const mine = {key:'file', operationId:'upload', base:0, value:'owner'};
+  const prepared:string[] = [], decoded:string[] = [], applied:string[] = [], pulls:number[] = [];
+  let settled = false, downloads = 0;
+  const client = new PersonalSync({home, spaceId:space.spaceId, endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal, assertCurrent() {}, async accessToken() { return 'test'; }},
+    registrations:[{selection, title:'Files', async refresh() {}, async prepare(event) { prepared.push(event.key); },
+      withReplica:run => run({cursor:() => 0, next:() => settled ? null : mine, acknowledge() { settled=true; },
+        receive(event) { applied.push(event.key); }, counts:() => ({pending:Number(!settled),conflicts:0}), conflicts:() => [], resolve() {}}),
+      content:{encode:() => ({value:'wire',blobs:[{...ref,bytes}]}),
+        async decode(key,value,read) { decoded.push(key); if (key === mine.key) await read(ref); return value; }}}],
+    async fetch(input, init) {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/round') return syncRoundResponse(policy, settled ? 2 : 0);
+      if (url.pathname === '/v1/quota') return Response.json({limitBytes:100000000,usedBytes:ref.size});
+      if (url.pathname === '/v1/blobs/status' || url.pathname === '/v1/blobs/reserve') {
+        if (url.pathname === '/v1/blobs/status') downloads++;
+        return Response.json({...ref,ready:true,parts:[{part:0,checksum:ref.digest}]});
+      }
+      if (url.pathname === '/v1/blobs/chunk') { downloads++; return new Response(bytes); }
+      assert.equal(url.pathname, '/v1/changes');
+      if (init?.method === 'POST') return Response.json({accepted:true,revision:2});
+      pulls.push(Number(url.searchParams.get('after')));
+      return Response.json({events:[{...mine,key:'peer',operationId:'remote',revision:1},
+        {...mine,value:'wire',attachments:[ref],revision:2}],more:false});
+    }});
+  t.after(() => client.close());
+  await client.run();
+  await client.run();
+  assert.equal(client.status().error,null);
+  assert.deepEqual({downloads,decoded,prepared,applied,pulls}, {downloads:0,decoded:['peer'],prepared:['peer'],applied:['peer'],pulls:[0]});
 });

@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, ActionService, CapabilityRegistry, RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import { actionDirectoryLookup, judgmentRecommendationKeys, sampleRetainedActionDirectory, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { actionDirectoryLookup, callerSees, judgmentRecommendationKeys, sampleRetainedActionDirectory, sceneMismatchUnavailable, subjectOfferChoices, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
@@ -13,7 +13,7 @@ interface VerifiedActionNode {
 }
 
 interface VerifiedSceneNode {
-  readonly reference: { readonly scene_id: string; readonly version: number };
+  readonly reference: { readonly scene_id: string; readonly version: number; readonly provider_id: string };
   readonly bindingId: string;
   readonly revision: string | undefined;
   readonly fn: ExactActionReference;
@@ -71,15 +71,8 @@ export class HostAvailability {
 
   async views(caller: ActionCallContext, views: readonly ActionView[], dependencySnapshot?: readonly ActionView[]): Promise<ActionView[]> {
     const policy = await this.options.actionAvailability?.snapshotForDiscovery?.(caller) ?? this.options.actionAvailability;
-    // Projecting the views reads every row once; when they are the dependency snapshot too, those same reads index it. Every
-    // dependency is looked up after the policy's await, by when the projection has read them all, so the snapshot is not read again.
-    const seen = dependencySnapshot === views ? new Map<string, ActionView>() : undefined;
-    let read = 0;
-    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot, seen && (() => seen.size > 0 && read === views.length ? seen : undefined));
-    return Promise.all(views.map(async view => {
-      if (seen) { read++; const key = actionKey(view); if (!seen.has(key)) seen.set(key, view); }
-      return { ...view, availability: await this.resolve(caller, view, new Set(), policy, pass) };
-    }));
+    const pass = dependencyDirectory(this.actionService, caller, dependencySnapshot);
+    return Promise.all(views.map(async view => ({ ...view, availability: await this.resolve(caller, view, new Set(), policy, pass) })));
   }
 
   async resolve(
@@ -98,12 +91,10 @@ export class HostAvailability {
     if (!state.available) return state;
     if (collector) {
       const descriptor = this.capabilities.descriptor(
-        { capability_id: view.capability_id, version: view.version },
+        { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
         caller.project_id,
       );
-      const token = descriptor && descriptor.action_provider?.provider_id === view.provider.provider_id
-        ? this.capabilities.registrationToken(descriptor)
-        : undefined;
+      const token = descriptor && this.capabilities.registrationToken(descriptor);
       if (!descriptor || !token) collector.untrackable = true;
       else if (!collector.actions.has(descriptor)) collector.actions.set(descriptor, { descriptor, token, view });
     }
@@ -111,7 +102,14 @@ export class HostAvailability {
     const dependencies = pass ?? dependencyDirectory(this.actionService, caller);
     const firstAction = dependencies.actions();
     for (const reference of view.action.required_actions ?? []) {
-      const dependency = firstAction(reference);
+      let dependency: ActionView | undefined;
+      try {
+        dependency = firstAction(reference);
+      } catch (error) {
+        // Named without its provider where several hold it: this row is unavailable, the directory still answers (W1-f).
+        if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+        throw error;
+      }
       if (!dependency) return { available: false, code: "actions.dependency_missing", reason: "所需能力不存在或不可访问" };
       if (reference.provider_id && dependency.provider.provider_id !== reference.provider_id) {
         return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化，原引用不能自动替换" };
@@ -122,7 +120,7 @@ export class HostAvailability {
     if (view.action.required_roles?.length) {
       const roles = view.action.required_roles;
       const byProvider = new Map<string, Map<number, ActionView>>();
-      for (const candidate of dependencies.all()) {
+      for (const candidate of dependencies.withRoles(roles)) {
         roles.forEach((role, index) => {
           if (candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type) {
             const group = byProvider.get(candidate.provider.provider_id) ?? new Map();
@@ -151,9 +149,15 @@ export class HostAvailability {
       if (!satisfied) return firstFailure ?? { available: false, code: "actions.dependency_missing", reason: "所需能力协议不存在或不可访问" };
     }
     if (!view.action.required_scene) return state;
-    const required = view.action.required_scene;
-    const scene = dependencies.scene(required);
+    // The requiring provider's own scene when it registers one of this identity; else the only one in scope, or an ambiguity said as one.
+    const named = this.actionService.requiredScene(caller, view.provider.provider_id, view.action.required_scene);
+    let scene: ActionSceneView | undefined;
+    try { scene = dependencies.scene(named); } catch (error) {
+      if (error instanceof ActionError && error.code === "actions.provider_ambiguous") return { available: false, code: error.code, reason: error.message };
+      throw error;
+    }
     if (!scene) return { available: false, code: "actions.scene_missing", reason: "所选用途不存在或不可访问" };
+    const required = { scene_id: scene.definition.scene_id, version: scene.definition.version, provider_id: scene.provider.provider_id };
     const sceneState = scene.availability.available ? await this.options.sceneAvailability?.(caller, scene) ?? scene.availability : scene.availability;
     if (!sceneState.available) return sceneState;
     const bindings = await dependencies.bindings(required);
@@ -165,14 +169,15 @@ export class HostAvailability {
       const subCollector = bindingCollectors?.[index];
       if (!binding.availability.available) return binding.availability;
       const fn = firstAction(binding.function);
-      if (!fn) return { available: false as const, code: "actions.binding_invalid", reason: "已绑定的判断能力不可访问" };
+      // The binding's own availability already says when its rule was deleted (`usages`); reaching here, it is gone from this caller's view.
+      if (!fn) return sceneMismatchUnavailable("actions.binding_invalid", { code: "judgment_missing" });
       const fnState = await this.resolve(caller, fn, path, policy, dependencies, subCollector);
       if (!fnState.available) return fnState;
       if (scene.definition.recommendation_source === "subject-offers") {
         const keys = judgmentRecommendationKeys(fn) ?? [];
         const choices = dependencies.choices().filter(choice => keys.includes(choice.key));
         for (const choice of choices) for (const reference of [choice.source, choice.action]) {
-          // This caller's directory has at most one row for this id/version. The offer still pins its exact provider.
+          // The offer pins its exact provider, so this finds that provider's row or none.
           const dependency = firstAction(reference);
           if (!dependency || dependency.provider.provider_id !== reference.provider_id) return { available: false as const, code: "actions.binding_invalid", reason: "推荐动作已不可访问" };
           const available = await this.resolve(caller, dependency, path, policy, dependencies, subCollector);
@@ -180,7 +185,7 @@ export class HostAvailability {
         }
       }
       subCollector?.scenes.push({
-        reference: { scene_id: required.scene_id, version: required.version },
+        reference: required,
         bindingId: binding.binding_id,
         revision: binding.revision,
         fn: { capability_id: fn.capability_id, version: fn.version, provider_id: fn.provider.provider_id },
@@ -196,9 +201,9 @@ export class HostAvailability {
   }
 
   /** Throws the reason when the Host's policy, or what the action needs, says the call cannot go ahead now. */
-  async check(caller: ActionCallContext, capability: Pick<HostCapabilityDescriptor, "capability_id" | "version">): Promise<void> {
+  async check(caller: ActionCallContext, capability: ActionReference): Promise<void> {
     if (caller.project_id) this.options.assertProjectAvailable?.(caller.project_id);
-    const definition = this.capabilities.descriptor(capability, caller.project_id);
+    const definition = this.capabilities.descriptor(capability, caller.project_id, callerSees(caller));
     if (!definition?.action || !definition.action_provider) return;
     admitPluginCall(caller, definition.action);
     const availability = this.capabilities.availability(caller, definition);
@@ -209,7 +214,7 @@ export class HostAvailability {
       if (availability.code === "actions.plugin_disabled") throw new ActionError(availability.code, availability.reason);
       return;
     }
-    const cacheKey = actionKey(definition);
+    const cacheKey = actionKey({ ...capability, provider_id: definition.action_provider.provider_id });
     const callerPlans = this.verifiedChecks.get(caller);
     const existing = callerPlans?.get(cacheKey);
     if (existing && await this.verifyPlan(caller, definition, existing)) return;
@@ -228,7 +233,7 @@ export class HostAvailability {
       undefined,
       collector,
     );
-    if (!state.available) throw new ActionError(state.code, state.reason);
+    if (!state.available) throw new ActionError(state.code, state.reason, { text_key: state.text_key, text_args: state.text_args });
     if (collector && !collector.untrackable
       && directoryGen === this.actionService.directoryGeneration()
       && readCheckGen === currentReadCheckGeneration()) {
@@ -283,35 +288,48 @@ function mergeCollector(target: VerifiedCheckCollector, source: VerifiedCheckCol
   target.scenes.push(...source.scenes);
 }
 
-/** The identity a dependency names: the first row with it in the caller's directory answers it (as `actionDirectoryLookup`). */
-const actionKey = (reference: ActionReference) => `${reference.capability_id}@${reference.version}`;
+/** The identity a dependency names, with its provider when it names one: two providers' same-named actions are two keys. */
+const actionKey = (reference: ActionReference) => JSON.stringify([reference.capability_id, reference.version, reference.provider_id ?? null]);
 
-/** Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. */
-function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[],
-  projected?: () => ReadonlyMap<string, ActionView> | undefined): DiscoveryPass {
+type RequiredRole = NonNullable<ActionView["action"]["required_roles"]>[number];
+
+/**
+ * Share reference lookups only while projecting one caller's views, including the narrower dependency read for inspection. A reference
+ * is resolved as the registry resolves it (`actionDirectoryLookup`, `discoverForProviderCheck`): by its provider, or as the only one of its
+ * identity; a named provider that is gone gets the row that now has the identity, so the check says the provider changed.
+ */
+function dependencyDirectory(service: ActionService, caller: ActionCallContext, snapshot?: readonly ActionView[]): DiscoveryPass {
   let actions = snapshot, first: ReturnType<typeof actionDirectoryLookup> | undefined;
   let choices: SubjectOfferChoiceView[] | undefined;
   const actionMatches = new Map<string, ActionView | undefined>();
   const bindings = new Map<string, Promise<ActionSceneUsage[]>>();
   const sceneMatches = new Map<string, ActionSceneView | undefined>();
   const directory = () => actions ??= service.discover(caller);
+  // A role is matched by its input and output types alone, so only rows of those types are projected (with their availability), never the
+  // whole directory; the rows keep the directory's order. The full snapshot answers when there is one.
+  const roleRows = new Map<string, readonly ActionView[]>();
+  const withRoles = (roles: readonly RequiredRole[]) => {
+    const fits = (action: ActionView["action"]) => roles.some(role => action.input_type === role.input_type && action.output_type === role.output_type);
+    if (actions) return actions.filter(view => fits(view.action));
+    const key = JSON.stringify(roles.map(role => [role.input_type, role.output_type]));
+    let rows = roleRows.get(key);
+    if (!rows) roleRows.set(key, rows = service.discover(caller, undefined, definition => fits(definition.action)));
+    return rows;
+  };
   return {
-    actions: () => first ??= ((index = projected?.()) => index ? (reference: ActionReference) => index.get(actionKey(reference))
-      : snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
-        const key = actionKey(reference);
-        if (!actionMatches.has(key)) actionMatches.set(key, service.discoverOne(caller, reference));
-        return actionMatches.get(key);
-      })(),
-    all: () => directory(),
+    actions: () => first ??= snapshot ? actionDirectoryLookup(snapshot) : (reference: ActionReference) => {
+      const key = actionKey(reference);
+      if (!actionMatches.has(key)) actionMatches.set(key, service.discoverForProviderCheck(caller, reference));
+      return actionMatches.get(key);
+    },
+    withRoles,
     scene: reference => {
-      const key = sceneKey(reference.scene_id, reference.version);
-      if (!sceneMatches.has(key)) {
-        sceneMatches.set(key, service.discoverScenes(caller, undefined, reference)[0]);
-      }
+      const key = sceneKey(reference);
+      if (!sceneMatches.has(key)) sceneMatches.set(key, service.sceneViewOne(caller, reference));
       return sceneMatches.get(key);
     },
     bindings: reference => {
-      const key = sceneKey(reference.scene_id, reference.version);
+      const key = sceneKey(reference);
       let rows = bindings.get(key);
       if (!rows) { rows = service.usages(caller, undefined, reference).then(usages => usages.filter(binding => binding.enabled)); bindings.set(key, rows); }
       return rows;
@@ -320,4 +338,7 @@ function dependencyDirectory(service: ActionService, caller: ActionCallContext, 
   };
 }
 
-function sceneKey(id: string, version: number): string { return `${id}@${version}`; }
+/** A scene reference's identity and the provider it names, if any: two plugins' scenes of one id are two keys. */
+function sceneKey(reference: { readonly scene_id: string; readonly version: number; readonly provider_id?: string }): string {
+  return JSON.stringify([reference.scene_id, reference.version, reference.provider_id ?? null]);
+}

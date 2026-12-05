@@ -2,6 +2,7 @@ import { composerLocalDraft } from "./composer-storage.js";
 import type { ComposerRetained } from "./composer-retained.js";
 import { formatMessage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Composer } from "./composer-state.js";
+import type { UiDraftFlushDetail } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Drafts (specs/unified-input-voice/implementation-plan.md §3.4): the platform's on this machine, keyed by project, installation,
@@ -25,16 +26,25 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
     c.paint();
     field.dispatchEvent(new CustomEvent("molis-work:composer-draft-restored"));
   };
-  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; c.paint(); } };
-  // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too.
-  const flush = () => {
+  // A box whose draft is kept is not text a page reload would lose (language switch, `unsaved-inputs.ts`), until its storage refuses.
+  const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
+  if (local || adapter) kept(true);
+  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };
+  // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too, and
+  // so does the page asking before a reload (`molis-work:draft-flush`).
+  const flush = (): Promise<void> | undefined => {
     clearTimeout(timer);
     if (pending === undefined) return;
     const text = pending; pending = undefined;
-    if (local) refused(!local.write(text));
-    else adapter?.write(text).then(() => refused(false), () => refused(true));
+    if (local) { refused(!local.write(text)); return; }
+    return adapter?.write(text).then(() => refused(false), () => refused(true));
   };
-  window.addEventListener("pagehide", flush, { signal });
+  window.addEventListener("pagehide", () => { void flush(); }, { signal });
+  field.ownerDocument.addEventListener("molis-work:draft-flush", (event) => {
+    const write = flush();
+    const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;
+    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(write);
+  }, { signal });
   const clear = (sent = false) => {
     clearTimeout(timer); pending = undefined; edited = true; c.restored = ""; retained.edit();
     if (local) refused(!local.write(""));

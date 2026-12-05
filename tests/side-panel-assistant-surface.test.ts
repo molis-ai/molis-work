@@ -19,6 +19,8 @@ import type { BrowserPage } from "../apps/local-host/dist/browser/browser-host.j
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 /*
  * The Assistant drives the side panel's browser through Molis's own wiring (specs/archive/side-panel P5): a business round gets
@@ -84,14 +86,14 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const browser = { on: true };
   const requests: any[] = [];
   let turn = 0;
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
     surfaces: { driverFor: owner => owner === "board" && browser.on ? page.driver : null, siteDecisions: () => decisions, ...(desk ? { desktop: () => desk } : {}) } });
   host.register(adapter);
@@ -103,7 +105,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   const send = (text: string, work_id?: string) => service.send({ ...(work_id ? { work_id } : {}), text, request_id: `req-${Math.random().toString(36).slice(2, 10)}`, context: { source: { surface: "home", title: "项目主页" }, captured_at: new Date().toISOString() } }, { project_ref: project });
   const pending = () => until(() => queue.list("board", "pending")[0], "a pending review");
-  return { service, queue, requests, page, browser, send, pending, adapter, home, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+  return { service, queue, requests, page, browser, send, pending, adapter, home, modelEndpoint, async close() { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("from a blank page the Assistant looks, then opens a site and clicks only after the person approves each step", { timeout: 60_000 }, async t => {
@@ -126,7 +128,8 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
 
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
-    assert.match(opening.document.summary, /在 空白页 打开网址/u);
+    // A navigation is reviewed under the site it opens (the SDK's destination scope), so the card names that site.
+    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u);
     assert.ok(opening.document.fields?.some(field => field.value === "打开 https://example.com/"), JSON.stringify(opening.document));
     assert.equal(f.page.looks(), 1, "looking did not wait for anyone");
     assert.deepEqual(f.page.done, [], "nothing happens on the page before approval");
@@ -220,8 +223,8 @@ test("a later round's look at the desk it holds is a desktop step without listin
 
     const session = done.work.session_id!;
     await f.adapter.close();
-    const reopened = await createPrologueNodeAdapter({ app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue(),
-      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    const reopened = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: new AgentReviewQueue(),
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: f.modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     try {
       const runs = (await reopened.readSession({ session_id: session })).runs;
@@ -248,7 +251,8 @@ test("a site the person allowed is acted on without asking; a blocked one is not
   try {
     const first = await f.send("打开 example.com 点 Learn more");
     const opening = await f.pending();
-    assert.match(opening.document.summary, /空白页/u, "leaving the blank page still asks");
+    // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
+    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(first.work.work_id)).work.state === "completed", "the first round");
     assert.equal(f.queue.list("board", "pending").length, 0);

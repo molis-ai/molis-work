@@ -11,6 +11,9 @@ import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
@@ -30,7 +33,7 @@ test("Host structured generation exposes real Run progress and receipts, and inv
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
   try {
     const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key",
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },
@@ -57,24 +60,24 @@ test("Host structured generation exposes real Run progress and receipts, and inv
   }
 });
 
-test("native final dispatch rechecks source after an awaited credential check", { timeout: 20_000 }, async () => {
+test("native final dispatch rechecks source after an awaited credential check", { timeout: 20_000 }, async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "prologue-native-guard-"));
   const scope = new AsyncLocalStorage<() => Promise<void>>();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, finalDispatch = false, held = false, fetches = 0;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  const modelEndpoint = await loopbackModel(t, async () => {
     fetches++;
     return new Response('data: {"choices":[{"delta":{"content":"late"},"finish_reason":null}]}\n\ndata: [DONE]\n\n', {
       headers: { "content-type": "text/event-stream" },
     });
-  };
+  }, "/v1/chat/completions");
   const host = createNodeHost({ storageRoot, beforeModelDispatch: async () => {
     finalDispatch = true;
     await scope.getStore()?.();
   } });
   const runtime = await createRuntime({ app: { appId: "io.molis.native.guard-test", appVersion: "1.0.0" }, host,
-    preset: "local-agent", network: { model: true } });
+    // The fixture provider listens on loopback, which a runtime reaches only when it says so (C-04).
+    preset: "local-agent", network: { model: true, loopback: true } });
   const resolveCredential = async () => {
     if (finalDispatch && !held) { held = true; entered.resolve(); await release.promise; }
     return "fixture-only";
@@ -86,7 +89,7 @@ test("native final dispatch rechecks source after an awaited credential check", 
     return { ref, assertCurrent: async () => { assert.equal(await input.resolveCredential(input.credential_ref), snapshot); } };
   }, (guard, operation) => scope.run(async () => { await guard.beforeEffect(); guard.assertCurrent(); }, operation));
   try {
-    const pending = inference.completeText({ protocol: "openai-compatible", endpoint: "https://1.1.1.1/v1/chat/completions",
+    const pending = inference.completeText({ protocol: "openai-compatible", endpoint: modelEndpoint,
       model: "fixture", prompt: "public fixture", credential_ref: "fixture", resolveCredential,
       beforeDispatch: () => { if (!allowed) throw new Error("source revoked"); }, max_output_tokens: 50, timeout_ms: 10_000 });
     // The caller gets its own check's reason back, not a generic model failure.
@@ -100,7 +103,6 @@ test("native final dispatch rechecks source after an awaited credential check", 
     release.resolve();
     await inference.close();
     await runtime.shutdown();
-    globalThis.fetch = originalFetch;
     await rm(storageRoot, { recursive: true, force: true });
   }
 });
@@ -118,10 +120,10 @@ test("BL-918 B27-IMG-01 the agent-host adapter checks every resource's size agai
         revoke: async (ref: string) => { revoked.push(ref); },
       },
     };
-    const inference = createPrologueInference(runtime as never, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+    const inference = createPrologueInference(runtime as never, async () => ({ ref: "fixture-credential" as never, assertCurrent: async () => {} }), (_guard, work) => work());
     try {
       const result = inference.generateImages({ protocol: "openai-images", endpoint: "https://images.example.com/v1/images/generations", model: "m", prompt: "p", timeout_ms: 10_000, credential_ref: "c",
-        resolveCredential: () => "", ...(output ? { output } : {}) });
+        resolveCredential: () => "fixture-only", ...(output ? { output } : {}) });
       return { result: await result.then(images => images.map(image => image.bytes.byteLength), (error: { code?: string }) => error.code), reads, revoked, refs };
     } finally { await inference.close(); }
   };
@@ -139,4 +141,46 @@ test("BL-918 B27-IMG-01 the agent-host adapter checks every resource's size agai
   assert.equal(early.result, "agent.inference.image_invalid"); assert.deepEqual(early.revoked, early.refs);
   const over = await run([100 * KiB], cap, (_ref, offset, length) => ({ offset, bytes: new Uint8Array(length + 1), done: false }));
   assert.equal(over.result, "agent.inference.image_invalid");
+});
+
+// C-04 on the image path: a picture source the person pinned is reached through the runtime's own network guard (Prologue `NodeNetwork`
+// checks every hop, the image download included), with Work's runtime settings (`createNodeRuntime`: loopback allowed, no private hosts listed).
+test("C-04 an image source that is, or resolves to, a private or metadata address is refused before any request, as is a picture link that points there; loopback passes", { timeout: 20_000 }, async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "prologue-image-egress-"));
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  let answer: object = { data: [{ b64_json: png }] }, requests = 0;
+  const loopback = await loopbackModel(t, async () => { requests++; return Response.json(answer); }, "/v1/images/generations");
+  const dns: Record<string, string[]> = { "metadata.example.test": ["169.254.169.254"], "intranet.example.test": ["10.1.2.3"], "mixed.example.test": ["93.184.216.34", "192.168.1.5"] };
+  const resolved: string[] = [];
+  const nodeHost = createNodeHost({ storageRoot, resolveHost: async (name: string) => { resolved.push(name); const addresses = dns[name]; if (!addresses) throw new Error(`no fixture answer for ${name}`); return addresses; } });
+  const effects = prologueEffects(nodeHost);
+  const none = () => undefined;
+  // The Runtime Work builds (prologue-node-port.ts), so the network settings checked are Work's own.
+  const runtime = await createNodeRuntime({ app: { appId: "0d3c6c0e-5d1c-4f6e-9f2c-5a1b7e3d9c42", appVersion: "1.0.0" } } as never, effects, async () => {}, none,
+    { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never, new Set() as never, { current: none } as never, () => false, () => false);
+  const resolveCredential = async () => "fixture-key";
+  const bridge = new PrologueCredentialBridge({ host: { writeCredential: input => runtime.credentials.write(input) }, resolve: resolveCredential });
+  const inference = createPrologueInference(runtime, async (input, signal) => ({ ref: await bridge.prologueRefFor(input.credential_ref, input.resolveCredential, signal), assertCurrent: async () => {} }),
+    (_guard, operation) => operation());
+  const generate = (endpoint: string) => inference.generateImages({ protocol: "openai-images", endpoint, model: "m", prompt: "p", timeout_ms: 10_000, credential_ref: "pinned", resolveCredential });
+  const refused = (error: { code?: string }) => error.code === "NETWORK_TARGET_DENIED";
+  try {
+    for (const endpoint of ["https://10.0.0.5/v1/images/generations", "https://169.254.169.254/v1/images/generations", "https://[fd00::1]/v1/images/generations",
+      "https://metadata.example.test/v1/images/generations", "https://intranet.example.test/v1/images/generations", "https://mixed.example.test/v1/images/generations"]) {
+      await assert.rejects(generate(endpoint), refused, endpoint);
+    }
+    assert.deepEqual(resolved.sort(), ["intranet.example.test", "metadata.example.test", "mixed.example.test"], "a name is judged by every address it resolves to");
+    assert.equal(requests, 0);
+
+    // A provider on this computer is reached as the current rule says.
+    const images = await generate(loopback);
+    assert.equal(requests, 1); assert.equal(images.length, 1); assert.deepEqual([...images[0]!.bytes.subarray(1, 4)], [0x50, 0x4e, 0x47]);
+    // A picture link in its answer is a second request, checked the same way: one that resolves to the metadata address is refused.
+    resolved.length = 0; answer = { data: [{ url: "https://metadata.example.test/picture.png" }] };
+    await assert.rejects(generate(loopback), refused);
+    assert.deepEqual(resolved, ["metadata.example.test"]);
+  } finally {
+    await inference.close(); await runtime.shutdown(); await nodeHost.closeStorage(); effects.close();
+    await rm(storageRoot, { recursive: true, force: true });
+  }
 });

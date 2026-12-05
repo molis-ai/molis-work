@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createSyncDocument, createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
-import { createAtomicFileDocument, createSqliteReplica, initializeReplica, replicaSchemaSql } from '@molis-ai/molis-work-storage';
+import { createAtomicFileDocument, createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 import {PersonalSync, syncNamespace, partitionedReplica, type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 
@@ -49,7 +49,8 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
     const file = createSyncDocument({spaceId:space.spaceId, storage:createAtomicFileDocument(join(home,mode+'.json'),authorize),
       authorize, authorizeKey:(_data,key,value)=>scope(key,value), initial:()=>({}), validate:()=>({}), observe:()=>new Map(),
       read:()=>null, apply:(_data,key)=>apply(key)}).replica;
-    const sqlite = createSqliteReplica(db,{authorize, authorizeKey:scope, conflictState:createSyncConflictState, read:()=>null, apply});
+    const sqlite = createSqliteReplica(db,{authorize, authorizeKey:scope, wholeJournalConflictPages:true, conflictState:createSyncConflictState, read:()=>null, apply});
+    assert.equal(readReplicaConflictPage(sqlite), undefined, 'value-scoped authorization takes precedence over whole-journal paging');
     const partitions = partitionedReplica({home, namespace, authorize, partitions:()=>['docs','db'],
       partition:key=>key.startsWith('a')?'docs':'db', withPartition:(id,fn)=>fn(id==='docs'?file:sqlite)});
     const replica = mode === 'document' ? file : mode === 'sqlite' ? sqlite : partitions;
@@ -81,4 +82,188 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
       assert.ok(moved.conflicts.slice(0,2).some(item=>item.key === promote && !item.waiting));
     } finally { client.close(); }
   }
+});
+
+test('T5 SQLite conflict pages bound owner reads and restart on a committed change of a waiting item', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'sync-bounded-pages-'));
+  const database = new DatabaseSync(join(home,'owner.db'));
+  t.after(() => { database.close(); rmSync(home, {recursive:true,force:true}); });
+  const space = personalStorageSpace('https://auth.example','test','alice');
+  ensureStorageSpace(home, space);
+  const selection = {plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1};
+  const namespace = syncNamespace(selection);
+  for (const name of ['owned', 'other']) {
+    database.exec(replicaSchemaSql(name));
+    initializeReplica(namespacedReplicaDatabase(database,name));
+  }
+  const seed = (name: 'owned' | 'other', key: string, waiting: boolean) => namespacedReplicaDatabase(database,name)
+    .prepare('INSERT INTO replica_conflicts VALUES (?,?,?,?)')
+    .run(key, JSON.stringify({key,operationId:'old:'+key,base:0,revision:1,value:'original'}), 'retained', Number(waiting));
+  database.exec('BEGIN');
+  for (let i=0; i<10_000; i++) seed('owned', 'item-'+String(i).padStart(5,'0'), i%2===0);
+  seed('other', 'foreign-item', false);
+  database.exec('COMMIT');
+
+  let rowsRead = 0;
+  const observed: ReplicaDatabase = {
+    exec: sql => database.exec(sql),
+    prepare(sql) {
+      const statement = database.prepare(sql);
+      return { get: (...args) => statement.get(...args), run: (...args) => statement.run(...args), all(...args) {
+        const rows = statement.all(...args);
+        rowsRead += rows.length;
+        return rows;
+      }};
+    },
+  };
+  const journal = namespacedReplicaDatabase(observed,'owned');
+  let active = true;
+  const authorize = () => { if (!active) throw new Error('owner revoked'); };
+  const adapter = () => createSqliteReplica(journal,{
+    authorize, wholeJournalConflictPages:true, read:()=>null, apply() { throw new Error('decision needed'); },
+  });
+  const registration: SyncRegistration = {selection,title:'Items',async refresh(){},async prepare(){},withReplica: run =>
+    run(partitionedReplica({home,namespace,authorize,partitions:()=>['owned'],partition:()=> 'owned',
+      withPartition:(_id,handle)=>handle(adapter()),singlePartitionConflictPages:true}))};
+  const policy = {spaceId:space.spaceId,revision:1,selections:[selection]};
+  const client = new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[registration],
+    authority:{signal:new AbortController().signal,assertCurrent:authorize,async accessToken(){return 'fixture';}},
+    fetch:async()=>Response.json(policy)});
+  try {
+    await client.save({...policy,revision:0});
+    const head = client.status().collections[0]!;
+    assert.deepEqual([head.decisionCount,head.waitingCount],[5000,5000]);
+    assert.ok(head.nextConflict);
+    assert.equal(head.conflicts[0]?.key,'item-00001');
+    assert.equal(head.conflicts.at(-1)?.key,'item-00199');
+    const unique = new Set(head.conflicts.map(row=>row.key));
+    let cursor: ReplicaConflictCursor | null = head.nextConflict;
+    let visitedPages = 1;
+    while (cursor) {
+      rowsRead = 0;
+      const page = client.listConflicts(namespace,cursor);
+      assert.ok(rowsRead <= 101, `page materialized ${rowsRead} rows`);
+      assert.equal(page.restarted,false);
+      for (const row of page.conflicts) {
+        assert.ok(!unique.has(row.key), row.key);
+        unique.add(row.key);
+      }
+      cursor = page.nextConflict;
+      visitedPages++;
+    }
+    assert.equal(visitedPages,100);
+    assert.equal(unique.size,10_000);
+    assert.ok(!unique.has('foreign-item'));
+
+    // A rolled-back update must not stale the cursor or change the counts.
+    database.exec('BEGIN');
+    adapter().receive({key:'item-00000',operationId:'update',revision:2,base:0,value:'updated'});
+    database.exec('ROLLBACK');
+    assert.equal(client.listConflicts(namespace,head.nextConflict).restarted,false);
+    adapter().receive({key:'item-00000',operationId:'update',revision:2,base:0,value:'updated'});
+    const restarted = client.listConflicts(namespace,head.nextConflict);
+    assert.deepEqual([restarted.restarted,restarted.decisionCount,restarted.waitingCount],[true,5001,4999]);
+    assert.equal(restarted.conflicts[0]?.key,'item-00000');
+    adapter().resolve('item-00000','local');
+    const removed = client.listConflicts(namespace,restarted.nextConflict!);
+    assert.deepEqual([removed.restarted,removed.decisionCount,removed.waitingCount],[true,5000,4999]);
+    active = false;
+    assert.throws(()=>client.listConflicts(namespace), /owner revoked/);
+  } finally { client.close(); }
+});
+
+test('T6 merges interleaved journals with exact totals, stable cursors and partition switches', async t => {
+  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host');
+  const owners = new Map<string, ReturnType<typeof createSqliteReplica>>();
+  const databases: DatabaseSync[] = [];
+  for (const id of ['odd', 'even']) {
+    const db = new DatabaseSync(':memory:');
+    databases.push(db);
+    t.after(() => db.close());
+    db.exec(replicaSchemaSql());
+    initializeReplica(db);
+    const insert = db.prepare('INSERT INTO replica_conflicts VALUES(?,?,?,?)');
+    for (let i=id==='odd'?1:0; i<201; i+=2) insert.run(String(i).padStart(3,'0'),'{}','retained',Number(i>=101));
+    const replica = createSqliteReplica(db,{authorize(){},read:()=>null,apply(){}});
+    replica.conflicts = () => { throw new Error('unexpected full journal read'); };
+    owners.set(id,replica);
+  }
+  let active = true;
+  const adapter = pagedPartitionedReplica({home:'.', namespace:'test', authorize(){assert.ok(active);},
+    partitions:()=>[...owners.keys()], partition:id=>id, partitionTitle:id=>id,
+    withPartition:(id,run)=>run(owners.get(id)!)});
+  const page = (after?:ReplicaConflictCursor) => readReplicaConflictPage(adapter,after)!;
+  const first = page(), second = page(first.nextConflict!), last = page(second.nextConflict!);
+  assert.deepEqual([first.decisionCount,first.waitingCount],[101,100]);
+  assert.deepEqual([first.conflicts.length, second.conflicts.length, last.conflicts.length, last.nextConflict],[100,100,1,null]);
+  assert.deepEqual([...first.conflicts,...second.conflicts,...last.conflicts].map(row=>Number(row.key)),Array.from({length:201},(_,i)=>i));
+  const filtered = withConflictPartition('even',()=>page(first.nextConflict!));
+  assert.ok(filtered.restarted);
+  assert.deepEqual([filtered.decisionCount,filtered.waitingCount,filtered.conflicts[0].key],[51,50,'000']);
+  assert.throws(()=>withConflictPartition('foreign',()=>page()));
+  databases[1].prepare('UPDATE replica_conflicts SET waiting=0 WHERE key=?').run('200');
+  assert.equal(page(first.nextConflict!).restarted,true);
+  owners.delete('odd');
+  assert.equal(page(first.nextConflict!).decisionCount,52);
+  active=false;
+  assert.throws(()=>page());
+});
+
+test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
+  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host');
+  const borrow = syncOwnerConnection<DatabaseSync>();
+  const control = new AbortController();
+  let opens = 0;
+  const open = () => { opens++; return new DatabaseSync(':memory:'); };
+  let db: DatabaseSync;
+  await assert.rejects(withSyncOwnerConnections('.',control.signal, async () => {
+    db=borrow('project',open).db;
+    assert.equal(borrow('project',open).db,db);
+    control.abort(); await Promise.resolve();
+    assert.equal(db.isOpen,false);
+    assert.throws(()=>borrow('project',open));
+    throw new Error('cycle failed');
+  }), /cycle failed/);
+  const separate = borrow('project',open);
+  assert.equal(opens,2);
+  separate.release();
+  assert.equal(separate.db.isOpen,false);
+});
+
+test('T6 warm GET /api/sync polls open zero SQLite handles with the project owners selected', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { stdout } = await promisify(execFile)(process.execPath,['scripts/bench-personal-sync/poll.mjs'],{env:{...process.env,POLLS:'2'}});
+  const rows = stdout.trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(rows.length,3);
+  assert.ok(rows[0].opens.length>0);
+  for(const row of rows.slice(1)){
+    assert.equal(row.selected,3);
+    assert.deepEqual(row.opens,[]);
+  }
+});
+
+test('T6 settings joins simultaneous catalog refreshes and invalidates on a local mutation', async t => {
+  const { LocalPersonalSync } = await import('@molis-ai/molis-work-app-local-host');
+  const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example','fixture','alice');
+  ensureStorageSpace(home,space);
+  let calls=0,active=true,title='Before';
+  const check=()=>assert.ok(active);
+  const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},
+    title,async refresh(){},async prepare(){},withReplica(){throw new Error('unselected');}};
+  const client=new LocalPersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[],
+    authority:{signal:new AbortController().signal,assertCurrent:check,async accessToken(){throw new Error('offline');}},
+    discover:async()=>{calls++;await Promise.resolve();return [{...registration,title}];}},
+    {home,check,available:()=>'',projectJournals:new Set()});
+  t.after(()=>client.close());
+  await Promise.all([client.settingsStatus(),client.settingsStatus()]);
+  assert.equal((await client.settingsStatus()).collections[0].title,'Before');
+  assert.equal(calls,1);
+  title='After';client.notifyLocalChange();
+  assert.equal((await client.settingsStatus()).collections[0].title,'After');
+  assert.equal(calls,2);
+  active=false;
+  await assert.rejects(client.settingsStatus());
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLUGIN_COMPONENT_STYLES, STATUS_ICON } from "@molis-ai/molis-work-design-system";
+import { STATUS_ICON } from "@molis-ai/molis-work-design-system";
 import { pluginTabGlyphs } from "../apps/workbench/src/plugin-catalog.js";
 import {
   renderMolisWorkArrivalStylesheet,
@@ -226,13 +226,6 @@ test("a surface rises once; menus and dialogs each have one entrance and one exi
   assert.match(workbench, /:where\(dialog\) \{ transition: opacity var\(--dur-hover\)[^}]*transform: translateY\(8px\) scale\(\.98\); \}/);
   assert.match(workbench, /:where\(dialog\[open\]\) \{ opacity: 1; transform: none; transition-duration: var\(--dur-move\); \}/);
   assert.doesNotMatch(workbench, /dialog\[open\]\) \{ animation: surface-arrive/);
-});
-
-test("a generated plugin's success note stays readable for its whole life before it fades", () => {
-  // The note lives 3.4 s (plugin-component-client): it rises in, holds, and the timer fades it out over the state clock.
-  // It used to run a 640ms keyframe that ended invisible after about half a second, leaving a blank note for 3 seconds.
-  assert.match(PLUGIN_COMPONENT_STYLES, /\.pc-success\{margin-top:12px;animation:craft-rise var\(--dur-move\) var\(--ease-quint\);transition:opacity var\(--dur-move\) var\(--ease-quint\)\}\.pc-success\.is-leaving\{opacity:0\}/);
-  assert.doesNotMatch(PLUGIN_COMPONENT_STYLES, /pc-toast/);
 });
 
 test("91-0b layout measure/master tokens and plugin-frame dependencies stay available in plugin-base stylesheet", () => {

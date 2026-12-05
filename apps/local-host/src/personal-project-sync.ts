@@ -1,7 +1,9 @@
-import { projectSyncCatalog } from './project-sync-catalog.js';
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { pagedPartitionedReplica } from './sync-partition-pages.js';
+import { cachedSyncCatalog, projectSyncCatalog } from './project-sync-catalog.js';
 import { replicaError } from './project-replication-errors.js';
 import { createSyncConflictState, objectLink } from '@molis-ai/molis-work-plugin-sdk';
-import { partitionedReplica, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { builtinSyncBindings } from './builtin-sync.js';
 import { projectPluginJudge } from './project-action-availability.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
@@ -13,10 +15,13 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
   if(binding.scope!=='project-library')return [];
   // A plugin's collection follows the project's plugins.
   const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>projectPluginJudge(c,id)(entry.manifest.plugin_uuid)===true;
+  const borrow = syncOwnerConnection<ReturnType<typeof binding.open>>();
+  const readProjects = cachedSyncCatalog(c => new Map(projectSyncCatalog(c).map(p => [p.project_id, {
+    title: p.display_name, path: p.database_path, recycled: p.recycled, allowed: allowedIn(c, p.project_id),
+  }])));
   const projects=()=>{
    check();if(!readCatalog)throw replicaError('replica_project_unavailable');
-   const values=readCatalog(c=>new Map(projectSyncCatalog(c).map(p=>[p.project_id,{title:p.display_name,path:p.database_path,recycled:p.recycled,allowed:allowedIn(c,p.project_id)}])));
-   check();return values;
+   const values=readCatalog(readProjects);check();return values;
   };
   const project=(id:string,passive=false)=>{const p=projects().get(id);if(!p||!p.allowed||!passive&&p.recycled)throw replicaError('replica_project_unavailable');return p;};
   const projectId=(key:string)=>{const parts:unknown=JSON.parse(key);if(!Array.isArray(parts)||parts.length!==3||parts[1]!==binding.kind||typeof parts[0]!=='string'||typeof parts[2]!=='string')throw replicaError('replica_key_invalid');return parts[0];};
@@ -29,9 +34,9 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
     async decode(key,value,read){authorizeKey(key);const result=await content.decode(key,value,async reference=>{authorizeKey(key);const bytes=await read(reference);authorizeKey(key);return bytes;});authorizeKey(key);return result;},
    }}:{}),
    async refresh(){check();await withCatalog({homeDirectory:home},()=>undefined);check();if(readCatalog)projects();},
-   withReplica(run){check();return run(partitionedReplica({home,namespace:syncNamespace(selection),authorize:check,partitions:()=>[...projects()].filter(([,p])=>p.allowed&&!p.recycled).map(([id])=>id),partition:projectId,projectPartition:id=>id,projectPartitions:()=>[...projects().keys()],projectAbsent:id=>!projects().get(id)?.allowed,
+   withReplica(run){check();return run(pagedPartitionedReplica({home,namespace:syncNamespace(selection),authorize:check,partitionTitle:id=>project(id).title,partitions:()=>[...projects()].filter(([,p])=>p.allowed&&!p.recycled).map(([id])=>id),partition:projectId,projectPartition:id=>id,projectPartitions:()=>[...projects().keys()],projectAbsent:id=>!projects().get(id)?.allowed,
     withPartition(id,operation,passive){const p=project(id,passive),authorize=()=>{const current=project(id,passive);if(current.path!==p.path)throw replicaError('replica_project_unavailable');};const context={spaceId,projectId:id,title:p.title,authorize,conflictState:createSyncConflictState};
-     const library=binding.open(home,id);try{authorize();const result=operation(library.replica(context));authorize();return result;}finally{library.close();}
+     const { db: library, release } = borrow(p.path, () => binding.open(home,id));try{authorize();const result=operation(library.replica(context));authorize();return result;}finally{release();}
     }}));},
    async prepare(event){
     check();const id=projectId(event.key);project(id);if(event.value===null)return;

@@ -46,7 +46,8 @@ test("MEM-FORM independent full originals form once then use v3 promotion and or
   assert.equal(second.recording_error, undefined);
   assert.equal(second.learned[0]?.outcome, "written");
   const memoryId = second.learned[0]!.memory_id!;
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 1]]);
+  // One table: the promoted suggestion becomes the memory itself, one version on.
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
   const pending = await env.memory.candidates(person, { scope: "project" });
   assert.equal(pending.length, 1, "the original single-source candidate remains a real manageable pending candidate");
   assert.equal(pending[0]!.candidate_id, first.learned[0]!.candidate_id);
@@ -54,7 +55,7 @@ test("MEM-FORM independent full originals form once then use v3 promotion and or
   const replay = await restarted.learnFromWork(caller("second-form"), { said: [text], sources: [secondSource] });
   assert.equal(replay.recording_error, undefined);
   assert.equal(replay.formation.items[0]?.outcome, "replayed");
-  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 1]]);
+  assert.deepEqual((await env.raw(person).list("project", "project-a")).map(row => [row.memory_id, row.version]), [[memoryId, 2]]);
   assert.equal((await restarted.changes(person)).filter(change => change.kind === "auto_kept").length, 1);
   const accepted = await restarted.accept({ ...person, operation_id: "accept-covered-original" }, pending[0]!.candidate_id, { expected_version: pending[0]!.version });
   assert.equal(accepted.memory!.memory_id, memoryId);
@@ -92,16 +93,16 @@ test("MEM-FORM BL-1073 without the Host's rule for its protocol, a formation rep
   assert.deepEqual(result.formation.extraction.usage, { output_tokens: 75 });
 });
 
-test("MEM-31 MEM-FORM extraction excludes expired, disabled, paused and other-scene formal context without blocking new candidates", async t => {
+test("MEM-31 MEM-FORM extraction excludes expired, disabled (whatever the reason) and other-scene formal context without blocking new candidates", async t => {
   let now = new Date("2026-10-23T10:00:00Z");
   const originals = originalMemorySources(["project-a"]), extraction = scriptedMemoryExtraction();
   const contexts: Array<{ ids: string[]; targets: string[] }> = [];
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => now, sources: originals.port, generate: extraction.generate });
   const memory = await env.open();
   const seed = async (text: string, expires_at?: string) => (await memory.write(person, { scope: "project", text, kind: "fact", ...(expires_at ? { expires_at } : {}) })).memory!;
-  const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), paused = await seed("暂停的发布事实");
-  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "本人停用" });
-  await env.raw(person).pause({ scope: "project", owner: "project-a", memory_id: paused.memory_id, expected_version: paused.version, operation_id: "pause-context", reason: "原对象不可用" });
+  const expired = await seed("旧短期发布事实", "2026-10-23T11:00:00Z"), disabled = await seed("停用的发布事实"), basisGone = await seed("依据不在的发布事实");
+  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: disabled.memory_id, expected_version: disabled.version, operation_id: "disable-context", reason: "person" });
+  await env.raw(person).disable({ scope: "project", owner: "project-a", memory_id: basisGone.memory_id, expected_version: basisGone.version, operation_id: "basis-gone-context", reason: "basis-gone" });
   const other = await memory.write({ ...person, current_scene: "coding" }, { scope: "project", text: "仅编程场景可读事实", kind: "fact" });
   const active = await seed("仍然生效的发布事实"); now = new Date("2026-10-23T12:00:00Z");
   const before = await env.raw(person).list("project", "project-a");
@@ -115,7 +116,7 @@ test("MEM-31 MEM-FORM extraction excludes expired, disabled, paused and other-sc
   assert.equal(result.formation.outcome, "completed"); assert.equal(result.learned.length, 1);
   assert.deepEqual(contexts[0]!.ids, [active.memory_id]);
   assert.deepEqual(new Set(contexts[0]!.targets), new Set([active.memory_id]));
-  for (const id of [expired.memory_id, disabled.memory_id, paused.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
+  for (const id of [expired.memory_id, disabled.memory_id, basisGone.memory_id, other.memory!.memory_id]) assert.ok(!contexts[0]!.ids.includes(id));
   assert.deepEqual(await env.raw(person).list("project", "project-a"), before, "forming a candidate does not clear old states or extend their deadlines");
   memory.savePrefs(person, "personal", { task_recall: false }); memory.savePrefs(person, "project", { task_recall: false });
   const next = "以后发布后再归档", source = originals.add("recall-off-source", next); extraction.set([proposal(next, { basis: "inferred" })]);
@@ -159,13 +160,14 @@ for (const changed of ["task-permission", "formal-version", "pending-version"] a
     try {
       if (changed === "task-permission") service.savePrefs(person, "project", { task_recall: false });
       else if (changed === "formal-version") await service.change(person, { memory_id: formal.memory_id, expected_version: formal.version, action: "update", text: "本人改为由乙负责发布" });
-      else await env.raw(person).candidates.discard({ scope: "project", owner: "project-a", candidate_id: pending.candidate_id!, expected_version: 1, operation_id: "discard-context" });
+      else await env.raw(person).candidates.close({ scope: "project", owner: "project-a", candidate_id: pending.candidate_id!, expected_version: 1, operation_id: "discard-context" });
     } finally { release(); }
     const result = await running;
     assert.equal(result.formation.outcome, "failed");
     assert.equal(generate.mock.callCount(), 0, "the Service's fixed context must still be valid before actual model dispatch");
     assert.deepEqual(result.learned, []);
-    assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, 1);
+    // One table: closing the waiting suggestion takes it off the waiting list; the ledger note stays as it was.
+    assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, changed === "pending-version" ? 0 : 1);
     assert.equal(env.ledger().candidates(person.actor_id).length, 1);
   });
 }

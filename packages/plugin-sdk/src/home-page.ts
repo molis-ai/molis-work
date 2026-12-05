@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_PAGE_DRAFT_SCHEMA, HOME_PAGE_LIMITS, type HomePageDraft } from "@molis-ai/molis-work-contracts/services/home";
-import { assertMatches } from "./sandbox-schema.js";
+import { assertJsonMatches } from "./json-schema.js";
 import { packagePathProblem } from "./skill-declarations.js";
 
 /** Inspect files and action references in a draft. The Home owner checks their live availability and permissions. */
@@ -20,7 +20,7 @@ export function inspectHomePageDraft(value: unknown): readonly PluginDeclaration
 
 function draftShapeProblem(value: unknown): PluginDeclarationProblem | undefined {
   try {
-    assertMatches(HOME_PAGE_DRAFT_SCHEMA, value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); });
+    assertJsonMatches(HOME_PAGE_DRAFT_SCHEMA, value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); });
     return undefined;
   } catch (error) {
     const message = error instanceof Error ? error.message : "页面草稿无效";

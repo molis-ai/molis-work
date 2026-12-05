@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { WHO_STYLES } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RECEIPT_LAYERS_STYLES, renderReceiptLayersSpecimen } from "./receipt-layers-specimen.js";
 
 /**
  * The component board's 协作零件 section: the parts the four Molis Work introduction demos (a bad review fixed the same day,
@@ -128,12 +127,11 @@ export function renderCollabSection(say: Say): string {
       ${specimen(say("workbench.collab-specimens.what-the-ai-brings-tappable-answers-answering"), broughtSpecimen(say))}
       ${specimen(say("workbench.collab-specimens.the-same-thing-joined-and-the-rule"), sourcesSpecimen(say))}
       ${specimen(say("workbench.collab-specimens.review-each-tap-every-platform-once-before"), reviewSpecimen(say))}
-      ${renderReceiptLayersSpecimen(say)}
     </div>
   </section>`;
 }
 
-export const COLLAB_SECTION_STYLES = `#collab svg{width:14px;height:14px;flex:none}` + RECEIPT_LAYERS_STYLES + WHO_STYLES
+export const COLLAB_SECTION_STYLES = `#collab svg{width:14px;height:14px;flex:none}` + WHO_STYLES
   + `#collab .mw-who svg{width:12px;height:12px}#collab .mw-who--lg svg{width:16px;height:16px}`
   + `.mw-collab-faces,.mw-collab-row{display:flex;flex-wrap:wrap;align-items:center;gap:16px}.mw-collab-row{gap:8px}.mw-collab-face{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}`
   + `.mw-owner{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 3px;border-radius:999px;background:var(--wash);font-size:12px;color:var(--ink-soft)}.mw-owner__faces{display:inline-flex}.mw-owner__faces .mw-who+.mw-who{margin-left:-6px;box-shadow:0 0 0 2px var(--wash)}`

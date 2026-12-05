@@ -22,6 +22,9 @@ export interface FormQuestion {
     readonly required: boolean;
     readonly order: number;
     readonly options?: readonly FormOption[];
+    readonly added_at_version?: number;
+    readonly changed_at_version?: number;
+    readonly copy_of?: string;
 }
 
 export type FormQuestionInput = Partial<Omit<FormQuestion, "options">> & {
@@ -63,3 +66,9 @@ export interface FormSubmissionRecord {
 }
 
 export type FormSubmissionSource = "preview" | "fill" | "file" | "agent" | "mcp" | "workflow" | "plugin";
+
+export declare function formContent<T extends {
+    readonly questions: readonly FormQuestion[];
+}>(form: T): T;
+
+export declare function questionContent({ added_at_version: _added, changed_at_version: _changed, ...question }: FormQuestion): FormQuestion;

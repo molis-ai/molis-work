@@ -85,7 +85,6 @@ export class FeedCapture {
         rule_name: cutHead(rule.name, FAILURE_DETAIL_MAX_STRING),
         judgment_id: judgment.judgment_id,
         function_key: judgment.function_key,
-        function_version: judgment.function_version,
         needs_review: judgment.outcome === "needs_review",
       });
       if (admission.created) createdEntry = admission.entry.entry_id;

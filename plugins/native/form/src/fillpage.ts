@@ -1,5 +1,5 @@
 import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { FormRecord, FormSubmissionRecord } from "./contract.js";
+import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
 function localized(key: string, fallback: string): string {
   return tryUiText(key) ?? fallback;
@@ -7,7 +7,6 @@ function localized(key: string, fallback: string): string {
 
 /** What an exported fill page writes and `form.answers.import` reads back. */
 export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
-export const FORM_ANSWER_LIMIT = 4000;
 
 /** JSON that can sit inside a <script> element without ending it. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
@@ -24,7 +23,7 @@ function resolveFillHtmlLang(locale?: string): string {
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions };
+  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -36,7 +35,7 @@ ${NO_FAVICON_LINK}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","PingFang SC","Yu Gothic UI","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
 :lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif}
 main{max-width:640px;margin:32px auto;padding:0 16px}.sheet{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:28px}
-h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}.q{margin:0 0 20px}.q>:first-child{display:block;font-weight:600;margin-bottom:8px}
+h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}.q{margin:0 0 20px}.q>:first-child{display:block;font-weight:600;margin-bottom:8px}h1,.lede,.q>:first-child,.opts label{overflow-wrap:anywhere;min-width:0}
 .opts{display:grid;gap:6px}.opts label{display:flex;gap:8px;align-items:center}input[type=text],input[type=date],select,textarea{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .rating{display:flex;gap:14px}.req{color:#c0392b}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--accent);color:#fff;cursor:pointer}
 .error{color:#c0392b;min-height:1.4em}.done{display:none}.done.on{display:block}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
@@ -52,12 +51,12 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
   // Whoever fills it in may not read the author's language: match browser language across zh/ja/en.
   var nav = String(navigator.language || "").toLowerCase();
   var pack = /^zh/.test(nav) ? null : /^ja/.test(nav) ? {
-    lang: "ja", title: "フォーム", untitled: "（無題の質問）", required: "（必須）", missing: "必須の質問が未入力です：", tooLong: "各回答は ${FORM_ANSWER_LIMIT} 文字以内にしてください：", file: " · 回答 · ",
+    lang: "ja", title: "フォーム", untitled: "（無題の質問）", required: "（必須）", missing: "必須の質問が未入力です：", file: " · 回答 · ",
     go: "回答ファイルを保存", h: "入力が終わると回答ファイル（.json）が保存されます。依頼元へお送りください。このページから内容はアップロードされません。",
     okt: "回答ファイルを保存しました", okd: "ダウンロードしたファイルを依頼元へお送りください。修正したい場合は入力し直して再保存できます。取り込み時は 1 ファイルにつき 1 回カウントされます。",
     again: "もう一度入力する", foot: "Molis Work フォーム · ブラウザ上で入力でき、アカウントは不要です"
   } : {
-    lang: "en", title: "Form", untitled: "(Untitled question)", required: "(Required)", missing: "A required question is still empty: ", tooLong: "Keep each answer within ${FORM_ANSWER_LIMIT} characters: ", file: " · answers · ",
+    lang: "en", title: "Form", untitled: "(Untitled question)", required: "(Required)", missing: "A required question is still empty: ", file: " · answers · ",
     go: "Save my answers", h: "When you finish, an answer file (.json) is saved. Send it back to whoever asked; this page uploads nothing.",
     okt: "Answer file saved", okd: "Send the file you just downloaded back to whoever asked. To change an answer, fill it in again and save another; each file counts once when it is imported.",
     again: "Fill in again", foot: "Molis Work form · filled in your browser, no account needed"
@@ -69,12 +68,6 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
   document.getElementById("t").textContent = data.title || say("title", "问卷");
   document.getElementById("d").textContent = data.description || "";
   var el = function(tag, text){ var node = document.createElement(tag); if (text) node.textContent = text; return node; };
-  // form-answer-cap:begin
-  // The answer box takes at most FORM_ANSWER_LIMIT characters, the same rule the workbench's fields.ts (T-234) applies: one emoji is
-  // one character, so a UTF-16 maxlength attribute would stop an emoji answer at half the limit. The page is one self-contained file
-  // and cannot import that module, so the few lines live here; the form keeps the answer with the very same count.
-  var answerCap = function(text){ var chars = Array.from(text); return chars.length > ${FORM_ANSWER_LIMIT} ? chars.slice(0, ${FORM_ANSWER_LIMIT}).join("") : text; };
-  // form-answer-cap:end
   data.questions.forEach(function(q, index){
     var box = el("div"); box.className = "q"; box.dataset.id = q.id; box.dataset.type = q.type; box.dataset.required = q.required ? "1" : "";
     var label = el(q.type === "singleChoice" || q.type === "multiChoice" || q.type === "rating" ? "span" : "label", q.title || say("untitled", "（未命名题目）")); label.id = "question-" + index; box.setAttribute("role", q.type === "singleChoice" || q.type === "rating" ? "radiogroup" : "group"); box.setAttribute("aria-labelledby", label.id); if (box.getAttribute("role") === "radiogroup") box.setAttribute("aria-required", String(q.required));
@@ -90,19 +83,7 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
     } else {
       var t = el("input"); t.type = q.type === "date" ? "date" : "text"; t.name = q.id; box.appendChild(t);
     }
-    [].forEach.call(box.querySelectorAll("input[type=text],input[type=date],select"), function(input){ input.id = label.id + "-input"; label.htmlFor = input.id; input.setAttribute("aria-labelledby", label.id); input.setAttribute("aria-required", String(q.required)); input.required = Boolean(q.required); if (input.type === "text") {
-      // An input method's composition is not cut mid-way: the box is capped as it goes, and again once the composition ends.
-      var composing = false, tooLong = say("tooLong", "每题回答最多 ${FORM_ANSWER_LIMIT} 个字：") + (q.title || say("untitled", "（未命名题目）"));
-      var capNow = function(){
-        if (composing) return;
-        var capped = answerCap(input.value);
-        if (capped !== input.value) { input.value = capped; error.textContent = tooLong; }
-        else if (error.textContent === tooLong) error.textContent = "";
-      };
-      input.addEventListener("compositionstart", function(){ composing = true; });
-      input.addEventListener("compositionend", function(){ composing = false; capNow(); });
-      input.addEventListener("input", capNow);
-    } });
+    [].forEach.call(box.querySelectorAll("input[type=text],input[type=date],select"), function(input){ input.id = label.id + "-input"; label.htmlFor = input.id; input.setAttribute("aria-labelledby", label.id); input.setAttribute("aria-required", String(q.required)); input.required = Boolean(q.required); });
     qs.appendChild(box);
   });
   var answers = function(){
@@ -121,8 +102,6 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
     var value = answers();
     var missing = data.questions.filter(function(q){ return q.required && !value[q.id]; });
     if (missing.length) { error.textContent = say("missing", "还有必填题没填：") + missing[0].title; return; }
-    var oversized = data.questions.find(function(q){ return Array.from(value[q.id].trim()).length > ${FORM_ANSWER_LIMIT}; });
-    if (oversized) { error.textContent = say("tooLong", "每题回答最多 ${FORM_ANSWER_LIMIT} 个字：") + oversized.title; return; }
     error.textContent = "";
     var answer = { format: data.format, form_id: data.form_id, form_version: data.form_version, answer_id: uuid(), submitted_at: new Date().toISOString(), questions: data.questions, answers: value };
     var blob = new Blob([JSON.stringify(answer, null, 2)], { type: "application/json" });

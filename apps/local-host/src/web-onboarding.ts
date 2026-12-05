@@ -16,7 +16,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
 interface OnboardingHttpPorts {
-  cliAvailability(): Record<string, boolean>;
+  cliAvailability(): Promise<Record<string, boolean>>;
   withCatalog: LocalWebCatalogRunner;
   renderOnboarding: ReturnType<typeof createLocalHostWorkbenchRenderer>["renderMolisWorkOnboarding"];
   isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
@@ -110,7 +110,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         currentVersion: status.current_version,
         controlToken,
         desktopShell: ports.isDesktopShellRequest(request, url),
-        cliAvailability: ports.cliAvailability(),
+        cliAvailability: await ports.cliAvailability(),
       }));
       return true;
     }

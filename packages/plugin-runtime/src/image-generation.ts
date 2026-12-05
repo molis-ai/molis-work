@@ -25,7 +25,7 @@ export interface PluginImageGenerationGate extends PluginInstance {
 }
 
 /** The actual action scope supplies authority; request fields never supply identity. */
-export function createPluginImageGenerationClient(manifest: PluginManifest, port: PluginImageGenerationPort,
+export function createPluginImageGenerationClient(manifest: Pick<PluginManifest, "permissions">, port: PluginImageGenerationPort,
   gate: PluginImageGenerationGate, declaration: PluginImageGenerationDeclaration): PluginImageGenerationClient {
   const declared = new Set(manifest.permissions.map(entry => entry.permission));
   const permissions = Object.freeze({ read: declaration.read_permission, write: declaration.write_permission, generate: declaration.generate_permission });

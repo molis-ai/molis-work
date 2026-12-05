@@ -165,13 +165,3 @@ export function openMethods(page: Page) {
   renderMethods(page);
   q<HTMLDialogElement>("[data-coding-method-dialog]").showModal();
 }
-
-/** The accessible label also contains the selected method's display name. */
-export function retitleMethodControls(page: Page): void {
-  if (!page.q<HTMLDialogElement>("[data-coding-method-dialog]").open) return;
-  const rows = new Map((page.s.state.skills ?? []).map(skill => [skillRefKey(skill.ref), skill]));
-  for (const button of page.q("[data-coding-method-list]").querySelectorAll<HTMLButtonElement>("[data-coding-method-open]")) {
-    const method = rows.get(button.dataset.codingMethodOpen ?? "");
-    if (method) button.setAttribute("aria-label", page.readText("coding.method.read-label", { name: methodWords(page, method).name }));
-  }
-}

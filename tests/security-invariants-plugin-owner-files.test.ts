@@ -2,16 +2,38 @@ import assert from "node:assert/strict";
 import fs, { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type HomePluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { homeStores, openSandboxHomeLibrary } from "@molis-ai/molis-work-app-local-host";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+
+/** The Home's ledger of installed plugins' libraries (`installed-plugin-libraries.ts`), as the Host makes it. */
+const LEDGER_BASELINE = { version: 1, schema: `
+    CREATE TABLE IF NOT EXISTS plugin_home_libraries (
+      plugin_id TEXT PRIMARY KEY,
+      publisher_signature TEXT NOT NULL,
+      store_name TEXT NOT NULL UNIQUE,
+      version INTEGER NOT NULL CHECK (version >= 1),
+      schema_digest TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  ` };
+/** A ledger-owned Home library, as the Host makes one when an installed plugin that declares it starts (`openInstalledPluginLibrary`):
+ * the library under its own baseline, and the ledger's row naming the publisher of the install record. */
+function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): void {
+  openBaselineHomeSqlite(home, declaration.store_name, declaration).close();
+  const ledger = openBaselineHomeSqlite(home, "plugin-libraries", LEDGER_BASELINE);
+  try {
+    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, store_name, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(owner.plugin_id, owner.publisher_signature, declaration.store_name, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
+  } finally { ledger.close(); }
+}
 
 test("RAC-306 V-30 owner files are readable and writable by the Host's user only: created, read-only and read-write nodes carry no group or other bits, whatever the umask", async t => {
   const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
@@ -345,15 +367,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 4. Ledger-owned non-partitioned Home DB without project_id column: refused under project scope, deterministic under Home scope.
-  const ownedLib = await openSandboxHomeLibrary(
-    f.home,
-    { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature },
-    ownedDecl,
-    homeStores(),
-    () => {},
-    { install_id: `install-${ownedId}`, installation_generation: "1" },
-  );
-  await ownedLib.close();
+  ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
   {
     const db = new DatabaseSync(homeSqlitePath(f.home, ownedDecl.store_name));
     try {
@@ -506,15 +520,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
   //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
-  const multiLib = await openSandboxHomeLibrary(
-    f.home,
-    { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" },
-    hardenedDbDecl,
-    homeStores(),
-    () => {},
-    { install_id: "install-aaa-active", installation_generation: "1" },
-  );
-  await multiLib.close();
+  ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
   {
     const mdb = new DatabaseSync(homeSqlitePath(f.home, hardenedDbDecl.store_name));
     try { mdb.prepare("INSERT INTO m_items(id, label) VALUES (1, 'active-row')").run(); } finally { mdb.close(); }

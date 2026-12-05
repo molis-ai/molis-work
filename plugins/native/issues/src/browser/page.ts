@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { isAbort, required } from "./dom.js";
 import { issuesRequest } from "./request.js";
 import type { Current, EditorData, Issue, IssuesHost, IssuesPage, IssuesState, Pending } from "./types.js";
@@ -14,8 +15,8 @@ export const isPending = (current: Current | null): current is Pending => curren
 function initialState(): IssuesState {
   return {
     rows: [], next: null, pending: [], current: null, editing: false, saving: false, images: [], edits: [], fresh: null, listEpoch: 0, readEpoch: 0,
-    toastTimer: undefined, toastRun: null, reported: "", importing: 0, restoring: true, pictureWrites: 0, pictureFault: false,
-    pictureQueue: Promise.resolve(), review: null, held: new Set(),
+    toastTimer: undefined, toastRun: null, reported: "", importing: 0, restoring: true,
+    review: null, held: new Set(),
   };
 }
 
@@ -40,6 +41,10 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
     detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
   };
   const state = initialState();
+  // The words in the composer and its screenshots are the page's drafts: one store, so leaving asks only while a write is on its way
+  // or was not made (`drafts.unsaved`); a draft that could not be read back loses nothing.
+  const drafts = new DraftStore(host.drafts), composerDraft = formDraft(drafts, "issue-draft", composer);
+  scope.own(() => composerDraft.stop());
   const api = issuesRequest(host, scope);
 
   const toast = (text: string, action = "", then: (() => Promise<void>) | null = null, failed = false) => {
@@ -62,7 +67,7 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
   };
 
   const page = {
-    host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), storageKey: "molis:issue-draft", toast, values, changed,
+    host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), drafts, composerDraft, toast, values, changed,
     read: (id: string) => api<Issue>("read?id=" + encodeURIComponent(id)),
     run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (!isAbort(error)) toast(messageOf(error), "", null, true); }); },
     primary: (key: string, yes = true) => { $(key).className = "mw-btn mw-btn--sm mw-btn--" + (yes ? "primary" : "secondary"); },
@@ -89,7 +94,7 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
     fit: (area: HTMLElement) => globalThis.molisFit?.(area),
     draft: () => isPending(state.current),
     ready: () => {
-      $<HTMLButtonElement>("submit").disabled = Boolean(state.importing || state.restoring || state.pictureWrites) || (!el.desc.value.trim() && !state.images.length);
+      $<HTMLButtonElement>("submit").disabled = Boolean(state.importing || state.restoring) || (!el.desc.value.trim() && !state.images.length);
     },
   } as IssuesPage;
   return page;

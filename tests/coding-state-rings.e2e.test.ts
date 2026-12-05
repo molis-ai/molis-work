@@ -85,8 +85,8 @@ test("RING-07 Coding plan and cooperation render actual rings and preserve recei
     assert.deepEqual(result.errors, []);
     // CORE-19: structured cancellation reason codes render in the active locale without leaking Chinese prose into EN/JA.
     for (const [locale, expected] of [
-      ["en", ["stopped by a guardrail", "repeated attempts made no progress"]],
-      ["ja", ["ガードレールによって停止", "複数回の試行で進展がなく停止"]],
+      ["en", ["stopped by a guardrail"]],
+      ["ja", ["ガードレールによって停止"]],
     ] as const) {
       await page.evaluate(`(()=>{${pageTextScript(locale, "coding")}})()`);
       const notes = await page.evaluate<string[]>(`(async () => {
@@ -95,13 +95,12 @@ test("RING-07 Coding plan and cooperation render actual rings and preserve recei
         const lifetime=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(root);
         const cooperation=(${embeddedFactory("cooperationUi")})({lifetime,translate:globalThis.t.text,q:selector=>root.querySelector(selector),rounds:()=>[],current:()=>'session',status:()=>{},refresh:async()=>{},openSession(){},refreshSessions:async()=>{},prefill(){},materialsChanged:async()=>{},
           api:async path=>path.endsWith('/background')?{commands:[]}
-            :path.endsWith('/messages')?{messages:[{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_tripped'}]},{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_circuit_tripped'}]}]}
+            :path.endsWith('/messages')?{messages:[{state:'cancelled',kind:'request',body:'check',await_reply:true,history:[{event:'stopped',note:'mail.recipient_tripped'}]}]}
             :{incoming:null,related:[],outgoing:[]}});
         await cooperation.refresh(true);await Promise.resolve();
         return [...root.querySelectorAll('.coding-coop-mail .coding-coop-note')].map(node=>node.textContent);
       })()`);
       assert.ok(notes.some(text => text.includes(expected[0])), `${locale}: tripped note localized`);
-      assert.ok(notes.some(text => text.includes(expected[1])), `${locale}: circuit-tripped note localized`);
       if (locale === "en") {
         for (const text of notes) assert.doesNotMatch(text, /[\u4e00-\u9fff]/u, "EN mail note contains no Chinese");
       }
@@ -164,7 +163,7 @@ test("VUX-40: cooperation, subagents and the usage meter speak English in Englis
       // The page names a role from its id and falls back to the id (client.ts ROLE_NAMES); the cards and results take that port.
       const roleName=id=>({builder:'Builder',reader:'Reader',reviewer:'Reviewer',coordinator:'Coordination'})[id]||id||'Agent';
       const ports={lifetime,translate:globalThis.t.text,q,api:async()=>({}),current:()=>'session',status:message=>errors.push(message),refresh:async()=>{},openStep:()=>{},openConversation:async()=>{},roleName};
-      const {timeline}=(${codingTranscriptBundle()})({readText:globalThis.t.text,lifetime,turns:root});
+      const {timeline}=(${codingTranscriptBundle()})({readText:globalThis.t.text});
       const children=[{subagent_id:'c1',role_id:'builder',role_name:'Builder',state:'running',task:'Write the parser',usage:{tokens:{input:1200,output:300}}},
         {subagent_id:'c2',role_id:'reader',role_name:'Reader',state:'failed',task:'Read the docs',error:'MODEL_NETWORK_FAILED: fetch failed',integration_available:true,workspace_path:'/tmp/w/c2',
           activity:[{call_id:'e',name:'edit',target:'a.ts',state:'completed'}]},
@@ -285,8 +284,8 @@ test("VUX-40: the step report dialog and the change set reader speak English in 
       const lifetime=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()(root),errors=[],q=selector=>root.querySelector(selector);
       const steps=(${embeddedFactory("stepReports")})({lifetime,translate:globalThis.t.text,q,current:()=>'s',status:message=>errors.push(message),refresh:async()=>{},prepareRework:()=>{},receipts:{link:()=>null},
         api:async()=>({runs:[{ref:{run_id:'r'},phase:'completed'}],taskboard_plans:[{run_id:'r',revision:2,plan:{content:{steps:[{title:'Write the parser',acceptance:'Tests pass'}]}},
-          board:{project_id:'p',version:3,nodes:[{id:'step-1',state:'succeeded',owner:{kind:'person'},reports:[{by:{kind:'subtask',title:'Builder'},note:'Done it'}]}]},
-          verdicts:{'step-1':{status:'needs-work',notes:'Missing an edge case',project_id:'p',board_version:2,revision:1}}}]})});
+          board:{taskboard_id:'p',plan:1,version:3,nodes:[{id:'step-1',state:'succeeded',owner:{kind:'person'},reports:[{by:{kind:'subtask',title:'Builder'},note:'Done it'}]}]},
+          verdicts:{'step-1':{status:'needs-work',notes:'Missing an edge case',taskboard_id:'p',board_version:2,revision:1}}}]})});
       await steps.open('s','r','step-1');
       const step=q('[data-coding-step-detail]').textContent.replace(/\\s+/g,' '),stepStatus=q('[data-coding-step-status]').textContent;
       q('[data-coding-step-dialog]').close();
@@ -338,7 +337,7 @@ test("VUX-40: the model note, a turn's changes, the palette and the character an
       const models=(${embeddedFactory("composerModels")})({q,lifetime,translate:globalThis.t.text,status,switchModel:async()=>{},changed:()=>{},redraw:()=>{}});
       models.fill([]);models.fill([{provider_id:'p',model_id:'m1',label:'Model One',reasoning_effort:true},{provider_id:'p',model_id:'m2',label:'Model Two'}]);
       models.controls({active:true,sending:false,run:{ref:{run_id:'r'},frozen:{model_id:'m1',reasoning_effort:'high',thinking:true},model_switch:{requested:'m2'}}});
-      const {turnChanges}=(${codingTranscriptBundle()})({readText:globalThis.t.text,lifetime,turns:root});
+      const {turnChanges}=(${codingTranscriptBundle()})({readText:globalThis.t.text});
       const changes=turnChanges.place(document.createElement('section'),
         {turn:1,sequence:1,files:['a.ts','b.ts','c.ts','d.ts'].map((path,n)=>({path:'src/'+path,byte_length:10+n,digest:'d'+n,checkpoint_id:'cp'+n}))},{ref:{run_id:'r'},phase:'completed',activity:[]},true);
       root.append(changes);changes.querySelector('details').open=true;
@@ -392,7 +391,7 @@ test("RAC-658-UI-01..03: step details localize holders and authors while preserv
         const titles=["Parser「two」 / café [x]",'Δ ["a"]:مرحبا <b>x & y</b>',null],authors=["session","person","other","handover","subtask"];
         const node={id:"step-1",state:"succeeded",reports:[]};
         const data={runs:[{ref:{run_id:"r"},phase:"completed"}],taskboard_plans:[{run_id:"r",revision:1,
-          plan:{content:{steps:[{title:"Review",acceptance:"Keep identities"}]}},board:{project_id:"p",version:1,nodes:[node]}}]};
+          plan:{content:{steps:[{title:"Review",acceptance:"Keep identities"}]}},board:{taskboard_id:"p",plan:1,version:1,nodes:[node]}}]};
         const steps=(${embeddedFactory("stepReports")})({lifetime,translate:globalThis.t.text,q,current:()=>"s",api:async()=>data,
           status:message=>errors.push(message),refresh:async()=>{},prepareRework(){},receipts:{link:()=>null}});
         for (const title of titles) for (const kind of ["session","person","none","other","subtask"]) {

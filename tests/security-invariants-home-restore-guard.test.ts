@@ -11,6 +11,7 @@ import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 import { smallSnapshotHome } from "./fixtures/home-snapshot-small.js";
 import { restoreFixture } from "./fixtures/home-restore.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const pending = { code: "storage.owner.recovery_required" };
 
@@ -28,7 +29,7 @@ test("RAC-2918: pending, corrupt and unknown-phase journals block real normal Ho
     await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: f.home }), pending);
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined, appReads = 0;
     try {
-      await assert.rejects(createPrologueNodeAdapter({ storageRoot: f.root,
+      await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, storageRoot: f.root,
         get app() { appReads += 1; return { appId: "restore.guard", appVersion: "1.0.0" }; },
         modelConfiguration: async () => { throw new Error("Guard must precede model access"); },
       }).then(value => { adapter = value; return value; }), pending);
@@ -61,7 +62,7 @@ test("RAC-2918: a parent already held before journal publication cannot lend an 
     writeFileSync(marker, "{partial", { mode: 0o600 });
     const before = homeBusinessTree(f.home);
     assert.throws(() => borrowStorageOwner(f.root, owner), pending);
-    await assert.rejects(createPrologueNodeAdapter({ storageRoot: f.root, storageOwner: owner, app: { appId: "restore.guard", appVersion: "1.0.0" },
+    await assert.rejects(createPrologueNodeAdapter({ boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, app: { appId: "restore.guard", appVersion: "1.0.0" },
       modelConfiguration: async () => { throw new Error("No model during pending recovery"); },
     }).then(value => { adapter = value; return value; }), pending);
     assert.deepEqual(homeBusinessTree(f.home), before);

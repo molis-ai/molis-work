@@ -26,7 +26,7 @@ import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
 import {
   createGithubIntegrationPlugin,
   githubIntegrationManifest,
-} from "@molis-ai/molis-work-integration-github";
+} from "@molis-ai/molis-work-integration-catalog";
 import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -137,7 +137,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       const firstContribution = runtime.contribution(installId);
       assert.equal(firstContribution?.kind, "integration");
       if (!firstContribution || firstContribution.kind !== "integration") return;
-      const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, config: {} };
+      const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
       const firstBound = firstContribution.bind(binding);
       const signals = new SignalsModule(fromProjectConnection(store.db));
       const firstListener = new ListenerHost(

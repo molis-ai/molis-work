@@ -1,8 +1,8 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
-import { collectAnswers, missingRequired } from "./fields.js";
-import type { FormPage } from "./page.js";
+import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
+import type { FormAnswer, FormPage } from "./page.js";
 import { setBusy, setTab, showNote } from "./status.js";
 import type { Translate } from "./types.js";
 
@@ -110,16 +110,21 @@ export const submitPreview = async (page: FormPage) => {
   try {
     const answers = collectAnswers(page.previewEl);
     if (missingRequired(page.previewQuestions, answers)) { showNote(page, uiText.text("form.fill.missing-required"), true, "required"); return; }
-    const input = { id: sel.id, expected_version: page.previewVersion, answers };
+    const input = { id: sel.id, answers };
     const fingerprint = JSON.stringify(input);
     if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
-    await page.request("POST", "/" + encodeURIComponent(sel.id) + "/submit", { answers, expected_version: page.previewVersion, request_id: page.submitCall.request_id, source: "preview" });
+    await page.request("POST", "/" + encodeURIComponent(sel.id) + "/submit", { answers, request_id: page.submitCall.request_id, source: "preview" });
     page.dirty = false;
     await loadResults(page);
     setTab(page, "results");
     showNote(page, uiText.text("form.result.submitted"), false);
-  } catch (error) { showNote(page, (error as Error).message, true); }
-  finally { setBusy(page, false); }
+  } catch (error) {
+    // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
+    // preview was drawn, say so plainly; what was filled in stays on the page.
+    const now = (error as { code?: unknown }).code === "form.invalid"
+      ? await page.request<FormAnswer>("GET", "/" + encodeURIComponent(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
+    showNote(page, now && questionsDiffer(page.previewQuestions, now) ? uiText.text("form.preview.questions-changed") : (error as Error).message, true);
+  } finally { setBusy(page, false); }
 };
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
@@ -129,7 +134,7 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
   if (!files.length || !sel) return;
   setBusy(page, true);
   try {
-    const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: file.size > 400000 ? "" : await file.text() })));
+    const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: await file.text() })));
     const result = await page.request<Imported>("POST", "/" + encodeURIComponent(sel.id) + "/answers", { files: contents });
     const parts = [uiText.text("form.import.done", { count: result.imported })];
     if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
@@ -139,6 +144,9 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
     }
     showNote(page, parts.join(" · "), result.rejected.length > 0);
     await loadResults(page);
-  } catch (error) { showNote(page, (error as Error).message || uiText.text("form.import.failed"), true); }
-  finally { setBusy(page, false); input.value = ""; }
+  } catch (error) {
+    // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
+    const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
+    showNote(page, tooLarge ? uiText.text("form.import.too-large") : (error as Error).message || uiText.text("form.import.failed"), true);
+  } finally { setBusy(page, false); input.value = ""; }
 };

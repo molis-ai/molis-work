@@ -7,9 +7,10 @@ export type ReplicaOutputValue=SQLOutputValue;
 import { randomUUID } from 'node:crypto';
 import {syncError} from './project-replica-sync-errors.js';
 import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions';
-import {canonicalJsonValue} from '@molis-ai/molis-work-plugin-sdk';
+import {canonicalJsonValue, createSyncConflictIndex} from '@molis-ai/molis-work-plugin-sdk';
 import {replicaRecovery} from './replica-recovery.js';
 import {replicaSerialization} from './replica-serialization.js';
+import { rememberScopedConflictJournal, registerReplicaConflictPage, registerProtectedConflictPages } from './replica-conflict-page.js';
 import type { SyncMutation, SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 /** Common borrowed connection surface for every owner's SQLite connection. */
@@ -140,10 +141,13 @@ function projectChanges(db: ReplicaDatabase, projectId: string, authorize: () =>
 
 export function createSqliteReplica(db: ReplicaDatabase, owner: {
   authorize(): void;
+  statusRevision?(): string | null;
   authorizeKey?(key:string,value?:unknown):void;
   maintain?():void;
   conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
   protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
+  /** Only for personal-sync owners whose authorization covers the whole SQLite conflict journal. */
+  wholeJournalConflictPages?: boolean;
   canUpload?(key: string): boolean;
   locate?(key:string):string|null;
   /** Must resolve deleted/frozen keys too; owner chooses the business scope, Storage never guesses it. */
@@ -194,7 +198,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
       throw syncError(reason,replicaFailureMessage(error),{sync_key:key});}
   };
-  return {
+  const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
@@ -301,6 +305,22 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       owner.authorize();
     });},
   };
+  if (owner.statusRevision) {
+    adapter.statusRevision = () => {
+      owner.authorize();
+      const token = owner.statusRevision!();
+      owner.authorize();
+      if (token === null || !owner.protection) return token;
+      return owner.protection.accessRevision ? JSON.stringify([token, owner.protection.accessRevision()]) : null;
+    };
+    const window = createSyncConflictIndex(adapter.statusRevision);
+    adapter.conflictWindow = query => window(query, () => adapter.conflicts());
+  } else if (owner.wholeJournalConflictPages !== false && !owner.authorizeKey && owner.protection?.accessRevision)
+    registerProtectedConflictPages(adapter, db, owner.authorize, owner.protection);
+  else if (owner.wholeJournalConflictPages !== false && !owner.authorizeKey && !owner.protection)
+    registerReplicaConflictPage(adapter, db, owner.authorize);
+  else if (!owner.protection && owner.authorizeKey) rememberScopedConflictJournal(adapter, db, owner.authorize);
+  return adapter;
 }
 
 function canonical(value:unknown):string {

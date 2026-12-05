@@ -14,6 +14,7 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.unauthenticated": "forbidden";
     readonly "actions.missing": "not_found";
     readonly "actions.binding_missing": "not_found";
+    readonly "actions.judgment_deleted": "not_found";
     readonly "actions.scene_missing": "not_found";
     readonly "actions.recommendation_missing": "not_found";
     readonly "actions.subject_unavailable": "not_found";
@@ -32,7 +33,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.event_changed": "conflict";
     readonly "actions.event_invalid": "conflict";
     readonly "actions.event_source_changed": "conflict";
-    readonly "actions.mcp_name_conflict": "conflict";
     readonly "actions.scene_duplicate": "conflict";
     readonly "actions.input_invalid": "invalid";
     readonly "actions.project_required": "invalid";
@@ -53,7 +53,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.gateway_mismatch": "invalid";
     readonly "actions.home_required": "invalid";
     readonly "actions.dependency_cycle": "invalid";
-    readonly "actions.function_unpublished": "invalid";
     readonly "actions.provider_ambiguous": "invalid";
     readonly "actions.input_too_large": "too_large";
     readonly "actions.rate_limited": "rate_limited";
@@ -113,6 +112,8 @@ export declare const ACTION_REFERENCE_SCHEMA: {
     };
     readonly required: readonly ["capability_id", "version"];
 };
+
+export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
 
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
     readonly type: "object";
@@ -385,6 +386,8 @@ export type ActionAvailability = {
     readonly code: string;
     readonly reason: string;
     readonly kind?: ActionErrorKind;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
@@ -687,6 +690,7 @@ export interface ActionProviderRegistration {
     readonly scenes?: readonly ActionSceneDefinition[];
     readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
     availability?(context: ActionCallContext): ActionAvailability;
+    deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 export interface ActionReference {
@@ -731,6 +735,7 @@ export interface ActionSceneBinding {
     readonly binding_id: string;
     readonly scene_id: string;
     readonly scene_version: number;
+    readonly scene_provider_id?: string;
     readonly project_id: string | null;
     readonly function: ActionReference;
     readonly enabled: boolean;
@@ -748,6 +753,7 @@ export interface ActionSceneClient {
     runScene(context: ActionCallContext, scene: {
         scene_id: string;
         version: number;
+        provider_id?: string;
     }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
@@ -818,6 +824,13 @@ export interface ActionSceneHandlerBinding {
     configuration_availability?(context: ActionCallContext): ActionAvailability;
 }
 
+export interface ActionSceneMismatch {
+    readonly code: ActionSceneMismatchCode;
+    readonly choice?: string;
+}
+
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+
 export interface ActionSceneReference {
     readonly scene_id: string;
     readonly version: number;
@@ -863,7 +876,7 @@ export interface ActionSceneView {
     readonly provider: ActionProvider;
     readonly availability: ActionAvailability;
     readonly compatible: boolean;
-    readonly reason?: string;
+    readonly mismatch?: ActionSceneMismatch;
 }
 
 export type ActionSchema = Readonly<Record<string, unknown>>;
@@ -3035,20 +3048,20 @@ export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generat
 
 export declare const IMAGE_GENERATION_SCHEMAS: {
     readonly "services.list": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly generate: {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "generations.get": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "image.read": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
 };
 
@@ -6372,6 +6385,12 @@ export declare function parseItemPartReference(value: unknown): {
 
 export declare function pinActionSubject(client: ActionClient, caller: ActionExecutionContext, subject: ActionSubject): Promise<ArtifactPinResult>;
 
+export declare function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): {
+    readonly [K in keyof T]: T[K] & {
+        readonly provider_id: string;
+    };
+};
+
 export declare function pinnableSubjectKinds(client: ActionClient, caller: ActionCallContext): Promise<string[]>;
 
 export declare const placementRelationType: (role: PlacementRelationRole, side: "input" | "output") => string;
@@ -6423,6 +6442,8 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
         ok: true;
     }>;
 };
+
+export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
 export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
 

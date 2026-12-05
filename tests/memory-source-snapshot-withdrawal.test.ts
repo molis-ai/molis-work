@@ -66,22 +66,15 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
     Reflect.set(current.service.memory, "memoryTools", memoryTools);
     Reflect.set(current.service.reads, "assistantPart", assistantPart);
   });
-  {
-    const fetchModel = globalThis.fetch;
-    let heldModel = false;
-    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
-      const response = await fetchModel(...args);
-      const body = args[1]?.body;
-      if (!heldModel && body && /"model"\s*:\s*"fixture"/.test(typeof body === "string" ? body : Buffer.from(body as Uint8Array).toString())) {
-        heldModel = true; modelReached.resolve(); await modelGate.promise;
-      }
-      return response;
-    });
-  }
-  await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
+  // The first model request is held in flight (the scripted server answers only after the gate opens).
+  let heldModel = false;
+  await connectorAssistantModel(t, home.home, async (body, turn) => {
+    if (!heldModel && body.model === "fixture") { heldModel = true; modelReached.resolve(); await modelGate.promise; }
+    return turn === 1
     ? { name: "list-memories", input: {} } : turn === 2
       ? scenario === "propose" ? { name: "suggest-memory", input: { text, scope: "personal", why: "以后交付时使用", applies: "交付答复时" } }
-        : { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+        : { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
+  }, undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: scenario === "unrelated" ? `${text}。` : "整理本周安排", request_id: randomUUID() });
   await modelReached.promise;
   const unrelatedText = "顺便列出明天的安排";

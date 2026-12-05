@@ -24,8 +24,8 @@ const target = { subject_id: id, thread_id: id };
 export const pagesCommentActions = {
   list: define<{ page_id: string }, { threads: PagesCommentThread[] }>("list", 1, "查看文档评论", object({ page_id: id }), object({ threads: { type: "array", items: thread } })),
   append: define<AppendPagesComment, { thread: PagesCommentThread }>("append", 1, "发送评论", object({ page_id: id, thread_id: id, request_id: id,
-    body: { type: "string", minLength: 1, maxLength: 20000 }, reply_to: id, expected_version: { type: "integer", minimum: 1 },
-    anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
+    body: { type: "string", minLength: 1, maxLength: 20000 }, reply_to: id,
+    anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: { type: "string", maxLength: 2000 } }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
   context: define<{ subject_id: string; thread_id: string; message_id: string; draft?: AssistantThreadDraft }, AssistantThreadContext>("context", 1, "读取评论的回复上下文",
     object({ ...target, message_id: id, draft: object({ text: { type: "string", maxLength: 100000 }, revision: id }) }, ["subject_id", "thread_id", "message_id"]),
     object({ title: text, revision: text, text, truncated: { type: "boolean" }, message: object({ message_id: id, body: text, request_id: id }) }), false, "context"),

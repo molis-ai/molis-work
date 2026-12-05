@@ -4,7 +4,7 @@
 
 export declare const HOME_PAGE_CONTENT_TYPE = "molis.home-page.v1";
 
-export declare const HOME_PAGE_DRAFT_SCHEMA: SandboxSchema;
+export declare const HOME_PAGE_DRAFT_SCHEMA: JsonSchema;
 
 export declare const HOME_PAGE_LIMITS: {
     readonly files: 64;

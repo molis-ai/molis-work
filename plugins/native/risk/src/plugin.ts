@@ -10,15 +10,15 @@ import { RiskStore } from "./store.js";
 import { riskUiContribution } from "./ui.js";
 
 /**
- * Risk as a Plugin Runtime plugin, one instance per project. Its tables are its own in the project's library (`databases.project`);
+ * Risk as a Plugin Runtime plugin, one instance per project. Its tables are in its own library in the partition (`databases.partition`);
  * another plugin's object is read through that owner's reader, as the caller (`actions:delegate`), never by its tables.
  */
 export function createRiskPlugin(): PluginDefinition {
-  return { manifest: riskManifest, methods: riskMethods, async start(context) {
+  return { manifest: riskManifest, methods: riskMethods, partitionSync: riskSyncBindings, async start(context) {
     for (const permission of riskManifest.permissions) context.requireGrant(permission.permission);
-    const projectId = context.project_id, database = context.services?.project_database, directory = context.services?.actions?.directory;
+    const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "风险只属于一个项目");
-    if (!database || !directory) throw new ActionError("actions.unredeemed", "风险需要项目库与动作目录服务");
+    if (!database || !directory) throw new ActionError("actions.unredeemed", "风险需要插件库与动作目录服务");
     const reader = new RiskStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) });
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const read: RiskActionPorts["read"] = run => run(reader);
@@ -29,7 +29,7 @@ export function createRiskPlugin(): PluginDefinition {
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
     };
-    return { kind: "app", views: [riskUiContribution], sync: riskSyncBindings(context, projectId),
+    return { kind: "app", views: [riskUiContribution],
       actions: [...createRiskActionHandlers(ports), ...createRiskSearchHandlers(read), ...createRiskPresentationHandlers(read)] };
   } };
 }

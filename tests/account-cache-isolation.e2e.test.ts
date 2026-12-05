@@ -84,6 +84,9 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     })()`);
     assert.equal(race.waited,true,'clear must drain the draft inventory before deleting its caches');
     assert.ok(!race.names.some(name=>name.endsWith('molis-plugin-page:inventory-race:drafts')),'inventory must not recreate a deleted empty cache');
+    // An invalidated page stays locked until it is left: an owner that clears a locked node's inert is overridden, and resume does not unlock it.
+    assert.equal(await racePage.evaluate<boolean>(`(()=>{window.lockedNode=[...document.body.children].find(node=>node instanceof HTMLElement&&node.inert&&!node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice], script'));if(!window.lockedNode)return false;window.lockedNode.inert=false;molisWorkAccountTransition.resume();return true;})()`),true,'an invalidated page locks its content');
+    assert.equal(await racePage.evaluate<boolean>('window.lockedNode.inert'),true,'an invalidated page stays locked when an owner clears inert');
     await browser.command('Target.closeTarget',{targetId:racePage.targetId});
     await until(()=>streams.size===1);
     const openedBeforeReconnect=opened,knownPages=pageIds.size;

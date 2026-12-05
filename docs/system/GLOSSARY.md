@@ -44,7 +44,7 @@
 | 任务主体 | 一个后台任务在动作授权里的身份 `agent:task:<项目>:<安装>:<key>`：项目与安装由宿主从调用上下文填，插件只给 key；没有默认放开的动作，只读本人为这个任务打开的类别 | 无（界面上是任务的「能读的数据」） | 任务客户端、任务授权（指主体时） |
 | 宿主能力（typed capability） | 已删除（R8「删 typed 通道」）：注册表里曾经不带 `action` 的条目；宿主的服务现在都登记成动作 | 无 | 裸写的「能力」「Capability」 |
 | 插件私有文件（`ownerFiles` / `owner_files`） | 插件在自己 Manifest 的 `owner_files` 里声明、放在 Home 的文件树（顶层条目、读写权限），只经 `services.ownerFiles` 读写；只有这一套 | 无 | `files`（旧的启动条目声明与 `services.files`，PG-022 P2b 已删，现在只叫 `ownerFiles`）、`initialize_owner_files`（启动钩子，已删，由插件在自己的 `start` 里写） |
-| 判断规则 | 已发布、版本不可变的判断：给一段内容，返回选择、是非概率或分数 | 判断规则 | 判断函数、Function、Functions |
+| 判断规则 | 保存即生效的判断（D-16）：给一段内容，返回选择、是非概率或分数 | 判断规则 | 判断函数、Function、Functions |
 | 消费场景 | 插件或系统里真正使用判断结果的位置 | 用途（见 U4） | 判断场景、去向、消费入口、消费场景（界面禁用） |
 | 推荐选项 | 判断结果里「建议做什么」的一项 | 推荐动作 | 行为（behavior） |
 | Skill | 按需读取的文字做法，不授予任何权限 | 技能（英文 `Skill` / `Skills`，见 U3） | 方法（指这个时）、Method |
@@ -70,9 +70,8 @@
 | 项目的目录（输入目录、输出目录） | 项目关联的本机文件夹，各带角色：输入只读、可以有多个；输出唯一，Agent、终端、Git 在这里写和跑。没选过输出时就是默认输出目录 `<Home>/outputs/<project_id>`，第一次用到才建；读写都经 `projects.directories.get@1` 和本人的六个 `projects.directories.*` 动作，带 `expected_revision`（[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3） | 项目设置 →「输入与输出」 | 工作区、工作目录（都指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
 | 讨论（项目讨论） | 右栏里一个项目的群聊与 Thread，在用并继续迭代的产品功能 | 讨论、项目讨论、群聊与 Thread | IM 实验、实验线（它不是实验） |
-| 当前约定（Goal 的） | 一条 Goal 现在要遵守的约定与要求，是 Goals 记下的、带版本的事实，每次修改是一条事件；Runtime 放宽或替换已有约定要引用本人授权；Goal 按它收尾 | 当前约定 | 把助理侧栏 AI 自称采纳的约束也叫它（那是「AI 记下的约定」） |
-| AI 记下的约定 | 助理侧栏列出的、AI 在处理说明里自称采纳为约束、目标或完成条件的补充；只是 AI 的自称，Molis 没有核对，不可编辑，要改就从那条补充发更正（`specs/ai-input-receipts/spec.md` §9.2、D41） | AI 记下的约定（英文 What the AI noted as agreed；2026-10-19 起，此前叫「当前约定」） | 当前约定（指它时）、已生效的约定 |
-| 处理说明（acknowledge） | AI 对一条补充、笔记、要求或本人的决定说「我读到了，我这样处理」；是 AI 的自称，不证明已经照做，Molis 没有核对。落点分两处：`acknowledge-inputs` 是运行时的系统工具，说明落在运行账里，说的是对话里的补充；`goals.events.acknowledge` 是 Goals 的动作，说明落在 Goal 时间线上，说的是 `gevt-` 记录（笔记、要求、本人的决定），只给 MCP 与助理、Agent 调用（`specs/ai-input-receipts/spec.md` §8.4、RCPT-376～383） | 处理说明（时间线上的类型名同；英文 How it will be handled） | 回执（读到状态才叫读到回执）、确认 |
+| 当前约定（Goal 的） | 一条 Goal 现在要遵守的约定与要求，是 Goals 记下的、带版本的事实，每次修改是一条事件；Runtime 放宽或替换已有约定要引用本人授权；Goal 按它收尾 | 当前约定 | 把 AI 在对话里自称采纳的约束也叫它 |
+| 处理说明（acknowledge） | AI 对一条补充、笔记、要求或本人的决定说「我读到了，我这样处理」；是 AI 的自称，不证明已经照做，Molis 没有核对。只有一处：`goals.events.acknowledge` 是 Goals 的动作，说明落在 Goal 时间线上，说的是 `gevt-` 记录（笔记、要求、本人的决定），只给 MCP 与助理、Agent 调用，处理方式的词表由 Goals 自己持有（对话里的补充没有处理说明，第 113 批换包删去）（`specs/ai-input-receipts/spec.md` §8.4、RCPT-376～383） | 处理说明（时间线上的类型名同；英文 How it will be handled） | 回执（读到状态才叫读到回执）、确认 |
 | 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/EXTENSION-POINTS.md` §3.7；`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
 | 平台部件名 | 平台自己的地方与部件在代码里的名字（`home`、`attention`、`shelf`、`search` 一类的呈现位置、页面事件的 `owner`、`system.` 开头的提供方）；和插件 id 同字也不是插件名。判据：它指的是壳上固定的一处或平台的一个服务，撤掉任何插件它都还在（例：置物架 2026-11-24 起是平台部件，`SURFACE_SLOT_KINDS` 的 `shelf` 与页面事件 `owner: "shelf"` 指的是这个部件）。反过来，平台代码为了某个插件的内容去认它的 id，不算部件名 | 按各自的显示名 | 用它给插件特判找理由 |
 | 双实例插件 | 已退役（第 109-3 批）：一个插件在每个分区各跑一份完整实例，不再分 Home 一半与项目一半；见[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) | 无 | 双实例、Home 一半、项目一半（均已删除） |
@@ -193,7 +192,7 @@
 
 **判断规则（judgment rule）**
 
-- 定义：一条已发布、版本不可变的规则：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。草稿不在动作目录里，发布后注册为动作 `functions.published.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
+- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.published.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
 - 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「能力 → 能力库 → 编辑判断规则」进入 `/capabilities/rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。
@@ -323,6 +322,7 @@
 - **来源类别**：`real`、`first_read`、`catch_up`、`imported`、`trial`、`replay`、`demo`、`system_check` 八类；前四类区分真实发生、首次读取已有、断线补读与用户导入，后四类是模拟，主动助理、评测与导出默认不进真实成果与效果口径；本人回看保留并标注来源。
 - **提供方**与**供应商**：提供方是动作的提供者（`ActionProvider`）；供应商是模型厂商。
 - **运行状态**在界面上指宿主与后台任务此刻在不在运行（在运行／等着／没在运行）；包清单里的「运行状态」指包的运行方式（在用／Runtime／构建期／非产品）。文档指后者写全「包运行状态」。
+- **提醒**与**闹钟**：界面上一律叫「提醒」（Schedule 列表的组名「其他插件的提醒」、详情的「提醒」）；「闹钟」只用于代码与文档里指 `services.scheduler` 叫醒的那条记录（job），界面不出现。英文 Reminder、日文リマインダー（2026-12-04 统筹定）。
 - **错过的事**归事实主人（Schedule、Feed、助理定时），平台不另存；「没在运行」是宿主停了这个容器层面的状态，「错过」是某一件到点没跑的工作层面状态，两者不混。
 - **工具**必须加限定：MCP 工具（动作的呈现）、Agent 工具（内置 Agent 一轮里的工具，如 `ask-user`、`find-capabilities`）、执行工具（界面「AI 与执行工具」页里的外部 Runtime）。
 - **后台作业**必须加限定：事项线的后台任务（面板里的一项，按后台任务总表的统一形状报上来；下面两种作业各报成一项任务，见速查「后台任务」）；已受理的后台执行（`services.background.start`，一次声明了 `background_job` 的命令受理后继续做完，随那次调用的授权，撤权就停，S-18）；随激活作业（`services.background.keep`，随插件这次激活存活，属于安装，S-52）。
@@ -647,7 +647,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 
 ## 7. 防止旧术语回流
 
-路线里只有一道窄的门禁：W1-04 的旧名计数（`pnpm health:check` 的 `oldNames`，口径在 `scripts/gates/source-counts.mjs` 开头和 `tooling/gates/README.md`）按文件数 TypeScript 源码里的 `goalboard` 和 `board_id` 两种写法，只许减少；它不数本文「旧称」一栏里的词和第 5 节的其余改名（`GOAL_BOARDS_SCHEMA_SQL` 等「Board 当项目」的名字，见 R-A1），不数 `docs/`、`skills/` 里的词，也不数连字符写法 `board-id`。完整的回流门禁仍缺（§4.15：「没有防止旧术语回流的门禁」）。建议在 W5-14 的改名完成后扩一道只许减少的计数门禁：数第 1 节「旧称」一栏在 `docs/`、`skills/` 和源码标识符里的出现次数，做法同 `pnpm health:check` 对兼容标记的计数（对照合并基点，PR 里改基线放不过）。在这之前，靠第 0 节的规则和评审。
+没有防止旧术语回流的门禁：W1-04 的旧名计数（`oldNames`，只数源码里的 `goalboard` 与 `board_id`，当时已归零）在 `113-2` 随只管写法的数字锁一起删掉（用户 2026-11-29 第一堆第 5 条）。旧称靠第 0 节的规则和评审。
 
 ### 第 33 批：Coding 与材料恢复闭环的词
 

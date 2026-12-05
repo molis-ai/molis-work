@@ -9,10 +9,10 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort, homeIntegrationRegistry, listConnectorConnectionViews, pluginPageRequest, pluginPagesFor,
-  pluginSlotScope, readConnectorAccount, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+  pluginSlotScope, readConnectorAccount, sourceAccountRequests, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { createCallConnectionsClient, createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -30,10 +30,8 @@ import { alternateAsanaIntegration } from "./fixtures/alternate-asana.js";
 // - RAC-2458～2461 (T-218): the person closing a plugin page, its request ending, and an in-process plugin aborting its own request are
 //   the caller leaving: the platform aborts them as `actions.cancelled`, so the rotated tokens are kept. Only while the call still has its
 //   authority: one that has lost it is aborted for that, and keeps nothing (a page whose activation is withdrawn, a plugin without its grant).
-// - RAC-2462～2464 (T-218 M1): a sandboxed integration hands in no signal of its own; the one its request carries is the broker's lifetime
-//   of the call, whose reason (`sandbox.stopped`) is the platform's and passed on as it is, so a stopped integration keeps nothing.
 // - RAC-2420 (T-296): a call whose authority is withdrawn while the shared refresh is out, its signal never aborted, is a withdrawal,
-//   not a cancellation: `outcome()` says `discard` and nothing of the answer is written. No broker, so it runs on every platform.
+//   not a cancellation: `outcome()` says `discard` and nothing of the answer is written. It runs on every platform.
 //   Covered by the RAC-1085 case below ("a call that lost its authority while its refresh was out keeps nothing of the answer, even
 //   with another caller cancelled"), whose `alone` subcase walks the same path; its own duplicate case was removed (T-342).
 // - RAC-1087: a connection bound to another plugin, publisher or token endpoint, or to none, is marked for reauthorization before its
@@ -189,6 +187,42 @@ test("RAC-1085 RAC-2420 a call that lost its authority while its refresh was out
       assert.deepEqual(net.reads, []);
     } finally { net.releaseAll(); }
   });
+});
+
+// C7 (S-95): a source call's account sends through the same refresh as a slot's request. A pull stopped while its refresh is out (its
+// call no longer current, its signal not aborted) keeps nothing of the answer either: what the sandbox broker's RAC-2463 asserted, on the
+// path that replaced it.
+test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its refresh is out keeps nothing of the answer", { timeout: 30_000 }, async t => {
+  const { home, id, stored, protocol } = await connected(t), net = network(t);
+  const before = { stored: stored(), protocol: protocol() }, stopped = call();
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => true }), stopped.dispatch);
+  try {
+    const sent = net.next(), pending = account.request({ url: ASANA_ME });
+    await sent;
+    stopped.withdraw();
+    net.refreshes[0]!.release();
+    await assert.rejects(pending, /失去授权/u);
+    assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
+    assert.equal(protocol(), before.protocol);
+    assert.deepEqual(net.reads, [], "the read never left");
+  } finally { net.releaseAll(); }
+});
+
+test("S-95 C7 RAC-2463: a source call's account whose integration no longer holds its grant (its instance let go) while its refresh is out keeps nothing of the answer", { timeout: 30_000 }, async t => {
+  const { home, id, stored, protocol } = await connected(t), net = network(t);
+  const before = { stored: stored(), protocol: protocol() }, pull = call();
+  let live = true;
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", install_id: undefined, granted: () => live }), pull.dispatch);
+  try {
+    const sent = net.next(), pending = account.request({ url: ASANA_ME });
+    // The pull itself still holds; only the grant the registry answers with goes, as it does once the instance is let go. The real
+    // ExtensionHost stop is its own test (`security-invariants-sandbox-signed-resources`, "S-95 C7 RAC-2463 real ExtensionHost").
+    await sent; live = false; net.refreshes[0]!.release();
+    await assert.rejects(pending, (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+    assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
+    assert.equal(protocol(), before.protocol);
+    assert.deepEqual(net.reads, [], "the read never left");
+  } finally { net.releaseAll(); }
 });
 
 // The participants' checks are asked one after another, and a call that passed may lose its authority while a later one's check is out,
@@ -544,27 +578,6 @@ test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation
       assert.deepEqual(net.reads, []);
     } finally { net.releaseAll(); }
   });
-});
-
-// T-218 M1: a sandboxed plugin cannot hand in a signal of its own (broker.ts); the one a sandboxed integration's request carries is the broker's
-// lifetime of the call, ended by the platform (`sandbox.stopped` when the integration is switched off or removed). Its reason is passed on as
-// it is, current call or not, so a shared refresh reads it as the platform's and keeps nothing (RAC-2463 runs the real broker on darwin).
-test("S-95 RAC-2462 a sandboxed integration's request ended by the broker carries the broker's own reason, never made a cancellation", async () => {
-  for (const lost of [false, true]) {
-    let current = true, reason: unknown;
-    const control = connectorControl({ current: () => { if (!current) throw new ActionError("actions.forbidden", "这次拉取已失去授权"); } });
-    const port = { request: (_connection: unknown, dispatch: PluginConnectionDispatch) => new Promise<never>((_resolve, reject) => {
-      dispatch.signal.addEventListener("abort", () => { reason = dispatch.signal.reason; reject(reason); }, { once: true });
-    }), describe: () => ({ bound: true }) };
-    const client = createCallConnectionsClient(port, { plugin_id: "e885332e-5efa-47ca-a77d-45afe93fba22", service_id: "asana", connection_id: "connection" }, "source", control);
-    const broker = new AbortController(), answered = client.request("source", { url: ASANA_ME, signal: broker.signal });
-    await turn();
-    if (lost) current = false;
-    const stopped = new ActionError("sandbox.stopped", "沙箱已停止");
-    broker.abort(stopped);
-    await assert.rejects(answered);
-    assert.equal(reason, stopped, lost ? "a call no longer current still carries the broker's reason" : "a current call ended by the broker is not a cancellation");
-  }
 });
 
 // #1479 second review, advice 1 (W5-11 §7 slice 6): once the answer of a sent refresh is to be dropped because a call lost its authority,

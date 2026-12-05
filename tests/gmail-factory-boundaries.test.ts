@@ -1,7 +1,7 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGmailProvider } from "@molis-ai/molis-work-integration-gmail";
+import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 
 test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens, clocks and ordered fetch context through mapping", async () => {
   const paths: string[] = [];

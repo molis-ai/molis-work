@@ -5,7 +5,7 @@ import type { AssistantExecutorChoice, AssistantSendResult, AssistantWork } from
 export interface AssistantSubtaskBinding {
   work_id: string;
   parent_work_id: string;
-  graph_id: string;
+  taskboard_id: string;
   node_id: string;
   executor: AssistantExecutorChoice;
   /** The executor's business session when a plugin carries this Work. */

@@ -7,7 +7,7 @@ import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  SANDBOX_PACKAGE_FILES, STATE_MACHINES_PROVIDER_ID, stateMachineActions,
+  STATE_MACHINES_PROVIDER_ID, stateMachineActions,
   type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginLifecycleState, type PluginManifest,
   type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,10 +18,9 @@ import {
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, readSandboxPackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, readCodePackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";
 
 /**
  * The three state machine boundaries of the Runtime (specs/state-machine-platform §4.3, §4.4, §5.2): a lifecycle step the platform
@@ -257,28 +256,19 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
   } finally { f.db.close(); }
 });
 
-test("SMP-06 SMP-11 a generated plugin's machines come from its contract: a Manifest that says otherwise is not installed, and the registry reads the ones the Host wrote", async () => {
-  // A generated plugin has no code that declares a machine. Its contract names the field its records carry a state in; the Host writes the Manifest's
-  // `state_machines` from that, and compares the package's Manifest with what it wrote.
-  const machines = [{ machine_id: PACKAGE_PLUGIN_ID + ".status", version: 1, states: { idle: "idle", done: "done" }, initial: "idle", terminal: ["done"] }];
-  const built = (change: { manifest?: unknown; values?: Record<string, string> } = {}) => packageFiles("example", (files, manifest) => {
-    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const row = (contract.operations[0]!.output as { items: { properties: Record<string, unknown>; required: string[] } }).items;
-    row.properties.status = { type: "string", enum: ["草稿", "定稿"] }; row.required.push("status");
-    contract.state_machines = [{ field: "status", version: 1, states: change.values ?? { 草稿: "idle", 定稿: "done" }, initial: "草稿", terminal: ["定稿"] }];
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    (manifest as { state_machines?: unknown }).state_machines = "manifest" in change ? change.manifest : machines;
-  });
-  const read = (change?: Parameters<typeof built>[0]) => { const { files, manifest } = built(change); return readSandboxPackage(payloadOf(manifest, files)); };
+test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that declares a machine twice is not installed, and the registry reads the ones its stored release has", async () => {
+  // A code package declares its machines in its Manifest like any other plugin; the package reader checks the declaration as data, without
+  // running the code, and the registry reads it from the stored release.
+  const machines = [{ machine_id: PACKAGE_PLUGIN_ID + ".status", version: 1, states: { draft: "idle", final: "done" }, initial: "draft", terminal: ["final"] }];
+  const read = (declared: unknown) => {
+    const { files, manifest } = packageFiles("example", (_files, manifest) => { (manifest as { state_machines?: unknown }).state_machines = declared; });
+    return readCodePackage(payloadOf(manifest, files));
+  };
   const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes(words);
 
-  const sound = read();
-  assert.deepEqual(sound.manifest.state_machines, machines, "a state is named after its family; the person's own words stay in the contract");
-  for (const [what, manifest] of [["none", undefined], ["an empty list", []], ["another family", [{ ...machines[0]!, states: { idle: "idle", done: "archived" } }]],
-    ["one more machine", [...machines, { ...machines[0]!, machine_id: PACKAGE_PLUGIN_ID + ".other" }]]] as const)
-    assert.throws(() => read({ manifest }), refused("清单不是沙箱插件的形状"), `the Manifest declares ${what}`);
-  assert.throws(() => read({ values: { 草稿: "idle" } }), refused("取值要和字段的枚举完全一致"), "a contract whose declaration is not the field's values");
-  assert.throws(() => read({ values: { 草稿: "idle", 定稿: "finished" } }), refused("没有写可用的状态家族"));
+  const sound = read(machines);
+  assert.deepEqual(sound.manifest.state_machines, machines, "the Manifest's machines, as written");
+  assert.throws(() => read([...machines, machines[0]]), refused("重复声明"), "the Manifest declares one machine twice");
 
   const f = registryFixture();
   try {

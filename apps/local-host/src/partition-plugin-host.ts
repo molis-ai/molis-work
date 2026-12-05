@@ -3,8 +3,8 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installIdentity, registerPluginOffHere, resolveActionProviderId, sandboxProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { installedLocalePacks } from "./installed-action-registration.js";
+import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { installedLocalePacks } from "./installed-plugin-definition.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
@@ -74,7 +74,22 @@ const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.fil
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
+/**
+ * A Home's hosts are keyed by its real path. Every lookup of a running host asks (each action's availability does), so a path's real path is
+ * read once; one that cannot be read yet (the Home is not made) is asked again next time. This rests on a Home's folder not being pointed
+ * elsewhere while its host runs: the app opens one Home for its life and never moves the link to it, and a closed host forgets its path, so
+ * a Home opened again (a test's, a restore's) is resolved afresh.
+ */
+const realHomes = new Map<string, string>();
+const canonical = (home: string) => {
+  const known = realHomes.get(home);
+  if (known !== undefined) return known;
+  try {
+    const real = realpathSync(home);
+    realHomes.set(home, real);
+    return real;
+  } catch { return home; }
+};
 
 /** This Home's partition plugin host, made on first use. */
 export function partitionPluginHostFor(home: string, startInstance: StartInstance): PartitionPluginHost {
@@ -147,12 +162,14 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
 }
 
-/** Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin (`undefined` when no catalog exists; `null` when absent). */
+/**
+ * Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
+ * exists, `null` when the catalog says the partition is not there. A catalog that cannot be read throws: that tells nothing of the partition.
+ */
 function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<string> | null | undefined {
   const catalogPath = path.join(home, "projects", "catalog.db");
   if (!existsSync(catalogPath)) return undefined;
-  let storage: LocalSqliteStorage;
-  try { storage = new LocalSqliteStorage(catalogPath, { readonly: true }); } catch { return null; }
+  const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
   try {
     const projects = new ProjectsModule({
       db: storage.db,
@@ -161,8 +178,6 @@ function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
     return projectReachablePlugins({ projectPluginMembership: id => projects.query.projectPluginMembership(id) }, partitionId);
-  } catch {
-    return null;
   } finally {
     storage.close();
   }
@@ -181,17 +196,30 @@ export function partitionCommandCompleted(home: string | undefined, partitionId:
   existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId, askedByPage);
 }
 
+/** The partitions whose roots are on disk, by id. */
+function partitionIdsOnDisk(home: string): string[] {
+  return partitionRootsOnDisk(home).flatMap(root => {
+    const name = path.basename(root);
+    if (name.startsWith(".")) return [];
+    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
+  });
+}
+
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
 export function homeRestored(home: string): void {
-  for (const root of partitionRootsOnDisk(home)) {
-    const name = path.basename(root);
-    if (name.startsWith(".")) continue;
-    partitionChanged(home, root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name);
-  }
+  for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId);
+}
+
+/**
+ * An installation's package was switched (113 item 20 S2): the install id stays, the code and whatever its upgrade wrote do not, so its
+ * libraries are read into the overview again in every partition, as after a synchronized write. Nothing starts.
+ */
+export function installationChanged(home: string, installId: string): void {
+  for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId, installId);
 }
 
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
-const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid, execution: entry.definition.execution ?? "host" });
+const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid });
 
 export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
@@ -328,15 +356,18 @@ export class PartitionPluginHost {
     if (at < 1 || !this.services) return null;
     const [library] = partitionOverviewLibraries(this.home, [{ partition_id: entry.partition_id, plugins: [{ install_id: entry.install_id, manifest }] }]);
     if (!library) throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
-    const row = this.services.overview.row(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
+    const row = this.services.overviewRow(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
     return typeof row?.fields.title === "string" && typeof row.fields.remind_at === "string" && Date.parse(row.fields.remind_at) === Date.parse(entry.due_at)
       ? { title: row.fields.title } : null;
   }
 
-  /** Resolves enabled read-only overview libraries for one changed partition without waking any plugin or creating any database (V11). */
+  /**
+   * The overview libraries that stand in a partition now (one installation's, when given), resolved read-only without waking any plugin or
+   * creating any database (V11). Empty when the catalog says the partition is not there. Throws when that cannot be told: the catalog cannot be
+   * read, or the Home's install list cannot be read and the installation asked about is not one the Host knows without it.
+   */
   private overviewLibrariesFor(partitionId: string, installId?: string): OverviewLibrary[] {
     const reachable = readPartitionReachSync(this.home, partitionId);
-    // Partition was deleted or does not exist in catalog: never read libraries for it.
     if (reachable === null) return [];
     const libraries: OverviewLibrary[] = [];
     if (installId === undefined || installId === ATTENTION_OVERVIEW_SOURCE) {
@@ -361,7 +392,8 @@ export class PartitionPluginHost {
         offer(installed.install_id, installed.manifest);
       }
     } catch (error) {
-      if (!isHomePluginStoreRefusal(error)) throw error;
+      // The Home's install list cannot be read: what the Host knows without it still stands; the installation asked about is not known.
+      if (!isHomePluginStoreRefusal(error) || (installId !== undefined && ![...candidates.values()].some(entry => entry.install_id === installId))) throw error;
     }
     if (candidates.size > 0) {
       libraries.push(...partitionOverviewLibraries(this.home, [{ partition_id: partitionId, plugins: [...candidates.values()] }]));
@@ -482,18 +514,15 @@ export class PartitionPluginHost {
 
   /**
    * The pages of the running plugin whose actions this provider registers in this partition read again (`partitionCommandCompleted`). Matched
-   * by the provider its installation registers (`resolveActionProviderId`): the plugin_id of one that ships with the Host, else its installation.
+   * by the provider its installation registers (`resolveActionProviderId`): its bare plugin_id, wherever it runs (batch 113 W1-f).
    * `askedByPage` is the plugin whose own page sent the command (`commandFromPluginPage`): that page reads itself again, so its pages are left out.
    */
   invalidateProviderViews(partitionId: string, providerId: string, askedByPage?: string): void {
     for (const platform of this.allPlatforms(partitionId)) {
       for (const state of platform.supervisor.states()) {
-        const installId = state.install_id;
-        if (state.status !== "running" || !installId || state.plugin_id === askedByPage
-          || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
-        let provider: string;
-        try { provider = resolveActionProviderId(platform.runtime.get(installId)); } catch { continue; }
-        if (provider === providerId) platform.invalidateView(state.plugin_id);
+        if (state.status !== "running" || !state.install_id || state.plugin_id === askedByPage
+          || resolveActionProviderId(state) !== providerId) continue;
+        platform.invalidateView(state.plugin_id);
       }
     }
   }
@@ -701,6 +730,7 @@ export class PartitionPluginHost {
     this.services = undefined;
     this.installs = undefined;
     if (hosts.get(this.home) === this) hosts.delete(this.home);
+    for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "分区插件宿主关闭失败");
   }
 }

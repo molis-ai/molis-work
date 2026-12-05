@@ -19,7 +19,7 @@ export function parse(value: unknown): unknown {
   try { return JSON.parse(value); } catch { throw workBriefErrors.invalid("简报同步 JSON 不合法"); }
 }
 
-export function text(value: unknown, maximum: number): value is string {
+export function text(value: unknown, maximum = Number.POSITIVE_INFINITY): value is string {
   return typeof value === "string" && [...value].length <= maximum;
 }
 
@@ -32,7 +32,7 @@ const identifier = (value: unknown): value is string => typeof value === "string
 export const version = (value: unknown, minimum = 1) => Number.isSafeInteger(value) && Number(value) >= minimum;
 export const stamp = (value: unknown) => text(value, 40) && Number.isFinite(Date.parse(value));
 
-export function list(value: unknown, maximum: number): unknown[] {
+export function list(value: unknown, maximum = Number.POSITIVE_INFINITY): unknown[] {
   requireBriefSync(Array.isArray(value) && value.length <= maximum);
   return value;
 }
@@ -50,19 +50,19 @@ export function checkProducer(value: unknown): void {
 
 export function portableBody(raw: unknown, fromLocal: boolean): string {
   const body = object(parse(raw), ["sources", "claims", "attention", "next"], []);
-  for (const value of list(body.sources, BRIEF_LIMITS.sources)) {
+  for (const value of list(body.sources)) {
     const row = object(value, ["plugin_id", "name", "read", "subjects", "turn"], ["read_at", "summary"]);
     requireBriefSync(id(row.plugin_id) && ["ok", "stale", "unreadable", "unauthorized", "none"].includes(String(row.read))
       && ["idle", "moving", "waiting", "blocked"].includes(String(row.turn)) && (row.read_at === undefined || stamp(row.read_at)));
     requireBriefSync(textRefProblems(row.name, { owned: true }).length === 0
       && (row.summary === undefined || textRefProblems(row.summary, { owned: true }).length === 0));
-    for (const reference of list(row.subjects, 10_000)) subject(reference);
+    for (const reference of list(row.subjects)) subject(reference);
   }
-  for (const value of list(body.claims, BRIEF_LIMITS.claims)) {
+  for (const value of list(body.claims)) {
     const row = object(value, ["claim_id", "text", "cites"], ["supplied_by", "edited"]);
-    requireBriefSync(id(row.claim_id) && text(row.text, BRIEF_LIMITS.claim_text) && (row.supplied_by === undefined || row.supplied_by === "owner")
+    requireBriefSync(id(row.claim_id) && text(row.text) && (row.supplied_by === undefined || row.supplied_by === "owner")
       && (row.edited === undefined || row.edited === true));
-    for (const item of list(row.cites, BRIEF_LIMITS.cites)) {
+    for (const item of list(row.cites)) {
       const cite = object(item, ["subject", "owner_plugin_id", "revision", "title", "read_at"], ["gap"]);
       subject(cite.subject);
       requireBriefSync(text(cite.owner_plugin_id, 200) && (cite.revision === "" || identifier(cite.revision))
@@ -70,14 +70,14 @@ export function portableBody(raw: unknown, fromLocal: boolean): string {
         && (cite.gap === undefined || ["changed", "gone", "unreadable"].includes(String(cite.gap))));
     }
   }
-  for (const value of list(body.attention, BRIEF_LIMITS.attention)) {
+  for (const value of list(body.attention)) {
     const row = object(value, ["item_id", "subject", "owner_plugin_id", "why"], ["blocked"]);
     subject(row.subject);
-    requireBriefSync(identifier(row.item_id) && id(row.owner_plugin_id) && text(row.why, BRIEF_LIMITS.why) && (row.blocked === undefined || row.blocked === true));
+    requireBriefSync(identifier(row.item_id) && id(row.owner_plugin_id) && text(row.why) && (row.blocked === undefined || row.blocked === true));
   }
-  for (const value of list(body.next, BRIEF_LIMITS.next)) {
+  for (const value of list(body.next)) {
     const row = object(value, ["option_id", "text", "why", "act"], ["subject"]);
-    requireBriefSync(id(row.option_id) && text(row.text, BRIEF_LIMITS.next_text) && text(row.why, BRIEF_LIMITS.why));
+    requireBriefSync(id(row.option_id) && text(row.text) && text(row.why));
     if (row.subject !== undefined) subject(row.subject);
     if (fromLocal) row.act = { kind: "assistant" };
     else requireBriefSync(object(row.act, ["kind"], []).kind === "assistant");

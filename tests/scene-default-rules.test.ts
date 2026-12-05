@@ -14,6 +14,7 @@ import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 
 const ROOT = new URL("../", import.meta.url);
 const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
@@ -43,7 +44,7 @@ test("RAC-484 a Home no scene has been registered into has no rule, and a starte
   const dock = withFunctionsService(home.home, service => service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY), OPTIONS)!;
   assert.deepEqual(dock.criteria.map(option => option.key), [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID]);
   for (const record of withFunctionsService(home.home, service => service.list(), OPTIONS)) {
-    assert.equal(record.status, "published");
+    assert.ok(isReadyToEvaluate(record), record.function_key);
     assert.match(record.id, /^declared:/);
   }
 });
@@ -56,7 +57,7 @@ test("RAC-485 a rule an installed plugin's scene declares is written like a ship
     const written = withFunctionsService(home.home, service => service.getByKey("example_pick_next"), OPTIONS);
     assert.ok(written, "the installed plugin's rule is in the library");
     assert.equal(written.scene_id, "example.pick");
-    assert.equal(written.status, "published");
+    assert.ok(isReadyToEvaluate(written));
     assert.equal(written.name, "挑下一步");
     assert.deepEqual(written.criteria.map(option => [option.key, option.description]), [["fixture.first", "第一个"], ["fixture.second", "第二个"]]);
     assert.deepEqual([...written.subject_kinds], ["fixture_item"]);

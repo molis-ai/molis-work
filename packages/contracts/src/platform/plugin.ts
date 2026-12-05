@@ -16,8 +16,8 @@ import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } fr
 import type { InstructionPrompt } from "./model-prompts.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
 export type { PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
-export type { PluginPackageFile, PluginPackageManifest, SandboxPackageManifest, SandboxAgentBodyDeclaration, SandboxAgentBody, PluginPackagePayload, PluginPackageBundle, PluginPackageSigner, SandboxPackageInterface, SandboxPackagePrompt } from "./plugin-package.js";
-export { CONTENT_PACKAGE_FILES, SANDBOX_PACKAGE_FILES } from "./plugin-package.js";
+export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, PluginPackageSigner } from "./plugin-package.js";
+export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-package.js";
 export * from "./plugin-events.js";
 export * from "./plugin-wiring.js";
 export * from "./plugin-agent.js";
@@ -180,7 +180,7 @@ export interface PluginStartContext {
 export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
   /** Preflight is deliberately read-only. Upgrade validation cannot mutate plugin data. */
   readonly assertCurrent?: () => void;
-  readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "project_statements" | "database_statements" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
+  readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
     readonly storage?: Pick<PluginPrivateStorage, "get">;
   };
 };
@@ -229,18 +229,10 @@ export interface PluginExecutorHandle {
   contribution: PluginContribution;
 }
 
-/** Internal owner commit for an installed plugin with a changed SQLite declaration. */
-export interface PluginDatabaseApproval {
-  readonly installId: string;
-  readonly key: string;
-  readonly value: string;
-}
-
 export interface PluginDatabaseVersionSwitch {
   readonly previous: PluginManifest;
   readonly current: PluginInstanceRecord;
   readonly next: PluginInstanceRecord;
-  readonly approval?: PluginDatabaseApproval;
   /** Re-checks the live install and initiating authority at the commit boundary. */
   assertCurrent(): void;
 }
@@ -289,7 +281,7 @@ export interface PluginRuntimeApi {
   }): PluginLifecycleReceipt;
   /** Explicit, user-triggered replacement after version, grant and private-data preflight. */
   upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    assertCommitted?: () => void; previousManifest?: PluginManifest; persistApproval?: PluginDatabaseApproval }): Promise<PluginLifecycleReceipt>;
+    assertCommitted?: () => void; previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
   /** Generated plugins only: restore earlier code while retaining current private data. */
   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
   /**

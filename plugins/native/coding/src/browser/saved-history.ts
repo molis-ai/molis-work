@@ -65,12 +65,3 @@ export function showSavedHistory(turns: HTMLElement, history: SavedHistory | und
     section.append(item);
   }
 }
-
-export function retitleSavedHistory(turns: HTMLElement) {
-  const section = turns.querySelector<HTMLElement>("[data-coding-saved-history]");
-  if (!section) return;
-  const title = section.querySelector<HTMLElement>("[data-coding-saved-history-title]");
-  if (title) title.textContent = uiText.text("coding.saved-history.title", { count: Number(section.dataset.historyTotal || 0) });
-  const earlier = section.querySelector<HTMLElement>("[data-coding-saved-history-earlier]");
-  if (earlier) earlier.textContent = uiText.text("coding.saved-history.earlier");
-}

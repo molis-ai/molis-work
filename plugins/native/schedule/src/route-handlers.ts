@@ -40,10 +40,14 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
       expected_installation_id: typeof request.body.expected_installation_id === "string" ? request.body.expected_installation_id : "",
       expected_generation: typeof request.body.expected_generation === "string" ? request.body.expected_generation : "",
     }),
+    "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
+      job_id: params.job_id ?? "", at: typeof request.body.at === "string" ? request.body.at : "",
+    }),
+    "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
       operation_id: params.operation_id ?? "", decision: request.body.decision as "resume" | "retry" | "skip",
-      expected_revision: request.body.expected_revision as string, expected_installation_id: request.body.expected_installation_id as string,
-      expected_generation: request.body.expected_generation as string, expected_version: request.body.expected_version as string,
+      expected_installation_id: request.body.expected_installation_id as string, expected_generation: request.body.expected_generation as string,
+      ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),
     "schedule.task.update": ({ params, request }) => run(scheduleActions.updateTask, { ...task(request.body), task_id: params.task_id ?? "" }),

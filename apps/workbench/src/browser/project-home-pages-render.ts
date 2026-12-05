@@ -458,61 +458,6 @@ export function renderApprovalDialogHtml(options: {
   </form>`;
 }
 
-export function relabelComparison(compareHost: HTMLElement, overview: HomePageOverview): void {
-  // Re-label compare column headers, badges, ARIA labels, quiet notes & view toggle in place without tearing down live preview iframes.
-  const sideNow = uiText.text("workbench.home-pages.side-now");
-  const sideDraft = uiText.text("workbench.home-pages.side-draft");
-  const group = compareHost.querySelector<HTMLElement>("[data-hp-compare-group]");
-  if (group) group.setAttribute("aria-label", uiText.text("workbench.home-pages.compare-which"));
-  const nowBtn = compareHost.querySelector<HTMLElement>('[data-hp-view="now"]');
-  const draftBtn = compareHost.querySelector<HTMLElement>('[data-hp-view="draft"]');
-  if (nowBtn) nowBtn.textContent = sideNow;
-  if (draftBtn) draftBtn.textContent = sideDraft;
-  const nowCol = compareHost.querySelector<HTMLElement>('[data-col="now"]');
-  const draftCol = compareHost.querySelector<HTMLElement>('[data-col="draft"]');
-  if (nowCol) nowCol.setAttribute("aria-label", sideNow);
-  if (draftCol) draftCol.setAttribute("aria-label", sideDraft);
-  const nowBadge = compareHost.querySelector<HTMLElement>("[data-hp-now-badge]");
-  if (nowBadge) nowBadge.innerHTML = renderBadge({ label: uiText.text("workbench.home-pages.in-use"), tone: "success" });
-  const draftBadge = compareHost.querySelector<HTMLElement>("[data-hp-draft-badge]");
-  if (draftBadge) draftBadge.innerHTML = renderBadge({ label: uiText.text("workbench.home-pages.draft"), tone: "info" });
-  const nowTitle = compareHost.querySelector<HTMLElement>("[data-hp-now-title]");
-  if (nowTitle) {
-    nowTitle.textContent = overview.selection.kind === "page"
-      ? uiText.text("workbench.home-pages.now-version", { v: overview.selection.version })
-      : uiText.text("workbench.home-pages.default-first-page");
-  }
-  const nowNote = compareHost.querySelector<HTMLElement>("[data-hp-now-note]");
-  if (nowNote) {
-    nowNote.textContent = nowNote.dataset.hpNowNote === "unavailable"
-      ? uiText.text("workbench.home-pages.now-unavailable-in-compare")
-      : uiText.text("workbench.home-pages.now-is-default");
-  }
-  const previewNote = compareHost.querySelector<HTMLElement>(".hp-preview-note");
-  if (previewNote) previewNote.textContent = uiText.text("workbench.home-pages.preview-readonly-note");
-}
-
-/** Relabel an open merge editor in place on language switch without disturbing textarea edits, checkboxes, or select choice (IUI-08). */
-export function relabelMergeEditor(compareHost: HTMLElement): void {
-  const section = compareHost.querySelector<HTMLElement>("[data-hp-merge]");
-  if (!section) return;
-  const heading = section.querySelector<HTMLElement>(":scope > h3");
-  if (heading) heading.textContent = uiText.text("workbench.home-pages.merge-edit");
-  section.querySelectorAll<HTMLElement>("details > summary").forEach(summary => {
-    summary.textContent = uiText.text("workbench.home-pages.draft");
-  });
-  section.querySelectorAll<HTMLButtonElement>("details > button").forEach(btn => {
-    btn.textContent = uiText.text("workbench.home-pages.conflict-use-new");
-  });
-  for (const label of section.querySelectorAll<HTMLLabelElement>(":scope > label")) {
-    if (label.querySelector(".mw-select") && label.firstChild?.nodeType === Node.TEXT_NODE) {
-      label.firstChild.textContent = uiText.text("workbench.home-pages.merge-details");
-    }
-  }
-  const saveBtn = section.querySelector<HTMLButtonElement>("[data-hp-merge-save]");
-  if (saveBtn) saveBtn.textContent = uiText.text("workbench.home-pages.merge-save");
-}
-
 export function updateComparison(compareHost: HTMLElement, compareView: "now" | "draft", issuesHtml: string, barHtml: string): void {
   const issuesSlot = compareHost.querySelector<HTMLElement>("[data-hp-compare-issues]");
   const barSlot = compareHost.querySelector<HTMLElement>("[data-hp-compare-bar]");
@@ -542,19 +487,6 @@ export function mirrorBasicPage(root: HTMLElement, nowStage: HTMLElement, signal
     return observer;
   }
   return null;
-}
-
-export function relabelApprovalDialog(dialog: HTMLDialogElement, dialogTarget: { operation: "adopt" | "restore"; version: HomePageVersionSummary; inspect: InspectResponse }, overview: HomePageOverview): void {
-  const grants = new Map(Array.from(dialog.querySelectorAll<HTMLInputElement>("input[data-hp-grant]"), box => [box.dataset.hpGrant, box.checked]));
-  dialog.innerHTML = renderApprovalDialogHtml({
-    operation: dialogTarget.operation,
-    target: dialogTarget.version,
-    inspect: dialogTarget.inspect,
-    overview,
-  });
-  for (const box of dialog.querySelectorAll<HTMLInputElement>("input[data-hp-grant]")) {
-    box.checked = !box.disabled && grants.get(box.dataset.hpGrant) === true;
-  }
 }
 
 export function checkedGrants(dialog: HTMLDialogElement, inspect: InspectResponse): ExactActionReference[] {

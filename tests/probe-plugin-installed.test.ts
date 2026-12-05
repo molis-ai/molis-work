@@ -8,7 +8,6 @@
 // any entry a person has (BL-623). The test says so where the built-in half would take that step, so the gap shows when it closes.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,17 +19,11 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { PACKAGE_ACTIONS, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 
 const PROBE_ID = "65b41545-0e29-478d-833b-1c2d053ba665";
-/** Adding a note reads the notes first, so its operation declares reading the plugin's storage as well as writing it. */
-function readsBeforeAdding(files: PackageFiles) {
-  const contract = JSON.parse(files["contract.json"]!) as { operations: Array<{ id: string; effects: { storage: string[] } }> };
-  for (const operation of contract.operations) if (operation.id === "notes.add") operation.effects.storage = ["read", "write"];
-  files["contract.json"] = JSON.stringify(contract);
-}
 const mac = { skip: process.platform !== "darwin", timeout: 180_000 };
 const launcher = fileURLToPath(new URL("../apps/desktop/launchers/cli/main.ts", import.meta.url));
 const run = promisify(execFile);
@@ -50,14 +43,14 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   const states = async (host: MolisWorkLocalHost = env.host) => ((await host.actionClient(env.reference).invoke(person(env.project.project_id), ref(pluginInstallActions.installed), {})) as
     { plugins: ProjectPluginInstalledView[] }).plugins.filter(plugin => plugin.plugin_id === PROBE_ID).map(plugin => plugin.state);
   const publisher = newPublisher();
-  const build = createHash("sha256").update(JSON.stringify([PROBE_ID, publisher.identity])).digest("hex").slice(0, 8);
-  const action = (operation: string) => ({ capability_id: `generated.${build}.${operation}`, version: 1, provider_id: `plugin:${PROBE_ID}` });
+  const action = (capability_id: string) => ({ capability_id, version: 1, provider_id: PROBE_ID });
+  const ids = [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort();
   const discovered = async (host: MolisWorkLocalHost = env.host) => {
     await host.inspectActions(caller, env.reference);
-    return (await host.actionClient(env.reference).discover(caller)).map(view => view.capability_id).filter(id => id.startsWith(`generated.${build}.`)).sort();
+    return (await host.actionClient(env.reference).discover(caller)).filter(view => view.provider.plugin_id === PROBE_ID).map(view => view.capability_id).sort();
   };
   const file = join(env.home, "probe-package.json");
-  await writeFile(file, JSON.stringify(signedPackage(publisher, readsBeforeAdding, { pluginId: PROBE_ID })));
+  await writeFile(file, JSON.stringify(signedPackage(publisher, undefined, { pluginId: PROBE_ID })));
 
   // Before it is installed: nothing of it to call, as the built-in half before it is enabled.
   assert.deepEqual(await discovered(), []);
@@ -72,13 +65,13 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
   assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }],
     "installed as the person confirmed, as any package is");
   assert.deepEqual(await states(), ["running"], "and running in the project it was installed into");
-  assert.deepEqual(await discovered(), [`generated.${build}.notes.add`, `generated.${build}.notes.list`]);
+  assert.deepEqual(await discovered(), ids);
   const client = env.host.actionClient(env.reference);
-  assert.equal(await client.invoke(caller, action("notes.add"), { text: "first probe note" }), true);
-  assert.deepEqual(await client.invoke(caller, action("notes.list"), {}), [{ id: "1", text: "first probe note" }]);
+  assert.equal(await client.invoke(caller, action(PACKAGE_ACTIONS.add), { text: "first probe note" }), true);
+  assert.deepEqual(await client.invoke(caller, action(PACKAGE_ACTIONS.list), {}), [{ id: "1", text: "first probe note" }]);
 
   // The built-in half's upgrade comes with a newer build of its package; the install path takes no second package of an installed plugin.
-  await writeFile(file, JSON.stringify(signedPackage(publisher, readsBeforeAdding, { pluginId: PROBE_ID, version: "1.1.0" })));
+  await writeFile(file, JSON.stringify(signedPackage(publisher, undefined, { pluginId: PROBE_ID, version: "1.1.0" })));
   const again = await cli(file, "--confirm");
   assert.equal(again.code, 1, "BL-623: no upgrade of a signed package through the install path");
   assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }], "the refused package changed nothing");
@@ -93,7 +86,7 @@ test("RAC-792 W4-01 the probe installed from a signed package through the reside
     const found = await discovered(restarted);
     assert.deepEqual(await records(), [{ state: "installed", version: "1.0.0" }]);
     assert.deepEqual(await states(restarted), ["running"]);
-    assert.deepEqual(found, [`generated.${build}.notes.add`, `generated.${build}.notes.list`]);
-    assert.deepEqual(await restarted.actionClient(env.reference).invoke(caller, action("notes.list"), {}), [{ id: "1", text: "first probe note" }]);
+    assert.deepEqual(found, ids);
+    assert.deepEqual(await restarted.actionClient(env.reference).invoke(caller, action(PACKAGE_ACTIONS.list), {}), [{ id: "1", text: "first probe note" }]);
   } finally { await restarted.close(); }
 });

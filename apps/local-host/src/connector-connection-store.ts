@@ -1,6 +1,6 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { existsSync } from "node:fs";
-import { createFileSecretStore, homeSqlitePath, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./connectors-store.js";
 import { ConnectorProtocolStore, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { ConnectorConnectionStore, ConnectorObservationStore, forgetPluginBindings, hasPluginBindings, snapshotPluginBindings, type ConnectorCheckObservation, type ConnectorConnectionSecrets } from "@molis-ai/molis-work-service-connector-host";
@@ -18,7 +18,6 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
 export function withConnectorConnections<T>(homeDirectory: string, operation: (store: ConnectorConnectionStore, readProtocol: ReadProtocol) => T, existingOnly: boolean | "required" = false): T | undefined {
   const run = (db: ConnectorsDatabase) => {
     const secrets: ConnectorConnectionSecrets = {
-      has: (ref) => runWithMolisWorkHome(homeDirectory, () => peekSealedEntry(ref) !== null),
       get: (ref) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().get(ref)),
       put: (ref, value) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().put(ref, value)),
       delete: (ref) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().delete(ref)),

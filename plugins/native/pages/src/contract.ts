@@ -9,6 +9,21 @@ export interface PagesBody {
   readonly content?: readonly unknown[];
 }
 
+/**
+ * A body as content: without the blocks' `id` and `copy_of` (roadmap item 75), which say which block is which for a merging
+ * save and are not what the document says. A node left with no attributes loses its empty `attrs`.
+ */
+export function pagesBodyContent<T>(body: T): T {
+  const strip = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(strip);
+    if (!node || typeof node !== "object") return node;
+    const { attrs, content, ...rest } = node as { attrs?: Record<string, unknown>; content?: unknown };
+    const { id: _id, copy_of: _copy, ...kept } = attrs ?? {};
+    return { ...rest, ...(attrs && Object.keys(kept).length ? { attrs: kept } : {}), ...(content === undefined ? {} : { content: strip(content) }) };
+  };
+  return strip(body) as T;
+}
+
 export interface PagesFolder {
   readonly id: string;
   readonly project_id: string;

@@ -763,11 +763,6 @@ export declare function assertPluginLocales(manifest: PluginLocaleManifest, read
 
 export declare function calendarTitle(year: number, month: number): string;
 
-export declare const contractTextOwner: (contract: {
-    readonly pluginId: string;
-    readonly ui?: unknown;
-}) => TextOwner;
-
 export declare function createTextReader(input: TextReaderInput): UiSayTool;
 
 export declare function cx(...parts: Array<string | false | null | undefined>): string;
@@ -869,8 +864,6 @@ export declare const providerTextOwner: (provider: {
     readonly plugin_id?: string;
     readonly text_prefix?: string;
 }) => TextOwner | null;
-
-export declare function redrawInPlace(target: Element, html: string): void;
 
 export declare function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): void;
 
@@ -1538,8 +1531,6 @@ export declare function resolveUiEnvironment(input: UiEnvironmentInput): UiEnvir
 
 export declare function ringSegmentPath(points: number[][]): string;
 
-export declare function sandboxHelpDeclarationProblems(contract: Pick<SandboxPluginContract, "pluginId" | "help" | "ui">): string[];
-
 export declare const say: UiSayTool;
 
 export declare function sentTextOwner(owner: unknown, prefix: unknown): TextOwner | null;
@@ -1553,8 +1544,6 @@ export declare function stateRingGeometry(id: StateRingFamily, t: number, progre
 export declare function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | null;
 
 export declare const t: UiTextTool;
-
-export declare function takeWordsInPlace(current: Element, next: Element): Element;
 
 export declare function textArgs(args: TextArgs): TextArg[];
 

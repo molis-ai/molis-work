@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CATALOG_CONNECTORS, createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-github";
-import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-gmail";
+import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";

@@ -1,5 +1,3 @@
-import { cleanupConnectorInstallation } from "./connector-tool-cleanup.js";
-import type { LocalMcpConfiguration } from "./connector-local-mcp.js";
 import { normalizeConnectorTokenInput, type ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -23,7 +21,7 @@ export type ConnectorActivation =
     declaration?: { plugin: Omit<OAuthServiceOwner, "method" | "word">; fingerprint: string } }
   | { kind: "mcp"; input: Input<"saveProtocol">; target: Target; credentials: Record<string, string | null>; protocol: ConnectorProtocolConfiguration;
     declaration?: McpSourceSnapshot }
-  | { kind: "cli"; input: Omit<Input<"saveCli">, "expectedRevisions">; revisions: Array<[string, string]>; binary: string; fingerprint: string; installation_id?: string };
+  | { kind: "cli"; input: Omit<Input<"saveCli">, "expectedRevisions">; revisions: Array<[string, string]>; binary: string; fingerprint: string };
 
 /** No await between the owner's final intent check and activation. A changed connection must be re-prepared. */
 export function activateConnectorConnection(home: string, completion: ConnectorActivation, mcpCheck?: McpSourceCheck) {
@@ -70,17 +68,15 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     if (completion.input.displayName !== current.display_name) store.rename(current.connection_id, completion.input.displayName);
     return store.replaceToken(current.connection_id, completion.input.token);
   }
-  const oldInstallation = completion.kind === "cli" || completion.kind === "mcp" ? withConnectorProtocols(home, store => store.get<LocalMcpConfiguration>(row.connection_id), true)?.installation_id : undefined;
   if (completion.kind === "cli") {
-    const config = { connectionId: row.connection_id, serviceId: row.service_id, protocol: "cli" as const, binary: completion.binary, fingerprint: completion.fingerprint, ...(completion.installation_id ? { installation_id: completion.installation_id } : {}) };
+    const config = { connectionId: row.connection_id, serviceId: row.service_id, protocol: "cli" as const, binary: completion.binary, fingerprint: completion.fingerprint };
     withConnectorProtocols(home, store => store.save(config));
   }
   if (completion.kind === "oauth" || completion.kind === "mcp") {
     if (completion.protocol) withConnectorProtocols(home, store => store.save(completion.protocol!));
   }
-  const cleanup = cleanupConnectorInstallation(home, oldInstallation);
   connectionChanged(home, row.connection_id);
-  return { ...withConnectorConnections(home, store => store.view(row)), ...(cleanup ? { cleanup } : {}) };
+  return withConnectorConnections(home, store => store.view(row));
 }
 
 /** Final synchronous check against the live registry object, including a held completion read after the last await. */

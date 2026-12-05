@@ -42,6 +42,12 @@ export interface HostPluginCaller {
     readonly assertActive: () => void;
 }
 
+export interface HostSceneDescriptor {
+    scene_id: string;
+    version: number;
+    readonly provider: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
+}
+
 export interface LocalHostProjectClient {
     readonly host_instance_id: string;
     readonly project: LocalHostProjectReference;
@@ -65,6 +71,7 @@ export interface LocalHostStatus {
     state: "running" | "closing" | "closed";
     projects: LocalHostProjectState[];
     capabilities: HostCapabilityDescriptor[];
+    scenes: HostSceneDescriptor[];
 }
 
 export interface MolisWorkRuntimeConnection {

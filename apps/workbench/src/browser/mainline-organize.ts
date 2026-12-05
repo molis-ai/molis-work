@@ -271,6 +271,5 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       paint();
       if (!node.open) node.showModal();
     },
-    repaint: paint,
   };
 }

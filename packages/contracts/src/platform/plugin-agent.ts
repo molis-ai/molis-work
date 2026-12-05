@@ -17,13 +17,12 @@ export type AgentRoleExecution = "read-only" | "text-edit" | "workspace-write" |
 
 /**
  * Host tools a business role (`workspace: "business"`) may name. None of them reads or writes a directory or runs a
- * command: asking the person, the round's todo list, looking up deferred tool schemas, the context room left,
- * registering a wait on the round's step (`board-wait`), and saying how it handles the person's supplements
- * (`acknowledge-inputs`: the runtime records it on its own input ledger as the AI's claim, and shows the model each
- * supplement's id only when a round lists it; specs/ai-input-receipts 3e-0). A business role's real work is the unified actions it is given at start; `operate` lets it call commands among them,
+ * command: asking the person, the round's todo list, looking up deferred tool schemas, the context room left, taking up,
+ * adding and revising cells of the conversation's board (`board-open`, `board-plan`, `board-revise`), and registering a
+ * wait on the round's cell (`board-wait`). A business role's real work is the unified actions it is given at start; `operate` lets it call commands among them,
  * each under the effect policy, while `read-only` limits it to queries.
  */
-export const BUSINESS_HOST_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"] as const;
+export const BUSINESS_HOST_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"] as const;
 /** Only a business role that explicitly declares children may hold these root-free orchestration tools. */
 export const BUSINESS_SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
 
@@ -166,8 +165,8 @@ export interface SkillResourceDeclaration {
 }
 
 /**
- * Prologue's `MAX_SKILL_BODY_CHARS` (`@prologue/sdk`, `skill/core/invoke`): the longest body a round takes whole. Written here
- * again because contracts and the plugin SDK never depend on Prologue; change both together.
+ * The longest Skill body a round takes whole. The Agent Host hands this same number to Prologue (`config.skill.maxBodyChars`),
+ * so a body this accepts is never one the SDK refuses.
  */
 export const MAX_SKILL_BODY_CHARS = 20_000;
 

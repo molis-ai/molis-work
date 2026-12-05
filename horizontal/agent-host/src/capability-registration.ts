@@ -235,7 +235,7 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
 }) {
   const operations = [["read", agentHostCapabilities.readSessionLifecycle], ["archive", agentHostCapabilities.archiveSession],
     ["unarchive", agentHostCapabilities.unarchiveSession]] as const;
-  return operations.map(([command, definition]) => register(definition, async (context, [session]) => {
+  const lifecycle = operations.map(([command, definition]) => register(definition, async (context, [session]) => {
     if (!ports.caller(context)) throw ports.denied();
     const adapter = ports.adapter(context, session.runtime_id), capability = adapter.sessionLifecycle;
     if (!capability || !adapter.withEffect) throw agentErrors.capability_unavailable("运行时未接通会话归档与恢复");
@@ -246,6 +246,17 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
     ports.assertOwner(context, result.owner); ports.assertCurrent(context);
     return result.view;
   }));
+  // Ending and deleting a conversation: its owner only; the round stops before any cell is cancelled.
+  const conversation = ([["end", agentHostCapabilities.endConversation], ["remove", agentHostCapabilities.removeConversation]] as const)
+    .map(([command, definition]) => register(definition, async (context, [session]) => {
+      if (!ports.caller(context)) throw ports.denied();
+      const capability = ports.adapter(context, session.runtime_id).sessionLifecycle;
+      if (!capability) throw agentErrors.capability_unavailable("运行时没有对话任务板");
+      ports.assertOwner(context, (await capability.read(session)).owner);
+      await ports.check(context);
+      return capability[command](session);
+    }));
+  return [...lifecycle, ...conversation];
 }
 /** A caller issued for a project, not the Home. */
 const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { readonly project_id: string } => caller.project_id !== null;

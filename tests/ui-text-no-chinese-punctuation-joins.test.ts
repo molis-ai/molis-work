@@ -78,14 +78,12 @@ const EXEMPT: ReadonlyArray<{ readonly file: RegExp; readonly reason: string }> 
 ];
 
 /**
- * The two existing two-pass templates (server words with a `{time}`/`{version}` placeholder, filled by the page):
- * Lead 2026-11-11 confirmed they stay; each is documented where it sits. The allowlist names file and placeholder.
+ * The existing two-pass template (server words with a `{time}` placeholder, filled by the page):
+ * Lead 2026-11-11 confirmed it stays; each is documented where it sits. The allowlist names file and placeholder.
  */
 const TWO_PASS: ReadonlyArray<{ readonly file: RegExp; readonly placeholder: string; readonly reason: string }> = [
   { file: /^apps\/workbench\/src\/scripts\/connectors-settings\.ts$/u, placeholder: "{time}",
     reason: "the connector progress sentence is rendered by the server with `{time}`; the page fills the value (W1 report §4)" },
-  { file: /^apps\/workbench\/src\/judgment-rules\/client-keep\.ts$/u, placeholder: "{version}",
-    reason: "`{version}` is written by the page into the alert title (`judgment-rules/ui.ts` documents it); W1 report §4" },
 ];
 
 /**
@@ -121,7 +119,7 @@ const JOINED_BASELINE: Readonly<Record<string, number>> = {
   "packages/design-system/src/primitives/catalog-appearance-looks.ts": 1,
   "plugins/native/coding/src/continuation.ts": 1,
   "plugins/native/coding/src/history-digest.ts": 3,
-  "plugins/native/coding/src/report-inputs.ts": 2,
+  "plugins/native/coding/src/report-inputs.ts": 1,
   "plugins/native/coding/src/report.ts": 7,
   "plugins/native/coding/src/session-source.ts": 1,
   "plugins/native/dataset/src/search.ts": 1,

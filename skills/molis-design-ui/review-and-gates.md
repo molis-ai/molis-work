@@ -41,7 +41,7 @@ node scripts/run-tests.mjs \
 node scripts/gates/translations.mjs --missing
 node scripts/audit-ui-copy.mjs --strict
 
-# 静态资源体积与首屏字节（按需工具，想查时跑；对照 tooling/gates/page-asset-budgets.json 的参考值，113-2 G2 起不卡 CI；调高上限或把资源移出路由仍须先问用户）
+# 静态资源体积与首屏字节（按需工具，想查时跑；对照 tooling/gates/page-asset-budgets.json 的参考值，113-2 G2 起不卡 CI；调高上限或把资源移出路由在 PR 里写明原因、评审时看）
 pnpm page-assets:check
 node scripts/gates/first-screen.mjs --base origin/main
 

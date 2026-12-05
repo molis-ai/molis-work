@@ -19,7 +19,7 @@ export const PLUGIN_LIBRARY_NAME = /^[a-z][a-z0-9-]*$/u;
  * given it, and only if the Home's store registry (`home-stores.ts`, W4-11) holds that library as this plugin's own at the same
  * baseline: so `uninstall --purge-user-data` reaches it, and a library another owner registered (the Host's, a module's, another
  * plugin's) or any other entry of the Home (`config`, `agent-runtime`, another plugin's store, ...) is refused. It is the same service as the
- * Home-level instances have (`openPluginDatabase`). Sandboxed definitions and platforms that reach no Home cannot be given one.
+ * Home-level instances have (`openPluginDatabase`). Installed code packages (their library is their partition's) and platforms that reach no Home cannot be given one.
  */
 export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], home: PluginPlatformHome | null): void {
   const taken = new Set<string>();
@@ -28,7 +28,7 @@ export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], h
     const database = rawDatabase && pluginSyncDatabaseDeclaration(definition.manifest, rawDatabase);
     if (!database) continue;
     const id = definition.manifest.plugin_uuid;
-    if (definition.execution === "sandbox") throw new Error(`沙箱插件 ${id} 不能有 Home 库：库是宿主进程里的服务，沙箱里的代码拿不到`);
+    if (definition.execution === "sandbox") throw pluginErrors.declaration_invalid(`装好的代码包 ${id} 不能声明 Home 库：它的库放在安装它的分区里`);
     if (home === null) throw new Error(`插件 ${id} 声明了 Home 库，但这个插件平台没有 Home`);
     const name = database.store_name;
     if (!PLUGIN_LIBRARY_NAME.test(name)) throw new Error(`库名 ${JSON.stringify(name)} 必须是一个目录名（小写字母开头，只含小写字母、数字和连字符）`);
@@ -59,9 +59,8 @@ export interface HomeLibraryGrant {
  * The library a running definition is given, `given` being what the Host's start list holds for it (`pluginEntryIdentity`) and `record`
  * its install record. None when its Manifest declares none. A plugin on the list gets the library the registry holds as its own. One
  * that is not on it, run by the Host (not sandboxed), gets its declared library under the ledger, with the publisher the install
- * record fixed at install time (`openInstalledPluginLibrary`). A sandboxed one has the same, and its statements run in a process the Host
- * can kill (`openSandboxHomeLibrary`, BL-490); only the Home Runtime builds that, so a project's platform refuses a sandboxed package
- * that declares one (`openDeclaredLibrary`).
+ * record fixed at install time (`openInstalledPluginLibrary`). An installed code package (`execution: "sandbox"`) gets the same, always
+ * under its install record, even when a start list names a binding for its id.
  */
 export function homeLibraryFor(definition: PluginDefinition, given: HomePluginDatabaseDeclaration | undefined, record: PluginInstanceRecord | null): HomeLibraryGrant | undefined {
   const declared = definition.manifest.databases?.home, id = definition.manifest.plugin_uuid;

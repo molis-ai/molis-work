@@ -150,7 +150,7 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene and refuses drafts, unknown rules, read-only callers and rules of another scene", async () => {
+test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and refuses rules made for no scene, unknown rules, read-only callers and rules of another scene", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-rule-identities-"));
   const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
@@ -159,26 +159,24 @@ test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene 
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, completeText: null });
   const service = createFunctionsService({ home, credential: () => null, ...options });
   try {
-    const publish = async (function_key: string) => {
-      const draft = service.createChoice({ name: function_key, function_key });
-      service.updateDraft(draft.id, { instructions: "Choose the next Inbox step", subject_kinds: ["inbox_entry"], scene_id: "inbox.next",
-        criteria: [{ key: "inbox.done", description: "Done" }, { key: "inbox.compose", description: "Compose" }] }, service.get(draft.id).updated_at);
-      await service.preview(draft.id, "A real publication fixture", service.get(draft.id).updated_at);
-      return service.publish(draft.id, service.get(draft.id).updated_at, { scene_id: "inbox.next", version: 1, provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" });
+    const save = (function_key: string) => {
+      const created = service.createChoice({ name: function_key, function_key });
+      return service.update(created.id, { instructions: "Choose the next Inbox step", subject_kinds: ["inbox_entry"], scene_id: "inbox.next",
+        scene_version: 1, scene_provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
+        criteria: [{ key: "inbox.done", description: "Done" }, { key: "inbox.compose", description: "Compose" }] });
     };
-    const target = await publish("fi1_target"), unrelated = await publish("fi1_unrelated");
-    const draft = service.createChoice({ name: "Not published", function_key: "fi1_draft" });
+    const target = save("fi1_target"); save("fi1_unrelated");
+    const sceneless = service.createChoice({ name: "Made for no scene", function_key: "fi1_sceneless" });
     const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
     const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins register their scenes, and a scene's rule is written when it does
     const read = async () => await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState & { binding: ActionSceneBinding | null };
-    assert.equal(service.getByKey(unrelated.function_key)?.status, "published");
     assert.deepEqual(await actions.invoke(caller, inboxActions.writeJudgment, { function_key: target.function_key }), { function_key: "fi1_target" });
     const binding = (await read()).binding;
-    assert.deepEqual(binding?.function, { capability_id: "functions.published.fi1_target", version: target.version, provider_id: "system.functions" });
-    for (const key of [draft.function_key, "fi1_missing"]) {
+    assert.deepEqual(binding?.function, { capability_id: "functions.published.fi1_target", version: 1, provider_id: "system.functions" });
+    for (const key of [sceneless.function_key, "fi1_missing"]) {
       await assert.rejects(actions.invoke(caller, inboxActions.writeJudgment, { function_key: key }), { code: "actions.binding_invalid" });
       assert.deepEqual((await read()).binding, binding);
     }
@@ -189,6 +187,22 @@ test("FI-1 RAC-482 binding a published rule goes through the plugin's own scene 
     assert.deepEqual((await read()).binding, binding);
     const state = await read();
     assert.deepEqual(state.functions.filter(rule => rule.function_key.startsWith("fi1_")).map(rule => rule.function_key).sort(), ["fi1_target", "fi1_unrelated"]);
+    // D-16 undo: the binding names the rule by its key, so saving the deleted rule's content again under that key reconnects it unchanged.
+    const trigger = async () => (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability;
+    const bound = await trigger();
+    const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = service.delete(target.id);
+    // M1: "deleted" is the rule store's answer, not a guess from the rule being unregistered.
+    assert.deepEqual(await trigger(), { available: false, code: "actions.judgment_deleted", reason: "scene mismatch: judgment_deleted",
+      text_key: "common.scene-mismatch.judgment_deleted" });
+    assert.deepEqual((await read()).binding, binding, "deleting the rule leaves the binding as it was");
+    const unfinished = service.createChoice({ function_key: target.function_key });
+    assert.deepEqual(await trigger(), { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing",
+      text_key: "common.scene-mismatch.judgment_missing" }, "a rule of this key still being filled in is not deleted");
+    service.delete(unfinished.id);
+    const again = service.createFrom({ definition, samples });
+    assert.notEqual(again.id, target.id);
+    assert.deepEqual(await trigger(), bound, "the same key under a new id is the same rule to the binding");
+    assert.deepEqual((await read()).binding, binding);
   } finally {
     service.close();
     await host.close();
@@ -287,7 +301,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(configured.binding.function.capability_id, unknown.capability_id);
     const summary = (await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary!;
     assert.equal(summary.name, "本地规则"); assert.equal(summary.available, true);
-    const legacy = withFunctionsService(home, service => service.recordSceneJudgment({ function_key: unknown.capability_id, function_version: 1,
+    const legacy = withFunctionsService(home, service => service.recordSceneJudgment({ function_key: unknown.capability_id,
       subject: { kind: "inbox_entry", id: entry.entry_id, project_id: reference.project_id }, scene_id: inboxNextScene.scene_id,
       outcome: "ok", suggested_behavior_ids: ["inbox.done"], error_code: null }), options);
     assert.deepEqual(await recommendations(), [], "old history without binding and content provenance is retained but cannot claim current advice");
@@ -345,6 +359,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(orphan.availability.available, false);
     assert.equal((await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability.available, false,
       "the trigger action reflects the missing judgment, not just the saved binding");
+    // M1: a plugin judgment that stopped is not a deleted rule; nothing but the rule store says "deleted".
     await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [entry.entry_id] }), { code: "actions.binding_invalid" });
     await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_id: entry.entry_id }), { code: "actions.scene_incompatible" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -412,9 +427,9 @@ const candidateKey = ({ capability_id, version, provider_id }: ExactActionRefere
 
 function assertSceneCandidateBudget(counts: SceneCandidateCounts, isInbox: boolean, candidates: number) {
   assert.deepEqual(counts.discover, { workflow: 1, user: 1 }, "Kernel directory projections per audience");
-  // QEA-90: required_scene checks have separate, selected reads; total passes stay six while actual rows and binding reads shrink.
-  assert.deepEqual(counts.scenePasses, { workflow: 2, user: 4 }, "actual scene declaration enumerations");
-  assert.equal(counts.sceneRows, 12, "only the requested owner's scene is projected for the batch");
+  // QEA-90: required_scene checks read their one scene by key (113 (B)), so no workflow pass enumerates scenes; three user passes remain.
+  assert.deepEqual(counts.scenePasses, { user: 3 }, "actual scene declaration enumerations");
+  assert.equal(counts.sceneRows, 7, "only the requested owner's scene is projected for the batch");
   assert.deepEqual(counts.bindingReads, { inbox: isInbox ? 3 : 2, feed: 1, home: 0 });
   assert.deepEqual(counts.kernelUsages, { workflow: 2, user: 1 });
   assert.deepEqual(counts.ownerUsages, { user: 1 });
@@ -504,7 +519,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
       assert.equal(valid?.available, !sceneDenied);
       assert.equal(valid?.reason, sceneDenied ? feedReason : undefined);
       if (refs.length > 1) assert.deepEqual(body.choices[0], {
-        reference: incompatible, title: "Fixture judgment · Fixture", available: false, reason: "判断结果类型不匹配",
+        reference: incompatible, title: "Fixture judgment · Fixture", available: false, text_key: "common.scene-mismatch.result_type",
       });
       const usage = body.usages.find(row => row.binding_id === `feed.capture:${rule.rule_id}`);
       assert.deepEqual(usage?.function, feedRef);

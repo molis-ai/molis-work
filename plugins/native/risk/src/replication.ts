@@ -1,5 +1,5 @@
 import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginStartContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionSyncContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { riskErrors } from "./error.js";
 import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_STATUSES } from "./model.js";
@@ -90,7 +90,7 @@ function portable(value: unknown, riskId: string, spaceId: string) {
 }
 
 export function riskCollection(projectId: string): PluginSyncCollectionDefinition {
-  return { tracking, create(db, context) {
+  return { statusScope: "library", tracking, create(db, context) {
     const keyId = (key: string) => {
       const tuple = json(key);
       requireValue(Array.isArray(tuple) && tuple.length === 3 && tuple[0] === projectId && tuple[1] === "risk"
@@ -142,9 +142,13 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
   } };
 }
 
-export function riskSyncBindings(context: PluginStartContext, projectId: string): PluginSyncBinding[] {
-  const scope = context.sync, service = context.services?.sync;
-  if (!scope || !service) return [];
+/**
+ * Risk's only sync path: the passive one (`partitionSync`), which opens the library per operation. Its `start()` returns no `sync`
+ * on purpose, unlike Todo or Issues: Risk keeps no running replica of its own, so there is nothing for a live binding to add.
+ */
+export function riskSyncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
+  const scope = context.sync, service = context.services?.sync, projectId = context.project_id;
+  if (!scope || !service || !projectId) return [];
   return [{ collection_id: collection, replica: service.collection(collection, riskCollection(projectId)),
     content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: scope.assertActive }), locate: syncTupleLocation("risk", true, 2) }];
 }

@@ -8,6 +8,11 @@ import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState } from "./prologue-stream.js";
 import type { PrologueSubagentHooks, PrologueSubagentProjection } from "./prologue-subagents.js";
 
+/** Whether a step is still at the generation a scope names (it has not changed hands, been cancelled or retried since). */
+function assertInScope(runtime: Runtime, board: Parameters<Runtime["boards"]["get"]>[0], scope: { readonly node: string; readonly generation: number }): void {
+  if (runtime.boards.get(board).nodes.find(one => one.id === scope.node)?.generation !== scope.generation) throw new Error("scope changed");
+}
+
 /** A read-only projection of retained SDK scope; the SDK rechecks authority itself on send/continue. */
 export function subagentAuthorityProblem(runtime: Runtime, child: SubagentHandle): string | undefined {
   try {
@@ -15,14 +20,16 @@ export function subagentAuthorityProblem(runtime: Runtime, child: SubagentHandle
     for (;;) {
       if (seen.has(child.ref.id) || !child.authority) return "原子任务授权不可核验";
       seen.add(child.ref.id);
-      runtime.boards.assertScope(child.authority.board, child.authority);
+      assertInScope(runtime, child.authority.board, child.authority);
       const owner = runtime.boards.get(child.authority.board).nodes.find(one => one.id === child.authority!.node)?.assignee;
       if (owner?.kind !== "session" || ![child.session.id, child.parentSession.id].includes(owner.id)) return "原任务已收回或交给其他执行者";
       const parent = runtime.subagents.list().find(one => one.session.id === child.parentSession.id && (one.attempts ?? [one.run]).some(run => run.id === child.parentRun.id));
       if (parent) { child = parent; continue; }
+      // Dispatched by a round bound to its board and holding no step: the board itself is the root of the authority.
+      if (child.authority.fromBoard) return undefined;
       const scope = runtime.boards.attemptOf(child.parentRun);
       if (!scope) return "原父任务授权不可核验";
-      runtime.boards.assertScope(scope.board, scope);
+      assertInScope(runtime, scope.board, scope);
       return undefined;
     }
   } catch { return "原任务范围已失效，请回到父任务处理"; }

@@ -23,7 +23,7 @@
 - 合计、统计由 query 返回一个对象（数字字段 + 分类明细列表），分类的取值放进列表，不要做成字段名。
 - effects 只写真正用到的：自己的存储、以及本操作真正调用的平台能力。
 - 要写文档或存成果、把东西放进 Feed 时，用能力清单里对应插件的动作：写文档用 `pages.create` / `pages.update`，把文档存成成果用 `pages.promote`，读成果用 `artifacts.read`，放进 Feed 用 `feed.content.receive`。effects 里不写 `events` 或 `artifacts`。
-- 要访问外部网站（天气、汇率这类公开接口）时，在那个操作的 effects 里写 `networkDomains`，列出确切域名（`api.open-meteo.com`），安装时由用户逐个批准；只能用 https。安装前（检查、验收、试用）只会真的读取（GET）批准的网站，写入由替身代答；网站的内容每天在变，例子只检查结果的结构，验收检查插件保存下来或显示出来的文字里一定会有的部分（例如"最高"）。
+- 要读外部网站（天气、汇率这类公开页面）时，Manifest 声明 `materials:fetch`，用 `context.services.materials.readSource(url)` 读；用户同意后能读任何公开网页，只能用 https，想限定站点就给 `allowedDomains`（`["api.open-meteo.com"]`）。网站的内容每天在变，例子只检查结果的结构，验收检查插件保存下来或显示出来的文字里一定会有的部分（例如"最高"）。
 - 会产生费用或有配额的能力（例如调用模型）只放在由用户点按钮触发的 command 里，把结果存下来，再由 query 列出；不放在打开页面就会运行的 query 里。
 - 要按时自动做的事（每天汇总、每周整理）：设计一个做这件事的 command（返回 `text` 给人看，并把结果存下来），再设计一个让用户设定时间的 command，它调用 `schedules.add` 定时运行前一个；结果要进收件箱就传 `inbox: true`。只是到点提醒用户、不需要运行插件代码的，用 `reminders.add`。
 
@@ -41,9 +41,9 @@
 
 ## 界面
 
-需要账号才能提交时，从任务的 `connectionServices` 选择服务，写 `connections.slots`（如 `[{"slot_id":"source","service_id":"github","reason":"读取你选择的仓库"}]`），在命令的 `effects.connections` 列出槽。action 或 input 部件绑定该命令并写 `connectionNeed: {"slot_id":"source"}`。按记录绑定的槽声明 `binding:"per_record"`，部件另给 `recordField` 指向提交输入里的记录编号。外壳负责登录、取消和接续。草稿没有已安装账号，示例验证未连接，真实连接在安装后验。后端通过 `sdk.connections.describe/request` 使用槽，不接收密钥。
+需要账号才能提交时，从任务的 `connectionServices` 选择服务，写 `connections.slots`（如 `[{"slot_id":"source","service_id":"github","reason":"读取你选择的仓库"}]`）。action 或 input 部件绑定该命令并写 `connectionNeed: {"slot_id":"source"}`。按记录绑定的槽声明 `binding:"per_record"`，部件另给 `recordField` 指向提交输入里的记录编号。外壳负责登录、取消和接续。草稿没有已安装账号，示例验证未连接，真实连接在安装后验。后端通过 `context.services.connections` 的 `describe`/`request` 使用槽，不接收密钥。
 
-个人空间的图片插件可写 `connectionNeed: {"kind":"image","slot_id":"drawing","base_url":"https://images.example/v1"}`。同一条命令的 `effects.imageGeneration` 声明 bind 和实际要用的能力，`networkDomains` 写服务域名。
+个人空间的图片插件可写 `connectionNeed: {"kind":"image","slot_id":"drawing","base_url":"https://images.example/v1"}`。Manifest 写 `image_generation` 声明它用的生图服务。
 
 你只写每一块的意图，具体用 UI 目录（`/__ui/catalog`）里的哪个组件由系统从合法候选里挑：
 
@@ -75,7 +75,7 @@
 - 数据要能暴露这类任务的真实呈现问题：阅读用例用有段落的完整正文并在阅读面检查末段，目录同时包含不同长度的标题/摘要；比较用例使用有差异的数值。遵守字段长度和校验，不把短测试词同时充当摘要与全文，再据此评价阅读体验。外部替身的固定示例不伪装成代表性内容。
 - 至少一条"新增后能看到"；有修改、删除时各一条；有筛选时一条"筛选后只剩对的"。
 - 验收协议通过 select 按文字定位要操作的记录，再 submit；真实界面的行内按钮已自动选中点击的记录，用户不必先手动选择。"找不到记录"这类错误属于操作的例子，界面上做不到，不要写成验收。
-- 检查记录时，期望文字写实际记录内容（例如「在读」），不拼接列名；用到 `model.generate` 的示例用 `includes` 核对结构或已存内容，界面验收核对固定替身前缀 `［模型替身］`（后接 input 前 40 字）。固定界面文案用 `expectWord`（精确 JSON 步骤语法见主线设计师提示词）。
+- 检查记录时，期望文字写实际记录内容（例如「在读」），不拼接列名；用到 `services.model.complete` 的示例用 `includes` 核对结构或已存内容，界面验收核对固定替身前缀 `［模型替身］`（后接 input 前 40 字）。固定界面文案用 `expectWord`（精确 JSON 步骤语法见主线设计师提示词）。
 - 读取别处数据（其他插件、平台）的列表，验收时由替身代答：列表里有一条示例记录，文字字段都是「示例」，数字取最小值，取值取第一个可选值。要在这条记录上操作，先 `select 列表 示例`，再填写、提交。
 - 替身不会变：写到别处之后，别处的列表在验收里看不出变化，也永远不会是空的。所以不要期望"完成后这条从列表消失"或别处列表的空状态；检查操作后界面给出的反馈（命令结果里显示的字段），或插件自己保存的内容。
 - 负向验收（必填拦截 `submitBlocked`、隔离读取失败 `faultRead`、重试 `retry`、字段草稿核对 `expectValue`）必须使用主线设计师提示词规定的显式 JSON 对象步骤，不从用例名或描述推断故障；普通 `submit` 仍要求成功，`faultRead` 仅限绑定 query 且须实际消费，恢复后失败态替代旧空态并保留输入。

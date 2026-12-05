@@ -35,7 +35,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
   const mcpControl = { signal: disconnected.signal, beforeDispatch: assertCurrent, assertCurrent };
   try {
     if (await handleConnectorLocalHttp(request, response, url, home, remember, assertAuthorized)) return true;
-    if (await handleConnectorApiMethodsHttp(request, response, url, home, remember, assertCurrent, { signal: disconnected.signal, assertCurrent, installing: assertAuthorized })) return true;
+    if (await handleConnectorApiMethodsHttp(request, response, url, home, remember, assertCurrent, { signal: disconnected.signal, assertCurrent })) return true;
     const item = CONNECTION.exec(url.pathname);
     if (url.pathname !== `${PREFIX}/start` && url.pathname !== `${PREFIX}/complete` && url.pathname !== `${PREFIX}/callback` && !item) return false;
     try {

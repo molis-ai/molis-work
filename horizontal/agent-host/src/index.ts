@@ -52,7 +52,6 @@ export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js"
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
 export { takeImagesIn } from "./adapters/prologue-run-start.js";
 export { attachedImages, UNMARKED_IMAGES_NOTE } from "./run-images.js";
-export { SUBAGENT_KEY_PATTERN } from "./adapters/prologue-collaboration.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export type { AgentHostWorktree } from "./run-start.js";
@@ -125,7 +124,7 @@ export type {
 } from "./adapters/prologue-approvals.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
-export { codeIntelligenceReadiness } from "./code-intelligence/readiness.js";
+export { codeIntelligenceReadiness, type FindProgram } from "./code-intelligence/readiness.js";
 export { BUILTIN_LANGUAGE_SERVERS, createCodeIntelligence, ensureTool, languageServersFrom, languageServerSettings, type CodeIntelligence, type LanguageServerSettings, type LanguageServerSpec, type ToolInstallSpec } from "./code-intelligence/index.js";
 export type {
   PrologueAdapterOptions,
@@ -575,4 +574,3 @@ export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRe
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, decodePrologueJsonOutput } from "./inference.js";
 export type { PrologueCredentialInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
-export { verifyPrologueNodeStorageContents, type PrologueNodeStorageVerificationOptions } from "./adapters/prologue-storage-verification.js";

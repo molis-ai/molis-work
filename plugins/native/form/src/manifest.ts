@@ -15,7 +15,8 @@ import { FORM_DATABASE } from "./database.js";
 
 export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 
-/** What the page sends a route reads up to 1 MB, as the Host's Form edge did: answer files reach 400 000 characters each. */
+/** What the page sends a route reads up to 1 MB (kept by B2 Q3). Titles, questions, answers and answer files have no bound of their
+ * own; a request over this size is refused whole (`actions.input_too_large`) and never cut. Chunked upload waits for the platform primitive. */
 const FORM_BODY_BYTES = 1_000_000;
 
 export const formManifest: PluginManifest = {

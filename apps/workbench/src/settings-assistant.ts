@@ -413,6 +413,8 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
       latest = item;
       if (item.state !== "ok") { save.disabled = true; reset.hidden = true; error.hidden = false; error.textContent = item.reason; return; }
       paint(item.value); save.disabled = false; reset.hidden = item.source === "provider_default";
+      // What is saved is what the fields start from: a language switch in another window then does not take it for unsaved typing.
+      for (const field of form.querySelectorAll("input, textarea")) { field.defaultValue = field.value; field.defaultChecked = field.checked; }
       source.textContent = globalThis.t.text(item.source === "provider_default" ? "workbench.settings-assistant.provider-default" : "workbench.settings-assistant.my-preference");
     };
     fields.set(key, render);

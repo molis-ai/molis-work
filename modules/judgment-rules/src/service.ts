@@ -21,8 +21,8 @@ import {
 import { functionsErrors } from "./errors.js";
 import type { DeclaredRuleSubject, DeclaredSceneRule } from "./declared-rules.js";
 import type { RecordJudgmentInput } from "./judgments.js";
-import { assertReadyToEvaluate, assertRuleVersion } from "./record-rules.js";
-import { FunctionsStore, openFunctionsStore } from "./store.js";
+import { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
+import { FunctionsStore, openFunctionsStore, type RuleContent } from "./store.js";
 
 export type { TypeSafeProvider, TypeSafeEvaluateResult };
 
@@ -71,34 +71,26 @@ export class FunctionsService {
     return this.store.list();
   }
 
-  /** The record under a function key, published or not; null when there is none. */
+  /** The record under a function key; null when there is none. */
   getByKey(functionKey: string): JudgmentRuleRecord | null {
     return this.store.getByKey(functionKey);
   }
 
-  listPublished(): JudgmentRuleSummary[] {
-    return this.list()
-      .filter((record) => record.status === "published" && record.version != null)
-      .map((record) => ({
-        function_key: record.function_key,
-        name: record.name,
-        primitive: record.primitive,
-        version: record.version!,
-        model: record.model,
-      }));
+  /** The rules in effect: every saved rule that says what it decides (`isReadyToEvaluate`). */
+  summaries(): JudgmentRuleSummary[] {
+    return this.list().filter(isReadyToEvaluate).map((record) => ({ function_key: record.function_key, name: record.name, primitive: record.primitive, model: record.model }));
   }
 
   get(id: string): JudgmentRuleRecord {
     return this.store.require(id);
   }
 
-  describePublished(functionKey: string): JudgmentRuleDescribe {
-    const record = this.store.requirePublishedByKey(functionKey);
+  describe(functionKey: string): JudgmentRuleDescribe {
+    const record = this.store.requireByKey(functionKey);
     return {
       function_key: record.function_key,
       name: record.name,
       primitive: record.primitive,
-      version: record.version!,
       model: record.model,
       instructions: record.instructions,
       input: { content: "string" },
@@ -110,24 +102,45 @@ export class FunctionsService {
     return this.store.create(input);
   }
 
+  /** A rule from its full content under the key it names, such as one just deleted and saved again. */
+  createFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.store.createFrom(input);
+  }
+
+  /** The rule `createFrom` would write, checked but not written. */
+  planCreateFrom(input: RuleContent): JudgmentRuleRecord {
+    return this.store.planCreateFrom(input);
+  }
+
   createChoice(input?: { name?: string; function_key?: string }): JudgmentRuleRecord {
     return this.store.createChoice(input);
   }
 
-  updateDraft(id: string, patch: JudgmentRuleDraftPatch, expectedUpdatedAt: string): JudgmentRuleRecord {
-    return this.store.updateDraft(id, patch, expectedUpdatedAt);
+  /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene is refused (`declared_fixed`). */
+  requireOwn(id: string): JudgmentRuleRecord {
+    return this.store.requireOwn(id);
   }
 
-  addSample(id: string, input: { label?: string; input: string }, expectedUpdatedAt: string): JudgmentRuleRecord {
-    return this.store.addSample(id, input, expectedUpdatedAt);
+  /** The rule as a save of `patch` would leave it, without writing (`next` is `current` when nothing changes). */
+  planUpdate(id: string, patch: JudgmentRuleDraftPatch): { current: JudgmentRuleRecord; next: JudgmentRuleRecord } {
+    return this.store.planUpdate(id, patch);
   }
 
-  removeSample(id: string, sampleId: string, expectedUpdatedAt: string): JudgmentRuleRecord {
-    return this.store.removeSample(id, sampleId, expectedUpdatedAt);
+  /** Saves a change; `check` sees the stored and the saved rule inside the write and refuses by throwing. */
+  update(id: string, patch: JudgmentRuleDraftPatch, check?: (current: JudgmentRuleRecord, next: JudgmentRuleRecord) => void): JudgmentRuleRecord {
+    return this.store.update(id, patch, check);
   }
 
-  deleteDraft(id: string, expectedUpdatedAt: string): void {
-    this.store.deleteDraft(id, expectedUpdatedAt);
+  addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
+    return this.store.addSample(id, input);
+  }
+
+  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
+    return this.store.removeSample(id, sampleId);
+  }
+
+  delete(id: string): JudgmentRuleRecord {
+    return this.store.delete(id);
   }
 
   settingsStatus(): JudgmentRuleSettingsStatus {
@@ -136,10 +149,8 @@ export class FunctionsService {
     return { has_credential: false, source: "none" };
   }
 
-  async preview(id: string, input: string, expectedUpdatedAt: string, signal?: AbortSignal, beforeSave?: () => Promise<void>): Promise<JudgmentRuleRecord> {
+  async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>): Promise<JudgmentRuleRecord> {
     const current = this.store.require(id);
-    // A stale preview is refused before the model is paid for; saving it compares again, the definition may change during the call.
-    assertRuleVersion(current, expectedUpdatedAt);
     const result = await this.evaluate(current, input, signal);
     const preview: JudgmentRulePreviewRecord = {
       input: input.trim(),
@@ -157,20 +168,19 @@ export class FunctionsService {
     };
     await beforeSave?.();
     signal?.throwIfAborted();
-    return this.store.savePreview(id, preview, expectedUpdatedAt);
+    return this.store.savePreview(id, preview);
   }
 
-  async invokePublished(functionKey: string, input: string, context: { version?: number; config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
+  async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
     before_evaluate?: (record: JudgmentRuleRecord) => void | Promise<void>; before_result?: (record: JudgmentRuleRecord) => void | Promise<void> } = {}): Promise<JudgmentRuleInvokeResult> {
-    const current = this.store.requirePublishedByKey(functionKey);
-    if ((context.version !== undefined && context.version !== current.version)
-      || (context.config_hash !== undefined && context.config_hash !== current.config_hash)) {
+    const current = this.store.requireByKey(functionKey);
+    if (context.config_hash !== undefined && context.config_hash !== current.config_hash) {
       throw functionsErrors.version_conflict("判断规则版本已变化，请重新确认绑定");
     }
     await context.before_evaluate?.(current);
     const result = await this.evaluate(current, input, context.signal);
     const outcome = outcomeOf(result);
-    // A published rule returns its authored symbols; only the consumer can decide
+    // A rule returns its authored symbols; only the consumer can decide
     // whether a referenced business action is currently authorized and prepared.
     const targets = functionOutputKeys(current).map(key => current.scene_map[key] ?? key);
     const suggested = outcome === "ok" && current.scene_id !== AGENT_MCP_DESTINATION_ID && (current.scene_id || Object.keys(current.scene_map).length)
@@ -181,7 +191,6 @@ export class FunctionsService {
     context.signal?.throwIfAborted();
     if (context.record_history !== false) this.store.recordJudgment({
       function_key: current.function_key,
-      function_version: current.version!,
       subject: { kind: "mcp_invoke", id: current.function_key, ...(context.project_id ? { project_id: context.project_id } : {}) },
       scene_id: null,
       outcome,
@@ -194,7 +203,6 @@ export class FunctionsService {
       suggested_behavior_ids: suggested,
       recommended_actions: action ? [{ ...action }] : [],
       function_key: current.function_key,
-      version: current.version!,
       model: result.model || current.model,
       config_hash: current.config_hash,
       primitive: current.primitive,
@@ -227,10 +235,6 @@ export class FunctionsService {
 
   latestJudgment(kind: JudgmentRecord["subject"]["kind"], id: string, projectId?: string, sceneId?: string | null): JudgmentRecord | null {
     return this.store.latestJudgment(kind, id, projectId, sceneId);
-  }
-
-  publish(id: string, expectedUpdatedAt: string, scene?: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneReference): JudgmentRuleRecord {
-    return this.store.publish(id, expectedUpdatedAt, scene);
   }
 
   private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult> {

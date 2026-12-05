@@ -1,6 +1,6 @@
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkflowInstance, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
+import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
 
 export type { WorkflowPayload, WorkflowStartItem };
 
@@ -31,6 +31,8 @@ export interface FlowSummary extends Flow { readonly instance_count: number; rea
 
 /** A run, with the stations of its starting chain described. */
 export type Run = Omit<WorkflowInstance, "chain"> & { readonly chain: { readonly stations: readonly Station[]; readonly links: readonly WorkflowLink[] } };
+/** A run in a workflow's list of runs: progress only, without what each action step received and returned. */
+export type RunSummary = Omit<Run, "steps"> & { readonly steps: readonly WorkflowStepSummary[] };
 
 /** A plugin the chain can use, as the Host lists it. */
 export interface StationInfo {
@@ -82,7 +84,7 @@ export interface Ui {
   stepQuery: string;
   stepIndex: number | null;
   workflow: Flow | null;
-  instances: Run[];
+  instances: RunSummary[];
   instance: Run | null;
   instanceWorkflowTitle: string;
   step: number;
@@ -103,7 +105,7 @@ export interface PendingEdit { flow: Flow; patch: Patch; timer: ReturnType<typeo
 export interface Undo { id: string; chain: Chain }
 
 export interface ListAnswer { workflows: FlowSummary[]; stations: StationInfo[]; ai_available: boolean }
-export interface FlowAnswer { workflow: Flow; instances: Run[]; ai_available: boolean }
+export interface FlowAnswer { workflow: Flow; instances: RunSummary[]; ai_available: boolean }
 export interface RunAnswer { instance: Run; workflow_title: string; ai_available: boolean }
 export interface InstanceAnswer { instance: Run }
 export interface SaveAnswer { workflow: Flow }

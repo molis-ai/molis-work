@@ -1,130 +1,152 @@
 use super::{
-    blob_store as store,
-    protocol::{ApiResult, Failure, body, fields, integer, require, string},
+    blob_store as store, policy_store,
+    protocol::{body, digest_field},
 };
+use crate::digest;
+use crate::error::{ApiResult, Failure, require};
+use crate::http::query;
+use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::*;
 
-pub(crate) fn digest_field<'a>(value: &'a Value, field: &str) -> ApiResult<&'a str> {
-    let text = string(value, field, 64)?;
-    require(
-        text.len() == 64
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-        400,
-        "INVALID_DIGEST",
-    )?;
-    Ok(text)
+enum Parts {
+    All,
+    One(i64),
+    None,
 }
-pub(crate) fn digest(value: &Value) -> ApiResult<&str> {
-    digest_field(value, "digest")
+
+struct Snapshot {
+    selected: bool,
+    blob: Option<Value>,
+    parts: Vec<Value>,
 }
-async fn enabled(db: &D1Database, space: &str, namespace: &str) -> ApiResult<()> {
-    require(
-        !namespace.is_empty() && namespace.len() <= 2500,
-        400,
-        "INVALID_NAMESPACE",
-    )?;
-    let row=db.prepare("SELECT 1 AS enabled FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND n.value=?").bind(&[space.into(),namespace.into()])?.first::<Value>(None).await?;
-    require(row.is_some(), 403, "COLLECTION_DISABLED")
-}
-/// Who may write or read a blob right now, both before the work and inside the statement that publishes it.
-pub(crate) enum Permit<'a> {
-    Collection { namespace: &'a str },
-}
-impl Permit<'_> {
-    fn sql(&self, space: &str, _digest: &str) -> (&'static str, Vec<JsValue>) {
-        match self {
-            Permit::Collection { namespace } => (
-                "EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=? AND n.value=?)",
-                vec![space.into(), (*namespace).into()],
-            ),
-        }
-    }
-    async fn check(&self, db: &D1Database, space: &str, _digest: &str) -> ApiResult<()> {
-        match self {
-            Permit::Collection { namespace } => enabled(db, space, namespace).await,
-        }
+
+impl Snapshot {
+    fn visible(&self) -> ApiResult<&Value> {
+        require(self.selected, 403, "COLLECTION_DISABLED")?;
+        self.blob.as_ref().ok_or(Failure(404, "SYNC_BLOB_MISSING"))
     }
 }
-async fn blob(db: &D1Database, space: &str, digest: &str) -> ApiResult<Value> {
-    db.prepare(
-        "SELECT size,ready,generation FROM sync_blobs WHERE space=? AND digest=? AND deleting=0",
-    )
-    .bind(&[space.into(), digest.into()])?
-    .first::<Value>(None)
-    .await?
-    .ok_or(Failure(404, "SYNC_BLOB_MISSING"))
+
+struct BlobKey<'a> {
+    space: &'a str,
+    digest: &'a str,
+    namespace: &'a str,
 }
-pub(crate) async fn status(
-    db: &D1Database,
-    space: &str,
-    digest: &str,
-    permit: &Permit<'_>,
-) -> ApiResult<Value> {
-    permit.check(db, space, digest).await?;
-    let row = blob(db, space, digest).await?;
-    Ok(
-        json!({"digest":digest,"size":row["size"],"ready":row["ready"]==1,"parts":store::parts(db,space,digest).await?}),
-    )
+
+impl BlobKey<'_> {
+    // Run a guarded mutation, if supplied, and observe its outcome in the same D1 transaction.
+    async fn snapshot(
+        &self,
+        db: &D1Database,
+        write: Option<D1PreparedStatement>,
+        parts: Parts,
+    ) -> ApiResult<Snapshot> {
+        policy_store::validate_namespace(self.namespace)?;
+        let mut statements: Vec<_> = write.into_iter().collect();
+        let offset = statements.len();
+        statements.push(
+            db.prepare(policy_store::SELECT_ENABLED)
+                .bind(&[self.space.into(), self.namespace.into()])?,
+        );
+        let key = [self.space.into(), self.digest.into()];
+        statements.push(db.prepare("SELECT size,ready,generation FROM sync_blobs WHERE space=? AND digest=? AND deleting=0").bind(&key)?);
+        match parts {
+            Parts::All => statements.push(db.prepare("SELECT part,checksum FROM sync_blob_parts WHERE space=? AND digest=? ORDER BY part").bind(&key)?),
+            Parts::One(part) => statements.push(db.prepare("SELECT part,checksum,generation FROM sync_blob_parts WHERE space=? AND digest=? AND part=?").bind(&[self.space.into(), self.digest.into(), JsValue::from_f64(part as f64)])?),
+            Parts::None => {}
+        }
+        let results = db.batch(statements).await.map_err(|error| {
+            if super::d1_message(&error).contains("SYNC_QUOTA_EXCEEDED") {
+                Failure(413, "SYNC_QUOTA_EXCEEDED")
+            } else {
+                Failure::from(error)
+            }
+        })?;
+        let [selection, blob, rest @ ..] = results
+            .get(offset..)
+            .ok_or(Failure(503, "INVALID_STORAGE"))?
+        else {
+            return Err(Failure(503, "INVALID_STORAGE"));
+        };
+        let parts = match rest {
+            [result] => result.results()?,
+            [] if matches!(parts, Parts::None) => Vec::new(),
+            _ => return Err(Failure(503, "INVALID_STORAGE")),
+        };
+        Ok(Snapshot {
+            selected: !selection.results::<Value>()?.is_empty(),
+            blob: blob.results()?.pop(),
+            parts,
+        })
+    }
 }
-pub(crate) async fn reserve(
+
+async fn status(db: &D1Database, space: &str, digest: &str, namespace: &str) -> ApiResult<Value> {
+    let state = BlobKey {
+        space,
+        digest,
+        namespace,
+    }
+    .snapshot(db, None, Parts::All)
+    .await?;
+    let row = state.visible()?;
+    Ok(json!({"digest":digest,"size":row["size"],"ready":row["ready"]==1,"parts":state.parts}))
+}
+
+async fn reserve(
     db: &D1Database,
     space: &str,
     digest: &str,
     size: i64,
-    permit: &Permit<'_>,
+    namespace: &str,
 ) -> ApiResult<Value> {
     require((1..=100000000).contains(&size), 400, "INVALID_BLOB_SIZE")?;
-    permit.check(db, space, digest).await?;
-    let (sql, mut binds) = permit.sql(space, digest);
-    let mut args: Vec<JsValue> = vec![
-        space.into(),
-        digest.into(),
-        JsValue::from_f64(size as f64),
-        space.into(),
-        digest.into(),
-    ];
-    args.append(&mut binds);
-    // Conditional insert avoids quota admission on a replay. The trigger serializes new reservations.
-    let result = db
-        .prepare(format!("INSERT INTO sync_blobs(space,digest,size) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND {sql}"))
-        .bind(&args)?
-        .run()
-        .await;
-    if let Err(error) = result {
-        if error.to_string().contains("SYNC_QUOTA_EXCEEDED") {
-            return Err(Failure(413, "SYNC_QUOTA_EXCEEDED"));
-        }
-        return Err(Failure(503, "SYNC_BLOB_UNAVAILABLE"));
+    let selection = policy_store::SELECT_ENABLED;
+    let insert = db.prepare(format!("INSERT INTO sync_blobs(space,digest,size) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=?) AND EXISTS({selection})"))
+        .bind(&[space.into(), digest.into(), JsValue::from_f64(size as f64), space.into(), digest.into(), space.into(), namespace.into()])?;
+    let state = BlobKey {
+        space,
+        digest,
+        namespace,
     }
-    permit.check(db, space, digest).await?;
-    let row = blob(db, space, digest).await?;
+    .snapshot(db, Some(insert), Parts::All)
+    .await
+    .map_err(|failure| {
+        if failure == Failure(503, "SYNC_UNAVAILABLE") {
+            Failure(503, "SYNC_BLOB_UNAVAILABLE")
+        } else {
+            failure
+        }
+    })?;
+    let row = state.visible()?;
     require(row["size"] == size, 409, "SYNC_BLOB_CONFLICT")?;
-    Ok(
-        json!({"digest":digest,"size":size,"ready":row["ready"]==1,"parts":store::parts(db,space,digest).await?}),
-    )
+    Ok(json!({"digest":digest,"size":size,"ready":row["ready"]==1,"parts":state.parts}))
 }
-pub(crate) async fn complete(
+async fn complete(
     db: &D1Database,
     bucket: &Bucket,
     space: &str,
     digest: &str,
     parts_digest: Option<&str>,
-    permit: &Permit<'_>,
+    namespace: &str,
 ) -> ApiResult<Value> {
-    permit.check(db, space, digest).await?;
-    let row = blob(db, space, digest).await?;
+    let key = BlobKey {
+        space,
+        digest,
+        namespace,
+    };
+    let state = key.snapshot(db, None, Parts::All).await?;
+    let row = state.visible()?;
     if row["ready"] == 1 {
         return Ok(json!({"ready":true}));
     }
-    let size = integer(&row, "size")? as usize;
-    let parts = store::parts(db, space, digest).await?;
+    let size = integer(row, "size")? as usize;
+    let parts = &state.parts;
     let expected_count = size.div_ceil(store::CHUNK);
     require(parts.len() == expected_count, 409, "SYNC_BLOB_INCOMPLETE")?;
-    let generation = string(&row, "generation", 32)?;
+    let generation = string(row, "generation", 32)?;
     let mut checksums = Vec::with_capacity(expected_count);
     for (index, part) in parts.iter().enumerate() {
         require(part["part"] == index, 409, "SYNC_BLOB_INCOMPLETE")?;
@@ -156,33 +178,32 @@ pub(crate) async fn complete(
             409,
             "SYNC_BLOB_DIGEST_MISMATCH",
         )?;
-        let (stream, writer) = store::hasher()?;
+        let (stream, writer) = digest::hasher()?;
         for (index, checksum) in checksums.iter().enumerate() {
             let expected_size = (size - index * store::CHUNK).min(store::CHUNK);
             let bytes =
                 store::read(bucket, space, digest, generation, index as i64, checksum).await?;
             require(bytes.len() == expected_size, 409, "SYNC_BLOB_INCOMPLETE")?;
-            store::feed(&writer, &bytes).await?;
+            digest::feed(&writer, &bytes).await?;
         }
         require(
-            store::finish(stream, writer).await? == digest,
+            digest::finish(stream, writer).await? == digest,
             409,
             "SYNC_BLOB_DIGEST_MISMATCH",
         )?;
     }
-    let (sql, mut binds) = permit.sql(space, digest);
-    let mut args: Vec<JsValue> = vec![
+    let selection = policy_store::SELECT_ENABLED;
+    let args = [
         space.into(),
         digest.into(),
-        string(&row, "generation", 32)?.into(),
+        string(row, "generation", 32)?.into(),
+        space.into(),
+        namespace.into(),
     ];
-    args.append(&mut binds);
-    db.prepare(format!("UPDATE sync_blobs SET ready=1 WHERE space=? AND digest=? AND generation=? AND deleting=0 AND {sql}"))
-        .bind(&args)?
-        .run()
-        .await?;
-    permit.check(db, space, digest).await?;
-    let current = blob(db, space, digest).await?;
+    let update = db.prepare(format!("UPDATE sync_blobs SET ready=1 WHERE space=? AND digest=? AND generation=? AND deleting=0 AND EXISTS({selection})"))
+        .bind(&args)?;
+    let tail = key.snapshot(db, Some(update), Parts::None).await?;
+    let current = tail.visible()?;
     require(
         current["generation"] == row["generation"] && current["ready"] == 1,
         409,
@@ -190,18 +211,23 @@ pub(crate) async fn complete(
     )?;
     Ok(json!({"ready":true}))
 }
-pub(crate) async fn chunk(
+async fn chunk(
     req: &mut Request,
     db: &D1Database,
     bucket: &Bucket,
     space: &str,
     digest: &str,
     part: i64,
-    permit: &Permit<'_>,
+    namespace: &str,
 ) -> ApiResult<Response> {
-    permit.check(db, space, digest).await?;
-    let row = blob(db, space, digest).await?;
-    let size = integer(&row, "size")? as usize;
+    let key = BlobKey {
+        space,
+        digest,
+        namespace,
+    };
+    let state = key.snapshot(db, None, Parts::One(part)).await?;
+    let row = state.visible()?;
+    let size = integer(row, "size")? as usize;
     require(
         part >= 0 && (part as usize) < size.div_ceil(store::CHUNK),
         400,
@@ -216,22 +242,18 @@ pub(crate) async fn chunk(
         require(declared == Some(expected), 411, "INVALID_PART_LENGTH")?;
         let bytes = req.bytes().await?;
         require(bytes.len() == expected, 400, "INVALID_PART_SIZE")?;
-        let checksum = store::checksum(&bytes).await?;
-        let previous = store::parts(db, space, digest)
-            .await?
-            .into_iter()
-            .find(|p| p["part"] == part);
-        if let Some(previous) = previous {
+        let checksum = digest::checksum(&bytes).await?;
+        if let Some(previous) = state.parts.first() {
             require(previous["checksum"] == checksum, 409, "SYNC_BLOB_CONFLICT")?;
             return Ok(Response::from_json(&json!({"stored":true}))?);
         }
         require(row["ready"] == 0, 409, "SYNC_BLOB_CONFLICT")?;
-        let generation = string(&row, "generation", 32)?;
+        let generation = string(row, "generation", 32)?;
         let object_key = store::key(space, digest, generation, part, &checksum);
         bucket.put(object_key.clone(), bytes).execute().await?;
         // The part is published only while the generation is current, not ready, and the permit still holds.
-        let (sql, mut binds) = permit.sql(space, digest);
-        let mut args: Vec<JsValue> = vec![
+        let selection = policy_store::SELECT_ENABLED;
+        let args = [
             space.into(),
             digest.into(),
             JsValue::from_f64(part as f64),
@@ -240,37 +262,23 @@ pub(crate) async fn chunk(
             space.into(),
             digest.into(),
             generation.into(),
+            space.into(),
+            namespace.into(),
         ];
-        args.append(&mut binds);
-        let inserted = db
-            .prepare(format!("INSERT OR IGNORE INTO sync_blob_parts SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=? AND generation=? AND deleting=0 AND ready=0) AND {sql}"))
-            .bind(&args)?
-            .run()
-            .await?;
-        if inserted.meta()?.and_then(|meta| meta.changes).unwrap_or(0) == 0 {
-            // A loser removes only its own object: an identical recorded part has the same key and stays for the winner.
-            let recorded = store::parts(db, space, digest)
-                .await?
-                .into_iter()
-                .any(|p| p["part"] == part && p["checksum"] == checksum.as_str());
-            let current = blob(db, space, digest).await;
-            if !recorded
-                || !current
-                    .as_ref()
-                    .is_ok_and(|current| current["generation"] == generation)
-            {
-                if !recorded {
-                    bucket.delete(object_key).await?;
-                }
-                permit.check(db, space, digest).await?;
-                return Err(Failure(409, "SYNC_BLOB_CONFLICT"));
-            }
+        let insert = db.prepare(format!("INSERT OR IGNORE INTO sync_blob_parts SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sync_blobs WHERE space=? AND digest=? AND generation=? AND deleting=0 AND ready=0) AND EXISTS({selection})"))
+            .bind(&args)?;
+        let tail = key.snapshot(db, Some(insert), Parts::One(part)).await?;
+        let recorded = tail
+            .parts
+            .first()
+            .is_some_and(|p| p["checksum"] == checksum && p["generation"] == generation);
+        // A competing upload with the same checksum shares the immutable R2 key.
+        if !recorded {
+            bucket.delete(object_key).await?;
         }
-        let actual = store::parts(db, space, digest).await?;
+        require(tail.selected, 403, "COLLECTION_DISABLED")?;
         require(
-            actual
-                .iter()
-                .any(|p| p["part"] == part && p["checksum"] == checksum),
+            recorded && tail.blob.is_some_and(|b| b["generation"] == generation),
             409,
             "SYNC_BLOB_CONFLICT",
         )?;
@@ -278,24 +286,23 @@ pub(crate) async fn chunk(
     }
     require(req.method() == Method::Get, 405, "METHOD_NOT_ALLOWED")?;
     require(row["ready"] == 1, 409, "SYNC_BLOB_NOT_READY")?;
-    let parts = store::parts(db, space, digest).await?;
-    let p = parts
-        .iter()
-        .find(|p| p["part"] == part)
+    let p = state
+        .parts
+        .first()
         .ok_or(Failure(503, "SYNC_BLOB_UNAVAILABLE"))?;
     let bytes = store::read(
         bucket,
         space,
         digest,
-        string(&row, "generation", 32)?,
+        string(row, "generation", 32)?,
         part,
         string(p, "checksum", 64)?,
     )
     .await?;
     // Tail check: a seal, withdrawal, deselection or new generation during the R2 await drops the bytes.
-    permit.check(db, space, digest).await?;
+    let tail = key.snapshot(db, None, Parts::None).await?;
     require(
-        blob(db, space, digest).await?["generation"] == row["generation"],
+        tail.visible()?["generation"] == row["generation"],
         409,
         "SYNC_BLOB_CONFLICT",
     )?;
@@ -308,52 +315,42 @@ pub(crate) async fn chunk(
         .set("X-Content-Type-Options", "nosniff")?;
     Ok(response)
 }
-pub(crate) fn query(req: &Request, name: &str) -> ApiResult<String> {
-    Ok(req
-        .url()?
-        .query_pairs()
-        .find(|(k, _)| k == name)
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default())
-}
-pub(crate) async fn handle(
+pub(super) async fn handle(
     req: &mut Request,
     env: &Env,
     db: &D1Database,
     space: &str,
 ) -> ApiResult<Response> {
-    let path = req.url()?.path().to_owned();
+    let url = req.url()?;
+    let path = url.path();
     let bucket = env.bucket("FILES")?;
     if path == "/v1/blobs/status" || path == "/v1/blobs/chunk" {
-        let namespace = query(req, "namespace")?;
-        let permit = Permit::Collection {
-            namespace: &namespace,
-        };
-        let input = json!({"digest":query(req, "digest")?});
-        let digest = digest(&input)?;
+        let namespace = query(&url, "namespace");
+        let input = json!({"digest":query(&url, "digest")});
+        let digest = digest_field(&input, "digest")?;
         if path == "/v1/blobs/status" {
             require(req.method() == Method::Get, 405, "METHOD_NOT_ALLOWED")?;
             return Ok(Response::from_json(
-                &status(db, space, digest, &permit).await?,
+                &status(db, space, digest, &namespace).await?,
             )?);
         }
-        let part = query(req, "part")?
+        let part = query(&url, "part")
             .parse::<i64>()
             .map_err(|_| Failure(400, "INVALID_PART"))?;
-        return chunk(req, db, &bucket, space, digest, part, &permit).await;
+        return chunk(req, db, &bucket, space, digest, part, &namespace).await;
     }
     require(req.method() == Method::Post, 405, "METHOD_NOT_ALLOWED")?;
     let value = body(req).await?;
-    let result = match path.as_str() {
+    let result = match path {
         "/v1/blobs/reserve" => {
             fields(&value, &["namespace", "digest", "size"])?;
             let namespace = string(&value, "namespace", 2500)?;
             reserve(
                 db,
                 space,
-                digest(&value)?,
+                digest_field(&value, "digest")?,
                 integer(&value, "size")?,
-                &Permit::Collection { namespace },
+                namespace,
             )
             .await?
         }
@@ -376,9 +373,9 @@ pub(crate) async fn handle(
                 db,
                 &bucket,
                 space,
-                digest(&value)?,
+                digest_field(&value, "digest")?,
                 parts_digest,
-                &Permit::Collection { namespace },
+                namespace,
             )
             .await?
         }

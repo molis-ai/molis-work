@@ -7,7 +7,7 @@ import { REFRESH_REFUSED, SEARCH_AUTH_REFUSED, rememberConnectorCheck, withConne
 // `connector.refresh_refused`. It is tied to the connection's revision, so reconnecting (which changes `updated_at`) leaves it behind, and a
 // refresh that succeeds replaces it with a passing check; no other check is written over it (`rememberConnectorCheck`). Until one of
 // those, the requests that read this mark are refused before they are sent and the token endpoint is not asked again, restart or not:
-// a plugin's `services.connections`, a source's pull with its own account (S-95) and the slot reads. The Host's own readers of an API
+// a plugin's `services.connections`, a source's pull with its own account and the slot reads. The Host's own readers of an API
 // account (`resolveApiConnection` for settings and previews) are not gated by it: a 401 there may still ask the token endpoint once.
 
 export { REFRESH_REFUSED };

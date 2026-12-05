@@ -26,11 +26,6 @@ function str(value: unknown, max: number, nullable = false): boolean {
 function date(value: unknown, nullable = false): boolean {
   return nullable && value === null || typeof value === "string" && Number.isFinite(Date.parse(value));
 }
-function size(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) {
-    throw syncError("limit", "定时任务超过账号容量上限（100 MB）");
-  }
-}
 function validateTask(value: unknown, taskId: string): Row {
   const row = record(value);
   exact(row, TASK_COLUMNS);
@@ -63,7 +58,7 @@ function validateTurns(value: unknown, taskId: string): Row[] {
 
 /** Copies task content and history, never a scheduler lease or runnable job binding. */
 export function scheduleCollection(projectId: string): PluginSyncCollectionDefinition {
- return {tracking:scheduleTracking,create(db, context) {
+ return {statusScope: "library", tracking:scheduleTracking,create(db, context) {
 
 
   const keyId = (key: string): string => {
@@ -86,7 +81,6 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       validateTask(task, id);
       validateTurns(turns, id);
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, task, turns };
-      size(value);
       return value;
     },
     apply(key, value) {
@@ -100,7 +94,6 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
         db.prepare("DELETE FROM schedule_conversation_tasks WHERE task_id=?").run(id);
         return;
       }
-      size(value);
       const wire = record(value);
       exact(wire, ["format", "spaceId", "project", "task", "turns"]);
       const project = record(wire.project);

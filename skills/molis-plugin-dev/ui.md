@@ -11,7 +11,7 @@
 - **三种状态都要有**：还没有内容（空态居中：图标、一句标题、下一步能做什么、一个主操作）、正在加载（骨架，不留白）、出错（说原因和下一步，输入保留）。
 - **主操作一处**：一个画面只有一个墨蓝主按钮；次要操作是纸面细边按钮（`--paper` + `--line-strong`）；新建入口放在标题区或工具条右侧、或列表末尾；危险操作弱化，并在执行前用 `host.confirm({ title, body, confirmLabel, tone: "danger" })` 确认（左取消、右具体动词）。
 - **文案**：遵循 [文字与外观](text-and-appearance.md#怎么写界面文案) 五条标尺（温和友好、克制不聒噪、精准、中性、克制信息暴露），假定用户无 AI 与编程基础：用「你」，去公文冷词与套话（「此/该/尚未/暂无/确定要…吗」）；按钮用精准动词（不用泛词「确定 / 去处理」）；空态写清「还没有什么 + 一句直白用法 + 下一步按钮」；报错用人话说明现状、交代已有内容仍在并给出口；不暴露原始错误码、裸字段名、架构词（「宿主 / 游标 / 落盘 / 提供方 / 调用者 / 能力板 / 替身 / 门禁 G1–G6 / 父子 Contract / 回执 / 快照」）或日常 AI 黑话（`Runtime / Agent / Prompt / 上下文 / Thread`）；中/日语引用用 `「…」`、路径用 ` › `，英文用美式 Sentence case 与自然缩略，日语用温和 `です・ます` 敬体；时间按语言格式（如「今天 14:30」），原值保留；取值用人话（「想读」而非 `unread`）。
-- **按需帮助与执行前事实（`/__ui/catalog#on-demand-help`）**：背景说明默认收进 `「帮助」`（原生插件在 `manifest.ui.help` 声明，生成插件在 `contract.help` 声明或由宿主按真实能力推导），打开不挡输入、按 `Esc` 归还焦点；权限范围、外发内容、模型/生图计费与不可逆后果用 `.mw-facts`（`renderPreActionFacts`）常驻在操作按钮前，不藏进收起的帮助里，也不得用文案声称未具备的能力。
+- **按需帮助与执行前事实（`/__ui/catalog#on-demand-help`）**：背景说明默认收进 `「帮助」`（在 `manifest.ui.help` 声明，未声明时由宿主按真实能力推导），打开不挡输入、按 `Esc` 归还焦点；权限范围、外发内容、模型/生图计费与不可逆后果用 `.mw-facts`（`renderPreActionFacts`）常驻在操作按钮前，不藏进收起的帮助里，也不得用文案声称未具备的能力。
 - **层次先靠字与对齐六律**：标题 600、条目与控件 500、正文 400（F1 Sans+中文三字重，中文 `letter-spacing: 0`）；遵守对齐六律（共享版心轴、22px 首行光学轴、`--text-start: 44px` 左齐分隔线、数值 `tabular-nums`、同心圆角、无刷新连续位移）。不给舞台再画外框、不嵌套白卡；分区需要收拢时用 `.mw-section-well` / `.mw-inset-group`，常态信息用图标与色彩表达，不堆状态赘字。
 - **颜色只表达状态和选中**：选中是中性的浅底（`--nav-active`）或墨蓝；雾蓝只给焦点、链接、进行中；琥珀只留给「轮到你」；插件没有身份色，图标保持中性。业务界面不用渐变；柔和的冷暖光只属于新手引导。
 - **阴影只给抬起的东西**：菜单、弹层、对话框、Toast 用浮层阴影且不再描边（深色模式卡片与纸页用 `1px` `--edge-highlight` 顶部高光立面）；普通内容不加阴影。
@@ -50,7 +50,7 @@
 - 视图不再写 `creates`、`start`（写了 `parsePluginManifest` 拒绝）。「从目标新建…」与项目首页的起点都读动作上的创建入口（`specs/plugin-equal-standing/contract-design.md` §2.3、§2.4）：
   - 内容站 `defineWorkflowContentActions({ …, create: { title, title_text? } })` 的空白入口（`<站>.content.create`，`accepts: []`）就是目标「材料」里「新建」的一种；新建出来的默认标题是「未命名」加 `title`（如「未命名文档」）。
   - 创建入口带 `start: { title, hint, title_text?, hint_text?, icon?, open? }` 的，是项目首页当天没有事件时给的一个起点，放在这个插件的第一个 `navigator` 或 `island` 视图上；`icon` 不写就用视图的 `icon`；`open: { view_id, panel }` 写了就在本插件的舞台上打开那张表单，不写就直接调用这个动作。概况的 `presentation.overview.start` 只写 `{ capability_id, version }`，指向带 `start` 的动作。
-  - 第 `113-5` 批起插件创作台与外部插件全部统一走标准 `PluginDefinition` 与 Manifest 动作创建入口（无 `@version` 后缀、无 `contract.json` 双轨）；在 `113-5` 落地前的过渡期，现役声明式合同包暂沿用在 `contract.json` 的命令操作上写 `start: { item_kind, title, hint, title_text?, hint_text?, icon?, open? }` 的投影写法（`intake_id` 为操作 id，仅限命令操作）。
+  - 创作台与外部插件同为代码包，统一走标准 `PluginDefinition` 与 Manifest 动作创建入口（无 `@version` 后缀）。
 
 写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin validate` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
 
@@ -178,7 +178,7 @@ Feed / Inbox：随迁到 Plugin Runtime（FI-6）后，列表、详情、来源�
 ## 文案与 i18n
 
 - 一句话一个稳定键，词包按主人和语言独立放（支持 `zh` / `en` / `ja` 及 N 语种扩展，禁写二元 `zh`/`en` 分支）；代码用 SDK 的 `t`、`say` 和 `format` / `dateTimeLocale` / `htmlLang`，参数含人名、链接和数字时写完整句，不裸拼接半句或写死中文顿号 `.join("、")`。HTML 用转义后的结果，DOM 文本和会转义的控件用 `.text`。文件和参数写法见 [文字与外观](text-and-appearance.md)。
-- 浏览器客户端动态渲染的文案必须监听 `molis-work:language-changed` 原地重绘，禁止在闭包里缓存初次渲染的译文标签。
+- 切语言时平台先存草稿、再整页重新加载，插件不监听语言变化；正文类输入（提交前要写的正文、标题、名称、回复、规则文字）接 `host.drafts`，重新加载后取回，一律经 SDK `/page-drafts`：每页一个 `new DraftStore(host.drafts)`，提交才存的表单用 `formDraft(store, key, root)`（写法、基线与两个视图同键的规则见 `ui.en.md`「Unsubmitted text survives a reload」）；离开页面只在 `store.unsaved` 时问。草稿的界面文字读页面的 `globalThis.t`（每个插件框在客户端运行前都已装好）；平台外自己写的测试里没有它时显示键名，要看真词先 `Reflect.set(globalThis, "t", t)`（`t` 取自 `/ui`）。已由插件自己逐字存下的字段，在它或容器上写 `data-draft-kept`；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。查找、筛选这类瞬时输入框写 `type="search"`，`formDraft` 不存它，离开页面也不因它而问。禁止在闭包里缓存译文标签。
 - 需要稍后显示的状态、通知存 `OwnedTextRef`（键和参数）；业务失败抛结构化 `ActionError` 由平台出口统一转译。用户内容保留原文。不要按译好的字找按钮或决定状态。
 - 按钮说用户要做的事；空态说明下一步。
 
@@ -216,19 +216,11 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 **预览。** 用 SDK `/presentation` 的 `presentationFormFields` 选形态与字段，再用 `/ui` 的 `renderPresentationForm(object, form, values)` 画 `chip`、`row`、`card` 或 `peek`。`object.owner` 从可信目录或自己的 Manifest 取。第三参给 `locale`（`null` 用主人默认语言）、`ownerDisplay` 和本次读取结果 `read`。只有位置已经绑定的控件才传给 `actions` 或 `notices` 的下一步。控件 `key` 是这次渲染的局部句柄，由位置层绑定。
 
-**创作台与外部插件包。** 第 `113-5` 批起全部插件统一使用标准 `PluginDefinition` 与 Manifest `presentation` 声明（按唯一 UUID `provider_id` 与无 `@version` 的能力 ID 路由，零发布者签名哈希前缀、零 `contract.json` 双轨）；在 `113-5` 落地前的过渡期，现役声明式合同包暂沿用在 `contract.json` 中声明 `presentation` 及 `read_protocol`（`subject_context` / `presentation_values` / `presentation_overview`）。
+**创作台与外部插件包。** 全部插件同为代码包，统一使用标准 `PluginDefinition` 与 Manifest `presentation` 声明（按唯一 UUID `provider_id` 与无 `@version` 的能力 ID 路由）。
 
 挂载位置写在实际页面贡献的 `slots` 里，例如 `{ slot_id: "related", accepts: [], accepts_forms: ["chip", "row"] }`。把一个空元素留在页内，调用 `host.view.surfaceSlot(element, { slot_id: "related", subjects })`；`subjects` 最多 50 个 `{ kind, id }` 引用。返回的 `ready` 只报告能否预留，元素高度只随声明形态及宽度变化。工作台在隔离页之外读取、绘制并接收人的操作；对象值、数量和结果不回到插件。选择变化时先 `dispose()`，再挂新元素；同元素再次挂载也会释放旧位置，页面关闭时自动释放。此 API 与嵌入整张插件页的 `embed` 各管自己的用途。
 
-外部插件包与创作台使用同一能力。在 `interface.json` 的 `ui.slots` 写上述声明；在部件和节点写 `surfaceSlot: { slot_id: "related" }`，节点用 `kind: "surface-slot"`。部件的 `read` 指向现有安全查询，查询结果或 `outputPath` 必须是只含 `kind`、`id` 的引用数组。该查询不能外发、用模型、计费或充当呈现读取协议；组件不提供提交或选中输出。平台组件挂载原页面位置，保留原有安装范围和打开路径。不使用挂载位的包省略这组字段。
-
 用 SDK `/presentation` 的 `validatePresentationDeclaration(manifest)` 自查清单，用 `presentationValuesProblems(input, output)` 检查取值。打开组件板 `/__ui/catalog#presentation-forms` 对照四种形态，自查长标题、不可读状态、操作后果和速览的键盘路径。
-
-## 生成插件的页面组合
-
-生成插件使用 design-system 的 `PluginPresentation` v1：stack/split/grid 树引用已有部件，kind、密度、阅读宽度、主操作与选中详情都是语义属性。结构由 `validatePluginPresentation` 严格校验；旧插件没有 presentation 时沿用旧布局。可操作示例在 `/__ui/catalog#plugin-composition`，由正式渲染器运行，示例数据只在该页内存。
-
-详情从当前集合记录读取，宽屏并排、窄屏返回目录；移动布局保留输入与选中。不要另复制操作和绑定，也不要写自有 CSS 或脚本。流程与输出见 [generated-ui.md](generated-ui.md)。
 
 ### 工作台按需客户端
 

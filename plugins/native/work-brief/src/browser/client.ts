@@ -96,7 +96,7 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
   const brief = briefOf(page);
   if (!brief) return;
   if (value !== null && !value.trim()) { page.toast(text("claim.empty"), true); return; }
-  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, expected_revision: brief.revision, ...(claimId === "+" ? {} : { claim_id: claimId }), text: value === null ? null : value.trim() });
+  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId === "+" ? {} : { claim_id: claimId }), text: value === null ? null : value.trim() });
   if (!answer) return;
   page.state.editing = "";
   page.state.delta = null;
@@ -108,7 +108,7 @@ async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   if (!brief || !proposal) return;
   const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks[conflict.claim_id] }));
   if (!discard && choices.some(choice => !choice.take)) { page.toast(text("proposal.pick-all"), true); return; }
-  const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, expected_revision: brief.revision, ...(discard ? { discard: true } : { choices }) });
+  const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
   page.state.picks = {};
   page.toast(text(discard ? "proposal.dropped" : "proposal.done"));
@@ -119,7 +119,7 @@ async function fix(page: BriefPage, version: number): Promise<void> {
   const brief = briefOf(page);
   if (!brief) return;
   page.state.pop = "";
-  const answer = await write(page, "work-brief.versions.fix", { brief_id: brief.brief_id, version, expected_revision: brief.revision });
+  const answer = await write(page, "work-brief.versions.fix", { brief_id: brief.brief_id, version });
   if (!answer) return;
   page.toast(text("fixed.toast"));
   await loadHead(page, { quiet: true, finishWrite: true });
@@ -216,7 +216,6 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     const value = new FormData(form).get("text");
     page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
   });
-  scope.listen(document, "molis-work:language-changed", () => page.render());
   scope.own(() => { for (const held of placed) held.dispose(); placed = []; });
   page.render();
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).

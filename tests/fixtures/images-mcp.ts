@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -8,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { httpsImageProvider, imageFixtureChild } from "./https-image-provider.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 type ImageJob = { id: string; status: string; images: Array<{ id: string }> };
@@ -22,7 +22,8 @@ export async function openImagesMcp(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "images-mcp-"));
   const clients: Client[] = [];
   let calls = 0;
-  const provider = createServer(async (request, response) => {
+  // Images uses only keyed HTTPS services (decision 98). The Host runs in the launcher and seed processes, which get the test's trust and DNS.
+  const provider = await httpsImageProvider(t, async (request, response) => {
     for await (const _ of request) { /* drain the upload before replying */ }
     calls++;
     response.writeHead(200, { "content-type": "application/json" });
@@ -32,25 +33,19 @@ export async function openImagesMcp(t: TestContext) {
     try {
       await Promise.all(clients.map(client => client.close()));
     } finally {
-      const closed = new Promise<void>(resolve => provider.close(() => resolve()));
-      provider.closeAllConnections();
-      await closed;
+      await provider.close();
       await rm(home, { recursive: true, force: true });
     }
   });
-  await new Promise<void>((resolve, reject) => {
-    provider.once("error", reject);
-    provider.listen(0, "127.0.0.1", resolve);
-  });
-  const address = provider.address();
-  assert.ok(address && typeof address === "object");
+  const child = imageFixtureChild(t);
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), ...child.env };
   const connect = async (project: string, access = "write") => {
     const client = new Client({ name: "external-images", version: "1" });
     clients.push(client);
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL("./images-mcp-server.ts", import.meta.url)), home, project, access],
-      stderr: "pipe",
+      args: [...child.execArgv, fileURLToPath(new URL("./images-mcp-server.ts", import.meta.url)), home, project, access],
+      env, stderr: "pipe",
     });
     let errors = "";
     transport.stderr?.on("data", data => { errors += String(data); });
@@ -61,11 +56,11 @@ export async function openImagesMcp(t: TestContext) {
     }
     return client;
   };
-  // The person saves the image service (an MCP client may use the person's services, not write them: UPP-15). Run while no client is
+  // The person saves the image service and picks a keyed account for it on the connection card (decision 98) (an MCP client may use the person's services, not write them: UPP-15). Run while no client is
   // connected: the seed opens the same Home. That is one more Host start and a reconnect per test (about 5 s here, several times that on a
   // loaded CI runner), which is why these tests allow 90 s.
   const saveConnection = async (project = "a") => JSON.parse(execFileSync(process.execPath,
-    [fileURLToPath(new URL("./images-mcp-seed.ts", import.meta.url)), home, project, `http://127.0.0.1:${address.port}/v1`], { encoding: "utf8" })) as { id: string };
+    [...child.execArgv, fileURLToPath(new URL("./images-mcp-seed.ts", import.meta.url)), home, project, `${provider.origin}/v1`], { encoding: "utf8", env })) as { id: string };
   const generate = async (client: Client, connectionId: string) => {
     const input = { request_id: "same-click", connection_id: connectionId, prompt: "MCP image" };
     const { job } = await callImageTool<{ job: ImageJob }>(client, "jobs.start", input);

@@ -44,9 +44,9 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
         hint: definition.description, effect: "read", source: provider.kind === "system" ? "system" : "plugin", plugin_id: pluginIdOf(provider),
         plugin_title: provider.title, subject_kinds: definition.subject_kinds, clickable: true, availability: available });
     }
-    return { destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id,
+    return { destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id, plugin_title: provider.title,
       kind: "event" as const, title: definition.title, when: definition.trigger, effect: definition.description,
-      configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-activate-project-after-publishing"), subject_kinds: definition.subject_kinds.length ? definition.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
+      configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-turn-on-in-project"), subject_kinds: definition.subject_kinds.length ? definition.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
       option_ids: ids, availability: available };
   });
   // A plugin's kind reads as the title its search source declares for it (M9); the platform names only its own kinds.
@@ -54,7 +54,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
   return {
     subjects: [...JUDGMENT_RULE_AUTHORING_SUBJECTS, ...kinds.filter(kind => !JUDGMENT_RULE_AUTHORING_SUBJECTS.some(subject => subject.subject_kind === kind))
       .map(subject_kind => ({ subject_kind, title: declaredTitles.get(subject_kind) ?? subject_kind }))],
-    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp", title: "Agent", when: readWorkbenchText("workbench.client-render.published-authorized-agents-returns-judgment-recommended-capabil"),
+    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp", title: "Agent", when: readWorkbenchText("workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"),
       configure_at: readWorkbenchText("workbench.capabilities.built-agent-characters-can-select"), effect: readWorkbenchText("workbench.client-render.recommend-capability-each-result-return-judgment-alone-recommend"), subject_kinds: [], option_ids: agentActions.map(action => action.option_id) }],
     options: [...options, ...agentActions],
   };

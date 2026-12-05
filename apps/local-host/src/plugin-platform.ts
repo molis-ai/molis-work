@@ -1,5 +1,4 @@
 import { initializeDemoPlugins, type DemoAcceptanceRequest } from "./plugin-demo-seed.js";
-import { PLUGIN_PRESENTATION_CAPABILITY } from '@molis-ai/molis-work-contracts/platform/ui';
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
@@ -31,7 +30,6 @@ import {
   PluginRuntime,
   PluginSupervisor,
   SqlitePluginEventsRepository,
-  SqlitePluginPrivateStorage,
   SqlitePluginRuntimeReleaseArtifactRepository,
   pluginManifestDigest,
   SqlitePluginWiringRepository,
@@ -52,7 +50,6 @@ import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { observePluginArtifacts } from "./plugin-artifact-refresh.js";
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
-import { registerInstalledActions } from './installed-action-registration.js';
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
@@ -60,7 +57,6 @@ import type { ProjectLibrary } from "./plugin-project-library.js";
 import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
-import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
 import { pluginStartNotices } from "./partition-observation.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { forgetInstalledMemoryScene, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
@@ -265,7 +261,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
-    commitInstall: commitPartitionInstall(records, options.db),
+    commitInstall: commitPartitionInstall(records),
     ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
@@ -276,13 +272,11 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {},
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
-      actions: { ...options.actions,
-        register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });
+      actions: options.actions });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
-    hostCapabilities: [PLUGIN_PRESENTATION_CAPABILITY],
   });
   const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
   const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);
@@ -398,11 +392,10 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
 /**
  * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
  * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
- * one; the approval the person gave, when given here, is kept in this partition's approval store (the partition's main library, where the
- * installed-plugin host reads it). A project library's Worker keeps the approval in its own transaction instead, since it holds that library.
+ * one.
  */
-function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlatformOptions["db"]): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
-  return ({ current, next, previous, approval }) => {
+function commitPartitionInstall(records: PluginRuntimeRepository): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
+  return ({ current, next, previous }) => {
     const stored = records.get(current.install_id);
     if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
       || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id
@@ -410,7 +403,6 @@ function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlat
       throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
     }
     records.save(next);
-    if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0]).saveValue(approval.installId, approval.key, approval.value);
     // Puts the row back only while it is still exactly the edition written here: a project library whose own commit did not happen (S-59).
     return () => {
       const now = records.get(current.install_id);

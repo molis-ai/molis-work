@@ -52,6 +52,13 @@ export declare const DOM_EVENTS: readonly [{
     readonly detail: "none";
     readonly summary: "The input has applied the restored text. Its enclosing workspace may now restore the selection and scroll.";
 }, {
+    readonly name: "molis-work:draft-flush";
+    readonly kind: "request";
+    readonly owner: "composer-draft";
+    readonly on: "document";
+    readonly detail: "UiDraftFlushDetail (platform/ui)";
+    readonly summary: "The page is about to reload or switch accounts: every mounted input writes its pending draft now instead of waiting for the typing pause, and hands that write to waitUntil. The shell sends it on the top document when the page is prepared (account-transition.ts); a plugin frame sends it on its own document when the page asks it to flush (plugin-frame/drafts.ts), and host.drafts stays open until the frame answers, so the draft writes it starts, and those started once a draft call settles, are counted too. Either one reports which typed text is not kept only after the handed writes settle or the page's deadline passes.";
+}, {
     readonly name: "molis-work:item-unreadable";
     readonly kind: "request";
     readonly owner: "context-actions";
@@ -73,13 +80,6 @@ export declare const DOM_EVENTS: readonly [{
     readonly on: "document";
     readonly detail: "{ request_id, outcome: 'confirmed' | 'cancelled' | 'unavailable', items: Array<{ ref: MaterialRef, title, hint? }> }";
     readonly summary: "The picker's one answer to request_id. confirmed: items is the person's whole choice, replacing what was chosen before (an empty one clears it); cancelled: they closed it, or another request took its place, and the asking input keeps what it had; unavailable: there is no project here to pick from. Each item is an exact reference: a 成果 version, a piece as its owner indexed it, a folder file as read when ticked, or a quote or snapshot the materials service fixed.";
-}, {
-    readonly name: "molis-work:language-changed";
-    readonly kind: "announcement";
-    readonly owner: "document-language";
-    readonly on: "document";
-    readonly detail: "{ tag: UiLanguageTag }";
-    readonly summary: "This document has applied a new language in place; its existing views can refresh compound words.";
 }, {
     readonly name: "molis-work:layout-holds";
     readonly kind: "request";
@@ -581,10 +581,6 @@ export declare const PAGE_STATE_OWNERS: {
     readonly "character-picker": {
         readonly files: readonly ["apps/workbench/src/browser/characters/task-picker.ts"];
         readonly state: "The task's role picker and its default and editor modes.";
-    };
-    readonly "document-language": {
-        readonly files: readonly ["apps/workbench/src/browser/language-entry.ts", "apps/workbench/src/browser/plugin-frame/language-child.ts", "packages/im-ui/src/browser/locale.ts"];
-        readonly state: "The displayed words and language of one document.";
     };
     readonly "side-panel": {
         readonly files: readonly ["apps/workbench/src/side-panel-context.ts", "apps/workbench/src/side-panel.ts", "apps/workbench/src/side-panel-browser.ts", "apps/workbench/src/side-panel-files.ts", "apps/workbench/src/side-panel-help.ts"];

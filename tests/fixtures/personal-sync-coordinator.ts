@@ -56,16 +56,30 @@ export function personalSyncFixture(t:TestContext){
     }
     if(init?.method==='POST'){
       assert.equal(url.pathname,'/v1/changes');
-      const m=payload.mutation as SyncMutation;
-      if(m.value!==null&&usedBytes>=100000000)return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});
-      const previous=events.find(e=>namespaces.get(e)===payload.namespace&&e.operationId===m.operationId);
-      if(!previous){
-        const head=events.filter(e=>namespaces.get(e)===payload.namespace&&e.key===m.key).at(-1)?.revision??0;
-        if(head!==m.base)return Response.json({error:'CONFLICT'},{status:409});
-        assert.ok(policy.selections.some(s=>syncNamespace(s)===payload.namespace));const event={...m,revision:++revision};events.push(event);namespaces.set(event,payload.namespace);
+      const batch=Array.isArray(payload.changes);
+      if(batch){
+        assert.ok(payload.changes.length>0&&payload.changes.length<=20);
+        assert.equal(new Headers(init.headers).has('x-molis-sync-after'),false);
       }
+      const added:SyncEvent[]=[],receipts:{accepted:true;revision:number}[]=[];
+      for(const {namespace,mutation:m} of (batch?payload.changes:[payload]) as {namespace:string;mutation:SyncMutation}[]){
+        if(m.value!==null&&usedBytes>=100000000)return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});
+        assert.ok(policy.selections.some(s=>syncNamespace(s)===namespace));
+        const stream=[...events,...added].filter(e=>namespaces.get(e)===namespace);
+        let event=stream.find(e=>e.operationId===m.operationId);
+        if(!event){
+          const head=stream.filter(e=>e.key===m.key).at(-1)?.revision??0;
+          if(head!==m.base)return Response.json({error:'CONFLICT'},{status:409});
+          event={...m,revision:revision+added.length+1};
+          added.push(event);
+          namespaces.set(event,namespace);
+        }
+        receipts.push({accepted:true,revision:event.revision});
+      }
+      events.push(...added);
+      revision+=added.length;
       if(drop){drop=false;throw new Error('RECEIPT_LOST');}
-      return Response.json({accepted:true,revision:events.find(e=>namespaces.get(e)===payload.namespace&&e.operationId===m.operationId)!.revision});
+      return Response.json(batch?{receipts}:receipts[0]);
     }
     const rows=events.filter(e=>namespaces.get(e)===url.searchParams.get('namespace')&&e.revision>Number(url.searchParams.get('after')));
     beforeDownload();

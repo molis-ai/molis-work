@@ -101,7 +101,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       const made = await request("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "Original", markdown: "原文档保持原样。" });
       assert.equal(made.status, 200); const page = made.body.document as PagesRecord;
       const path = "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + page.id + "/comments";
-      const first = await request(path, { thread_id: "discussion", request_id: "first", body: "请在这里回复", expected_version: page.version, anchor: { kind: "document" } });
+      const first = await request(path, { thread_id: "discussion", request_id: "first", body: "请在这里回复", anchor: { kind: "document" } });
       assert.equal(first.status, 200); let thread = first.body.thread as PagesCommentThread;
       const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: page.id, thread_id: thread.thread_id };
       const start = (message_id: string) => request("/api/assistant/threads/start", { target, message_id });
@@ -213,7 +213,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     const create = async (title: string) => (await api<{ document: PagesRecord }>("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title, markdown: "# 专属上下文\n\n这篇正文必须保留。" })).document;
     const a = await create("原文档 A"), b = await create("另一个文档 B");
     const path = (id: string) => `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${id}/comments`;
-    const { thread } = await api<{ thread: PagesCommentThread }>(path(a.id), { thread_id: "discussion", request_id: "first", body: "请回答 A 的问题", expected_version: a.version, anchor: { kind: "document" } });
+    const { thread } = await api<{ thread: PagesCommentThread }>(path(a.id), { thread_id: "discussion", request_id: "first", body: "请回答 A 的问题", anchor: { kind: "document" } });
     assert.equal(requests.length, 0, "ordinary comments never start a model");
     const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
     assert.equal(await api<Status | null>("/api/assistant/threads/status", { target }), null, "a plain comment has no phantom assistant run");

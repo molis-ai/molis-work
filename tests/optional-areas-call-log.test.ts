@@ -10,7 +10,7 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -163,7 +163,8 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.
-    const narrow = { ...caller, allowed_actions: [inboxActions.recommendations, publishedFunctionAction(rule)] };
+    // W1-f: a grant without a provider admits only platform providers, so the Inbox grant names Inbox.
+    const narrow = { ...caller, allowed_actions: [{ ...inboxActions.recommendations, provider_id: INBOX_PLUGIN_ID }, publishedFunctionAction(rule)] };
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.

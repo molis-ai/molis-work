@@ -13,7 +13,7 @@ import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-promp
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -292,9 +292,7 @@ const INSTRUCTIONS_RESOLVERS = new Set([
   "registeredInstructionBody",
   "declaredInstructionBody",
 ]);
-const PLUGIN_PROMPT_RESOLVERS = new Set(["resolvePluginPrompt"]);
 const INSTRUCTIONS_OWNER_MODULE = join(ROOT, "apps/local-host/src/agent-definitions/instructions.js");
-const PLUGIN_PROMPTS_OWNER_MODULE = join(ROOT, "apps/local-host/src/installed-plugin-prompts.js");
 const MODEL_PROMPTS_CONTRACT = "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 interface ModelCallSite {
@@ -416,8 +414,6 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
       const importedName = (element.propertyName ?? element.name).text;
       const localName = element.name.text;
       if (resolved === INSTRUCTIONS_OWNER_MODULE && INSTRUCTIONS_RESOLVERS.has(importedName)) {
-        registryResolvers.add(localName);
-      } else if (resolved === PLUGIN_PROMPTS_OWNER_MODULE && PLUGIN_PROMPT_RESOLVERS.has(importedName)) {
         registryResolvers.add(localName);
       } else if (resolved === MODEL_PROMPTS_CONTRACT && importedName === "instructed") {
         instructedWrappers.add(localName);
@@ -701,7 +697,7 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
   "4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
   // How a round uses the task board (batch 113 task-board refactor PR-1): protected, English only.
-  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"]],
+  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"], [2, "f1301e15aff3ef8c"]],
 };
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** Canonical multi-locale hash: preserves legacy `[body, en]` format for `"en"`-only packs while covering all sorted locales once more are added (IUI-14). */

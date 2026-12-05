@@ -552,13 +552,6 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     }
   });
 
-  document.addEventListener("molis-work:language-changed", () => {
-    if (!active) return;
-    const { trigger, topicId, focusId } = active;
-    close(false);
-    if (trigger.isConnected) open(trigger, topicId, focusId);
-  });
-
   syncTips();
   globalThis.molisOnDemandHelp = {
     open,

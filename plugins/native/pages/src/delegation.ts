@@ -14,11 +14,11 @@ export const pagesDelegations = {
     { key: "edit", title_text: { key: "pages.delegation.edit" }, title: "编辑文档", fields: content, targets: ["document"], when: content },
     { key: "move", title_text: { key: "pages.delegation.move" }, title: "移动文档", fields: ["folder_id"], targets: ["document", "folder"], when: ["folder_id"] },
     { key: "associate", title_text: { key: "pages.delegation.associate" }, title: "关联目标", fields: ["goal_id"], targets: ["document", "goal"], when: ["goal_id"] },
-  ], control_fields: ["expected_version"] },
+  ], control_fields: ["read_version", "edited_blocks"] },
   promote: { targets: [document, goal], operations: [
     { key: "publish", title_text: { key: "pages.delegation.publish" }, title: "保存固定成果", fields: [], targets: ["document", "goal"], when: "always" },
     { key: "associate", title_text: { key: "pages.delegation.associate" }, title: "关联目标", fields: ["goal_id"], targets: ["document", "goal"], when: "always" },
-  ], control_fields: ["expected_version"] },
+  ], control_fields: [] },
   delete: { targets: [document], operations: [{ key: "delete", title_text: { key: "pages.delegation.delete" }, title: "删除文档及评论", fields: [], targets: ["document"], when: "always" }], control_fields: [] },
   discard: { targets: [document], operations: [{ key: "discard", title_text: { key: "pages.delegation.discard" }, title: "撤销新建并删除文档及评论", fields: [], targets: ["document"], when: "always" }], control_fields: ["expected_version"] },
 } satisfies Readonly<Record<string, ActionDelegationDeclaration>>;

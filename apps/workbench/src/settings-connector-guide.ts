@@ -29,7 +29,7 @@ export function loginReady(method?: ConnectorMethodOption): boolean {
 export function recommendedMethod(card: ConnectorSettingsCardView): ConnectorMethodOption | undefined {
   const methods = card.method_options ?? [];
   const preferred = card.card?.preferred_method;
-  const client = preferred === "cli" && methods.find(m => m.kind === "cli" && m.cli?.installed);
+  const client = preferred === "cli" && methods.find(m => m.kind === "cli" && m.cli?.state === "ready");
   if (client) return client;
   const direct = methods.find(m => m.kind === "oauth" && loginReady(m))
     ?? methods.find(m => m.kind === "mcp" && m.login_ready);
@@ -126,7 +126,7 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     if (variant === "main") body = `<ol class="settings-connector-steps"><li><strong>${e(uiText.text("workbench.settings-connector-guide.sign-name-browser-agree", { name: provider }))}</strong><p>${uiText("workbench.settings-connector-guide.come-back-here-yourself-nothing-copy")}</p></li></ol>
       ${option.oauth.note ? `<p>${e(option.oauth.note)}</p>` : ""}${start(uiText.text("workbench.settings-connector-guide.connect-name", { name: card.title }))}${manualReturn}`;
     else body = `<ol class="settings-connector-steps"><li><strong>${uiText("workbench.settings-connector-guide.open-official-console-prepare-app")}</strong>${officialLinks(option.links, p)}<p>${uiText("workbench.settings-connector-guide.if-don-t-have-developer-access-ask-app")}</p></li>
-      <li><strong>${uiText("workbench.settings-connector-guide.register-callback-url")}</strong><p>${uiText("workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls")}</p><div class="settings-connector-copy"><code data-oauth-callback${option.oauth.callback_path ? ` data-callback-path="${e(option.oauth.callback_path)}"` : ""}${option.oauth.callback_host ? ` data-callback-host="${e(option.oauth.callback_host)}"` : ""}${ready ? ` data-account-callback="${e(card.connector_id)}"` : ""}></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-callback>${uiText("common.control.copy")}</button></div></li>
+      <li><strong>${uiText("workbench.settings-connector-guide.register-callback-url")}</strong><p>${uiText("workbench.settings-connector-guide.add-address-below-app-s-allowed-callback-urls")}</p><div class="settings-connector-copy"><code data-oauth-callback${option.oauth.callback_path ? ` data-callback-path="${e(option.oauth.callback_path)}"` : ""}${option.oauth.callback_host ? ` data-callback-host="${e(option.oauth.callback_host)}"` : ""}${ready ? ` data-account-callback="${e(card.connector_id)}"` : ""}></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("common.control.copy")}</button></div></li>
       <li><strong>${uiText("workbench.settings-connector-guide.enter-app-details")}</strong>${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id"), "", false, "", own)}${field("client_secret", uiText.text(option.oauth.client_secret_required ? "workbench.settings-connector-guide.app-client-secret" : "workbench.settings-connector-guide.client-secret-optional"), "", true, "", own && option.oauth.client_secret_required)}${option.oauth.fields.map(f => field(`setting:${f.key}`, f.label, "", false, f.placeholder, own && f.required)).join("")}</li></ol>
       ${option.oauth.note ? `<p>${e(option.oauth.note)}</p>` : ""}
       ${field("redirect_uri", uiText.text("workbench.settings-connector-guide.https-callback-url-optional"))}<p>${uiText("workbench.settings-connector-guide.use-only-when-service-doesn-t-accept-local")}</p>
@@ -141,19 +141,44 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     if (variant === "main" && !manual) body = `<p>${uiText("workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers")}</p><input type="hidden" data-protocol-field="endpoint" value="${e(option.mcp.endpoint)}">${fixed}${start}${manualReturn}`;
     else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}
       ${manual ? `<p>${uiText("workbench.settings-connector-guide.service-needs-app-organization-configuration-before-authorizatio")}</p>` : ""}
-      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) + select("transport", "workbench.settings-connector-guide.transport", [["http", "Streamable HTTP"], ["sse", "SSE"]], setup?.transport) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-callback>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
+      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) + select("transport", "workbench.settings-connector-guide.transport", [["http", "Streamable HTTP"], ["sse", "SSE"]], setup?.transport) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
       ${variant === "own" ? primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-these-settings")) : start}${manualReturn}`;
   } else if (option.cli) {
-    body = `<p>${e(card.card?.client_note ?? uiText.text("workbench.settings-connector-guide.sign-installed-official-client-check-account-connection-can"))}</p>
-      <p data-cli-availability>${e(option.cli.binary)} · ${uiText(option.cli.installed ? "workbench.settings-connector-guide.installed" : "workbench.settings-connector-guide.not-installed")}</p>
-      ${officialLinks([{ label: uiText.text("workbench.settings-connector-guide.official-installation"), url: option.cli.install_url }], p)}
-      ${(option.cli.environment_fields ?? []).map(input => field(`setting:${input.name}`, input.label, "", input.secret)).join("")}
-      <div class="settings-connector-actions"><button class="mw-btn mw-btn--primary" type="button" data-cli-login${option.cli.installed ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.sign-connect")}</button><button class="mw-btn mw-btn--secondary" type="button" data-cli-connect${option.cli.installed ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.connect-signed-account")}</button><button class="mw-btn mw-btn--ghost" type="button" data-cli-detect>${uiText("workbench.settings-connector-guide.detect-installation-again")}</button></div>
+    const cli = option.cli, ready = cli.state === "ready";
+    // PowerShell is Microsoft's, not the service's: a module client says so instead of calling it the service's official tool.
+    body = `<p>${cli.powershell_module ? uiText("workbench.settings-connector-guide.cli-why-powershell", { name: card.title }) : uiText("workbench.settings-connector-guide.cli-why", { name: card.title, program: cli.binary })}</p>
+      ${card.card?.client_note ? `<p>${e(card.card.client_note)}</p>` : ""}
+      ${renderCliState(cli, p)}
+      ${(cli.environment_fields ?? []).map(input => field(`setting:${input.name}`, input.label, "", input.secret)).join("")}
+      <div class="settings-connector-actions"><button class="mw-btn mw-btn--primary" type="button" data-cli-login${ready ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.sign-connect")}</button><button class="mw-btn mw-btn--secondary" type="button" data-cli-connect${ready ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.connect-signed-account")}</button></div>
       ${option.cli.note ? `<details class="settings-connector-help"><summary>${uiText("workbench.settings-connector-guide.client-instructions")}</summary><p>${e(option.cli.note)}</p>${officialLinks(option.links, p)}</details>` : ""}
-      ${option.cli.setup_available ? `<button type="button" class="mw-btn mw-btn--secondary" data-cli-configure${option.cli.installed ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.configure-client")}</button>` : ""}
+      ${option.cli.setup_available ? `<button type="button" class="mw-btn mw-btn--secondary" data-cli-configure${ready ? "" : " disabled"}>${uiText("workbench.settings-connector-guide.configure-client")}</button>` : ""}
       <div data-cli-session hidden><p>${uiText("workbench.settings-connector-guide.follow-client-s-prompts-finish-signing-some-clients")}</p><pre class="settings-connection-output" data-cli-output aria-live="polite"></pre>${field("cli_input", uiText.text("workbench.settings-connector-guide.client-input-sends-enter-if-left-blank"), "", true)}<div class="settings-connector-actions"><button type="button" class="mw-btn mw-btn--secondary" data-cli-input>${uiText("workbench.settings-connector-guide.send")}</button><button type="button" class="mw-btn mw-btn--ghost" data-cli-cancel>${uiText("workbench.settings-connector-guide.end-operation")}</button></div></div>`;
   } else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}`;
   return `<section class="settings-connector-method" data-connector-method="${option.kind}" data-method-support="${option.support}"><div data-protocol="${option.kind}" data-protocol-service="${e(card.connector_id)}"${cliJob ? ` data-cli-job="${e(cliJob)}"` : ""} class="settings-connector-flow">${body}${option.kind === "token" ? "" : '<div data-protocol-result hidden></div>'}</div></section>`;
+}
+
+/** The client's name as people know it: a client that needs a PowerShell module runs in PowerShell (`pwsh`); any other is its program. */
+const cliProgram = (cli: NonNullable<ConnectorMethodOption["cli"]>) => cli.powershell_module ? uiText.text("workbench.settings-connector-guide.powershell") : cli.binary;
+
+/**
+ * Whether this machine has the service's official client (D5-04: the person installs it; Molis Work never does). Every state is in the
+ * markup and `data-cli-state` shows the contract's `state`. Showing the page runs nothing: what only running the client can tell (a
+ * PowerShell module, the version) waits in `unchecked` for the person's 「检查这台电脑」. 「装好了，再检查」 follows only once the page
+ * has said what is missing, and `check_failed` offers the check again with no install command; while a check runs its button is off.
+ */
+function renderCliState(cli: NonNullable<ConnectorMethodOption["cli"]>, p: ConnectorPrimitives): string {
+  const { escapeHtml: e } = p, program = cliProgram(cli);
+  const check = (key: string) => `<button class="mw-btn mw-btn--secondary" type="button" data-cli-detect>${uiText(key)}</button>`;
+  return `<div class="settings-connector-cli" data-cli-state="${cli.state}" aria-live="polite">
+    <div data-cli-when="unchecked"><p>${uiText("workbench.settings-connector-guide.cli-unchecked", { program })}</p>${check("workbench.settings-connector-guide.cli-check")}</div>
+    <div data-cli-when="missing_program"><p>${uiText("workbench.settings-connector-guide.cli-missing-program", { program })}</p>${officialLinks([{ label: uiText.text("workbench.settings-connector-guide.official-installation-name", { name: program }), url: cli.install_url }], p)}${check("workbench.settings-connector-guide.cli-recheck")}</div>
+    <div data-cli-when="missing_module"><p>${uiText("workbench.settings-connector-guide.cli-missing-module")}</p><div class="settings-connector-copy settings-connector-copy--line"><code data-cli-module-command>${e(cli.module_command ?? "")}</code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("common.control.copy")}</button></div>${check("workbench.settings-connector-guide.cli-recheck")}</div>
+    <div data-cli-when="check_failed"><p>${uiText("workbench.settings-connector-guide.cli-check-failed")}</p>${check("workbench.settings-connector-guide.cli-retry")}</div>
+    <p data-cli-when="ready">${uiText("workbench.settings-connector-guide.cli-ready", { program })}<span class="settings-connector-cli__version" data-cli-version>${e(cli.version ?? "")}</span></p>
+    <p data-cli-note hidden></p>
+    <p class="settings-connector-cli__checking" data-cli-checking>${uiText("workbench.settings-connector-guide.cli-checking", { program })}</p>
+  </div>`;
 }
 
 /** What a service can and cannot do, in its own words (§13.1: 「能读通知、看仓库」, never permission names). */

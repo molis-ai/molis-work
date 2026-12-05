@@ -13,7 +13,7 @@ export interface AccountAuthenticationSession {
 }
 export interface AccountSessionManager {
   /** Trusted Host transport only; never exposed by browser, actions, plugins or MCP. */
-  accessToken(control: AccountCallControl): Promise<string>;
+  accessToken(control: AccountCallControl, rejectedToken?: string): Promise<string>;
   authentication(control: AccountCallControl): Promise<AccountAuthenticationSession>;
   readSession(control: AccountCallControl): Promise<AccountView>;
   /** Whose login this computer holds or last held (signed in, offline or expired), read locally with no call; null when nobody signed in or after logout. */

@@ -77,7 +77,7 @@ test("revocation after an actual SDK send flush preserves the outbox but returns
 // W2-18-CODING-BACKGROUND-01: real SDK command observation, owner cache preservation on failure, and recovery.
 test("a failed SDK background read preserves the last actual command observation and marks it unreadable", { timeout: 30_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); let turn = 0;
-  t.mock.method(globalThis, "fetch", async () => ++turn === 1 ? codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},30000)"] }) : cogniaModelResponse("The command is running in the background."));
+  fixture.answerModel(async () => ++turn === 1 ? codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},30000)"] }) : cogniaModelResponse("The command is running in the background."));
   const started = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Start a controlled background command.", intent: "execute" }));
   await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
   for (const review of fixture.reviews.list(DEMO_PROJECT_ID, "pending")) await fixture.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
@@ -101,12 +101,14 @@ test("a failed SDK background read preserves the last actual command observation
 // result is unknown, so the step is held for the person (needs-reconciliation) and nothing is started.
 test("Coding activation resumes a persisted SDK wait without opening a page and keeps retrying transient owner failures", { timeout: 100_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); let turn = 0; const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const messages = JSON.stringify(JSON.parse(wire).messages); requests.push(messages); turn++;
-    if (turn === 1) return codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},4000)"] });
-    if (turn === 2) { const task = messages.match(/started (\S+) in the background/)?.[1]; assert.ok(task); return codingToolResponse("await-commands", { handles: [task], park: true, reason: "Wait for the controlled command." }); }
-    return cogniaModelResponse(turn === 3 ? "Parked without polling." : "WOKE_FROM_PERSISTED_COMMAND");
+    // A wait hangs on a step this round holds (SDK): the round takes one up before it parks.
+    if (turn === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
+    if (turn === 2) return codingToolResponse("start-command", { executable: "node", argv: ["-e", "setTimeout(()=>{},4000)"] });
+    if (turn === 3) { const task = messages.match(/started (\S+) in the background/)?.[1]; assert.ok(task); return codingToolResponse("await-commands", { handles: [task], park: true, reason: "Wait for the controlled command." }); }
+    return cogniaModelResponse(turn === 4 ? "Parked without polling." : "WOKE_FROM_PERSISTED_COMMAND");
   });
   const opened = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Start and park on a controlled command.", intent: "execute" }));
   await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
@@ -116,7 +118,7 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
   await until("the command did not end the wait", async () => (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]?.continuation?.state === "eligible", 15_000);
   await fixture.reopenSdk(); const persisted = (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]!;
   assert.deepEqual([persisted.wait?.wait_id, persisted.wait?.state, persisted.continuation?.state], [parked[0]!.wait_id, "satisfied", "eligible"], "the wait is over on the record");
-  assert.equal(turn, 3, "reopening asks no model");
+  assert.equal(turn, 4, "reopening asks no model");
   // The loop's reads of the project's waits (no session named): one answered with nothing, then four that fail, then the record.
   const original = fixture.adapter.collaboration!.read.bind(fixture.adapter.collaboration), answered = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(); let failures = 0, reads = 0;
   t.mock.method(fixture.adapter.collaboration!, "read", async (project: string, sessionId?: string) => {
@@ -132,8 +134,8 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
     payload: { runtime_id: "prologue", session_id: persisted.session_id, request_key: persisted.continuation!.request_key, wait_id: persisted.wait!.wait_id }, correlation_id: persisted.continuation!.request_key }));
   await entered.promise;
   // No HTTP/directory/session read starts this work: only the new plugin activation owns the loop.
-  await until("activation stopped retrying or failed to resume the persisted wait", () => turn >= 4, 70_000);
-  assert.equal(failures, 4); assert.match(requests[3]!, /the wait on your step is over/); assert.match(requests[3]!, /Wait for the controlled command/);
+  await until("activation stopped retrying or failed to resume the persisted wait", () => turn >= 5, 70_000);
+  assert.equal(failures, 4); assert.match(requests[4]!, /the wait on your step is over/); assert.match(requests[4]!, /Wait for the controlled command/);
   // Taken up once: the round that went on holds it, and nothing is left to go on.
   await until("the wake did not take its wait up", async () => (await fixture.adapter.collaboration!.read(DEMO_PROJECT_ID))[0]?.wait === undefined);
   assert.deepEqual(await readyWithin(fixture.adapter.collaboration!, DEMO_PROJECT_ID, 0), []);
@@ -142,20 +144,23 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
 // W2-18-CODING-REPORT-01: current SDK inserted graph -> user verdict -> immutable report, including SDK reopening.
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
+  fixture.answerModel(async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
   body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
   const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/本轮确认计划在项目任务图 (\S+) 上/)?.[1], prefix = system.match(/编号以 (\S+?)\. 开头/)?.[1]; assert.ok(project && prefix);
+    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1], prefix = system.match(/格 (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
     if (turn === 2) { entered.resolve(); await release.promise; return codingToolResponse("board-read", { board: project }); }
-    if (turn < 7) {
+    // Progress is reported on a step the round holds (SDK): it takes each step up, then reports it finished.
+    const step = `${prefix}.${turn < 5 ? "step-1" : "user-1"}`;
+    if (turn === 3 || turn === 5) return codingToolResponse("board-open", { node: step });
+    if (turn === 4 || turn === 6) {
       const current = (await fixture.adapter.read(execution)).step_board!;
-      return codingToolResponse("board-report", { board: project, node: `${prefix}.${turn < 5 ? "step-1" : "user-1"}`, state: turn % 2 ? "running" : "succeeded", note: "Actual SDK step evidence", version: current.version });
+      return codingToolResponse("board-report", { board: project, node: step, state: "succeeded", note: "Actual SDK step evidence", version: current.version });
     }
     return cogniaModelResponse("Both steps are reported.");
   });
@@ -168,11 +173,11 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
-  body(await fixture.call(evaluation, { action: "accepted", project_id: board.project_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
+  body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board } }; reference: ArtifactReference }>(await fixture.call(path, {}));
   assert.deepEqual(saved.report.steps.board, board); assert.match(saved.report.body_markdown, /Inserted test/); assert.match(saved.report.body_markdown, /New evidence is recorded/);
   assert.match(saved.report.body_markdown, /用户已通过此步骤/); assert.doesNotMatch(saved.report.body_markdown, /步骤回报与原计划不一致/);
-  body(await fixture.call(evaluation, { action: "needs-work", project_id: board.project_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
+  body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
   await fixture.reopenSdk(); assert.deepEqual(body(await fixture.call(path)), saved, "fixed report preserves its original graph, verdict, Markdown and version");
 });
 
@@ -184,7 +189,7 @@ const pick = (reference: ArtifactReference, title: string): Piece => ({
 // W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version (capacity 200 per C14).
 test("200 materials refuse a new delivery without committing receipts; removing one permits acceptance and actual consumption", { timeout: 120_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
-  t.mock.method(globalThis, "fetch", async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
+  fixture.answerModel(async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
   const delegated = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Report", task: "Produce fixed reports." })), target = delegated.session.session_id;
   const firstRun = await start(fixture, target, "Fixed report 0");
   const firstRef = body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})).reference;

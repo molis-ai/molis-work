@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, text } from "./dom.js";
 import { checkLimits } from "./limits.js";
-import type { AuthConnection, ImageConnection, ImagesPage } from "./types.js";
+import type { ImageConnection, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -72,7 +72,7 @@ export function paintConnections(page: ImagesPage): void {
   syncParameters(page);
 }
 
-/** The dialog's own state: which protocol and service are being edited, and what to tell about the key. */
+/** The dialog's own state: which protocol and service are being edited, and what to tell about its account. */
 export function paintConn(page: ImagesPage): void {
   const { s, root, el } = page;
   root.querySelectorAll<HTMLElement>("[data-images-format]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.imagesFormat === s.editingFormat)));
@@ -85,15 +85,8 @@ export function paintConn(page: ImagesPage): void {
   root.querySelectorAll<HTMLElement>("[data-images-edit-connection]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.imagesEditConnection === s.editingId)));
   const existing = s.conns.find((item) => item.id === s.editingId);
   const changedDestination = existing && (existing.api_format !== s.editingFormat || existing.base_url !== el.connectionUrl.value.trim());
-  const choices = s.authConnections.filter((item) => item.state === "connected" || item.connection_id === s.editingAuth);
-  el.connectionAuth.replaceChildren(
-    new Option(uiText.text(existing?.auth_connection_id ? "images.account.keep" : "images.account.anonymous"), ""),
-    ...choices.map((item) => new Option(item.display_name + (item.state === "connected" ? "" : ` · ${uiText.text("images.account.unavailable")}`), item.connection_id)));
-  if (s.editingAuth && !choices.some((item) => item.connection_id === s.editingAuth)) el.connectionAuth.add(new Option(uiText.text("images.account.missing"), s.editingAuth));
-  el.connectionAuth.value = s.editingAuth;
-  const unavailable = s.editingAuth && !s.authConnections.some((item: AuthConnection) => item.connection_id === s.editingAuth && item.state === "connected");
-  page.field("key-help").textContent = unavailable ? uiText.text("images.account.reconnect") : changedDestination ? uiText.text("images.account.reselect")
-    : existing?.has_key ? uiText.text("images.account.saved") : uiText.text("images.account.key-help");
+  page.field("key-help").textContent = changedDestination ? uiText.text("images.account.reselect")
+    : existing?.available ? uiText.text("images.account.saved") : uiText.text("images.account.key-help");
   page.field("connection-heading").textContent = s.editingId ? uiText.text("images.service.edit") : uiText.text("images.service.add");
 }
 
@@ -113,7 +106,6 @@ export function editConnection(page: ImagesPage, id: string): void {
   const connection = s.conns.find((item) => item.id === id);
   s.creatingId = undefined;
   s.editingId = connection?.id || "";
-  s.editingAuth = connection?.auth_connection_id || "";
   if (connection) {
     s.editingFormat = connection.api_format;
     el.connectionName.value = connection.name;
@@ -128,10 +120,9 @@ export function editConnection(page: ImagesPage, id: string): void {
 export async function loadConnections(page: ImagesPage, signal = page.s.viewSignal): Promise<void> {
   const { s } = page;
   const seq = ++s.loadSeq;
-  const payload = await page.request<{ connections?: ImageConnection[]; auth_connections?: AuthConnection[] }>("GET", "/connections", undefined, signal);
+  const payload = await page.request<{ connections?: ImageConnection[] }>("GET", "/connections", undefined, signal);
   if (seq !== s.loadSeq || !page.root.isConnected) return;
   s.conns = Array.isArray(payload.connections) ? payload.connections : [];
-  s.authConnections = Array.isArray(payload.auth_connections) ? payload.auth_connections : [];
   paintConnections(page);
   paintConn(page);
 }
@@ -165,22 +156,23 @@ async function saveConnection(page: ImagesPage): Promise<void> {
   if (s.saving || !el.connectionForm.reportValidity()) return;
   const input = {
     ...(s.editingId ? { id: s.editingId } : { create_id: s.creatingId ??= crypto.randomUUID() }), name: el.connectionName.value.trim(), api_format: s.editingFormat,
-    base_url: el.connectionUrl.value.trim(), model: el.connectionModel.value.trim(), auth_connection_id: el.connectionAuth.value,
+    base_url: el.connectionUrl.value.trim(), model: el.connectionModel.value.trim(),
   };
   s.saving = true;
   syncSaving(page);
   page.say("", false, "[data-images-connection-note]");
+  let saved: ImageConnection | undefined;
   try {
     const payload = await page.request<{ connection: ImageConnection }>("POST", "/connections", input);
+    saved = payload.connection;
     s.loadSeq += 1;
-    const index = s.conns.findIndex((item) => item.id === payload.connection.id);
-    if (index >= 0) s.conns[index] = payload.connection; else s.conns.push(payload.connection);
-    s.cid = payload.connection.id;
+    const index = s.conns.findIndex((item) => item.id === saved!.id);
+    if (index >= 0) s.conns[index] = saved; else s.conns.push(saved);
+    s.cid = saved.id;
     s.editingId = s.cid;
     paintConnections(page);
+    paintConn(page);
     page.saveDraft();
-    el.dialog.close();
-    page.say(uiText.text(payload.connection.available === false ? "images.service.saved-connect" : "images.service.saved"));
   } catch (error) {
     await loadConnections(page).catch(() => undefined);
     if (s.creatingId && s.conns.some(connection => connection.id === s.creatingId)) s.editingId = s.creatingId;
@@ -188,6 +180,58 @@ async function saveConnection(page: ImagesPage): Promise<void> {
   } finally {
     s.saving = false;
     syncSaving(page);
+  }
+  if (!saved || !page.life.alive) return;
+  if (saved.available === false) {
+    try {
+      const connected = await askAccount(page, saved);
+      if (connected !== null && page.life.alive) page.say(uiText.text(connected ? "images.service.saved" : "images.service.saved-connect"));
+    } catch (error) {
+      if ((error as Error).name !== "AbortError" && page.life.alive) page.say(messageOf(error) || uiText.text("images.error.request"), true);
+    }
+    return;
+  }
+  el.dialog.close();
+  page.say(uiText.text("images.service.saved"));
+}
+
+/** Which service the connection card in the generate area asks for, while it is there. */
+const asking = new WeakMap<ImagesPage, { id: string }>();
+
+/**
+ * A saved service with no usable account: the platform's connection card, in the generate area, asks for one only for this service's
+ * address (ASC-70, §13.5). The person's choice there is what pins an account to the service; Images never binds one itself. A platform
+ * card never shows over an open dialog, so the service dialog closes first. While the card is there it is the one thing to do: the
+ * earlier note goes and 生成 steps back from primary. Says whether an account was connected; `null` when the card already asks for this
+ * service. Asked for another service, the newer ask takes the place: the platform closes the earlier card (its ask ends as an AbortError).
+ */
+export async function askAccount(page: ImagesPage, connection: ImageConnection): Promise<boolean | null> {
+  const place = page.field("connection-need");
+  if (!place.hidden && asking.get(page)?.id === connection.id) return null;
+  const mine = { id: connection.id };
+  asking.set(page, mine);
+  if (page.el.dialog.open) page.el.dialog.close();
+  place.hidden = false;
+  const generate = page.el.generate;
+  page.say("");
+  generate.classList.replace("mw-btn--primary", "mw-btn--secondary");
+  // The card opens where the generate area is, which may be below what the frame shows: once the platform gives the place its
+  // height, it is brought into view, since the person has just asked for it and has nothing else to do here.
+  const sized = new ResizeObserver(() => { if (place.offsetHeight > 0) { sized.disconnect(); place.scrollIntoView({ block: "nearest" }); } });
+  sized.observe(place);
+  try {
+    const outcome = await page.host.connectionNeed(place, { kind: "image", slot_id: connection.id, base_url: connection.base_url }, { signal: page.s.viewSignal });
+    if (!page.life.alive) return false;
+    await loadConnections(page).catch(() => undefined);
+    return outcome.status === "connected";
+  } finally {
+    sized.disconnect();
+    // A newer ask holds the place now: it puts the place and 生成 back when it ends.
+    if (asking.get(page) === mine) {
+      asking.delete(page);
+      generate.classList.replace("mw-btn--secondary", "mw-btn--primary");
+      if (page.life.alive) place.hidden = true;
+    }
   }
 }
 
@@ -198,6 +242,5 @@ export function installConnections(page: ImagesPage): void {
   life.listen(el.dialog, "cancel", (event) => { if (s.saving) event.preventDefault(); });
   life.listen(el.connectionUrl, "input", () => paintConn(page));
   life.listen(el.connectionModel, "input", () => paintConn(page));
-  life.listen(el.connectionAuth, "change", () => { s.editingAuth = el.connectionAuth.value; paintConn(page); });
   syncSaving(page);
 }

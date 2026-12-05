@@ -128,10 +128,16 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   return reader;
 }
 
+/** The build's registered Manifest of an installation, only when the installed declaration is that one (same digest). */
+export function registeredInstallationManifest(record: PluginInstanceRecord): PluginManifest | undefined {
+  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
+  return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? manifest : undefined;
+}
+
 /** The installed declaration must match the build before its words can come from the registration. */
 export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
-  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
-  return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? registeredBuiltinText(manifest) : null;
+  const manifest = registeredInstallationManifest(record);
+  return manifest ? registeredBuiltinText(manifest) : null;
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
+import { kitCatalogActions, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
@@ -15,6 +15,7 @@ import { newPublisher } from "./fixtures/code-package.js";
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 
 const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pack.source?.plugin_id === pluginId)!;
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
@@ -118,6 +119,20 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");
   assert.equal(prompts.some(row => row.where.some(place => /[一-鿿]/u.test(place))), false, "no place left in Chinese");
+});
+
+// Read at the Home (no project), a plugin that comes with the app but runs in the partitions has no live Manifest there; it is still
+// named by the declaration it was installed with, not its UUID, and so is the source of its prompts.
+test("CPK-03: at the Home, a pack that comes with the app is named by its declaration, and so are its prompts' source", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const named = packOf(await h.kit(), SCHEDULE).name;
+  const home = { ...h.person, project_id: null };
+  const kit = await runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, { capability_id: kitCatalogActions.list.capability_id, version: kitCatalogActions.list.version }, {})) as KitCatalog;
+  const header = packOf(kit, SCHEDULE);
+  assert.equal(header.name, named, "named as in the project, not by its UUID");
+  const sources = kit.entries.flatMap(row => row.source?.kind === "plugin" && row.source.plugin_id === SCHEDULE ? [row.source.title] : []);
+  assert.ok(sources.length > 0, "its prompts are listed");
+  assert.equal(sources.includes(SCHEDULE), false, "no source titled by its UUID");
 });
 
 test("CPK-04: prompts count their recent uses with the rows kept per key; tools are never counted; characters say their last run", { timeout: 120_000 }, async t => {

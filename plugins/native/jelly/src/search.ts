@@ -1,11 +1,10 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, subjectContext, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
 import { jellyErrors } from "./error.js";
+import { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./refresh.js";
+export { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./refresh.js";
 
-/** A calendar entry: a one-off entry or a repeating series as a whole (its occurrences are read through the series). */
-export const JELLY_ITEM_SUBJECT_KIND = "jelly_item";
-export const JELLY_NOTE_SUBJECT_KIND = "jelly_note";
 /** Jelly's part in the system search: calendar entries (and repeating series) and notes. */
 const kinds = [
   { kind: JELLY_ITEM_SUBJECT_KIND, title: "日程", surface: JELLY_PROJECT_PLUGIN_ID },
@@ -18,6 +17,7 @@ export const jellySearchActions = {
   item: { ...itemReader, action: { ...itemReader.action, execution: { cost: "none" as const } } },
   note: { ...noteReader, action: { ...noteReader.action, execution: { cost: "none" as const } } },
 };
+export const jellySearchSource = { kinds, list_action: jellySearchActions.entries.capability_id, refresh: { revalidate_on_visible: true } };
 
 const itemText = (item: JellyItem | JellySeries) => [item.notes, item.start_date === item.end_date ? item.start_date : `${item.start_date} — ${item.end_date}`].filter(Boolean).join("\n");
 const noteTitle = (note: JellyNote) => note.title.trim() || [...note.body.trim().split("\n", 1)[0]!.replace(/^#+\s*/u, "")].slice(0, 80).join("") || "随手记";
@@ -26,12 +26,26 @@ const open = (id: string) => ({ surface: JELLY_PROJECT_PLUGIN_ID, id });
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
   const missing = (label: string) => jellyErrors.not_found(`${label}已删除`);
   return [
-    bindSearchEntriesHandler(jellySearchActions.entries, () => withStore(store => {
-      const { items, series } = store.everyEntry();
-      const entries = [...items, ...series].map((item): SearchEntry => ({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
-        summary: searchText(itemText(item), 1000), updated_at: item.updated_at, content: "summary", open: open(item.id) }));
-      return [...entries, ...store.notes().map((note): SearchEntry => ({ subject: { kind: JELLY_NOTE_SUBJECT_KIND, id: note.id }, revision: String(note.revision),
-        title: noteTitle(note), summary: "", updated_at: note.updated_at, content: "context", open: open(note.id) }))];
+    bindActionHandler(jellySearchActions.entries, input => withStore(store => {
+      const keys = store.searchKeys().map(row => {
+        const subject = { kind: row.kind === "note" ? JELLY_NOTE_SUBJECT_KIND : JELLY_ITEM_SUBJECT_KIND, id: row.id };
+        return { ...row, subject, key: subject.kind + "\u0000" + row.id };
+      }).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      // A series and a one-off share the same searchable kind (and the same open-by-id reader).
+      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "搜索条目身份重复");
+      const collection_revision = searchRevisionOf(keys.map(row => [row.key, row.revision, row.updated_at].join("\u0000")));
+      const start = input.cursor === null ? 0 : keys.findIndex(row => row.key > input.cursor!);
+      const page = start < 0 ? [] : keys.slice(start, start + input.limit);
+      const entries = page.map(({ kind, subject, id }): SearchEntry => {
+        if (kind === "note") {
+          const note = store.require(kind, id, "随手记");
+          return { subject, revision: String(note.revision), title: noteTitle(note), summary: "", updated_at: note.updated_at, content: "context", open: open(id) };
+        }
+        const item = store.require(kind, id, "日程");
+        return { subject, revision: String(item.revision), title: item.title, summary: searchText(itemText(item), 1000),
+          updated_at: item.updated_at, content: "summary", open: open(id) };
+      });
+      return { entries, collection_revision, next_cursor: page.length && start + page.length < keys.length ? page[page.length - 1]!.key : null };
     })),
     bindActionHandler(jellySearchActions.item, input => withStore(store => {
       const item = store.get("item", input.subject_id) ?? store.get("series", input.subject_id);

@@ -31,20 +31,28 @@ Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在�
 - 每次写入只在一个事务里改它要改的那几行，落在它们此刻的内容上；同一条语句仍按刚读到的 `revision` 条件写，防止同一时刻的两次写互相覆盖。
 - 改日程和写随手记互不锁表。
 - 同步按行进行（`src/replication.ts`），键是 `["jelly", 种类, id]`。
-- 总览（`src/overview.ts`）：每条还没完成的单次日程在平台的总览表里有一行 `event`，和日程在同一个事务里写；同步来的日程也一样。Jelly 照原样迁过来（2026-11-26 定），没有提醒时间，所以不登记到期；重复系列不展开进总览。每种至多 500 行，满了时开始最晚的那行让位给更早开始的。
+- 总览（`src/overview.ts`）从未完成的单次日程和滚动窗口内的重复日程生成 `event` 行，带上已设置的提醒。日程写入及同步接收都在同一事务内更新这些行。当前 SDK 每种最多收 500 行，Jelly 优先保留进行中和即将开始的日程。日历页从日程原表读取，可以翻到总览窗口以外。
 
 ## 动作
 
 核心和搜索共 20 项动作，输入类型都由 schema 推导（`InferActionInput`），处理器不写 `input as`：
 
 - **核心 17 项**（`src/actions.ts`），名字都以 `jelly.` 开头：
-  - 读：`calendar.list` 读区间内的日程和分类，`item.get` 读一条日程。随手记读组的 `note.days` 给出所选区间有笔记的日期，`note.list` 可按日期和数量取摘要，`note.get` 读正文
+  - `calendar.list` 分页读区间内的日程，第一页附上分类。`item.get` 读一条日程。随手记读组的 `note.days` 分页列出有笔记的日期，`note.list` 分页列出笔记摘要，可按日期和文字筛选，`note.get` 读正文。
   - 日程：`item.create`、`item.update`、`item.delete`、`series.create`、`series.update`、`series.delete`
   - 分类：`category.save`、`category.delete`
   - 随手记：`note.save`、`note.delete`
   - 撤销：`restore`、`item.discard`（撤销新建）
 - **其余 3 项**：搜索提供的 `jelly.search.entries`，以及两项对象读取 `jelly.item.subject.read`、`jelly.note.subject.read`。
 - **内容站点**：`jelly.content.*`（`src/content-actions.ts`）接收别处交来的纯文本或 Markdown 笔记，例如灵光的「转成 Jelly 笔记」。
+
+`calendar.list`、`note.days` 和 `note.list` 接受 `cursor` 和 `page_size`。首请求可省略两者，每页默认 100 条。调用方保留原筛选条件，把返回的 `next_cursor` 传给下一次请求，从 `items` 取本页内容，直到 `next_cursor` 为 `null`。日历和月历圆点会读完当前日期范围；随手记列表可点「显示更多随手记」，日历右栏只取所选日期最近编辑的一篇。搜索索引沿用公共搜索合同的 `limit`、`entries` 和 `collection_revision`，工作流内容站点按公共合同返回全部可选笔记。
+
+## 刷新
+
+Jelly 页面、搜索来源和日程总览在切回可见时重读本地数据。页面通过 `host.onRefresh` 接收通知。日程变化更新当前日历以及 Jelly 的搜索和总览；笔记变化更新当前可见的笔记列表、阅读中的正文或日历上的笔记，并通知搜索。编辑中的正文继续使用打开时读到的版本合并保存。
+
+删除分类、拆分系列和撤销会按本次实际改到的对象发通知。工作流重试交接同一篇笔记、撤销时所有行都被跳过时，页面保持原状。午夜推进重复日程窗口后，只在总览条目发生变化时通知总览。
 
 写入规则：
 

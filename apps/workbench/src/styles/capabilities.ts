@@ -27,6 +27,7 @@ export const CAPABILITIES_STYLES = `
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
+  .settings-breadcrumb + .capability-library .capability-heading { padding-top: 16px; }
   .capability-heading p { color: var(--muted); margin: 8px 0 0; }
   .capability-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 24px; }
   .capability-filters label { display: grid; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }

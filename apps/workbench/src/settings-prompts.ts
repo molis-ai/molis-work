@@ -89,7 +89,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const box = el("div", "mw-object-row__body prompt-editor");
     const area = el("textarea", "mw-textarea prompt-editor-text");
     area.value = prompt.body;
-    area.rows = Math.min(20, Math.max(5, prompt.body.split("\n").length + 1));
+    area.rows = Math.min(20, Math.max(8, prompt.body.split("\n").length + 1));
     area.setAttribute("aria-label", say("workbench.settings-prompts.edit-prompt-title", { title: display("prompts", prompt, "title") }));
     area.dataset.agentDisplayField = "title";
     area.dataset.agentDisplayAttribute = "edit-label";
@@ -138,7 +138,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     }
     const edit = button(say("workbench.settings-prompts.edit"), "secondary");
     edit.dataset.promptEdit = "";
-    edit.addEventListener("click", () => { open = prompt.key; paint(); root.querySelector('[data-key="' + CSS.escape(prompt.key) + '"] textarea')?.focus(); });
+    edit.addEventListener("click", () => { open = prompt.key; paint(); const area = root.querySelector('[data-key="' + CSS.escape(prompt.key) + '"] textarea'); if (area) { area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0; } });
     action.append(edit);
     row.append(action);
     return row;

@@ -24,7 +24,6 @@ export interface LocalWebStageRead {
   readonly installation_generation: string;
   readonly scope: "home" | "project";
   assertCurrent(): void;
-  capturePermission(permission: string): () => void;
 }
 
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
@@ -107,11 +106,12 @@ function localWebAuthority(...args: Parameters<typeof buildLocalWebAuthority>): 
 }
 
 /**
- * Stage-read authority: the owner's own actions, and another provider's only while the owner holds every permission it names and the
- * Host's one permission service lets the owner reach it, asked as the owner in the caller's space (batch 113 P 0b; no Manifest list).
+ * Stage-read authority: the owner's own actions, and another provider's only while the Host's one permission service lets the owner reach it,
+ * asked as the owner in the caller's space (batch 113 P 0b; no Manifest list, no grant snapshot of its own). The check kept for later asks the
+ * service again, so a person's revoke stops the next read (C-09).
  */
 function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, reference: LocalHostProjectReference | undefined,
-  accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, Array<() => void>>): LocalActionMetadata[] {
+  accepted: readonly LocalActionMetadata[], sourceChecks: Map<LocalActionMetadata, () => void>): LocalActionMetadata[] {
   const ownActions = new Set(owner.manifest.actions?.map(action => `${action.capability_id}@${action.version}`));
   const permits = actionPermission(() => host.permissions?.service);
   const asOwner: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "plugin",
@@ -121,12 +121,11 @@ function stageReadAuthority(host: MolisWorkLocalHost, owner: LocalWebStageRead, 
       return view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
         && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id);
     }
-    try {
-      const checksForView = view.action.permissions.map(permission => owner.capturePermission(permission));
-      if (!permits({ ...asOwner, permissions: view.action.permissions }, view, view.provider)) return false;
-      sourceChecks.set(view, checksForView);
-      return true;
-    } catch { return false; }
+    // Asked with no permissions carried: the owner brings no grant of its own here, so a Home action that names one stays out until P3 asks
+    // the service in the target's own space.
+    if (!permits(asOwner, view, view.provider)) return false;
+    sourceChecks.set(view, () => { if (!permits(asOwner, view, view.provider)) throw localAuthorityRefused(); });
+    return true;
   });
 }
 
@@ -175,7 +174,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   });
   const owner = entry.stage_read;
   owner?.assertCurrent();
-  const sourceChecks = new Map<LocalActionMetadata, Array<() => void>>();
+  const sourceChecks = new Map<LocalActionMetadata, () => void>();
   const authority = owner ? stageReadAuthority(host, owner, reference, accepted, sourceChecks) : accepted;
   const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions), ...scenePermissions])];
   const stage = owner && stageAction && owner.manifest.ui.views?.some(view => view.stage_data?.action === stageAction.capability_id)
@@ -205,8 +204,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       ownerCap = LOCAL_OWNER_PERMISSIONS;
     }
     if (original) {
-      try { for (const check of sourceChecks.get(original) ?? []) check(); }
-      catch { throw localAuthorityRefused(); }
+      sourceChecks.get(original)?.();
     }
     if (original && original.provider.plugin_install_id === undefined && accept(original, ownerCap)) return;
     const installId = original?.provider.plugin_install_id;

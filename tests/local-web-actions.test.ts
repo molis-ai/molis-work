@@ -613,7 +613,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   assert.equal(sourceCallers[0]!.read_only_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
   const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
-  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
+  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current };
   const other = await project("Other metadata target");
   for (const [provider_id, reference, scope, capability_id] of [["unknown-shared-permission", one.reference, "home", "stage-unknown.host"], ["system.functions", other.reference, "project", "stage-other-project.host"]] as const) {
     const definition = { ...query(capability_id), action: { ...query(capability_id).action, scope, permissions: ["functions:invoke"] } };
@@ -634,32 +634,26 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
     { capability_id: "stage-other-project.host", version: 1, provider_id: "system.functions" }]) assert.throws(() => stageCaller.assert_authority_current!(ref), { code: "actions.forbidden" });
   assert.throws(() => stageCaller.assert_authority_current!(hostTarget, ["functions:invoke"]), { code: "actions.forbidden" });
   await assert.rejects(host.actionClient(one.reference).invoke(stageCaller, hostTarget, { function_key: "absent", input: "" }), { code: "actions.forbidden" });
-  // RAC-2505, 113 P 0b PW-6: a read-only subject reader is reached like any other provider's read: the owner holds the permissions it names
-  // and the permission service lets the owner through in its space. `actions:delegate` no longer decides; withdrawing a permission the reader
-  // names withdraws it.
+  // RAC-2505, 113 P 0b PW-6: a read-only subject reader is reached like any other provider's read: the Host's one permission service lets the
+  // owner through in its space, asked afresh each time (no grant snapshot of the stage's own). `actions:delegate` no longer decides; the person's
+  // deny in the permission service withdraws it from a context already built (C-09), and from one built after.
   const subjectRef = stageCaller.allowed_actions!.find(ref => ref.capability_id === subjectReader.capability_id);
-  assert.ok(subjectRef, "the owner reaches a read-only subject reader whose permissions it holds");
-  let readAllowed = true;
-  const revocableRead = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
-    stage_read: { ...stageRead, capturePermission: permission => {
-      if (permission === "stage-source:read") return () => { if (!readAllowed) throw new ActionError("actions.forbidden", "revoked"); };
-      return stageRead.capturePermission(permission);
-    } },
-  }, entry);
+  assert.ok(subjectRef, "the owner reaches a read-only subject reader in its space");
+  const service = host.permissions!.service, me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: one.reference.project_id };
+  const revocableRead = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry);
   revocableRead.assert_authority_current!(subjectRef);
-  readAllowed = false;
+  const denied = await service.recordGrant(me, { scope: { kind: "partition", partitionId: one.reference.project_id }, subjectKey: `plugin:${ownerId}`,
+    capability: `action:${subjectReader.capability_id}`, origin: "explicit_grant", effect: "deny" });
   assert.throws(() => revocableRead.assert_authority_current!(subjectRef), { code: "actions.forbidden" });
+  const refusedByService = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry);
+  assert.equal(refusedByService.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), false, "an owner the permission service refuses does not reach the reader");
+  await service.revoke(me, denied.grantId);
+  assert.equal((await localWebActionContext(host, one.reference, entry.action.permissions, undefined, { stage_read: stageRead }, entry)).allowed_actions!
+    .some(ref => ref.capability_id === subjectReader.capability_id), true, "the person's revoke of the deny restores the default in the space");
   const noDelegateDeclared = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
     stage_read: { ...stageRead, manifest: { ...ownerManifest, permissions: ownerManifest.permissions.filter(item => item.permission !== "actions:delegate") } },
   }, entry);
   assert.equal(noDelegateDeclared.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), true, "flip (113 P 0b): an owner without actions:delegate still reaches the reader");
-  const ungranted = await localWebActionContext(host, one.reference, entry.action.permissions, undefined, {
-    stage_read: { ...stageRead, capturePermission: permission => {
-      if (permission === "stage-source:read") throw new ActionError("actions.forbidden", "ungranted");
-      return stageRead.capturePermission(permission);
-    } },
-  }, entry);
-  assert.equal(ungranted.allowed_actions!.some(ref => ref.capability_id === subjectReader.capability_id), false, "an owner not holding the reader's permission does not reach it");
   const bind = () => bindLocalWebAction(host, one.reference, entry, { stage_read: stageRead });
   const bound = bind(), visible = await bound.discover();
   assert.deepEqual(visible.map(view => view.capability_id), [entry.capability_id]);

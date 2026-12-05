@@ -286,7 +286,7 @@ export declare const MATERIAL_EXTENSIONS: {
 };
 
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
-    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field";
     readonly message: Extract<OwnedTextRef, {
         key: string;
     }>;

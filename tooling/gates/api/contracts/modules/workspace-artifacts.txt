@@ -56,7 +56,7 @@ export interface CodingFileChange {
         review_id: string;
         before_text: string | null;
         after_text: string;
-        decision: "pending" | "approved" | "rejected" | "cancelled" | "expired";
+        decision: "pending" | "approved" | "rejected" | "cancelled";
         execution: "applied" | "failed" | "unknown" | "not-applied";
     };
 }

@@ -59,12 +59,12 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; color:var(--muted); }
 .agent-review-head svg { width:14px; height:14px; }
 .agent-review-row:has(> details) { margin-bottom:4px; }
-.agent-review-row > details > summary { display:flex; align-items:center; gap:8px; min-height:30px; margin:0 -8px; padding:4px 8px; border-radius:6px; list-style:none; cursor:pointer; }
+.agent-review-row > details > summary { display:flex; align-items:center; gap:8px; min-height:30px; padding:4px 8px; border-radius:6px; list-style:none; cursor:pointer; }
 .agent-review-row > details > summary::-webkit-details-marker { display:none; }
 .agent-review-row > details > summary::before { content:""; flex:none; width:5px; height:5px; margin:0 4px 0 1px; border-right:1.5px solid var(--faint, var(--muted)); border-bottom:1.5px solid var(--faint, var(--muted)); transform:rotate(-45deg); transition:transform 130ms var(--ease-quint); }
 .agent-review-row > details[open] > summary::before { transform:rotate(45deg); }
 .agent-review-row > details > summary:hover { background:var(--nav-hover, var(--rail)); }
-.agent-review-row > details > summary .agent-review-head { flex:1 1 auto; min-width:0; flex-wrap:nowrap; }
+.agent-review-row > details > summary .agent-review-head { flex:1 1 auto; min-width:0; flex-wrap:wrap; }
 .agent-review-row > details > summary .agent-review-head .mw-status,.agent-review-row > details > summary .agent-review-head time { flex:none; }
 .agent-review-row > details[open] { padding-bottom:8px; }
 .agent-review-plugin { flex:none; color:var(--muted); font-size:12px; white-space:nowrap; }
@@ -134,8 +134,7 @@ export type AgentReviewPhase =
   | "done"
   | "failed"
   | "rejected"
-  | "cancelled"
-  | "expired";
+  | "cancelled";
 
 export function reviewPhase(row: Pick<AgentReviewRow, "receipt">): AgentReviewPhase {
   if (row.receipt?.effect_uncertain) return "reconcile";
@@ -195,7 +194,6 @@ const PHASE_MARK: Record<AgentReviewPhase, { state: StateRingState; tone: string
   failed: { state: "failed", tone: "blocked", label: "workbench.agent-review.approved-failed" },
   rejected: { state: "cancelled", tone: "blocked", label: "workbench.agent-review.rejected" },
   cancelled: { state: "cancelled", tone: "idle", label: "workbench.agent-review.withdrawn" },
-  expired: { state: "stale", tone: "idle", label: "workbench.agent-review.expired" },
 };
 
 export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string {
@@ -259,7 +257,7 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
 function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const phase = reviewPhase(row);
   const mark = reviewMark(row, phase);
-  const history = ["done", "rejected", "cancelled", "expired"].includes(phase);
+  const history = ["done", "rejected", "cancelled"].includes(phase);
   const document = row.request.document;
   const documentReadable = isReviewDocumentReadable(document);
   const decidable = isDecidable(row);

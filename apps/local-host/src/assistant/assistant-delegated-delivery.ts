@@ -44,9 +44,10 @@ const standingLines = (found: AgentDelegatedAcceptance): string[] => found.versi
 /** One requirement a sub-task is handed, with the id it is reported against. */
 export interface ListedRequirement { id: string; statement: string; expected?: string; requires_person: boolean }
 /** Written as the sub-task itself, before its first round: what it is measured against stands before it starts. */
-export async function hangRequirements(ports: DeliveryPorts, child: StoredWork, listed: readonly ListedRequirement[]): Promise<void> {
-  const port = await ports.acceptance!(child);
+export async function hangRequirements(ports: DeliveryPorts, child: StoredWork, listed: readonly ListedRequirement[], assertCurrent: () => void, signal?: AbortSignal): Promise<void> {
+  const port = await ports.acceptance!(child, signal);
   if (!port) throw assistantErrors.scope("逐项要求现在记不了（这项工作读不到要求与认可的能力）：子任务没有开始。去掉 requirements、把它们写进 acceptance 再委托");
+  assertCurrent();
   await port.invoke(acceptanceActions.set, { subject: acceptanceSubjectOf(child), requirements: [...listed] });
 }
 /** What a sub-task is told about its requirements in its brief: each with its id when they are recorded on its own object (it then reports against them), else as part of the brief. */

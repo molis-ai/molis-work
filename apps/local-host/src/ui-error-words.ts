@@ -21,6 +21,8 @@ const COMMON_ERROR_KEYS = [
   "common.error.judgment-deleted",
   "common.error.conflict",
   "common.error.too-large",
+  "common.error.agent-material-too-large",
+  "common.error.agent-materials-too-large",
   "common.error.image-over-runtime-size",
   "common.error.images-over-runtime-total",
   "common.error.runtime-room-full",
@@ -136,6 +138,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
   // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
+  "agent.material_too_large": "common.error.agent-material-too-large",
+  "agent.material_batch_too_large": "common.error.agent-materials-too-large",
+  "agent.material_capacity_full": "common.error.runtime-room-full",
   "agent.image_over_runtime_size": "common.error.image-over-runtime-size",
   "agent.images_over_runtime_total": "common.error.images-over-runtime-total",
   // Account & space codes (horizontal/account is upstream English — always localized at Host exit)
@@ -184,6 +189,9 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "sandbox.storage_unavailable",
   "sandbox.storage_unsupported",
   "sandbox.storage_conflict",
+  "agent.material_too_large",
+  "agent.material_batch_too_large",
+  "agent.material_capacity_full",
   "agent.image_over_runtime_size",
   "agent.images_over_runtime_total",
 ]);

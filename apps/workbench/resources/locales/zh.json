@@ -3,6 +3,7 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "common.plugin-manifest.unknown-agent-field": "Agent 会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
     "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的宿主事件。",
     "common.plugin-refresh.undeclared-refresh-action": "在 actions 里找不到这个刷新动作。可以填写本插件动作的 capability_id，或省略 refresh.action，让界面直接重读。",
@@ -920,7 +921,6 @@
     "workbench.agent-review.executed": "已执行",
     "workbench.agent-review.execution-bounds": "执行边界",
     "workbench.agent-review.execution-scope": "执行范围",
-    "workbench.agent-review.expired": "已过期",
     "workbench.agent-review.extra-scope": "超出本轮允许范围，还需访问：",
     "workbench.agent-review.extra-scope-once": "超出本轮默认范围，额外申请访问上方路径或网络；批准仅对本次操作生效",
     "workbench.agent-review.feedback": "修改意见（可选）",
@@ -9036,6 +9036,8 @@
     "common.error.not-found": "找不到这项内容，可能已被删除或移动。",
     "common.error.judgment-deleted": "这条判断规则已删除，这条用途暂不运行。",
     "common.error.conflict": "这项内容刚刚有更新，刷新页面核对后再试一次。",
+    "common.error.agent-material-too-large": "有一份材料太大，这次没有发送。请选择需要的片段，或移除这份材料后再发。",
+    "common.error.agent-materials-too-large": "这次选的材料合起来太大，没有发送。请分几次发送，或只选需要的片段。",
     "common.error.document-plugin-required": "请先在这个项目中启用一个能保存文稿的插件，再试一次。",
     "common.error.document-plugin-unavailable": "所选插件无法在这个项目中保存文稿，请重新选择。",
     "common.error.document-link-unavailable": "已请求保存文稿，插件暂时没有返回打开文稿的链接。",
@@ -9385,8 +9387,8 @@
     "workbench.blueprints.error.invalid-part-selection": "请检查所选内容是否有重复，或已不在当前草稿里",
     "workbench.blueprints.error.change-target-mismatch": "只能修改同一项设置的建议内容",
     "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源",
+    "workbench.brought-text.empty-role": "选中的角色没有正文。请补上角色内容，或移除这个角色后再发。",
     "workbench.brought-text.beginning-only": "{title}（只带了开头）",
-    "workbench.brought-text.round-too-full": "这一轮选的方法和材料太多，一次带不下：请分几次发",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

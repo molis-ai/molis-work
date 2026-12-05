@@ -46,7 +46,7 @@ export const HOST_EVENT_SOURCE = "host";
 
 /**
  * `host.review.settled@1`: an operation a person approved for this installation (`review:<kind>`) has run, and its outcome is
- * recorded. It goes only to the installation that asked for the review; a rejected, cancelled or expired review sends none.
+ * recorded. It goes only to the installation that asked for the review; a review that never ran sends none.
  */
 export interface HostReviewSettledPayload {
   review_id: string;

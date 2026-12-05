@@ -33,6 +33,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
+import { hostErrorResponse } from "./fixtures/host-error-response.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -651,6 +652,20 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
   }
 });
 
+test("RAC-2920 material size refusals tell the person how to continue in the requested language", t => {
+  installHostUiText();
+  const cases = [
+    ["agent.material_too_large", [/较小|片段/u, /smaller excerpt/u, /必要な部分/u]],
+    ["agent.material_batch_too_large", [/分几次/u, /separate messages/u, /何回かに分けて/u]],
+    ["agent.material_capacity_full", [/等其他工作完成/u, /other work finishes/u, /他の作業が終わって/u]],
+  ] as const;
+  for (const [code, words] of cases) for (const [i, locale] of (["zh", "en", "ja"] as const).entries()) {
+    const { status, body } = hostErrorResponse(t, new ActionError(code, "Internal resource intake refusal", { kind: "too_large" }), locale);
+    assert.equal(status, 413); assert.equal(body.code, code);
+    assert.match(body.error, words[i]!);
+  }
+});
+
 test("classifyPrologueStopReason is the single canonical stop-category classifier", () => {
   const cases: Array<[string, string | null]> = [
     ["MEMORY_SCOPE_DENIED: forbidden", "memory-permission"],
@@ -712,7 +727,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
-    expires_at: null,
   });
   queue.request({
     review_id: "rev-legacy-fixture",
@@ -723,7 +737,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
     requested_at: "2026-11-24T00:00:01.000Z",
-    expires_at: null,
   });
 
   const server = createServer((request, response) => {

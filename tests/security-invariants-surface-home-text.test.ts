@@ -85,9 +85,11 @@ test("SCS-12 the home's own words switch language from their exact source, with 
 });
 
 test("SCS-12 a home word grant is refused once forged, misused, replaced, released or its source changed", { timeout: 60_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const f = await fixture(t);
   const ref = (await f.read()).surface_text!.find(item => item.owner === f.dual.id)!.ref;
   const ok = async () => assert.equal((await f.locales({ locale: "en", surface_text: ref })).status, 200);
+  t.mock.timers.tick(45 * 60_000);
   await ok();
   assert.equal((await f.locales({ locale: "en", surface_text: randomUUID() })).status, 403, "a guessed grant reads nothing");
   assert.equal((await f.locales({ locale: "en", page: ref })).status, 403, "a word grant is not a page");

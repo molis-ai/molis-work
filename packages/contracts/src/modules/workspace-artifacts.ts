@@ -519,7 +519,7 @@ export interface CodingFileChange {
     review_id: string;
     before_text: string | null;
     after_text: string;
-    decision: "pending" | "approved" | "rejected" | "cancelled" | "expired";
+    decision: "pending" | "approved" | "rejected" | "cancelled";
     execution: "applied" | "failed" | "unknown" | "not-applied";
   };
 }
@@ -558,7 +558,7 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id
       || !(review.before_text === null || typeof review.before_text === "string") || typeof review.after_text !== "string"
-      || !["pending", "approved", "rejected", "cancelled", "expired"].includes(String(review.decision))
+      || !["pending", "approved", "rejected", "cancelled"].includes(String(review.decision))
       || !["applied", "failed", "unknown", "not-applied"].includes(String(review.execution))) throw new Error("原审查内容无效");
     return structuredClone(file) as unknown as CodingFileChange;
   });

@@ -162,9 +162,6 @@ test("RAC-994 S-75 ⑥ the AST gate rejects conditional spreads or optional inPr
   assert.deepEqual(unconditionalPlatform, [{ admission: "fixtures" }]);
 });
 
-/** Harness scripts that run a one-off Home to replay a corpus (never a product Host); each is part of the closed list. */
-const FIXTURE_HARNESSES: ReadonlySet<string> = new Set(["scripts/replay-plugins.mjs"]);
-
 /** Production code in every source language a Host process loads, for the membersWithoutCatalog check below. */
 const productionSources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "apps", "packages", "horizontal", "modules", "plugins", "server", "tooling", "scripts", "examples"],
   { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:[cm]?[jt]sx?)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
@@ -219,14 +216,14 @@ function catalogFreeFindings(file: string, source: ts.SourceFile): string[] {
 test("RAC-995 no production code hands a Host its test fixtures, and the development directory admits only the plugin it loaded", () => {
   const given: string[] = [];
   for (const file of productionFiles) {
-    if (FIXTURE_HARNESSES.has(file) || !/\bpluginFixtures\b/u.test(readFileSync(join(root, file), "utf8"))) continue;
+    if (!/\bpluginFixtures\b/u.test(readFileSync(join(root, file), "utf8"))) continue;
     const visit = (node: ts.Node): void => {
       if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name.getText() === "pluginFixtures") given.push(at(file, node));
       ts.forEachChild(node, visit);
     };
     visit(sourceOf(file));
   }
-  assert.deepEqual(given, [], "pluginFixtures is declared on the Host's options and read by it; only a test, or a replay harness of the closed list, hands it a value");
+  assert.deepEqual(given, [], "pluginFixtures is declared on the Host's options and read by it; only a test hands it a value");
   // C-09: a partition whose membership cannot be read starts nothing the app ships. Of production code, only these exact files build a Host
   // with membersWithoutCatalog, each on a Home that never has a catalog: the demo seed's fresh temporary Home and the development door's own.
   const everyPlugin = productionSources.flatMap(file => {

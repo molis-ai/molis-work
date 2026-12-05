@@ -278,7 +278,6 @@
     "coding.change.copy-patch-title": "复制这个文件改动的统一补丁，可以用 git apply 应用",
     "coding.change.created": "新建",
     "coding.change.deleted": "删除",
-    "coding.change.expired": "已过期",
     "coding.change.files": "本轮变更的文件",
     "coding.change.fixed": "已固定 v{version}",
     "coding.change.fixed-at": "固定于 {time}",

@@ -195,7 +195,6 @@ test("F-cf-08 prepareRewind output schema accepts reference and install_id and r
     kind: "rewind",
     document: { summary: "Rewind to checkpoint cp-1" },
     requested_at: "2026-10-25T10:00:00.000Z",
-    expires_at: null,
   };
   const service = new ActionService();
   let response: unknown = validReview;

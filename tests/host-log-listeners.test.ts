@@ -5,9 +5,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { defineSubjectContextAction, defineWorkEventsAction, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { openTestHome } from "./fixtures/test-home.js";
+import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantAuthority, captureHostLog,
-  eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+  assistantServiceFor, ensureSystemAgentService, eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;
 
@@ -99,14 +103,23 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   assert.deepEqual(of(ran.entries, "relation_unrecorded").map(entry => [entry.area, entry.event, entry.fields?.step, entry.fields?.capability_id, entry.error?.code]),
     [["assistant", "relation_unrecorded", "command", "fixture.relation.change", "fixture.relation_store"]]);
 
-  // The person's Send: the materials' relations fail to record, the Send goes on (here to the round, which this fixture has none of).
-  const service = new AssistantService(store, { pages: async () => ["home"], host: noRounds, authority: noRounds }, "web-user");
-  t.after(() => service.continuations.close());
-  store.relations.link = () => { throw failure("fixture.relation_store"); };
+  // Fail only the accepted Send's material link, leaving its real runtime, receipt and round intact.
+  const assistant = await openTestHome(t);
+  const system = ensureSystemAgentService(assistant.host, assistant.home); await system.ready;
+  const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, agentHost: system.agentHost,
+    agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] }).store;
+  await connectorAssistantModel(t, assistant.home, () => "已收到。", undefined, assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
+  const link = assistantStore.relations.link.bind(assistantStore.relations);
+  t.mock.method(assistantStore.relations, "link", (...args: Parameters<typeof link>) => {
+    if (args[1] === "material" && args[2].id === "n1") throw failure("fixture.relation_store");
+    return link(...args);
+  });
   const said = "我的私人计划：周五前交";
-  const sent = await captured(() => service.send({ work_id: work.work_id, text: said, request_id: "relation-send-0001",
-    materials: [{ material_id: "m1", kind: "object", title: "笔记", explicit: true, object: { kind: "note", id: "n1", title: "笔记", version: "1" } }] }, {}).catch((error: unknown) => error));
-  assert.ok(sent.value, "the Send ran on past the relation");
+  const sent = await captured(() => assistant.web.post<AssistantSendResult>("/api/assistant/send", { text: said, request_id: "relation-send-0001",
+    materials: [{ material_id: "m1", kind: "object", title: "笔记", explicit: true, object: { kind: "note", id: "n1", title: "笔记", version: "1" } }] }));
+  assert.equal(sent.value.outcome, "started");
+  assert.ok(sent.value.run_id, "the Send returned the actual Run");
+  assert.deepEqual(assistantStore.rounds(sent.value.work.work_id).map(round => round.run_id), [sent.value.run_id]);
   const relation = of(sent.entries, "relation_unrecorded");
   assert.deepEqual(relation.map(entry => [entry.area, entry.fields?.step, entry.error?.code]), [["assistant", "send", "fixture.relation_store"]]);
   assert.ok(!JSON.stringify(sent.entries).includes("私人计划"), "the person's text is not in the log");

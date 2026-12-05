@@ -1,17 +1,14 @@
 import { accountCachePrefix } from '../account-cache-key.js';
+const PLUGIN_PAGE_PREFIX = 'molis-plugin-page:';
 /** Browser copies owned by the account UI; device preferences and unrelated origins' data are not account state. */
 const prefixes = [
-  'molis.assistant.', 'molis.characters.drafts:', 'molis-plugin-page:', 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
+  'molis.assistant.', 'molis.characters.drafts:', PLUGIN_PAGE_PREFIX, 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
   'molis.work-line.', 'molis.mainline.', 'molis.home.decision:', 'molis.surface-unsettled:',
-  'molis-work:functions-keep:', 'molis-work-home-seen:', 'molis-work-artifact-selection:',
-  'molis-work:plugin-retained:', 'molis-work:plugin-toast:',
-  'molis-work-plugin-records:', 'molis-work-tab-history:', 'molis-work-tab-workspace:',
-  'molis-work-frame-container:', 'molis-work-goal-work-modes:', 'molis-work-ui:',
-  'molis-work-goal-move-receipt:', 'molis-work-guidance-receipt:', 'molis-work-studio-build:',
-  'molis-work:brief:', 'molis-work:home-shortcuts:',
+  'molis-work:plugin-retained:', 'molis-work:plugin-toast:', 'molis-work:brief:',
 ];
 const keys = new Set(['molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff', 'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package']);
-const owned = (key: string) => keys.has(key) || prefixes.some(prefix => key.startsWith(prefix));
+// Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.
+const owned = (key: string) => /^molis-work-[^:]+:/u.test(key) || keys.has(key) || prefixes.some(prefix => key.startsWith(prefix));
 
 /**
  * Scopes whose page left (`clear`) before every copy was deleted: written synchronously before any asynchronous delete, so a page that
@@ -90,7 +87,7 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
   if (globalThis.caches) {
     const open = caches.open.bind(caches), put = Cache.prototype.put;
     caches.open = name => {
-      if (!name.startsWith('molis-plugin-page:')) return open(name);
+      if (!name.startsWith(PLUGIN_PAGE_PREFIX)) return open(name);
       if (revoked) return expired();
       return track(swept.then(() => revoked ? expired() : open(prefix + name)).then(cache => { accountCaches.add(cache); return cache; }));
     };
@@ -126,13 +123,12 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
       if (!physicalKey.startsWith(prefix)) continue;
       const key = physicalKey.slice(prefix.length);
       if ((key.startsWith('molis-review-feedback:') || key.startsWith('molis.characters.drafts:')
-        || key.startsWith('molis-connectors-draft:') || key.startsWith('molis.work-line.parked:')
-        || key.startsWith('molis-work:functions-keep:'))
+        || key.startsWith('molis-connectors-draft:') || key.startsWith('molis.work-line.parked:'))
         && nonempty(get.call(area, physicalKey))) return true;
     }
     // Before the tombstone's delete settles, a cache under this scope is the earlier page's, not a draft of this one.
     if (globalThis.caches && !reused) for (const name of await caches.keys()) {
-      if (!name.startsWith(prefix + 'molis-plugin-page:') || !name.endsWith(':drafts')) continue;
+      if (!name.startsWith(prefix + PLUGIN_PAGE_PREFIX) || !name.endsWith(':drafts')) continue;
       const cache = await caches.open(name);
       if ((await cache.keys()).length) return true;
     }

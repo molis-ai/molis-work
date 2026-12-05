@@ -5,17 +5,19 @@ import { isTopLevelNavigation } from "./web-http.js";
 import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
 
 /**
- * Settings, 能力 among them, are part of the workbench (specs/artifact-positioning S6, S6b). A settings address opened
+ * Settings are part of the workbench (specs/artifact-positioning S6, S6b). A settings address opened
  * directly (the address bar, a bookmark, a reload) opens the project's workbench with that page in its settings; the
  * workbench itself and its scripts read the same addresses with `fetch`, which a page request never is.
  */
 const SETTINGS_PATH = /^\/settings(\/|$)/;
-const GLOBAL_SETTINGS_PATH = /^\/(?:settings|capabilities)(\/|$)/;
 
-/** `settingsPrefix` is the project's prefix for one of its own settings pages, empty for a global one. On a 能力 page
- * `project` is the scope it shows, so it stays in the page's address. */
+/** Global settings pages whose `project` is the scope they show, so it stays in the page's address. */
+const SCOPED_SETTINGS_PATHS: ReadonlySet<string> = new Set(["/settings/authorizations", "/settings/assistant", "/settings/library", "/settings/judgment-rules",
+  "/settings/history", "/settings/connections", "/settings/runtimes"]);
+
+/** `settingsPrefix` is the project's prefix for one of its own settings pages, empty for a global one. */
 function sendToWorkbench(response: ServerResponse, routePrefix: string, settingsPrefix: string, asked: URL, desktop: boolean): void {
-  if (!asked.pathname.startsWith("/capabilities") && !["/settings/authorizations", "/settings/assistant"].includes(asked.pathname)) asked.searchParams.delete("project");
+  if (!SCOPED_SETTINGS_PATHS.has(asked.pathname)) asked.searchParams.delete("project");
   asked.searchParams.delete("desktop");
   const settingsPath = encodeURIComponent(settingsPrefix + asked.pathname + asked.search + asked.hash);
   response.writeHead(302, { location: `${routePrefix}/?settingsPath=${settingsPath}${desktop ? "&desktop=1" : ""}`, "cache-control": "no-store" });
@@ -38,7 +40,7 @@ export function arriveAtProjectPage(request: IncomingMessage, response: ServerRe
 /** The old settings addresses and where each leads now (the workbench's `MOVED_SETTINGS_ADDRESSES`, read from the settings registry). */
 export type MovedSettingsAddresses = Readonly<Record<string, { readonly path: string; readonly query: Readonly<Record<string, string>> }>>;
 
-/** Global settings addresses that lead elsewhere. MCP, connectors and Functions moved to 能力. A settings page opened
+/** Global settings addresses that lead elsewhere (the registry's `moved`). A settings page opened
  * directly opens in the workbench of the project it names, or else the one last opened; with no project yet there is
  * no workbench, and the page itself is shown. True when the response was sent. */
 export async function redirectSettingsAddress(request: IncomingMessage, response: ServerResponse, url: URL,
@@ -51,7 +53,7 @@ export async function redirectSettingsAddress(request: IncomingMessage, response
     response.end();
     return true;
   }
-  if (!homeDirectory || !isTopLevelNavigation(request) || !GLOBAL_SETTINGS_PATH.test(url.pathname)) return false;
+  if (!homeDirectory || !isTopLevelNavigation(request) || !SETTINGS_PATH.test(url.pathname)) return false;
   const known = await projects();
   const last = pruneProjectArrival(homeDirectory, new Set(known.map((project) => project.project_id))).last_project_id;
   // A named place or the one last opened may be the personal space; with neither, the first of the person's projects (batch 106: every

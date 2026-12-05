@@ -481,7 +481,7 @@
     "tests/plugin-durable-coordination.test.ts": 1,
     "tests/plugin-fixed-input-sdk.test.ts": 2,
     "tests/plugin-frame-readiness.e2e.test.ts": 2,
-    "tests/plugin-global-settings.test.ts": 15,
+    "tests/plugin-global-settings.test.ts": 14,
     "tests/plugin-home-artifact-declaration.test.ts": 1,
     "tests/plugin-home-artifact-host-recovery.test.ts": 4,
     "tests/plugin-home-artifact-join.test.ts": 6,

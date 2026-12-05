@@ -304,6 +304,8 @@
     "shelf.ui.v-pastes-current": "⌘V 粘贴当前",
     "shelf.ui.view-original-saved-result": "查看原固定成果",
     "shelf.ui.write": "写入",
+    "shelf.agent-prompt.used-by-recipe": "置物架 · {recipe}",
+    "shelf.recipe.shortcut.title": "快捷动作",
     "shelf.agent-prompt.shelf-summarize-short.title": "总结文件 · 短 · 200 字",
     "shelf.agent-prompt.shelf-summarize-short.purpose": "提炼重点，生成摘要",
     "shelf.agent-prompt.shelf-summarize-medium.title": "总结文件 · 中 · 500 字",

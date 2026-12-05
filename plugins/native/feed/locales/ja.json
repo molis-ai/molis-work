@@ -19,6 +19,7 @@
     "feed.add-source.youtube": "YouTube",
     "feed.agent-prompt.feed-information-plan.purpose": "依頼内容をもとに、Feedソースの収集ルール案またはInbox項目の執筆要件を作成します。確認が必要な操作を1つだけ提案します",
     "feed.agent-prompt.feed-information-plan.title": "情報処理プラン",
+    "feed.agent-prompt.feed-information-plan.used-by-1": "Feed の情報処理プラン",
     "feed.artifacts.type-title": "収集したメッセージ",
     "feed.directory.summary": "ソースを購読して新着を読み、大切な情報を残します。",
     "feed.factory.could-not-refresh-feed": "Feed一覧を更新できませんでした。既存の項目はそのまま残っています",

@@ -159,7 +159,7 @@ export const agentReviewActions = {
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.check-failed")); }
   }),
 };
-export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions));
+export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions), { owner: "workbench", key: "workbench.provider.agent-reviews" });
 
 /** Give an authorized event card the same original document and available answers as the review surface. */
 export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldReview | null {

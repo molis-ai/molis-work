@@ -87,7 +87,7 @@ export function acceptanceProvider(
   };
   const A = acceptanceActions;
   return {
-    provider: { provider_id: ACCEPTANCE_PROVIDER_ID, title: "要求、证据与认可", kind: "system" },
+    provider: { provider_id: ACCEPTANCE_PROVIDER_ID, title: "要求、证据与认可", title_text: { owner: "workbench", key: "workbench.provider.acceptance" }, kind: "system" },
     definitions: [A.set, A.deliver, A.report, A.read, A.review, A.decide],
     handlers: [
       bindActionHandler(A.set, async (input, caller) => {

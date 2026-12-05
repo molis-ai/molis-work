@@ -2,14 +2,14 @@ import { t as uiText, escapeHtml, format, icon, renderAlert, renderButton, rende
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
 
 /**
- * 设置 › 网页搜索 (specs/assistant-service-connections §13.7 ②B, user 2026-11-18; unified settings card layout
+ * 设置 › 服务连接 › 网页搜索 (specs/assistant-service-connections §13.7 ②B, user 2026-11-18; one section of 服务连接 since batch 113; unified settings card layout
  * specs/screen-polish/p5-settings.md, user 2026-11-20): the one default source of the platform's web search.
  * A row per source — the built-in AnySearch, each account of a service that declares a web search, and such services with no account
  * yet — the default marked, every other usable one with 改用这个, one with no account with 连接. A default that cannot be used is said at
  * the top with the two ways out; it is never swapped for another. The page program only marks the new default in place: the rows are
  * all drawn here.
  */
-const CONNECTIONS = "/capabilities/connections";
+const CONNECTIONS = "/settings/connections";
 
 function sourceName(source: Pick<WebSearchSourceView, "title" | "account_label">): string {
   return source.account_label ? `${source.title} · ${source.account_label}` : source.title;
@@ -47,9 +47,9 @@ function lastUse(view: WebSearchSettingsView): string {
   return `${escapeHtml(sourceName(use))} · ${format.date(use.used_at, "relative")} · ${uiText(who)}`;
 }
 
-export function renderWebSearchSettings(view: WebSearchSettingsView | undefined): string {
-  const heading = `<header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-web-search.title")}</h1><p>${uiText("workbench.settings-web-search.lead")}</p></header>`;
-  if (!view) return `<section class="settings-document web-search-settings" aria-labelledby="settings-title" data-web-search-settings>${heading}${renderSettingsSection({ body: `<p class="mw-settings-section__note">${uiText("workbench.settings-web-search.unavailable")}</p>` })}</section>`;
+export function renderWebSearchSection(view: WebSearchSettingsView | undefined): string {
+  const heading = `<header><div><h2 id="web-search-title">${uiText("workbench.settings-web-search.title")}</h2><p>${uiText("workbench.settings-web-search.lead")}</p></div></header>`;
+  if (!view) return `<section class="settings-connection-section web-search-settings" aria-labelledby="web-search-title" data-web-search-settings>${heading}${renderSettingsSection({ body: `<p class="mw-settings-section__note">${uiText("workbench.settings-web-search.unavailable")}</p>` })}</section>`;
   const current = view.sources.find(source => source.source_id === view.default_source);
   const builtinOnly = view.sources.every(source => source.kind === "builtin");
   const broken = view.default_unusable ? renderAlert({
@@ -62,7 +62,7 @@ export function renderWebSearchSettings(view: WebSearchSettingsView | undefined)
     ],
   }) : "";
   const rows = view.sources.map(source => sourceRow(source, source.state === "ready")).join("");
-  return `<section class="settings-document web-search-settings" aria-labelledby="settings-title" data-web-search-settings data-web-search-default="${escapeHtml(view.default_source)}">
+  return `<section class="settings-connection-section web-search-settings" aria-labelledby="web-search-title" data-web-search-settings data-web-search-default="${escapeHtml(view.default_source)}">
     ${heading}
     ${broken}
     ${renderSettingsSection({

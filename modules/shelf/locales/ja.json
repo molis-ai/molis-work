@@ -304,6 +304,8 @@
     "shelf.ui.v-pastes-current": "⌘V で現在の内容を貼り付け",
     "shelf.ui.view-original-saved-result": "元の固定成果物を表示",
     "shelf.ui.write": "書き込み",
+    "shelf.agent-prompt.used-by-recipe": "Shelf · {recipe}",
+    "shelf.recipe.shortcut.title": "クイックアクション",
     "shelf.agent-prompt.shelf-summarize-short.title": "ファイルを要約 · 短め · 200 文字",
     "shelf.agent-prompt.shelf-summarize-short.purpose": "要点を整理して要約を作成します",
     "shelf.agent-prompt.shelf-summarize-medium.title": "ファイルを要約 · 標準 · 500 文字",

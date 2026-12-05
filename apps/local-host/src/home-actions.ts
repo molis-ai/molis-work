@@ -238,7 +238,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
     ...definition, handle: (caller, input) => handle(input as I, caller),
   });
-  return { provider: { provider_id: homePageOwner.provider_id, title: "首页", kind: "system", project_id: projectId,
+  return { provider: { provider_id: homePageOwner.provider_id, title: "首页", title_text: { owner: "workbench", key: "workbench.provider.home" }, kind: "system", project_id: projectId,
       ...(services.homePages && { adopts: [homePageOwner.adopts] }) },
     definitions: [...Object.values(homeActions), ...(services.homePages ? Object.values(homePageActions) : []), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])], scenes: HOME_SCENES, scene_handlers: [handler], handlers: [
       ...(services.homePages ? homePageActionHandlers(services.homePages) : []),

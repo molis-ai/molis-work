@@ -734,5 +734,10 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **自动化建议：** `services/automation-recommender` 的 `AutomationNext` 角色是 `{ kind: "role", owner_id, role_id }`，`install_id`、`plugin_version` 删除；工作台打开角色的链接只带 `owner` 与 `role`。
   - **对调用方：** 仓内消费者（宿主、工作台、Characters 模块、测试夹具）同批改完；仓外无消费者。
   - **快照：** `pnpm api:update` 重生受影响的 contracts 快照与动作快照。
+- **第 113 批 U 线：能力包 › 提示词页瘦身，Prompt 编辑只收整段正文，受保护提示词不在设置里出现**（2026-12-04；决定 70；开发前阶段原地改，无兼容）。
+  - **HTTP `/api/agent-definitions`：** `GET /prompts` 不再列 `override_policy: "protected"` 的提示词；`GET /prompt?key=` 对受保护的与没登记的一样回 `not_found`，只回 `prompt`（不再带 `editor`、`history`、`uses`）；`POST /prompt` 只收 `body`（整段正文，不再收分段字段）；`POST /prompt` 与 `POST /prompt/reset` 只回 `prompt`。受保护提示词的保存、重置、HTTP 改写与导入照旧拒绝（`S-protected-prompt-override`）。
+  - **删掉的：** `apps/local-host` 导出的 `composeSimplifiedPrompt`、`splitPromptContract`、`validateFullPromptBody`、`PromptEditorSections`（`prompt-sections.ts` 整个删掉）；合同 `AgentPromptRevision`（`packages/contracts/src/services/agent-definitions.ts`），快照 `tooling/gates/api/contracts/services/agent-definitions.txt` 重生成。
+  - **页面地址：** `/capabilities` 根不再 302 到 `/capabilities/library`（没有旧地址兼容）；设置目录改为六组，原「对外接入」并进「外部 AI 工具」，运行诊断移到 设置 › 诊断。
+  - **对调用方：** 仓内只有工作台设置页读这些接口；外部插件作者不受影响。
 
 - **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)

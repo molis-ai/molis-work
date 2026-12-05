@@ -109,6 +109,8 @@
     "issues.skill.issues-capture.when-to-use": "The user explicitly wants to save an issue or view, edit, or delete a recorded personal issue.",
     "issues.skill.issues-capture.when-not-to-use": "Don’t use for diagnosis, repairs, solution writing, an unrequested record, or shared team tickets.",
     "issues.agent-prompt.issues-name.title": "Name an Issue",
+    "issues.agent-prompt.issues-name.used-by-1": "Entering an Issue on the page",
+    "issues.agent-prompt.issues-name.used-by-2": "Reorganizing an Issue",
     "issues.agent-prompt.issues-name.purpose": "Create a title and classify the Issue from the user’s description and screenshots; ask one question if the evidence is insufficient",
     "issues.capability-library.issues-create-v1.title": "Record an issue",
     "issues.capability-library.issues-delete-v1.title": "Delete issue",

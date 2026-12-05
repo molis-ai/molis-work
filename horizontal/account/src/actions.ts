@@ -34,7 +34,7 @@ export const accountActions = {
     title: "修改个人资料", description: "按读取到的版本更新当前 Molis 账号的昵称或头像，同时影响两个产品显示的统一资料。", kind: "operation", effect: "external_send", permissions: [ACCOUNT_PERMISSIONS[1]], input_schema: profileInput, output_schema: schema("UserView") } },
 } as const satisfies Record<string, ActionDefinition>;
 export function accountActionProvider(session: () => AccountSessionManager): ActionProviderRegistration {
-  return { provider: { provider_id: ACCOUNT_PROVIDER_ID, kind: "system", title: "Molis 账号" }, definitions: [...Object.values(accountActions), ...accountManagementActions.map(item => item.definition)],
+  return { provider: { provider_id: ACCOUNT_PROVIDER_ID, kind: "system", title: "Molis 账号", title_text: { owner: "workbench", key: "workbench.provider.account" } }, definitions: [...Object.values(accountActions), ...accountManagementActions.map(item => item.definition)],
     handlers: [...Object.entries(accountActions).map(([name, definition]) => ({ capability_id: definition.capability_id, version: definition.version,
       handle: async (caller: ActionExecutionContext, input: unknown) => {
         if (!isRecord(input)) throw accountErrors.invalid_request("Invalid account action input");

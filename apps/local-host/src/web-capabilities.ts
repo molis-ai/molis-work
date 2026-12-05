@@ -10,7 +10,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localeMessageArguments, providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { manifestWordResolver, registeredBuiltinText, workbenchPlatformText } from "./ui-text-provider.js";
+import { actionProviderReaders, manifestWordResolver, registeredBuiltinText, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { shippedParts } from "./plugin-registry.js";
 import { activeLocale, currentLocale } from "./web-locale.js";
@@ -52,6 +52,7 @@ export function resolveActionLibraryWords(
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
+  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.homePlugins);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);
@@ -88,19 +89,17 @@ export function resolveActionLibraryWords(
       descriptions.set(view, resolveManifestText(owner, view.action.description, view.action.description_text, resolve));
     }
     if (view.provider.title_text !== undefined) {
-      const ref = view.provider.title_text;
-      const name = "literal" in ref ? ref.literal : resolve?.(ref, view.provider.title) ?? view.provider.title;
-      providers.set(view, name);
+      providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
     }
   }
   return { titles, descriptions, providers };
 }
 
 /** Home event actions that name this capability as one of their declared offers. */
-function offeredIn(directory: readonly ActionView[], selected: ActionView): { provider: string; title: string }[] {
+function offeredIn(directory: readonly ActionView[], selected: ActionView, providers: ReadonlyMap<ActionView, string>): { provider: string; title: string }[] {
   return directory.flatMap(view => view.provider.provider_id !== selected.provider.provider_id ? [] : (view.action.subject_offer_choices ?? [])
     .filter(choice => choice.action.capability_id === selected.capability_id && choice.action.version === selected.version)
-    .map(choice => ({ provider: view.provider.title, title: choice.title })));
+    .map(choice => ({ provider: providers.get(view) ?? view.provider.title, title: choice.title })));
 }
 
 /** Read models are derived from the same Host clients used by actual consumers. */
@@ -129,7 +128,7 @@ export async function capabilitiesView(options: {
     const words = resolveActionLibraryWords(actions, { host, projectReaders });
     return { ...model, actions, selected, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
-      ...(selected ? { offered_in: offeredIn(actions, selected), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
+      ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
       ...(selected?.action.kind === "judgment" ? {
         scenes: await scenes.discoverScenes(caller, selected), usages: await scenes.usages(caller, selected),
       } : {}),

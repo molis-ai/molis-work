@@ -1,5 +1,6 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
@@ -174,4 +175,6 @@ export function installEditor(page: DatasetPage): void {
       });
     }, 400);
   };
+  // The title, description and table save after a pause: a reload (a language switch) saves them now, and waits for it.
+  saveOnDraftFlush(document, () => s.selected ? page.save() : null, scope.signal);
 }

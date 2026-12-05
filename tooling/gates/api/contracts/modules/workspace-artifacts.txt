@@ -158,8 +158,6 @@ export interface TextDiffRow {
     readonly ending: string;
 }
 
-export declare const WORKSPACE_BYTES_LIMIT: number;
-
 export declare const WORKSPACE_FILE_SUBJECT_KIND = "workspace_file";
 
 export declare const WORKSPACE_HANDLE_MAX_LENGTH = 128;

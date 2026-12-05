@@ -140,7 +140,7 @@ const exactAction = {
   properties: { ...ACTION_REFERENCE_SCHEMA.properties, version },
   required: [...exactFields],
 } satisfies JsonSchema;
-const actions = { type: "array", maxItems: 100, items: exactAction } as const;
+const actions = { type: "array", items: exactAction } as const;
 const fileIdentity = { path: text, media_type: { type: "string", enum: [...mediaTypes] } satisfies JsonSchema };
 const sourceFile = objectSchema({ ...fileIdentity, text: { type: "string" } });
 const sandboxFile = { ...sourceFile, required: [...sourceFile.required] } satisfies JsonSchema;

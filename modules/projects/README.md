@@ -105,3 +105,5 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 `ProjectsModule.recycle` 保留原项目、插件与目录事实，以显式观察指纹和持久操作回执提交回收/恢复。回收项目从正常查询与选择中隐藏；普通同步准备不能复活它。状态世代阻止旧确认在恢复后重放。本机 observed_at 仅作诊断，不作为服务端 30 天期限。Host 的 `ProjectDeletionService.changeRecycled` 在运行环境释放后再提交；同步接收与 UI、服务端期限和各 owner GC 仍待连接，不能据此声称项目生命周期已交付。
 
 回收状态独立保留未知项目的删除事实，不创建占位项目；正常回收列表只展示仍有项目原件的记录。`projectReplicationOwner` 仅在可信 `authorizeLifecycle` 许可下于接收事务写入删除/恢复状态，缺少许可仍拒绝；不写本机命令事件或回执，最终版本和幂等性由同事务同步日志维护。已回收项目的普通非空写入同样要求恢复许可。这是 Host 接线的 owner 能力，尚未代表生产入口已启用。
+
+A partition membership batch checks every named plugin against the catalog, then commits the ordered changes in one transaction. Empty or duplicated selections fail before any write.

@@ -7459,8 +7459,17 @@ export declare const WORKFLOW_CONTENT_SCHEMAS: {
     readonly list: {
         readonly input: Readonly<Record<string, unknown>>;
         readonly output: {
-            readonly type: "array";
-            readonly items: Readonly<Record<string, unknown>>;
+            readonly type: "object";
+            readonly properties: {
+                readonly items: {
+                    readonly type: "array";
+                    readonly items: Readonly<Record<string, unknown>>;
+                };
+                readonly next_cursor: {
+                    readonly type: readonly ["string", "null"];
+                };
+            };
+            readonly required: readonly ("next_cursor" | "items")[];
         };
     };
     readonly read: {
@@ -8436,7 +8445,7 @@ export interface WorkItemRelatedResult {
 export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)[number];
 
 export interface WorkflowContentActions {
-    readonly list: ActionDefinition<Record<string, never>, readonly WorkflowStartItem[]>;
+    readonly list: ActionDefinition<PageRequest, Page<WorkflowStartItem>>;
     readonly read: ActionDefinition<{
         item_id: string;
     }, WorkflowPayload>;
@@ -8452,7 +8461,7 @@ export interface WorkflowContentBinding {
 }
 
 export interface WorkflowContentHandlers {
-    list(caller: ActionExecutionContext): readonly WorkflowStartItem[] | Promise<readonly WorkflowStartItem[]>;
+    list(input: PageRequest, caller: ActionExecutionContext): Page<WorkflowStartItem> | Promise<Page<WorkflowStartItem>>;
     read(input: {
         item_id: string;
     }, caller: ActionExecutionContext): WorkflowPayload | Promise<WorkflowPayload>;
@@ -8498,6 +8507,8 @@ export interface WorkflowStartItem {
     readonly caption: string;
     readonly at: string | null;
 }
+
+export type WorkflowStartPosition = Pick<WorkflowStartItem, "at" | "item_id">;
 
 export type WorkflowStationCreate = boolean | {
     readonly title: string;
@@ -9091,6 +9102,12 @@ export declare function workItemPromotionRoleOf(action: TypedActionShape): WorkI
 
 export declare function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null;
 
+export declare function workflowStartCursor(item: WorkflowStartPosition): string;
+
+export declare function workflowStartPage(items: readonly WorkflowStartItem[], request: PageRequest, defaultSize: number): Page<WorkflowStartItem>;
+
+export declare function workflowStartPosition(cursor?: string | null): WorkflowStartPosition | undefined;
+
 // Declarations the exports above refer to, which no entry exports itself:
 
 interface ActionDelegationSource {
@@ -9192,3 +9209,9 @@ interface WorkflowStationSpec {
     write_permissions: readonly string[];
     receive_scheduling?: "concurrent";
 }
+
+declare const objectSchema: <const P extends Readonly<Record<string, unknown>>, const R extends readonly (keyof P & string)[] = readonly (keyof P & string)[]>(properties: P, required?: R) => {
+    readonly type: "object";
+    readonly properties: P;
+    readonly required: R;
+};

@@ -13,19 +13,8 @@ export declare const OBSERVATION_ENTRIES: readonly ["workbench", "desktop", "ass
 export declare const OBSERVATION_FACT_PATTERN = "^[a-z0-9][a-z0-9-]*(\\.[a-z][a-z0-9_-]*)+$";
 
 export declare const OBSERVATION_LIMITS: {
-    readonly facts_per_report: 100;
-    readonly fact_name: 96;
-    readonly stage: 64;
-    readonly subjects: 16;
-    readonly evidence: 16;
-    readonly detail_keys: 32;
-    readonly detail_text: 512;
-    readonly ref_text: 256;
-    readonly report_content_bytes: number;
-    readonly reports_per_minute: 60;
     readonly facts_per_reporter_day: 20000;
     readonly content_bytes_per_reporter_day: number;
-    readonly snapshot_bytes: number;
 };
 
 export declare const OBSERVATION_MISSING_REASONS: readonly ["not_obtained", "truncated", "redacted", "expired", "purged", "forbidden", "by_rule"];

@@ -146,7 +146,6 @@ export declare const CHARACTER_ROLE_CONTENT_SCHEMA: {
         readonly host_tools: {
             readonly anyOf: readonly [{
                 readonly type: "array";
-                readonly maxItems: 100;
                 readonly items: {
                     readonly type: "string";
                     readonly pattern: "^[a-z][a-z0-9-]{0,79}$";
@@ -158,7 +157,6 @@ export declare const CHARACTER_ROLE_CONTENT_SCHEMA: {
         readonly action_tools: {
             readonly anyOf: readonly [{
                 readonly type: "array";
-                readonly maxItems: 100;
                 readonly items: {
                     readonly required: readonly ["capability_id", "version", "provider_id"];
                     readonly type: "object";
@@ -615,14 +613,12 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
         };
         readonly host_tools: {
             readonly type: readonly ["array", "null"];
-            readonly maxItems: 100;
             readonly items: {
                 readonly type: "string";
             };
         };
         readonly action_tools: {
             readonly type: readonly ["array", "null"];
-            readonly maxItems: 100;
             readonly items: {
                 readonly required: readonly ["capability_id", "version", "provider_id"];
                 readonly type: "object";

@@ -496,7 +496,7 @@ export function prologueActionGateway(
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
 const DELEGATE_REQUIREMENTS = {
-  requirements: { type: "array", maxItems: 20, description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
+  requirements: { type: "array", description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
     items: { type: "object", required: ["statement"], properties: { statement: { type: "string", description: "One requirement, in one sentence." }, expected: { type: "string", description: "What should be seen when it holds." }, requires_person: { type: "boolean" } } } },
 } as const;
 
@@ -506,11 +506,11 @@ const DELIVERY_REPORT = {
   input: { type: "object", required: ["summary", "checks"], properties: {
     summary: { type: "string", description: "What this delivery is, and from the second one on what changed." },
     touched: { type: "array", items: { type: "string" }, description: "From the second delivery on: the ids of the requirements this round changed anything for." },
-    checks: { type: "array", minItems: 1, maxItems: 40, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
+    checks: { type: "array", minItems: 1, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
       requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
       hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", maxItems: 8, items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
-      command_call_ids: { type: "array", maxItems: 8, items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
+      artifacts: { type: "array", items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
+      command_call_ids: { type: "array", items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
   } },
 };
 
@@ -520,37 +520,38 @@ const DELEGATE_PLACEMENT = {
   track: { type: "boolean", description: "Optional: true puts this sub-task on the work line as an event of its own, for work the person will want to follow (it makes something, or they said to keep an eye on it). Not together with for_event; leave both out for a passing errand, which then shows only in the background task panel." },
 } as const;
 
+function requiredToolText(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new ActionError("actions.reference_invalid", `"${field}" must be nonempty text.`);
+  return value.trim();
+}
+
 /** A delegated work's delivery report: a thin call into the caller's own record of it (which names the object, the version and the round). */
 function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: (args: Record<string, unknown>, signal: AbortSignal) => Promise<string>) => ToolRunner): Record<string, ToolRunner> {
-  const text = (value: unknown, field: string, max: number) => {
-    if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`);
-    return value.trim();
-  };
   const ids = (value: unknown, field: string) => {
     if (value === undefined) return undefined;
-    if (!Array.isArray(value) || value.length > 40) throw new ActionError("actions.reference_invalid", `"${field}" must be a list of at most 40 ids.`);
-    return value.map((item, index) => text(item, `${field}[${index}]`, 200));
+    if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", `"${field}" must be a list of ids.`);
+    return value.map((item, index) => requiredToolText(item, `${field}[${index}]`));
   };
   return {
     [DELIVERY_TOOLS.report]: guarded(async (args, signal) => {
       if (!given) throw new ActionError("actions.forbidden", "This work was handed no requirements to report against; say what you did in your reply.");
       // The object, the version and the round are the Host's to name (S-assistant-delivery-own-object): the tool's declared input has no
       // field for any of them, the runtime refuses a call that carries one, and nothing below reads one.
-      if (!Array.isArray(args.checks) || !args.checks.length || args.checks.length > 40) throw new ActionError("actions.reference_invalid", "\"checks\" must list 1–40 requirements.");
+      if (!Array.isArray(args.checks) || !args.checks.length) throw new ActionError("actions.reference_invalid", "\"checks\" must list at least one requirement.");
       const checks = args.checks.map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, at = `checks[${index}]`;
         if (item.verdict !== "supports" && item.verdict !== "contradicts") throw new ActionError("actions.reference_invalid", `"${at}.verdict" must be supports or contradicts.`);
-        const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) && item.artifacts.length <= 8 ? item.artifacts.map((one, place) => {
+        const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) ? item.artifacts.map((one, place) => {
           const artifact = (one && typeof one === "object" ? one : {}) as Record<string, unknown>;
           if (!Number.isInteger(artifact.version) || (artifact.version as number) < 1) throw new ActionError("actions.reference_invalid", `"${at}.artifacts[${place}].version" must be the exact version number.`);
-          return { artifact_id: text(artifact.artifact_id, `${at}.artifacts[${place}].artifact_id`, 200), version: artifact.version as number };
-        }) : (() => { throw new ActionError("actions.reference_invalid", `"${at}.artifacts" must be a list of at most 8.`); })();
+          return { artifact_id: requiredToolText(artifact.artifact_id, `${at}.artifacts[${place}].artifact_id`), version: artifact.version as number };
+        }) : (() => { throw new ActionError("actions.reference_invalid", `"${at}.artifacts" must be a list.`); })();
         const calls = ids(item.command_call_ids, `${at}.command_call_ids`);
-        return { requirement_id: text(item.requirement_id, `${at}.requirement_id`, 200), verdict: item.verdict as "supports" | "contradicts", method: text(item.method, `${at}.method`, 1000), observed: text(item.observed, `${at}.observed`, 2000),
+        return { requirement_id: requiredToolText(item.requirement_id, `${at}.requirement_id`), verdict: item.verdict as "supports" | "contradicts", method: requiredToolText(item.method, `${at}.method`), observed: requiredToolText(item.observed, `${at}.observed`),
           ...(item.hands_on === true ? { hands_on: true } : {}), ...(artifacts?.length ? { artifacts } : {}), ...(calls?.length ? { command_call_ids: calls } : {}) };
       });
       const touched = ids(args.touched, "touched");
-      return JSON.stringify({ delivery: await given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal) });
+      return JSON.stringify({ delivery: await given.report({ summary: requiredToolText(args.summary, "summary"), ...(touched ? { touched } : {}), checks }, signal) });
     }),
   };
 }
@@ -560,35 +561,31 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "This work cannot hand out sub-tasks (a delegated work does not delegate further)."); return given; };
   const delegate = { start: (...args: Parameters<NonNullable<typeof given>["start"]>) => available().start(...args), status: (...args: Parameters<NonNullable<typeof given>["status"]>) => available().status(...args),
     follow_up: (...args: Parameters<NonNullable<typeof given>["follow_up"]>) => available().follow_up(...args), stop: (...args: Parameters<NonNullable<typeof given>["stop"]>) => available().stop(...args) };
-  const text = (value: unknown, field: string, max: number) => {
-    if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`);
-    return value.trim();
-  };
   return {
     [DELEGATION_TOOLS.start]: guarded(async args => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
-      const character = typeof args.character === "string" && args.character.trim() ? args.character.trim().slice(0, 200) : undefined;
+      const character = typeof args.character === "string" && args.character.trim() ? args.character.trim() : undefined;
       const event = args.for_event as { kind?: unknown; id?: unknown } | undefined;
-      const for_event = event && typeof event === "object" ? { kind: text(event.kind, "for_event.kind", 120), id: text(event.id, "for_event.id", 256) } : undefined;
+      const for_event = event && typeof event === "object" ? { kind: requiredToolText(event.kind, "for_event.kind"), id: requiredToolText(event.id, "for_event.id") } : undefined;
       if (for_event && args.track === true) throw new ActionError("actions.reference_invalid", "Give for_event or track, not both.");
-      if (args.requirements !== undefined && (!Array.isArray(args.requirements) || args.requirements.length > 20)) throw new ActionError("actions.reference_invalid", "\"requirements\" must be a list of at most 20 items.");
+      if (args.requirements !== undefined && !Array.isArray(args.requirements)) throw new ActionError("actions.reference_invalid", "\"requirements\" must be a list.");
       const requirements = ((args.requirements as unknown[] | undefined) ?? []).map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-        return { statement: text(item.statement, `requirements[${index}].statement`, 1000), ...(item.expected === undefined ? {} : { expected: text(item.expected, `requirements[${index}].expected`, 1000) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
+        return { statement: requiredToolText(item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requiredToolText(item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
+      const started = await delegate.start({ title: requiredToolText(args.title, "title"), brief: requiredToolText(args.brief, "brief"), acceptance: requiredToolText(args.acceptance, "acceptance"), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
         ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) });
       return JSON.stringify({ delegated: started, note: "It runs in the background now and you will be told when it ends or needs the person: answer the person now and end this round; do not wait for it with check-delegated-work, and do not redo its part yourself meanwhile." });
     }),
     [DELEGATION_TOOLS.check]: guarded(async (args, signal) => {
-      const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string").slice(0, 20) : undefined;
+      const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });
     }),
-    [DELEGATION_TOOLS.follow]: guarded(async args => JSON.stringify({ work: await delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000)) })),
-    [DELEGATION_TOOLS.stop]: guarded(async args => JSON.stringify({ work: await delegate.stop(text(args.work_id, "work_id", 200)) })),
+    [DELEGATION_TOOLS.follow]: guarded(async args => JSON.stringify({ work: await delegate.follow_up(requiredToolText(args.work_id, "work_id"), requiredToolText(args.text, "text")) })),
+    [DELEGATION_TOOLS.stop]: guarded(async args => JSON.stringify({ work: await delegate.stop(requiredToolText(args.work_id, "work_id")) })),
   };
 }
 

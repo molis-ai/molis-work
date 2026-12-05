@@ -12,7 +12,6 @@ import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTE
 import { createWorkflowContentPorts, createWorkflowsActionHandlers, manualLink, workflowsActions as w, workflowsManifest, WORKFLOWS_ACTION_PERMISSIONS, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { workflowsTestPorts, type WorkflowsPortOptions } from "./fixtures/workflows-actions.js";
-import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", principal: { kind: "workflow", workflow_id: "owner" }, permissions: ["drafts:read", "drafts:write"] };
@@ -44,7 +43,7 @@ async function fixture(run: (f: {
         return { subject: { kind: "unknown_draft", id: String(id) }, title };
       };
       return { kind: "app", actions: bindWorkflowContentHandlers(actions, {
-        list: (request, context) => workflowStartPage(db.prepare("SELECT CAST(id AS TEXT) AS item_id, title, '草稿' AS caption, NULL AS at FROM drafts WHERE project = ? ORDER BY id").all(context.project_id) as unknown as WorkflowStartItem[], request, 2),
+        list: (request, context) => workflowStartPage(db.prepare("SELECT id, title FROM drafts WHERE project = ? ORDER BY id").all(context.project_id).map(row => ({ item_id: String(row.id), title: String(row.title), caption: "草稿", at: null })), request, 2),
         read: ({ item_id }, context) => {
           const item = db.prepare("SELECT title, body FROM drafts WHERE id = ? AND project = ?").get(item_id, context.project_id);
           if (!item) throw new ActionError("actions.missing", "草稿不存在");
@@ -109,12 +108,13 @@ test("SLIM-20-L1g a workflow reads every start item and resumes after a removed 
   await fixture(async ({ db, service, ports }) => {
     const write = db.prepare("INSERT INTO drafts (project, title, body) VALUES (?, ?, '')");
     const ids = ["A", "B", "C", "D", "E"].map(title => String(write.run(caller.project_id, title).lastInsertRowid));
-    const initial = await service.invoke(caller, declarations.list, { page_size: 2 });
+    const station = bindActionClient(service, () => caller);
+    const initial = await station.invoke(declarations.list, { page_size: 2 });
     assert.deepEqual(initial.items.map(item => item.item_id), ids.slice(0, 2));
     assert.ok(initial.next_cursor);
     assert.deepEqual((await ports.listStartItems("unknown-drafts")).map(item => item.item_id), ids);
     db.prepare("DELETE FROM drafts WHERE id = ?").run(ids[1]!);
-    const remaining = await service.invoke(caller, declarations.list, { cursor: initial.next_cursor, page_size: 10 });
+    const remaining = await station.invoke(declarations.list, { cursor: initial.next_cursor, page_size: 10 });
     assert.deepEqual(remaining.items.map(item => item.item_id), ids.slice(2));
     assert.equal(remaining.next_cursor, null);
   });

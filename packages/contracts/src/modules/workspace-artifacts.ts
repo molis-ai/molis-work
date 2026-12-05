@@ -7,15 +7,13 @@ export interface WorkspaceFileQuery {
   workspace_id: string;
   path: readonly string[];
   /**
-   * `bytes` reads a file as it is (an image, a PDF) for a preview, up to `WORKSPACE_BYTES_LIMIT`. The Host refuses it unless
+   * `bytes` reads a file as it is (an image, a PDF) for a preview. The Host refuses it unless
    * the call carries the identity of a plugin the Host runs (`ActionCallContext.host_plugin`, set only for a Manifest's
    * `capabilities.consumes` through `services.actions`): the person, the Agent, workflows, MCP clients and a generated
    * (sandbox) plugin, which calls as the plugin audience without that identity, are all refused.
    */
   kind: "directory" | "text" | "bytes";
 }
-/** The most a `bytes` read returns: the side panel's preview limit. */
-export const WORKSPACE_BYTES_LIMIT = 8 * 1024 * 1024;
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
   | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode }

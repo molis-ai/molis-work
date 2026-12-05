@@ -17,7 +17,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | [src/service.ts](src/service.ts) | `ObservationLayer`：出口、服务的 sink、全部 `observation.*@1` 公开动作、到期清理与删项目／清插件数据入口 |
-| [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、字段上限 |
+| [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、脱敏明细 |
 | [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
 | [src/report.ts](src/report.ts) | `observation.report@1`：上报方、前缀、单次与每天限额、暂停短路 |
 | [src/read-actions.ts](src/read-actions.ts) | `observation.records.query@1`、`evidence.get@1`、`coverage.get@1`：查询、增量游标、证据解封、对象可解析性核对 |
@@ -71,3 +71,5 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
 - 相关手册：[docs/horizontal/observation.md](../../docs/horizontal/observation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 宿主给自动采集的摘要/密封注入 Storage 的 Keychain cached 模式：不会因本地列表或关闭应用主动请求解锁。未获得原钥匙时沿既有 `not_obtained`/`unavailable` 记录元数据，未知内容不参与读取合并；以后合法解锁只恢复新记录采集，不补写旧正文。明确 evidence.get 的解封沿原凭据访问，HMAC和密文保护不变。回归见 QEA-88/89（`tests/secret-store-keychain-retry.test.ts`、`tests/observation-layer.test.ts`）。
+
+A report keeps its full fact list, subjects, detail fields, and evidence. Redaction runs before storage. Explicit digest-only records retain their original handling. Each installation still has the daily limit required by S-observation-records 5.

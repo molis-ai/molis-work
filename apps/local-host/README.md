@@ -418,3 +418,5 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 ### Team discussions
 
 The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.
+
+Workspace text and binary reads preserve the complete linked file. Incremental readers follow their file positions. A revision check hashes the observed file in chunks and reports concurrent edits.

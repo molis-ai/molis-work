@@ -1184,6 +1184,7 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+export { workflowStartPage } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;

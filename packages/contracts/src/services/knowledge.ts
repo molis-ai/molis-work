@@ -105,8 +105,6 @@ export function knowledgeCatalogText(catalog: { total: number; whole: boolean; p
 export function knowledgeCatalogWhole(list: Pick<KnowledgeListResponse, "pieces" | "total">): boolean {
   return list.pieces.length === list.total && list.total <= KNOWLEDGE_CATALOG_WHOLE_PIECES && list.pieces.map(knowledgeCatalogLine).join("\n").length <= KNOWLEDGE_CATALOG_WHOLE_CHARS;
 }
-/** At most this many pieces' section trees go to the model at once (§6.4). */
-export const KNOWLEDGE_LOCATE_MAX_SUBJECTS = 5;
 export interface KnowledgeLocateRequest { question: string; subjects: KnowledgePieceName[] }
 /** A section the model judged likely to hold the answer, from titles and section notes only: where to read and why, never the text. */
 export interface KnowledgeLocatedSection { subject: ActionSubject; ref: string | null; revision: string; anchor: string; title: string; line: number; reason: string }
@@ -400,9 +398,9 @@ export const knowledgeActions = {
       required: ["files", "more", "unread"] } } } as ActionDefinition<KnowledgeGlobRequest, KnowledgeGlobResponse>,
   locate: { capability_id: "knowledge.locate", version: 1, operation: "query", action: { ...metadata,
     execution: { cost: "metered" }, permissions: [KNOWLEDGE_READ_PERMISSION, "model:invoke"],
-    title: "按问题选资料分节", description: `给一个问题和至多 ${KNOWLEDGE_LOCATE_MAX_SUBJECTS} 份资料，由项目的文字模型看这几份的分节树（标题和整理时写的每节摘要，不看正文），回最可能有答案的几节：ref、anchor、起始行和理由。subjects 每项写 ref 或 subject 对象。再用 knowledge.read 按 anchor 读原文核对；理由只是猜测，不是资料内容。没整理过的资料只按标题选。分节树太长时只把放得下的整节交给模型（每份从头起），omitted 是没给模型看的节数，不为 0 时没选到的节可用 knowledge.outline 自己看。`,
-    input_schema: { type: "object", properties: { question: { type: "string", minLength: 1, maxLength: 1000 },
-      subjects: { type: "array", minItems: 1, maxItems: KNOWLEDGE_LOCATE_MAX_SUBJECTS, items: pieceName } }, required: ["question", "subjects"] },
+    title: "按问题选资料分节", description: `给一个问题和点名的资料，由项目的文字模型看这几份的分节树（标题和整理时写的每节摘要，不看正文），回最可能有答案的几节：ref、anchor、起始行和理由。subjects 每项写 ref 或 subject 对象。再用 knowledge.read 按 anchor 读原文核对；理由只是猜测，不是资料内容。没整理过的资料只按标题选。分节树太长时只把放得下的整节交给模型（每份从头起），omitted 是没给模型看的节数，不为 0 时没选到的节可用 knowledge.outline 自己看。`,
+    input_schema: { type: "object", properties: { question: { type: "string", minLength: 1 },
+      subjects: { type: "array", minItems: 1, items: pieceName } }, required: ["question", "subjects"] },
     output_schema: { type: "object", properties: {
       sections: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ref: nullableRef, revision: text, anchor: text, title: text, line: { type: "integer", minimum: 1 }, reason: text },
         required: ["subject", "ref", "revision", "anchor", "title", "line", "reason"] } },

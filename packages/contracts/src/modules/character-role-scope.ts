@@ -244,8 +244,8 @@ export type CharacterRoleVersionEntry = {
 export type CharacterRoleResolution = { effective: EffectiveCharacterSelection; selection: CharacterTaskSelection; title?: string };
 
 const roleTitle = { type: "string", minLength: 1, maxLength: 120 } as const;
-const hostTools = { anyOf: [{ type: "array", maxItems: 100, items: { type: "string", pattern: "^[a-z][a-z0-9-]{0,79}$" } }, nullValue] } as const;
-const actionTools = { anyOf: [{ type: "array", maxItems: 100, items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } }, nullValue] } as const;
+const hostTools = { anyOf: [{ type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9-]{0,79}$" } }, nullValue] } as const;
+const actionTools = { anyOf: [{ type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } }, nullValue] } as const;
 const importedSkills = { type: "array", maxItems: 200, items: objectSchema({ id: nonEmptyString, name: { type: "string" }, compatibility: { enum: ["portable", "native-only"] }, reason: { type: "string" } },
   ["id", "name", "compatibility"]) } as const;
 const availability = { oneOf: [

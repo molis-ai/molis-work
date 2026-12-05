@@ -3,7 +3,6 @@ import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import {
-  OBSERVATION_LIMITS,
   OBSERVATION_OUTCOMES,
   OBSERVATION_QUERY_FIELDS,
   OBSERVATION_SOURCE_CLASSES,
@@ -47,10 +46,10 @@ export const servicesEvaluationContract = {
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 
-const token = { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.ref_text } as const;
-const nullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
+const token = { type: "string", minLength: 1 } as const;
+const nullableToken = { type: ["string", "null"] } as const;
 const shortText = { type: "string", minLength: 1 } as const;
-const versionValue = { type: ["string", "integer"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
+const versionValue = { type: ["string", "integer"] } as const;
 
 const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
@@ -81,8 +80,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   forbids_any: { type: "array", items: shortText },
   detail_equals: {
     type: "object",
-    maxProperties: OBSERVATION_LIMITS.detail_keys,
-    additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text },
+    additionalProperties: { type: ["string", "number", "boolean"] },
   },
   min_count: { type: "integer", minimum: 0 },
   max_count: { type: "integer", minimum: 0 },

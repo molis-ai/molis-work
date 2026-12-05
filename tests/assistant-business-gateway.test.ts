@@ -1394,6 +1394,24 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call
 // it with, after the usable ones; calling it anyway is refused with that same reason.
+test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery checks and evidence references", async () => {
+  const requests: unknown[] = [];
+  const capture = async (value: unknown) => { requests.push(value); return {}; };
+  const { executors } = prologueActionGateway({ client: { discover: async () => [], delegate: { start: capture, status: capture }, deliver: { report: capture } }, operate: true } as never);
+  const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
+  const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
+  await executors["delegate-work"]!({ args: start } as never);
+  const artifacts = Array.from({ length: 9 }, (_, i) => ({ artifact_id: `a${i}`, version: 1 }));
+  const command_call_ids = Array.from({ length: 42 }, (_, i) => `call${i}`);
+  const touched = requirements.map((_, i) => `r${i}`);
+  const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
+    requirement_id, verdict: "supports", method: "read", observed: "observed ".repeat(300).trim(), artifacts, command_call_ids,
+  })) };
+  await executors["report-delivery"]!({ args: delivery } as never);
+  await executors["check-delegated-work"]!({ args: { work_ids: touched } } as never);
+  assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
+});
+
 test("SLIM-20-L1g find-capabilities returns all matching providers and the end of their descriptions", async () => {
   const description = "description ".repeat(70) + "END";
   const views = Array.from({ length: 11 }, (_, index) => ({ ...write, capability_id: "example.notes-" + index,

@@ -12,7 +12,6 @@ import {
   type EvaluationSampleView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
-  OBSERVATION_LIMITS,
   OBSERVATION_PROVIDER_ID,
   observationActions,
   type ObservationCoverageGetOutput,
@@ -225,14 +224,10 @@ export async function releaseEvaluationSampleHolds(
   sample?: { readonly sample_id: string; readonly version?: number },
 ): Promise<readonly string[]> {
   const series = sample && sample.version === undefined ? sampleHoldSeries(sample.sample_id) : undefined;
-  // A valid sample ID can be longer than the observation ID would allow after adding its version.
-  const fits = (id: string) => Array.from(id).length <= OBSERVATION_LIMITS.ref_text;
   const exact = sample?.version === undefined ? targets : [...targets, sampleHoldTarget(sample.sample_id, sample.version)];
-  const validTargets = exact.filter(target => fits(target.hold_id) && fits(target.sample_id));
-  const versionSeries = series && fits(series.hold_id_prefix + "1") && fits(series.sample_id_prefix + "1") ? series : undefined;
-  if (!validTargets.length && !versionSeries) return [];
+  if (!exact.length && !series) return [];
   const result = await client.invoke(nestedCaller, obsRef(observationActions.holdsRelease), {
-    targets: validTargets, ...(versionSeries ? { version_series: versionSeries } : {}),
+    targets: exact, ...(series ? { version_series: series } : {}),
   }) as ObservationHoldReleaseResult;
   return result.released_hold_ids;
 }

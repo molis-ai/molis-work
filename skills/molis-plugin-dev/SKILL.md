@@ -203,6 +203,14 @@ ln -snf "$HOME/.molis-work/<release>/skills/molis-plugin-dev" "$HOME/.cursor/ski
 
 插件包内的角色资料与方法统一按 Manifest 与包内资源文件读取（方法写完整声明，`description`、`applies_to` 必填），参见 [authoring.md](authoring.md#签名-app-包的文字资料)；纯文字声明不授予执行、目录或工具权限。
 
+An observation report carries all of its facts and evidence. Each fact must belong to the reporting provider. A partition membership change applies the selected plugins together.
+
+An executor chooses its available modes and input window. Image providers declare their own prompt and setting lengths. Exact action selections in Home pages and character templates retain every distinct provider, capability and version.
+
+Workspace file reads return complete text or bytes within the runtime representation. Knowledge location accepts the named trees, shares the model input window among them and reports the omitted section count.
+
+Acceptance reads return the named subjects in order. Send all stated requirements and the evidence for each delivered version. The acceptance owner checks the references and the acting person.
+
 Authors choose the length of directory labels and translations, the number of entries in a kit report, and the number of source files in a Home page. Origin and role checks still apply to every entry. Read project material history with `PageRequest` and follow `next_cursor` until it is null.
 
 A plugin questionnaire can declare `max_length` on a text field and `max_count` on a multiple-reference field. Omitting these fields leaves the size to the caller. Context actions receive the selection in order, including each fragment’s full text and any truncation flag its owner supplied.

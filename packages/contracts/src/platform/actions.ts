@@ -748,7 +748,7 @@ function version(v: unknown): v is number { return typeof v === "number" && Numb
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
-  if (!Array.isArray(value) || value.length > 100) throw new ActionError("actions.reference_invalid", "Invalid action selection or more than 100 actions");
+  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
   const refs = value.map(item => {
     if (!object(item) || !id(item.capability_id) || !version(item.version) || !providerId(item.provider_id)) {
       throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity, version and provider");

@@ -534,7 +534,6 @@ const partitionPluginMembershipSchema: ActionSchema = {
 };
 
 /** The most changes one `partitions.plugins.set@1` call carries: a scene declares a handful of plugins, never the whole directory. */
-export const PARTITION_PLUGIN_CHANGES_MAX = 32;
 
 /**
  * The partition's plugin members (specs/unified-partition-plugins §4.1, V6; scene-and-page-contract P-3a widened to every partition). The call
@@ -565,7 +564,7 @@ export const partitionPluginActions = {
       input_schema: inputSchemaFor<SetPartitionPluginsInput>()({
         type: "object",
         properties: {
-          changes: { type: "array", minItems: 1, maxItems: PARTITION_PLUGIN_CHANGES_MAX, items: {
+          changes: { type: "array", minItems: 1, items: {
             type: "object", properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" } },
             required: ["plugin_id", "enabled"] } },
           expected_revision: expectedRevision,

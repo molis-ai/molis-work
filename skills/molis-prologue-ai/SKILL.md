@@ -158,3 +158,5 @@ Standalone plugin questionnaires honor the owner’s declared maximum text lengt
 Explicitly selected skills have no shared count ceiling. Resolve all unique selections under the round’s authority. The separate automatic-selection rule applies to choices made by the model.
 
 When looking up explicit memories, consume `list-memories` as a page of complete entries. Pass `next_cursor` back as `cursor` if more entries are needed.
+
+Delegation passes the complete list of requirements to the work. Delivery reports include every check and evidence reference. The Host supplies the delegated object and verifies the exact delivered version.

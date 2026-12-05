@@ -391,7 +391,7 @@ export class MemoryService {
 
   /** What one recall or one work used and left out, for 用到的记忆. Deleted memories are not listed. */
   uses(filter: { receipt_id?: string; work_id?: string }): MemoryUseRecord[] {
-    return this.ports.ledger.uses({ ...filter, limit: 200 });
+    return this.ports.ledger.uses(filter);
   }
 
   /** Trusted AgentHost callback only: selection alone never proves dispatch or model adoption. */

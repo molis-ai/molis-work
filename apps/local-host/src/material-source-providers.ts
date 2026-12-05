@@ -111,7 +111,7 @@ export function parseMaterialXiaohongshu(html: string, expectedID: string): Mate
   }
   chosen ??= walk(root, value => firstString(value, ["noteId", "noteID", "note_id"]) === expectedID ? value : undefined) as Record<string, unknown> | undefined;
   if (!chosen) throw materialSourceErrors.note_mismatch("小红书页面与请求的笔记 ID 不一致；未读取其他笔记");
-  const title = firstString(chosen, ["title", "displayTitle"])?.trim().slice(0, 500);
+  const title = firstString(chosen, ["title", "displayTitle"])?.trim();
   const body = firstString(chosen, ["desc", "description"])?.trim().slice(0, 200_000);
   const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value => typeof value === "string" ? value : firstString(object(value), ["name", "title"])).filter((value): value is string => !!value).map(value => value.trim().slice(0, 100)))];
   const images = [...new Set(array(chosen.imageList ?? chosen.images).map(value => https(firstString(object(value), ["urlDefault", "urlPre", "url"]))).filter((value): value is string => !!value))];

@@ -1,3 +1,4 @@
+import { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -53,7 +54,7 @@ test("W4-6-02 every station makes one object per request id, whatever the id loo
   const requests = ["workflow:run-1:1", "workflow:run-1:2", "placement:req-9", "an id some entry point chose"];
   for (const { plugin, actions, payload } of STATIONS) {
     await t.test(plugin, async () => {
-      const before = new Set((await person.invoke(actions.list, {})).map(item => item.item_id));
+      const before = new Set((await collectPages(request => person.invoke(actions.list, request))).map(item => item.item_id));
       const made = new Map<string, string>();
       for (const request_id of requests) {
         const first = await person.invoke(actions.receive, { ...payload, request_id });
@@ -65,7 +66,7 @@ test("W4-6-02 every station makes one object per request id, whatever the id loo
       for (const request_id of requests) {
         assert.equal((await person.invoke(actions.receive, { ...payload, request_id })).subject.id, made.get(request_id), `a resend of ${request_id} returns the object it made`);
       }
-      const listed = new Set((await person.invoke(actions.list, {})).map(item => item.item_id));
+      const listed = new Set((await collectPages(request => person.invoke(actions.list, request))).map(item => item.item_id));
       assert.equal(listed.size - before.size, requests.length, "the resends made nothing more");
       for (const id of made.values()) assert.ok(listed.has(id));
     });

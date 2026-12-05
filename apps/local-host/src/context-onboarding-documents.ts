@@ -125,7 +125,7 @@ function extractMaterialBody(
   }
   const body = result.text.trim();
   if (!body) throw new Error("文件没有可读取的正文");
-  const title = [...(result.title || filename.replace(/\.[^.]+$/u, ""))].slice(0, 500).join("");
+  const title = result.title || filename.replace(/\.[^.]+$/u, "");
   return { body, title };
 }
 

@@ -21,8 +21,8 @@ import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
-import { readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
-import { WORKSPACE_BYTES_LIMIT, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { checkWorkspaceFile, readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
   bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -326,7 +326,7 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("a workspace file is read whole for a preview (plugins only), still inside the linked folder and within the limit", async () => {
+test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked folder", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "side-panel-bytes-")));
   try {
     await mkdir(join(root, "docs"));
@@ -337,9 +337,17 @@ test("a workspace file is read whole for a preview (plugins only), still inside 
     assert.equal(whole.outcome, "bytes");
     assert.deepEqual(Buffer.from((whole as { data: string }).data, "base64"), png);
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "chart.png"], kind: "text" }, workspaces)).outcome, "binary", "a text read still refuses it");
-    await writeFile(join(root, "docs", "large.pdf"), Buffer.alloc(WORKSPACE_BYTES_LIMIT + 1));
-    assert.deepEqual(await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "large.pdf"], kind: "bytes" }, workspaces),
-      { outcome: "too-large", bytes: WORKSPACE_BYTES_LIMIT + 1, limit: WORKSPACE_BYTES_LIMIT });
+    const large = Buffer.alloc(8 * 1024 * 1024 + 1, 0x61);
+    large[large.length - 1] = 0x7a;
+    const path = ["docs", "large.txt"], selection = { workspace_id: "w1", path };
+    await writeFile(join(root, ...path), large);
+    const bytes = await readWorkspaceFile({ ...selection, kind: "bytes" }, workspaces);
+    assert.ok(bytes.outcome === "bytes");
+    assert.deepEqual(Buffer.from(bytes.data, "base64"), large);
+    const text = await readWorkspaceFile({ ...selection, kind: "text" }, workspaces);
+    assert.ok(text.outcome === "text");
+    assert.equal(text.text, large.toString());
+    assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts

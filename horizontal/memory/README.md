@@ -299,3 +299,5 @@ SDK `get` 本身不核来源。形成登记在精确 get 后复用原 `beforeEff
 配对查询只投影当前可处理的pending配对，不把一方暂时停用或不可读写成resolved。重新启用后仍须尊重原冲突；只有明确配对决定和现有删除清理改变其终结事实。回归：`tests/security-invariants-memory-pair-queries.test.ts`（QEA-58/59）。
 
 Management callers choose their page size and may follow a continuation across filtered or independently authorized scopes. Explicit memory text and associations keep their full content. Runtime context formation uses the caller’s requested retrieval budget.
+
+An explicit read of a work or recall receipt returns all of its visible memory uses. Storage applies a row limit only when the consumer requests one.

@@ -19,7 +19,7 @@ import { SearchService } from "@molis-ai/molis-work-service-search";
  * Two owners of objects a question may ask for (Goals in projects a and b, Pages in a), each with a search source and a
  * subject reader, behind a real action service and search index (specs/ai-interaction-experience H3).
  */
-export type Doc = { id: string; title: string; body: string; version: number; refuse?: boolean };
+export type Doc = { id: string; title: string; body: string; version: number; refuse?: boolean; truncated?: boolean };
 const goalReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "Goal", ["goals:read"]);
 const goalEntries = defineSearchEntriesAction("goals.search.entries", 1, [{ kind: "goal", title: "Goal", surface: "goals" }], "Goal", ["goals:read"]);
 const pageReader = defineSubjectContextAction("pages.subject.read", 1, "page", "文档", ["pages:read"]);
@@ -36,7 +36,7 @@ function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, 
         const row = rows.get((input as { subject_id: string }).subject_id);
         if (!row) throw new ActionError("actions.subject_unavailable", "已删除");
         if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定");
-        return subjectContext({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body },
+        return subjectContext({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body, truncated: row.truncated },
           paged ? input as { offset?: number } : undefined);
       } },
     ],

@@ -141,7 +141,7 @@ test("W5-01-IMGPORT-02: MCP availability metadata cannot recurse into its own au
 });
 
 // The port's input checks run before the action scope is read: outside an action, input that passes them is refused with image_action_required, input that fails them with image_input_invalid.
-// They count characters, like an action schema's maxLength (Ajv counts code points). WIDE (U+1F7E2) is one character and two UTF-16 units.
+// Two-unit characters and long plugin-owned settings reach the same action authority check.
 const WIDE = "\u{1F7E2}";
 const passes = { code: "plugin.image_action_required" }, refused = { code: "plugin.image_input_invalid" };
 const portFixture = async (t: Parameters<typeof imageRuntimeFixture>[0]) => {
@@ -151,42 +151,42 @@ const portFixture = async (t: Parameters<typeof imageRuntimeFixture>[0]) => {
   return { f, service, request };
 };
 
-test("RAC-2000 a prompt of 32000 two-unit characters (64000 units) passes the port's input check, one more is refused", async t => {
+test("SLIM-20-L1m RAC-2000 image prompts beyond 32000 code points reach the action authority check", async t => {
   const { f, service, request } = await portFixture(t);
   await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_000) })), passes);
-  await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_001) })), refused);
+  await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_001) })), passes);
   await assert.rejects(service.generate(request({ prompt: "a".repeat(32_000) })), passes);
-  await assert.rejects(service.generate(request({ prompt: "a".repeat(32_001) })), refused);
+  await assert.rejects(service.generate(request({ prompt: "a".repeat(32_001) })), passes);
   assert.equal(f.calls.length, 0);
 });
 
-test("RAC-2001 every other port limit counts two-unit characters once: the limit passes, one more is refused", async t => {
+test("SLIM-20-L1m RAC-2001 image settings beyond the old port limits still require action authority", async t => {
   const { service, request } = await portFixture(t);
   const limits = { slot_id: 128, base_url: 2048, expected_revision: 128, model: 200 };
   for (const [field, max] of Object.entries(limits)) {
     await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max) })), passes, `${field} of ${max} characters`);
-    await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max + 1) })), refused, `${field} of ${max + 1} characters`);
+    await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max + 1) })), passes, `${field} of ${max + 1} characters`);
   }
   await assert.rejects(service.generate(request({ size: WIDE.repeat(64) })), passes);
-  await assert.rejects(service.generate(request({ size: WIDE.repeat(65) })), refused);
+  await assert.rejects(service.generate(request({ size: WIDE.repeat(65) })), passes);
   await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(32) })), passes);
-  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(33) })), refused);
+  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(33) })), passes);
   const target = { slot_id: "slot", base_url: "http://127.0.0.1/v1" };
   await assert.rejects(service.bind(target, WIDE.repeat(160)), passes);
-  await assert.rejects(service.bind(target, WIDE.repeat(161)), refused);
+  await assert.rejects(service.bind(target, WIDE.repeat(161)), passes);
   await assert.rejects(service.unbind(WIDE.repeat(128)), passes);
-  await assert.rejects(service.unbind(WIDE.repeat(129)), refused);
+  await assert.rejects(service.unbind(WIDE.repeat(129)), passes);
 });
 
-test("RAC-2002 the port keeps blank refused, counts padding (nothing is trimmed before counting) and refuses a far longer text", async t => {
+test("SLIM-20-L1m RAC-2002 the port rejects blank settings and passes long nonempty model settings to the original authority check", async t => {
   const { service, request } = await portFixture(t);
   for (const blank of ["", "   ", "\n"]) await assert.rejects(service.generate(request({ model: blank })), refused);
   await assert.rejects(service.generate(request({ model: `  ${"a".repeat(198)}` })), passes);
-  await assert.rejects(service.generate(request({ model: `  ${"a".repeat(199)}` })), refused);
-  await assert.rejects(service.generate(request({ model: WIDE.repeat(100_001) })), refused);
-  await assert.rejects(service.generate(request({ model: "a".repeat(400_000) })), refused);
+  await assert.rejects(service.generate(request({ model: `  ${"a".repeat(199)}` })), passes);
+  await assert.rejects(service.generate(request({ model: WIDE.repeat(100_001) })), passes);
+  await assert.rejects(service.generate(request({ model: "a".repeat(400_000) })), passes);
   await assert.rejects(service.generate(request({ model: `${WIDE.repeat(199)}a` })), passes);
-  await assert.rejects(service.generate(request({ model: `${WIDE.repeat(200)}a` })), refused);
+  await assert.rejects(service.generate(request({ model: `${WIDE.repeat(200)}a` })), passes);
 });
 
 // B2R-06's concurrent account change is no longer Images' to make: the account is pinned on the platform's connection card (RAC-2632).

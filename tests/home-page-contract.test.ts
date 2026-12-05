@@ -204,5 +204,6 @@ test("SLIM-20-L1 SPC-C06: retain every draft file and its UTF-8 text", () => {
   const files = [{ ...html, text: longText }, ...Array.from({ length: 65 }, (_, index) => ({
     ...js, path: `script-${index}.js`, text: index < 4 ? longText : js.text,
   }))];
-  assert.deepEqual(inspectHomePageDraft({ ...draft, files }), []);
+  const actions = Array.from({ length: 101 }, (_, i) => ({ ...action, capability_id: `notes.action${i}` }));
+  assert.deepEqual(inspectHomePageDraft({ ...draft, files, actions }), []);
 });

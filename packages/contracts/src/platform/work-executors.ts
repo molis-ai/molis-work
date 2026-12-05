@@ -83,15 +83,15 @@ export interface WorkExecutorCalls {
   "run.control": { input: WorkExecutorRunControl; output: WorkExecutorRunControlResult };
 }
 
-const id = { type: "string", minLength: 1, maxLength: 200 } as const;
-const words = (maxLength: number) => ({ type: "string", minLength: 1, maxLength, pattern: "\\S" } as const);
+const id = { type: "string", minLength: 1 } as const;
+const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" }, schema] });
-const list = (items: Record<string, unknown>, maxItems = 200) => ({ type: "array", maxItems, items });
+const list = (items: Record<string, unknown>) => ({ type: "array", items });
 const MODE = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-z][a-z0-9_-]*$" } as const;
 const round = { session_id: id, run_id: id };
 const control = (kind: string, extra: Record<string, unknown> = {}, required: readonly string[] = Object.keys(extra)) =>
   closed<Record<string, unknown>, readonly string[]>({ ...round, kind: { const: kind }, ...extra }, ["session_id", "run_id", "kind", ...required]);
-const answer = { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 } };
+const answer = { pending_id: words, pending_revision: { type: "integer", minimum: 1 } };
 
 /** The role's fixed half of a declaration: its operation, its two types and the schemas checked against them. */
 export interface WorkExecutorRoleContract {
@@ -119,26 +119,26 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
 
 /** Each role at its version above. */
 export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = {
-  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words(40) }), 20), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
-    workspace_id: nullable(id), workspaces: list(closed({ workspace_id: id, name: words(200), path: words(4096) })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
-  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string", maxLength: 200 }, mode: MODE }, ["title"])), closed({ session_id: id })),
+  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
+    workspace_id: nullable(id), workspaces: list(closed({ workspace_id: id, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
+  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE }, ["title"])), closed({ session_id: id })),
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
-  "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: id, window: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"])),
-    closed({ session_id: id, title: { type: "string", maxLength: 200 }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }, 50),
-      runtime_session_id: nullable(id), recovery: nullable(closed({ message: words(2000) })), workspace_id: nullable(id),
+  "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: id, window: { type: "integer", minimum: 1 } }, ["session_id"])),
+    closed({ session_id: id, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
+      runtime_session_id: nullable(id), recovery: nullable(closed({ message: words })), workspace_id: nullable(id),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
       mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: id, mode: MODE })), closed({ session_id: id, mode: MODE })),
-  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words(100_000),
+  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words,
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
     skills: { type: "array", items: skillRefSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl` yet: the interface says more than `{ type: "object" }` does (N22 S0, specs/action-input-contracts §5.1).
   "run.control": role("run.control", "command", { oneOf: [
-    control("answer", { ...answer, text: words(100_000), continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, maxItems: 10, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
-    control("steer", { text: words(100_000), source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
-      mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200) }, ["text"]),
-    control("withdraw", { input_id: words(200) }), control("stop"), control("pause"), control("resume"),
+    control("answer", { ...answer, text: words, continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
+    control("steer", { text: words, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+      mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words }, ["text"]),
+    control("withdraw", { input_id: words }), control("stop"), control("pause"), control("resume"),
   ] }, closed({ accepted: { type: "boolean" }, receipt: closed({ input_id: id, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } }) }, ["accepted"])),
 };
 

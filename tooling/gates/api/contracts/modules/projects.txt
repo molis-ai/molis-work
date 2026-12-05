@@ -70,8 +70,6 @@ export type DirectoryTarget = {
     default_output: true;
 };
 
-export declare const PARTITION_PLUGIN_CHANGES_MAX = 32;
-
 export declare const PROJECT_WORKSPACE_PROVIDER_ID = "system.project-workspaces";
 
 export interface PartitionPluginChange {

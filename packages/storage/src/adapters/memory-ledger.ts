@@ -306,8 +306,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       if (filter.receipt_id) { where.push("receipt_id=?"); values.push(filter.receipt_id); }
       if (filter.work_id) { where.push("work_id=?"); values.push(filter.work_id); }
       if (filter.memory_id) { where.push("memory_id=?"); values.push(filter.memory_id); }
-      return db.prepare(`SELECT body FROM memory_uses ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, rowid DESC LIMIT ${Math.max(1, Math.min(500, filter.limit ?? 100))}`)
-        .all(...values).map(row => JSON.parse(String(row.body)) as MemoryUseRecord).filter(one => !retention.isForgotten(one.memory_id));
+      return db.prepare(`SELECT body FROM memory_uses ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, rowid DESC LIMIT ?`)
+        .all(...values, filter.limit ?? -1).map(row => JSON.parse(String(row.body)) as MemoryUseRecord).filter(one => !retention.isForgotten(one.memory_id));
     },
     owners: projectId => db.prepare("SELECT scope, owner, title, subject FROM memory_owners WHERE project_id=? ORDER BY rowid").all(projectId)
       .map(row => ({ scope: String(row.scope) as never, owner: String(row.owner), title: String(row.title), subject: row.subject === null || row.subject === undefined ? null : String(row.subject) })),

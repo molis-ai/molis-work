@@ -221,7 +221,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
   const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
   const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);
-  const large = await fx.service.invoke(person(), evaluationActions.samplesPut, {
+  const large = await fx.user.invoke(evaluationActions.samplesPut, {
     ...ec01Sample, sample_id: "large-sample", expectations, pinned_record_ids: pinned,
   });
   assert.deepEqual(large.sample.expectations, expectations);

@@ -1,10 +1,9 @@
+import { constants as bufferConstants } from "node:buffer";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { parseFilePath, WORKSPACE_BYTES_LIMIT, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-
-const TEXT_LIMIT = 256 * 1024;
+import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** A file's content as a reference's `read_revision`: the sha256 of its bytes, the same as `knowledge.read`'s revision. */
 export function fingerprintWorkspaceFile(content: Uint8Array): string {
@@ -25,17 +24,14 @@ async function targetInside(root: string, segments: readonly string[]): Promise<
   return inside(root, await fs.realpath(target)) ? target : null;
 }
 
-/** The most of a file a reference is compared over (spec §2). A reference was written from a read under it, so a bigger file has changed. */
-export const WORKSPACE_FINGERPRINT_LIMIT = 8 * 1024 * 1024;
 export type WorkspaceFileCheck =
   | { outcome: "file"; size: number; fingerprint: string | null }
-  | { outcome: "too-large"; size: number }
+  | { outcome: "changed" }
   | { outcome: "missing" } | { outcome: "denied" } | { outcome: "unsupported" };
 
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,
- * each segment by `lstat`, `O_NOFOLLOW`). The bytes are hashed as they are read and never kept; past `WORKSPACE_FINGERPRINT_LIMIT` it
- * stops. Called only after the caller was found to be allowed to read the folder.
+ * each segment by `lstat`, `O_NOFOLLOW`). The bytes are hashed a chunk at a time. A concurrent change invalidates the comparison. Called only after the caller was found to be allowed to read the folder.
  */
 export async function checkWorkspaceFile(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectWorkspaceRef[], hash: boolean): Promise<WorkspaceFileCheck> {
   const segments = parseFilePath(query.path);
@@ -49,14 +45,18 @@ export async function checkWorkspaceFile(query: { workspace_id: string; path: re
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
       if (!hash) return { outcome: "file", size: before.size, fingerprint: null };
-      if (before.size > WORKSPACE_FINGERPRINT_LIMIT) return { outcome: "too-large", size: before.size };
       const digest = createHash("sha256"), chunk = Buffer.alloc(64 * 1024);
       let used = 0;
-      for (let read = await file.read(chunk, 0, chunk.length, 0); read.bytesRead; read = await file.read(chunk, 0, chunk.length, used)) {
-        used += read.bytesRead;
-        if (used > WORKSPACE_FINGERPRINT_LIMIT) return { outcome: "too-large", size: used };
-        digest.update(chunk.subarray(0, read.bytesRead));
+      while (used < before.size) {
+        const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, before.size - used), used);
+        if (!bytesRead) return { outcome: "changed" };
+        digest.update(chunk.subarray(0, bytesRead));
+        used += bytesRead;
       }
+      const after = await file.stat(), named = await fs.lstat(target);
+      if (named.isSymbolicLink() || await targetInside(workspace.canonical_path, segments) !== target) return { outcome: "denied" };
+      if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
+        || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
       return { outcome: "file", size: used, fingerprint: digest.digest("hex") };
     } finally { await file.close(); }
   } catch (error) {
@@ -98,10 +98,10 @@ export async function readWorkspaceFile(
     try {
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
-      const limit = query.kind === "bytes" ? WORKSPACE_BYTES_LIMIT : TEXT_LIMIT;
+      const limit = query.kind === "bytes" ? Math.min(bufferConstants.MAX_LENGTH, Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3) : bufferConstants.MAX_LENGTH;
       if (before.size > limit) return { outcome: "too-large", bytes: before.size, limit };
-      // Bounded even if the file grows after stat; no pipes, devices or unbounded readFile.
-      const bytes = Buffer.alloc(Math.min(limit, before.size) + 1);
+      // Read the extent observed at open; the second stat detects a concurrent edit.
+      const bytes = Buffer.alloc(before.size);
       let used = 0;
       while (used < bytes.length) {
         const read = await file.read(bytes, used, bytes.length - used, used);
@@ -112,7 +112,7 @@ export async function readWorkspaceFile(
       if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target)) || named.isSymbolicLink()) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
         || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
-      if (used > limit) return { outcome: "too-large", bytes: used, limit };
+      if (used !== before.size) return { outcome: "changed" };
       const content = bytes.subarray(0, used);
       // Whatever the content turns out to be, it was read: a reference can be written from its fingerprint (§2).
       const fingerprint = fingerprintWorkspaceFile(content);
@@ -120,7 +120,10 @@ export async function readWorkspaceFile(
       if (content.includes(0)) return { outcome: "binary", fingerprint };
       let text: string;
       try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content); }
-      catch { return { outcome: "unsupported", fingerprint }; }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ERR_STRING_TOO_LONG") return { outcome: "too-large", bytes: used, limit: bufferConstants.MAX_STRING_LENGTH };
+        return { outcome: "unsupported", fingerprint };
+      }
       return { outcome: "text", text, fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
     } finally { await file.close(); }
   } catch (error) {
@@ -132,8 +135,8 @@ export async function readWorkspaceFile(
   }
 }
 
-/** The most one window of a long text file holds: the same bound as a whole text read (materials-ui-contract §4). */
-export const WORKSPACE_WINDOW_BYTES = TEXT_LIMIT;
+/** A caller reading text incrementally can continue with the returned file position. */
+export const WORKSPACE_WINDOW_BYTES = 256 * 1024;
 /** Where the next window of a file starts, and the file it was read from (device, inode, size, change times): any change ends the reading. */
 export interface WorkspaceWindowPosition { offset: number; utf16: number; observed: string }
 export type WorkspaceWindowResult =

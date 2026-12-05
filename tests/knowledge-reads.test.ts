@@ -32,11 +32,15 @@ test("PMAT-06 a reader that takes offset is read page by page: sections past the
   const late = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, anchor: "h2" });
   assert.match(late.text, /这一节在第 45000 字之后/u);
   assert.ok(late.start > 32_000);
+  const long = "原".repeat(400_001) + "末尾";
+  f.pages.set("p1", { id: "p1", title: "长资料", body: long, version: 3 });
+  const tail = await f.knowledge.read(access, { subject: { kind: "page", id: "p1" }, offset: 400_001 });
+  assert.deepEqual([tail.text, tail.remaining, tail.owner_truncated], ["末尾", 0, false]);
 });
 
 test("PMAT-06 a reader without offset gives its first page, and the read says the owner gave less than the whole piece", async t => {
   const f = await fixture(t);
-  f.goals.set("g1", { id: "g1", title: "很长的目标", body: LONG, version: 9 });
+  f.goals.set("g1", { id: "g1", title: "很长的目标", body: LONG.slice(0, 32_000), truncated: true, version: 9 });
   const outline = await f.knowledge.outline(f.access(round(undefined)), { subject: { kind: "goal", id: "g1" } });
   assert.deepEqual([outline.length, outline.owner_truncated], [32_000, true]);
   assert.deepEqual(outline.sections.map(section => section.title), ["开头"]);
@@ -45,14 +49,12 @@ test("PMAT-06 a reader without offset gives its first page, and the read says th
 test("PMAT-06 subjectContext pages from the offset it is given and says where the page starts and how long the text is", () => {
   const whole = "a".repeat(40_000) + "b".repeat(10);
   const base = { subject: { kind: "page", id: "p" }, revision: "1", title: "t", content: whole };
-  assert.deepEqual([subjectContext(base).content.length, subjectContext(base).truncated, subjectContext(base).offset], [32_000, true, undefined]);
+  assert.equal(subjectContext(base).content, whole);
+  const first = subjectContext(base, { page_size: 32_000 });
+  assert.deepEqual([first.content.length, first.truncated, first.offset], [32_000, true, 0]);
   const second = subjectContext(base, { offset: 32_000 });
   assert.deepEqual([second.content.length, second.truncated, second.offset, second.length, second.content.endsWith("b".repeat(10))], [8_010, false, 32_000, 40_010, true]);
   assert.equal(subjectContext(base, { offset: 999_999 }).content, "", "past the end is an empty page, never someone else's text");
-  const long = "原".repeat(400_001) + "末尾";
-  f.pages.set("p1", { id: "p1", title: "长资料", body: long, version: 3 });
-  const tail = await f.knowledge.read(f.access(person("a")), { subject: { kind: "page", id: "p1" }, offset: 400_001 });
-  assert.deepEqual([tail.text, tail.remaining, tail.owner_truncated], ["末尾", 0, false]);
 });
 
 test("PMAT-11 a round gets at most its fill of original text; the rest is left with how much remains, and another round starts fresh", async t => {
@@ -185,7 +187,7 @@ test("D0036 subject pages count code points and never split emoji at a boundary"
   assert.equal(first.content + second.content, base.content);
   assert.equal(second.length, 32002);
   assert.equal(second.truncated, false);
-  assert.equal([...first.title].length, 1000);
+  assert.equal(first.title, base.title);
 });
 
 test("D0036 knowledge consumes Unicode context pages with the same cursor unit as the owner", async t => {

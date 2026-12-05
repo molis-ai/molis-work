@@ -1,5 +1,5 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OBSERVATION_LIMITS, type ObservationOwner, type ObservationReportInput, type ObservationReportResult } from "@molis-ai/molis-work-contracts/services/observation";
+import { type ObservationOwner, type ObservationReportInput, type ObservationReportResult } from "@molis-ai/molis-work-contracts/services/observation";
 import { observationErrors } from "./errors.js";
 import { entryOf, factOwned, ownerName, pendingRecord, type ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
@@ -30,13 +30,12 @@ const contentBytes = (input: ObservationReportInput): number => input.facts.redu
   sum + (fact.evidence ?? []).reduce((inner, item) => inner + (item.ref.kind === "content" ? Buffer.byteLength(item.ref.text, "utf8") : 0), 0), 0);
 
 /**
- * `observation.report@1` (contract-design §4). A fact outside the reporter's prefix is dropped alone; a report over the size or the day's
+ * `observation.report@1` (contract-design §4). A fact outside the reporter's prefix is dropped alone; a report over the day's
  * quota is turned down whole, the quota counted once for the reporter (never per fact name the reporter made up). Queued, never waited on.
  */
 export function handleReport(options: ReportOptions, caller: ActionCallContext, input: ObservationReportInput): ObservationReportResult {
   const { owner, reporter } = reporterOf(caller, options.shellEntry);
   const bytes = contentBytes(input);
-  if (bytes > OBSERVATION_LIMITS.report_content_bytes) throw observationErrors.report_too_large("这次上报的内容超过 1 MiB，请分几次上报");
   // While paused, drop without consuming the reporter's daily quota or writing a `lost` stretch (§16.3.6). Ownership errors still report.
   if (options.writer.isPaused()) {
     const rejected: { index: number; code: string }[] = [];

@@ -6,13 +6,9 @@ export declare const ACCEPTANCE_DECIDE_PERMISSION = "acceptance:decide";
 
 export declare const ACCEPTANCE_PROVIDER_ID = "system.acceptance";
 
-export declare const ACCEPTANCE_READ_MAX = 32;
-
 export declare const ACCEPTANCE_READ_PERMISSION = "acceptance:read";
 
 export declare const ACCEPTANCE_REPORT_PERMISSION = "acceptance:report";
-
-export declare const ACCEPTANCE_REQUIREMENT_MAX = 40;
 
 export declare const ACCEPTANCE_REVIEW_SUBJECT_KINDS: readonly ["acceptance_subject", "acceptance_requirement", "acceptance_check"];
 

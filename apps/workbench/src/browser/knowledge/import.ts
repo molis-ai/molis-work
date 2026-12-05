@@ -33,10 +33,9 @@ async function dropped(items: DataTransferItemList): Promise<Picked[]> {
       for (const child of batch) await walk(child, prefix + entry.name + "/");
     }
   };
-  for (const item of items) {
-    const entry = item.webkitGetAsEntry();
-    if (entry) await walk(entry, "");
-  }
+  // The browser protects the drag store when the drop handler returns. Capture every root before awaiting file reads.
+  const roots = [...items].map(item => item.webkitGetAsEntry()).filter((entry): entry is FileSystemEntry => entry !== null);
+  for (const entry of roots) await walk(entry, "");
   return out;
 }
 

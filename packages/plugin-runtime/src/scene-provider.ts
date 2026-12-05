@@ -12,13 +12,13 @@ export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: 
     // A callback that may write is handed a `beforeEffect` that notes it returned; the platform services a scene writes through ask for it.
     const effect = read_only ? undefined : { passed: false };
     // One that may write also follows the activation (C-09): stopped or a grant revoked, it ends. A read-only one (a directory pass runs
-    // one per scene) keeps only its caller's signal, and writes nothing either way.
+    // one per scene) keeps only its caller's signal, and writes nothing either way. The scope keeps `called` itself; only the view is a copy.
     const caller = read_only ? called : pluginCallCaller(instance, called);
-    return runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller, ...(effect ? { effect } : {}) },
+    return runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller: called, signal: caller.signal, ...(effect ? { effect } : {}) },
       () => {
         const copy = pluginCallbackContext(caller, effect ? view => {
           const before = (view as Partial<ActionSceneExecutionContext>).beforeEffect;
-          return before ? { ...view, beforeEffect: pluginSceneBeforeEffect(before, effect) } : view;
+          return before ? { ...view, beforeEffect: pluginSceneBeforeEffect(before, effect, caller.signal) } : view;
         } : undefined);
         return handle(copy);
       });

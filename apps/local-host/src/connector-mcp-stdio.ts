@@ -37,8 +37,8 @@ function signal(child: ChildProcess, pid: number, name: NodeJS.Signals): void {
  * shell), except that the inherited `PATH` keeps only absolute entries, a declared variable on C-06's block list is refused before
  * anything starts (every stdio MCP server, the person's own and the declared ones, starts here), and on POSIX it runs as a process group
  * of its own and closing ends the whole group: a launcher (`npx`, `uvx`) and the server it started end together, not only the direct child (C-09). Closing ends stdin first, then sends SIGTERM and, if any of the group is left, SIGKILL,
- * 2 seconds apart. Given the Home, the group is written in the Home's ledger while it runs, so the next Host ends it if this one crashes
- * before closing it (`endLeftoverMcpProcessGroups`). The program's stderr is a stream from the start, so a caller can drain it before connecting.
+ * 2 seconds apart. Given the Home, the group is written in this Host's ledger file in the Home while it runs, so the Host that next takes
+ * the Home's lock ends it if this one crashes before closing it (`endLeftoverMcpProcessGroups`). The program's stderr is a stream from the start, so a caller can drain it before connecting.
  */
 export class McpProcessGroupTransport implements Transport {
   onclose?: () => void;
@@ -53,6 +53,8 @@ export class McpProcessGroupTransport implements Transport {
    */
   private started?: ChildProcess;
   private readonly buffer = new ReadBuffer();
+  /** The ledger row being written for the started group: closing waits for it, so the row is never written after it was taken out. */
+  private recorded: Promise<void> = Promise.resolve();
 
   /** `home`: the Home whose ledger records the group while it runs (POSIX). */
   constructor(private readonly parameters: StdioServerParameters, private readonly home?: string) {}
@@ -75,7 +77,7 @@ export class McpProcessGroupTransport implements Transport {
       });
       child.on("spawn", () => {
         if (groups && this.home && child.pid !== undefined)
-          rememberMcpProcessGroup(this.home, { pid: child.pid, command: this.parameters.command, args: [...this.parameters.args ?? []] });
+          this.recorded = rememberMcpProcessGroup(this.home, { pid: child.pid, command: this.parameters.command, args: [...this.parameters.args ?? []] });
         resolve();
       });
       child.on("close", () => {
@@ -116,7 +118,7 @@ export class McpProcessGroupTransport implements Transport {
     const pid = child?.pid;
     if (!child || pid === undefined) return;
     try { await this.end(child, pid); }
-    finally { if (groups && this.home) forgetMcpProcessGroup(this.home, pid); }
+    finally { if (groups && this.home) { await this.recorded; await forgetMcpProcessGroup(this.home, pid); } }
   }
 
   private async end(child: ChildProcess, pid: number): Promise<void> {

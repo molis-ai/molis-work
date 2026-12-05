@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
@@ -703,6 +703,27 @@ test("BL-mcp-event-stream-request-timeout: a kept listing is relied on for at mo
     clock += 1;
     assert.equal(await on(connection => connection.inspection), undefined, "past the age a silent channel is not trusted: the next call lists again");
   } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: each MCP message over HTTP is held to MCP_MESSAGE_MAX_BYTES: an event stream's events one by one, however long it runs; any other answer whole", async () => {
+  const read = (chunks: string[], type: string) => limitMcpMessages(new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)); controller.close(); },
+  }), { headers: { "content-type": type } }), 8).text();
+  // Events within the bound pass however many there are, split across chunks and ended by LF, CRLF or CR alike.
+  const events = ["data: 1\n\n", "data: 2\r\n", "\r\n", "data: 3\r\rdata: 4\n", "\n", ...Array.from({ length: 50 }, () => "data: x\n\n")];
+  assert.equal(await read(events, "text/event-stream"), events.join(""), "the stream as a whole is not limited");
+  await assert.rejects(read(["data: 1\n", "data: 2\n\n"], "text/event-stream"), { code: "connector.mcp.provider" }, "one event's lines count together");
+  await assert.rejects(read(["data: 123456789\n\n"], "text/event-stream"), { code: "connector.mcp.provider" });
+  assert.equal(await read(["{\"a\":1}"], "application/json"), "{\"a\":1}");
+  await assert.rejects(read(["{\"a\":", "12345}"], "application/json"), { code: "connector.mcp.provider" }, "any other answer counts whole");
+  // On a local server's connection too, an answer past the bound ends that request; the next one goes through.
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Large", origin: callbackOrigin });
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }));
+    assert.match(JSON.stringify(await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "small" })), /small/u);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("D5-01: when the server has dropped the session, a read it did not handle is sent once more on a new session; a write is reported as of unknown outcome", async () => {

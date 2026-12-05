@@ -112,11 +112,14 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
 });
 
 /**
- * A running plugin whose one action waits until `release()` or until its signal ends it, and reports the signal it was handed. `call()`
- * goes through the handler the Runtime registered, as the action gateway does; `handler()` is the one registered last.
+ * A running plugin whose one action waits until `release()` or until its signal ends it, and reports the signal it was handed. Either
+ * way it then writes the way a plugin does, through the `beforeEffect` it was handed and only once that returns; `writes()` counts the
+ * records written. `call()` goes through the handler the Runtime registered, as the action gateway does; `handler()` is the one
+ * registered last.
  */
 async function waitingPlugin(t: TestContext, pluginUuid: string) {
   const registrations: ActionProviderRegistration[] = [], waiting: { signal: AbortSignal | undefined; release(): void }[] = [];
+  let written = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Waiting", kind: "app",
       publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -124,8 +127,9 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
       ui: { contributions: [] }, actions: [action] },
     start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
       const signal = view.signal;
-      waiting.push({ signal, release: () => resolve(true) });
-      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      const write = () => { (async () => { await view.beforeEffect!(); written++; })().then(() => resolve(true), reject); };
+      waiting.push({ signal, release: write });
+      signal?.addEventListener("abort", write, { once: true });
     }) }] }),
   };
   const runtime = new PluginRuntime(undefined, undefined, {
@@ -148,7 +152,7 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
     while (waiting.length === index) await new Promise(resolve => setImmediate(resolve));
     return { result, ...waiting[index]! };
   };
-  return { runtime, install_id: install.install_id, handler, call };
+  return { runtime, install_id: install.install_id, handler, call, writes: () => written };
 }
 
 test("113 N C-09 S-18 switching a plugin off ends the calls it has under way at once; switched on again, its new calls run", async t => {
@@ -157,13 +161,15 @@ test("113 N C-09 S-18 switching a plugin off ends the calls it has under way at 
   assert.equal(pending.signal?.aborted, false, "a running activation's call is not ended");
   await plugin.runtime.stop(plugin.install_id);
   assert.equal(pending.signal?.aborted, true, "the handler hears the stop while it still waits");
-  await assert.rejects(pending.result, { code: "actions.plugin_unavailable" });
+  await assert.rejects(pending.result, { code: "actions.plugin_unavailable" }, "its write after the stop is refused at beforeEffect");
+  assert.equal(plugin.writes(), 0, "the ended call wrote no record");
   assert.equal((await plugin.runtime.start(plugin.install_id)).install.state, "running");
   assert.notEqual(plugin.handler(), stopped, "a new activation registers its own handlers");
   const fresh = await plugin.call();
   assert.equal(fresh.signal?.aborted, false, "the new activation's call does not inherit the stopped one's end");
   fresh.release();
   assert.equal(await fresh.result, true);
+  assert.equal(plugin.writes(), 1, "the new call's write goes through");
 });
 
 test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way with plugin.grant_denied; the plugin keeps running and its next call runs", async t => {
@@ -179,7 +185,8 @@ test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way 
   const pending = await plugin.call(), bystander = await other.call();
   await service.revoke(me, grantId);
   assert.equal(pending.signal?.aborted, true, "the handler hears the revocation while it still waits");
-  await assert.rejects(pending.result, { code: "plugin.grant_denied" });
+  await assert.rejects(pending.result, { code: "plugin.grant_denied" }, "its write after the revocation is refused at beforeEffect");
+  assert.equal(plugin.writes(), 0, "the ended call wrote no record");
   assert.equal(bystander.signal?.aborted, false, "another plugin's call is not ended");
   assert.equal(plugin.runtime.get(plugin.install_id).state, "running", "the plugin itself keeps running");
   const next = await plugin.call();
@@ -187,4 +194,6 @@ test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way 
   next.release(); bystander.release();
   assert.equal(await next.result, true);
   assert.equal(await bystander.result, true);
+  assert.equal(plugin.writes(), 1, "only the call begun after the revocation wrote");
+  assert.equal(other.writes(), 1, "another plugin's write goes through");
 });

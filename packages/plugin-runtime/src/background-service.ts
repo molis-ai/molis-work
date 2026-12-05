@@ -46,7 +46,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       let lifetime: ReturnType<typeof createExecutionLifetime>, control: ActionExecutionContext, check: () => void, running = true;
       try {
         await caller.beforeEffect();
-        caller.signal?.throwIfAborted(); assertActive(); controller.signal.throwIfAborted();
+        scope.signal?.throwIfAborted(); assertActive(); controller.signal.throwIfAborted();
         const authority = caller.retainBackgroundAuthority!();
         check = () => {
           if (!running) throw new ActionError("actions.expired", "这次后台执行已经结束");
@@ -60,11 +60,11 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
         control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
           retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
           assert_authority_current: () => { lifetime.assertActive(); check(); },
-          beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority(); lifetime.assertActive(); check(); }, checked) };
+          beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
       } catch (error) { active.delete(controller); throw error; }
       const pending = Promise.resolve().then(() => {
         control.assert_authority_current!();
-        const run = (locale?: ActionLocale) => runInPluginAction({ ...scope, source: undefined, caller: { ...control, locale }, checked }, () => work({ signal: control.signal, beforeEffect: control.beforeEffect,
+        const run = (locale?: ActionLocale) => runInPluginAction({ ...scope, source: undefined, caller: { ...control, locale }, signal: control.signal, checked }, () => work({ signal: control.signal, beforeEffect: control.beforeEffect,
           assert_authority_current: control.assert_authority_current, page_context: control.page_context, locale, ...(control.project_id ? { project_id: control.project_id } : {}) }));
         return gate.withLocale ? gate.withLocale(run) : run(control.locale);
       }).then(value => { control.assert_authority_current!(); return value; });

@@ -41,7 +41,8 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).
       return { ...h, handle: (called, input) => {
         const begun = reservePluginInvocationPlace();
-        // The handler, its writes and the calls it makes follow the activation as well as the caller (C-09): stopped or a grant revoked, they end.
+        // The handler, its writes and the calls it makes follow the activation as well as the caller (C-09): stopped or a grant revoked, they
+        // end. The scope keeps `called` itself, which the Host and the kernel know the call by; only the handler's view carries the copy.
         const context = pluginCallCaller(instance, called);
         const checked = { passed: false }, source = entrySource(context, definition, providerId);
         const run = () => {
@@ -54,11 +55,11 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
             ...copy, provideSubjectState,
             ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_uuid: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
-            ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked) } : {}),
+            ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked, context.signal) } : {}),
           }));
           return h.handle(view, input);
         };
-        return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: context, checked, begun, ...(source ? { source } : {}) }, run);
+        return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: called, signal: context.signal, checked, begun, ...(source ? { source } : {}) }, run);
       }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {

@@ -45,6 +45,12 @@ export interface McpServerConfiguration {
 
 const CALLBACK = "/api/settings/connectors/methods/mcp/callback";
 const REQUEST_TIMEOUT = 30_000;
+/**
+ * The most one message from an MCP server over HTTP may take: a JSON answer whole, or one event of an event stream (the stream itself
+ * may run as long as the server keeps it open). The SDK holds a message in memory until it ends, so this bounds what one server can make
+ * the Host hold (a DoS bound, not a business limit); a message past it ends that request or stream as the server's failure.
+ */
+export const MCP_MESSAGE_MAX_BYTES = 16 * 1024 * 1024;
 export interface McpConfiguration extends ConnectorProtocolConfiguration {
   protocol: "mcp";
   endpoint: string;
@@ -171,6 +177,47 @@ function publicMcpTarget(url: URL): void {
 const NO_OPERATION: McpRequestOptions = Object.freeze({});
 const noOperation = () => NO_OPERATION;
 
+/**
+ * `response` with each of its messages held to `maxBytes` ({@link MCP_MESSAGE_MAX_BYTES}): for an event stream each event, counted
+ * afresh after the blank line that ends the one before; for any other body the whole of it.
+ */
+export function limitMcpMessages(response: Response, maxBytes: number): Response {
+  if (!response.body) return response;
+  const events = /^text\/event-stream\b/iu.test(response.headers.get("content-type") ?? ""), reader = response.body.getReader();
+  let size = 0, lineStart = true, afterCarriageReturn = false;
+  const over = (chunk: Uint8Array): boolean => {
+    if (!events) return (size += chunk.byteLength) > maxBytes;
+    for (const byte of chunk) {
+      if (byte === 0x0a && afterCarriageReturn) { afterCarriageReturn = false; continue; } // CRLF ends one line
+      afterCarriageReturn = byte === 0x0d;
+      if (byte === 0x0a || byte === 0x0d) {
+        if (lineStart) size = 0; // a blank line ends the event
+        lineStart = true;
+        continue;
+      }
+      lineStart = false;
+      if (++size > maxBytes) return true;
+    }
+    return false;
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) { controller.close(); return; }
+        if (over(value)) {
+          void reader.cancel().catch(() => {});
+          controller.error(connectorErrors["connector.mcp.provider"](`MCP 服务返回的单条消息太大（超过 ${maxBytes / 1024 / 1024}MB）`));
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) { controller.error(error); }
+    },
+    cancel(reason) { return reader.cancel(reason); },
+  });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 /** The event stream a client opens with GET for the server's own messages (Streamable HTTP and the old SSE transport alike). */
 function isEventStreamRequest(method: string, headers: Headers): boolean {
   return method.toUpperCase() === "GET" && /\btext\/event-stream\b/iu.test(headers.get("accept") ?? "");
@@ -214,7 +261,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
     }
     if (permittedLocal) {
       // The server has REQUEST_TIMEOUT to answer, as on the public path; what it streams after that is the caller's (a request's own
-      // timeout, or for the event stream, as long as the server keeps it open).
+      // timeout, or for the event stream, as long as the server keeps it open), each message held to MCP_MESSAGE_MAX_BYTES.
       const answered = new AbortController();
       const deadline = setTimeout(() => answered.abort(new DOMException("The MCP server did not answer in time", "TimeoutError")), REQUEST_TIMEOUT);
       let response: Response;
@@ -222,7 +269,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
         response = await fetch(input, { ...init, redirect: "error", signal: AbortSignal.any([answered.signal, ...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]) });
       } finally { clearTimeout(deadline); }
       current();
-      return response;
+      return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
     }
     const body = await readMcpFetchBody(input, init);
     const requestSignal = AbortSignal.any([...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]);
@@ -245,7 +292,8 @@ function guardConnectorMcpFetch(config: McpConfiguration, checkActive: () => voi
         : connectorErrors["connector.mcp.provider"](detail),
     });
     current();
-    return response;
+    // As on the local path: REQUEST_TIMEOUT up to the last hop's answer, then each message held to MCP_MESSAGE_MAX_BYTES.
+    return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
   };
 }
 

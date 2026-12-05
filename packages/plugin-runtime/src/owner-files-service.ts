@@ -34,7 +34,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     if (!scope.definition.action.permissions.includes(permission) || !scope.caller.permissions.includes(permission)) {
       throw new ActionError("actions.forbidden", "动作或调用者没有文件权限");
     }
-    scope.caller.signal?.throwIfAborted();
+    scope.signal?.throwIfAborted();
     permit(permission);
     requireSynchronous(scope.caller.assert_authority_current?.(), "文件最终授权检查必须同步完成");
   };

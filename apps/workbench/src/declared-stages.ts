@@ -5,6 +5,7 @@ import type { StagePagePresentation, UiContribution, UiRenderRequest, UiSurfaceD
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { openingView } from "./plugin-directory.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 
 /** The contribution a Manifest view names, or its existing plugin-and-view default. Kept inside the workbench package. */
@@ -12,10 +13,9 @@ export function viewContributionId(manifest: PluginManifest, view: UiViewDeclara
   return view.contribution_id ?? `${manifest.plugin_uuid}.${view.view_id}`;
 }
 
-/** The view that opens a plugin's stage: its `stage` view, else its directory entry. */
+/** The view the host opens for this Manifest. */
 export function stageOpeningView(manifest: PluginManifest): UiViewDeclaration | undefined {
-  const views = manifest.ui?.views ?? [];
-  return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+  return openingView(manifest.ui?.views ?? []);
 }
 
 /**

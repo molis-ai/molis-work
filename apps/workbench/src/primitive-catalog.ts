@@ -8,7 +8,6 @@ import {
   COMPOSER_LOADER_CLIENT_SCRIPT,
   THEME_BOOTSTRAP_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
-  registeredIconNames,
   renderIconSprite,
   renderPrimitiveCatalog,
   type CatalogChapterId,
@@ -40,8 +39,8 @@ import { SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system"
 import { ENVIRONMENT_SECTION_SCRIPT, ENVIRONMENT_SECTION_STYLES } from "./environment-specimens.js";
 import { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome } from "./immersive-shell.js";
 import { renderPersonalMenuItems } from "./settings-directory.js";
-import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, pluginTabGlyphs, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
-import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
+import { builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, shippedDefaultPlugins } from "./plugin-catalog.js";
+import { clientPluginDirectory } from "./plugin-directory.js";
 import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 import { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 
@@ -65,29 +64,17 @@ function htmlLangFor(lang: WebLocale): string {
 }
 
 const SURFACE_NAMES = {
-  artifacts: "workbench.catalog-board.core.surface-artifacts", characters: "workbench.catalog-board.core.surface-characters", sessions: "workbench.catalog-board.core.surface-sessions",
-} as const satisfies Readonly<Record<PlatformSurfaceId, string>>;
+  home: "workbench.catalog-board.core.surface-home", characters: "workbench.catalog-board.core.surface-characters",
+  market: "workbench.catalog-board.core.surface-market", artifacts: "workbench.catalog-board.core.surface-artifacts", sessions: "workbench.catalog-board.core.surface-sessions",
+} as const satisfies Readonly<Record<PlatformSurfaceId | "home" | "market", string>>;
 
-/** The workbench's own surfaces that draw a glyph without being a plugin: they are not in any Manifest, so the board names them here. */
-function surfaceGlyphs(say: CatalogSay): readonly CatalogPluginIcon[] {
-  return [
-    { id: "home", name: say("workbench.catalog-board.core.surface-home"), icon: "home" },
-    { id: "characters", name: say(SURFACE_NAMES.characters), icon: "user" },
-    { id: "market", name: say("workbench.catalog-board.core.surface-market"), icon: "grid" },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph }) => ({ id, name: say(SURFACE_NAMES[id]), icon: glyph })),
-  ];
-}
-
-/**
- * The icon inventory's plugin rows: the glyph each built-in plugin's Manifest declares (the one the rail, tabs and market draw), and
- * the platform's framed surfaces' (the plugin studio, 47-1 C), after the workbench's own surfaces.
- */
+/** The board draws the same tab icons as the shell, plus the Characters settings page. */
 function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
-  const glyphs = pluginTabGlyphs(), registered = registeredIconNames();
-  return [...surfaceGlyphs(say), ...[...builtinPluginDirectory(), ...hostSurfaceDirectory()].flatMap(entry => {
-    const glyph = registered.find(name => name === glyphs[entry.id]);
-    return glyph ? [{ id: entry.id, name: entry.name, icon: glyph }] : [];
-  })];
+  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
+  icons.set("characters", "user");
+  const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
+  return [...surfaces, ...directory].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 
 /**

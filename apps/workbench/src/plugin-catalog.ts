@@ -365,16 +365,6 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
   });
 }
 
-export function pluginTabGlyphs(): Record<string, string> {
-  // The platform's own framed surfaces sit in the same one registry as the plugins: their glyphs follow the same rule.
-  const directory = [...builtinPlacementDirectory(), ...hostSurfacePlacement()], enabled = directory.map((entry) => entry.id);
-  return Object.fromEntries([
-    ["home", "home"],
-    ["market", "grid"],
-    ...navigationEntries(enabled, directory).map(entry => [entry.id, entry.glyph]),
-  ]);
-}
-
 /** One sentence per plugin (the market summary) for the page heading's description line, keyed by work surface; a plugin of `directory` that opens in the side panel has none (`sidePlaces`). */
 export function pluginStageSummaries(directory: PluginDirectory = builtinPluginDirectory()): Record<string, { readonly plugin_id: string; readonly summary: string }> {
   const { side } = sidePlaces(directory);

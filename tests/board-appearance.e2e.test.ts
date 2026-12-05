@@ -70,7 +70,8 @@ const SEEN = (roles: string[]) => `(() => {
     font: [getComputedStyle(soft).fontFamily, getComputedStyle(document.body).fontFamily],
     sheetBg: { soft: getComputedStyle(soft).backgroundColor, teal: getComputedStyle(teal).backgroundColor, page: getComputedStyle(document.body).backgroundColor },
     pinned: { light: lum(bgOf(light)), dark: lum(bgOf(dark)), lightPage: css(light, '--page'), darkPage: css(dark, '--page') },
-    measured: [...document.querySelectorAll('.mw-look-proof__canvas')].reduce((n, canvas) => n + proofText(canvas).length, 0),
+    // Every canvas is read, not only the board's total: the least-read canvas still gives the contrast check its words.
+    measured: Math.min(...[...document.querySelectorAll('.mw-look-proof__canvas')].map((canvas) => proofText(canvas).length)),
     contrast: [...document.querySelectorAll('.mw-look-proof__canvas')].flatMap((canvas) => proofText(canvas).map((el) => ({ look: canvas.dataset.look + (canvas.dataset.lookTheme ? '/' + canvas.dataset.lookTheme : ''), text: name(el).slice(0, 20), ratio: Math.round(contrast(el) * 100) / 100 }))).filter((row) => row.ratio < 4.5),
   };
 })()`;
@@ -124,7 +125,7 @@ test("FSS-66, FSS-67: the look card and the specimen card are named, whole and d
     assert.notEqual(seen.sheetBg.teal, seen.sheetBg.page, `${at}: the sample's ground is not the page's`);
     assert.ok(seen.pinned.light > 0.5 && seen.pinned.dark < 0.2, `${at}: a pinned canvas keeps its theme whatever the page does (light ${seen.pinned.light.toFixed(2)}, dark ${seen.pinned.dark.toFixed(2)})`);
     assert.notEqual(seen.pinned.lightPage, seen.pinned.darkPage, `${at}: and its own tones`);
-    assert.ok(seen.measured > 100, `${at}: the contrast check really read the words (${seen.measured})`);
+    assert.ok(seen.measured >= 10, `${at}: the contrast check really read the words of every canvas (fewest ${seen.measured})`);
     assert.deepEqual(seen.contrast, [], `${at}: the words in every look keep 4.5:1 on what is behind them`);
     if (shots) {
       await evaluate(`(() => { let s = document.querySelector('#shot-only'); if (!s) { s = document.createElement('style'); s.id = 'shot-only'; document.head.append(s); }
@@ -138,7 +139,7 @@ test("FSS-66, FSS-67: the look card and the specimen card are named, whole and d
   }
 });
 
-test("FSS-66: picking a card says which look the specimen shows, and the keyboard reaches the pick button, then the more button, and Escape gives the focus back", { timeout: 120_000 }, async (t) => {
+test("FSS-66: picking a card presses it and lets go of the others, and the keyboard reaches the pick button, then the more button, and Escape gives the focus back", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -147,14 +148,14 @@ test("FSS-66: picking a card says which look the specimen shows, and the keyboar
   const press = async (key: string, vk: number) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, ...(type === "keyDown" && key === "Enter" ? { text: "\r" } : {}) }, sessionId); };
   const savedPreferences = await evaluate("JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([key])=>/skin|theme|appearance/.test(key))))");
   const row = "#look-card [data-look-cards]:not(.mw-look-grid--narrow)";
-  const states = () => evaluate<Array<{ id: string; pressed: string | null; trial: boolean; inUse: boolean }>>(`[...document.querySelectorAll('${row} .mw-look-card')].map((card) => ({ id: card.dataset.lookCard, pressed: card.querySelector('.mw-look-card__pick').getAttribute('aria-pressed'), trial: !card.querySelector('.mw-look-card__trial').hidden, inUse: card.querySelector('.mw-look-card__pick').hasAttribute('data-look-in-use') }))`);
+  const states = () => evaluate<Array<{ id: string; pressed: string | null; inUse: boolean }>>(`[...document.querySelectorAll('${row} .mw-look-card')].map((card) => ({ id: card.dataset.lookCard, pressed: card.querySelector('.mw-look-card__pick').getAttribute('aria-pressed'), inUse: !card.querySelector('.mw-look-card__current').hidden }))`);
 
-  assert.deepEqual(await states(), [{ id: "soft", pressed: "false", trial: false, inUse: true }, { id: "teal", pressed: "true", trial: true, inUse: false }, { id: "warm", pressed: "false", trial: false, inUse: false }], "the row starts with the sample on the teal card");
+  assert.deepEqual(await states(), [{ id: "soft", pressed: "true", inUse: true }, { id: "teal", pressed: "false", inUse: false }, { id: "warm", pressed: "false", inUse: false }], "the row starts with the look in use pressed and badged");
   await evaluate(`document.querySelector('${row} [data-look-card=warm] .mw-look-card__pick').click()`);
-  assert.deepEqual((await states()).map((s) => [s.id, s.pressed, s.trial]), [["soft", "false", false], ["teal", "false", false], ["warm", "true", true]], "pressing one card lets go of the others and badges the new one");
-  assert.equal(await evaluate("JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([key])=>/skin|theme|appearance/.test(key))))"), savedPreferences, "D0292: trying a specimen does not save a product-wide appearance preference");
+  assert.deepEqual((await states()).map((s) => [s.id, s.pressed]), [["soft", "false"], ["teal", "false"], ["warm", "true"]], "pressing one card lets go of the others");
+  assert.equal(await evaluate("JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([key])=>/skin|theme|appearance/.test(key))))"), savedPreferences, "D0292: the board's cards do not save a product-wide appearance preference");
   await evaluate(`document.querySelector('${row} [data-look-card=soft] .mw-look-card__pick').click()`);
-  assert.deepEqual((await states()).map((s) => [s.id, s.pressed, s.trial]), [["soft", "true", false], ["teal", "false", false], ["warm", "false", false]], "the look in use is pressed without a second badge: it is already said");
+  assert.deepEqual((await states()).map((s) => [s.id, s.pressed]), [["soft", "true"], ["teal", "false"], ["warm", "false"]], "pressing the first again gives it back");
 
   // Keyboard: the pick button, then the card's own more button; Enter opens its menu, Escape closes it and returns to the button.
   await evaluate(`document.querySelector('${row} [data-look-card=teal] .mw-look-card__pick').focus()`);

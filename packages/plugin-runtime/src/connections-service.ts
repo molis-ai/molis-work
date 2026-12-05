@@ -118,7 +118,7 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
       if (pluginInvocationReadOnly(scope) && checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("只读调用里只能发 GET 或 HEAD 请求");
       const own = ownSignal(request?.signal, authorityOf(scope));
       try {
-        const signal = AbortSignal.any([scope.caller.signal, own.signal].filter(item => item !== undefined));
+        const signal = AbortSignal.any([scope.signal, own.signal].filter(item => item !== undefined));
         const current = currentFor(scope, signal);
         const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
         await beforeEffect();
@@ -129,7 +129,7 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
     },
     async describe(slot_id: string, record_key?: string): Promise<PluginConnectionDescription> {
       const { scope, target } = enter(slot_id, record_key, false);
-      currentFor(scope, scope.caller.signal)();
+      currentFor(scope, scope.signal)();
       // Rebuilt from the three fields, so nothing else the Host's side might carry reaches the plugin.
       const { bound, display_name, state } = port.describe(target);
       return bound ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }) } : { bound };
@@ -137,7 +137,7 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
     async release(slot_id: string, record_key: string): Promise<void> {
       const { scope, target } = enter(slot_id, record_key, false, true);
       if (pluginInvocationReadOnly(scope)) throw errors.connections_read_only("只读调用里不能解除连接");
-      const current = currentFor(scope, scope.caller.signal);
+      const current = currentFor(scope, scope.signal);
       current();
       if ("definition" in scope) await scope.caller.beforeEffect();
       current();

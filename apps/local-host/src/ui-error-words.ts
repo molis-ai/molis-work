@@ -1,4 +1,4 @@
-import { platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -431,8 +431,8 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
   // A body that names shared words (SDK `actionErrorBody` keeps `text_key`, also across the extension process) answers with them. A body can
-  // come from any plugin, so only shared refusal words count here: the scene-mismatch words and the common error words, and only a key the
-  // Host has. A plugin cannot make the Host say its own `workbench.*` words, another owner's, or a general-purpose `common.*` entry that
+  // come from any plugin, so only shared refusal words count here: the scene-mismatch words and the one sentence per kind of failure, and
+  // only a key the Host has. A plugin cannot make the Host say its own `workbench.*` words, another owner's, or a general-purpose `common.*` entry that
   // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
   const keyed = sharedRefusalWords(record, localeOverride);
   if (keyed !== null) return { ...record, error: keyed };
@@ -500,13 +500,10 @@ function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
   return Object.keys(entries).length ? textArgs(entries) : undefined;
 }
 
-/** The shared words a plugin route body may name by `text_key` (see `localizeWebErrorBody`). */
-const PLUGIN_BODY_TEXT_PREFIXES = ["common.scene-mismatch.", "common.error."] as const;
-
-/** The shared refusal words a refusal body names by `text_key`, or null: only `PLUGIN_BODY_TEXT_PREFIXES` keys the Host has count. */
+/** A route response body carries no trusted owner, so it can name only shared refusal words. */
 export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
-  const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
-  return PLUGIN_BODY_TEXT_PREFIXES.some(prefix => key.startsWith(prefix)) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
+  const key = body.text_key;
+  return typeof key === "string" && pluginMayNameTextKey(key) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
 }
 
 /**

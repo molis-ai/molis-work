@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { connectorLocalActions, connectorManagementActions, connectorCliActions, connectorRecordActions, CONNECTOR_RECORDS_READ } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { useLocalCli, useLocalVercel } from "./fixtures/connector-local-cli.js";
@@ -89,7 +90,8 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
     }
   };
 
-  const path = process.env.PATH; process.env.PATH = join(homeDirectory, "empty-path");
+  // A computer without the clients: the Host's search path is pinned to a directory that has none.
+  process.env[HOST_SEARCH_PATH_ENV] = join(homeDirectory, "empty-path");
   try {
     for (const language of ["zh", "en", "ja"]) {
       await open(prepared.url, language); await shown("missing_program");
@@ -108,7 +110,7 @@ test("ASC-07 ASC-14 ASC-19 ASC-22: the CLI page names what this computer is miss
     assert.equal(await evaluate("document.querySelector('[data-protocol-result]').hidden"), true, "what the check found is said under its button, not further down the page");
     assert.equal(await evaluate("document.querySelector('[data-cli-state]').dataset.cliState"), "missing_program", "checking again before installing changes nothing");
     await review("program-recheck", "zh");
-  } finally { process.env.PATH = path; }
+  } finally { delete process.env[HOST_SEARCH_PATH_ENV]; }
 
   for (const language of ["zh", "en", "ja"]) {
     // Showing the page runs nothing: what only the client can tell waits for the person's check.

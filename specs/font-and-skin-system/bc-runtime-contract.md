@@ -12,13 +12,14 @@
 
 ### 动作、权限与失败结果
 
-以下三项是设置和应急恢复所需的缺口，公开输入输出放在现有 `platform/ui`。Local Host 在 [`project-host.ts`](../../apps/local-host/src/project-host.ts) 的平台 provider 集合登记一次，provider 拟为 `system.appearance`，范围 Home、受众 `user`。沿 [`local-owner-permissions.ts`](../../apps/local-host/src/local-owner-permissions.ts) 的按 provider 授权，Web 薄适配器绑定准确动作并收窄为读取或写入权限；原生恢复入口走同一绑定。actor、Home、会话和目标作用域来自已验证的入口，动作参数只描述要选的定义和操作。浏览器的操作请求标识与现有一次性传输键分开，传输拒绝重复请求后仍能只读核对原操作。名称经合同合审确定，动作首次按 1 登记。
+> **113 ⑩（2026-12-04）改为一点生效：** 删去修订号、回执、`request_id`、撤销动作与 `appearance-sync.ts`；外观存于 `home.db` 的 `appearance_selection` 一行。顶层文档订阅 `GET /api/ui/appearance/events`（只发不带内容的 `ready`/`changed`），框架内文档经同源 `BroadcastChannel` 的「已过期」信号各自重读；下文 B 段关于修订号、回执核对、交接与恢复 Dialog 的段落为历史记录，以本节和 `spec.md` 决定表为准。
+
+以下两项是设置和应急恢复所需的缺口，公开输入输出放在现有 `platform/ui`。Local Host 在 [`project-host.ts`](../../apps/local-host/src/project-host.ts) 的平台 provider 集合登记一次，provider 拟为 `system.appearance`，范围 Home、受众 `user`。沿 [`local-owner-permissions.ts`](../../apps/local-host/src/local-owner-permissions.ts) 的按 provider 授权，Web 薄适配器绑定准确动作并收窄为读取或写入权限；原生恢复入口走同一绑定。actor、Home、会话和目标作用域来自已验证的入口，动作参数只描述要选的定义和操作。浏览器的操作请求标识与现有一次性传输键分开，传输拒绝重复请求后仍能只读核对原操作。名称经合同合审确定，动作首次按 1 登记。
 
 | 拟新增动作 | 输入与实际结果 |
 | --- | --- |
-| `appearance.selection.get@1` | 无参数返回当前选择、`selection_revision` 和可呈现的内置项、问题；可按原应用 `request_id` 查本人的应用与撤销结果，用于断开恢复。首屏装配直接从同一 owner 取有效投影，渲染过程不逐页重新发现动作。 |
-| `appearance.selection.apply@1` | `expected_revision`、`request_id` 及准确皮肤/字体策略/等宽引用，或选择「恢复内置外观」。后者选回 Soft Workbench、系统字体及基线等宽，保留语言和设备偏好。输出 `request_id`、`selection_revision` 与已提交选择。样张不调用写动作。 |
-| `appearance.selection.undo@1` | `expected_revision` 和 `applied_request_id` 均从原 apply 结果取得，可直接沿用动作的 `undo` 声明。撤销以原应用标识为幂等键。当前修订仍是原应用提交的修订、原组合重验可用时才恢复；结果含同一标识与新修订。 |
+| `appearance.selection.get@1` | 无参数返回当前选择（未选过为 `null`）、实际生效的选择、可呈现的内置项和问题；库里的值读不出时给问题 `appearance.state_unreadable` 并按基线显示。首屏装配直接从同一 owner 取有效投影，渲染过程不逐页重新发现动作。（113 ⑩ 起无修订号、无按 `request_id` 查回执。） |
+| `appearance.selection.apply@1` | `choice`：准确皮肤/字体策略/等宽引用，或「恢复默认」（选回 Soft Workbench、系统字体及基线等宽，保留语言和设备偏好）。设值幂等、最后写入的为准，输出已提交的选择。样张不调用写动作。撤销就是再设一次原来的值（113 ⑩）。 |
 
 按动作服务的信号、会话权限和 `beforeEffect()` 执行。资源准备在提交外做；等外部服务的动作沿用 `scheduling: "concurrent"`，本批内置选择只核随包定义与资源，验证依据绑定准确版本。提交点重新核对授权、取消和 owner 生存期，在无 `await` 的短段读取正式记录，先认同一 actor、动作、原 `request_id` 及等价输入的已提交结果，再比 `expected_revision`。同键不同输入拒绝，两次并发从同一修订提交时只有一次写成功。状态与回执用 Storage 已有的版本文件写前拒绝与原子写能力一次提交，成功后才通知。`atomicWriteFileSync` 可能在 rename 后抛错，须按原请求回读，区分已提交、未提交和无法确认，不能把异常直接解释为未写入。较新、待升级或不可读的文件不因恢复按钮被覆盖，窗口仍可显示固定内置组合并如实报告保存受阻。取消、撤权或宿主停用发生在提交前时没有业务写入或广播；提交后断开则用原请求查回结果，重启后亦然。
 

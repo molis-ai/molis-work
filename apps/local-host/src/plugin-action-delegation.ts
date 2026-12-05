@@ -44,7 +44,8 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     const plugin = original.audience === "plugin";
     const source = () => { grant(); assertCapturedPluginActionCurrent(scope, context); };
     const check = async () => { source(); await original.beforeEffect(); source(); };
-    const signal = control?.signal && inherited.signal ? AbortSignal.any([inherited.signal, control.signal]) : control?.signal ?? inherited.signal;
+    // The call's own signal (its caller's and its activation's, C-09), so a stop or a revoked grant ends the nested call too.
+    const signal = control?.signal && scope.signal ? AbortSignal.any([scope.signal, control.signal]) : control?.signal ?? scope.signal;
     // The grant and the original's own fence go first, then the plugin's control, then the original's checks of the target: joined
     // by the same `withControlChecks` every client that forwards a control uses.
     // The plugin's control is the delegating handler's own (Workflows reads its run's status in it): it runs in that handler's scope,

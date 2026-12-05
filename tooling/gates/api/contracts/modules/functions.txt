@@ -209,7 +209,7 @@ export interface NoulCriteria {
     readonly false_description: string;
 }
 
-export declare const PUBLISHED_FUNCTION_PREFIX = "functions.published.";
+export declare const RULE_FUNCTION_PREFIX = "functions.rule.";
 
 export declare const SYSTEM_HOME_DOCK_FUNCTION_KEY = "system_pick_home_dock";
 
@@ -258,7 +258,7 @@ export declare const modulesFunctionsContract: {
     readonly ssot: "specs/archive/functions-independent-authoring/spec.md";
 };
 
-export declare function publishedFunctionKey(reference: {
+export declare function ruleFunctionKey(reference: {
     readonly provider_id?: string;
     readonly capability_id: string;
 }): string | null;

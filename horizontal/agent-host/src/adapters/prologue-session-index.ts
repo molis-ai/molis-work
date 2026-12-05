@@ -60,6 +60,8 @@ export interface SessionIndex {
   review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note"> & { requested_at?: string; expires_at?: string | null }>;
   /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
   purge_preview?: PurgePreview;
+  /** Purge decisions for the sub-tasks this conversation opened that keep no index of their own, by session id; they go with it. */
+  purge_previews?: Record<string, PurgePreview>;
 }
 
 export interface SessionIndexStore {

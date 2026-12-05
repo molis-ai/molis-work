@@ -311,8 +311,6 @@ export interface UiPageRouteDeclaration {
 export interface StagePagePresentation {
   readonly title?: string;
   readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
-  readonly workspace_classes?: readonly string[];
-  readonly terminal_client?: boolean;
   readonly open_stage?: boolean;
   readonly bootstrap?: { readonly id: string; readonly value: unknown };
   /** Surface ids of this same contribution, both targeting workbench.overlay. */
@@ -322,36 +320,6 @@ export interface StagePagePresentation {
 export interface StagePagePublisher {
   /** Only effective during this main render; failed renders publish nothing. Never passed to another owner. */
   publish(parts: StagePagePresentation): void;
-}
-
-/** One navigation choice shown inside the terminal pane's read-only notice (e.g. a child item to open instead). */
-export interface StageTerminalChoice {
-  readonly href: string;
-  readonly title: string;
-  readonly subtitle: string;
-  readonly action_label: string;
-}
-
-/** Why the currently selected object cannot drive a terminal directly, in the owning plugin's words. */
-export interface StageTerminalReadOnlyGuard {
-  readonly reason: string;
-  readonly heading: string;
-  readonly summary: string;
-  readonly empty_summary: string;
-  readonly add_disabled_title: string;
-  readonly empty_choices_text: string;
-  readonly choices: readonly StageTerminalChoice[];
-}
-
-/** The platform work terminal pane's presentation model; routes are the platform's own `/api/work-terminals/:pluginId/:kind/:id`. */
-export interface StageTerminalPaneModel {
-  readonly plugin_id: string;
-  readonly subject_kind: string;
-  readonly selected?: { readonly id: string; readonly title: string; readonly status_html?: string };
-  readonly read_only?: StageTerminalReadOnlyGuard;
-  readonly cliAvailability: Record<string, boolean>;
-  readonly text: (value: string, vars?: Record<string, string | number>) => string;
-  readonly icon: (name: "chevron-right" | "target" | "plus" | "tree" | "play" | "copy" | "refresh" | "terminal") => string;
 }
 
 /** Existing shell drawing services, bound to this stage's owner and the current page. No execution authority. */
@@ -364,7 +332,6 @@ export interface StagePageDrawing {
   prefixLocalLinks: (html: string, routePrefix: string, desktopShell?: boolean) => string;
   renderReference: (value: string, label?: string) => string;
   creatableKinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
-  renderTerminalPane: (model: StageTerminalPaneModel) => string;
   renderHint: (options: { id: string; label: string; text?: string; html?: string; iconName?: string }) => string;
   withDesktopQuery: (path: string) => string;
   settingsContextHref: (path: string, project: { project_id: string } | null, desktop: boolean) => string;

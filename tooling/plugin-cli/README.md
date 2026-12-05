@@ -10,6 +10,8 @@
 
 runPluginCli 分发命令；validate 使用 公开 SDK 的 `parsePluginManifest`，并按 Plugin Runtime 的规则读 Manifest 旁边声明的语言文件（`blocking` 的失败，只缺译文的放进输出的 `locale_notes`）；pack 生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出，签名和验证使用 Plugin Runtime 的公开包验证接口。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
 
+Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+
 ## 从哪里读代码
 
 公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。

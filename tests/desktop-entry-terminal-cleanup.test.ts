@@ -17,7 +17,7 @@ function processAlive(pid: number): boolean {
 }
 
 // RAC-2205: the spawned reply fails its assertion, not the start itself. The fixture must stop the real child anyway (a fake Host starts
-// the same child a real PTY would own when Goals' route is asked, then its /pty answers the attach with an error).
+// the same child a real PTY would own when the start is asked, then its /pty answers the attach with an error).
 test("RAC-2205 a failing spawned assertion stops the real PTY child instead of leaving an orphan", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-desktop-entry-"));
   const pidFile = join(home, "shutdown-pty.pid");
@@ -30,10 +30,10 @@ test("RAC-2205 a failing spawned assertion stops the real PTY child instead of l
   writeFileSync(join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH), "RAC-2205 fake control token\n");
   const http = createServer((request, response) => {
     request.resume();
-    if (request.method !== "POST" || !/\/api\/work-terminals\/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891\/goal\/[^/]+$/u.test(request.url ?? "")) { response.writeHead(404).end(); return; }
+    if (request.method !== "POST" || request.url !== "/start") { response.writeHead(404).end(); return; }
     const child = spawn(process.execPath, ["-e", 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)', pidFile], { cwd: home, stdio: "ignore" });
     children.push(child);
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ panel_id: "fake-panel", key: "shutdown", started: true }));
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ panelId: "fake-panel", started: true }));
   });
   const server = new WebSocketServer({ server: http });
   t.after(() => new Promise<void>(resolve => { for (const client of server.clients) client.terminate(); server.close(() => http.close(() => resolve())); }));
@@ -51,7 +51,12 @@ test("RAC-2205 a failing spawned assertion stops the real PTY child instead of l
   assert.ok(address !== null && typeof address !== "string");
   const origin = `http://127.0.0.1:${address.port}`;
   await t.test("the spawned assertion fails", async child => {
-    await assert.rejects(() => openEntryTerminal(child, origin, home, "fake-project"), /spawned/);
+    const start = async (program: { command: string; args: string[] }) => {
+      const opened = await fetch(origin + "/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(program) });
+      assert.equal(opened.status, 200);
+      return (await opened.json() as { panelId: string }).panelId;
+    };
+    await assert.rejects(() => openEntryTerminal(child, origin, home, start), /spawned/);
   });
   const until = Date.now() + 2000;
   while (!existsSync(pidFile) && Date.now() < until) await delay(20);

@@ -101,7 +101,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
       const promptKey = `${pluginId}/${prompt.prompt_id}`;
       assert.equal(definitions.prompt(promptKey).default_body, prompt.body);
       const edited = `User instructions for ${prompt.prompt_id}: ` + "Preserve evidence. ".repeat(240);
-      definitions.save(promptKey, edited, null, "owner");
+      definitions.save(promptKey, edited, "owner");
       await draftText(options, { ...named, prompt: prompt.prompt_id }, { pluginId });
       assert.match(JSON.stringify(bodies.at(-1).system), new RegExp(prompt.prompt_id));
       assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited));
@@ -123,7 +123,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     await entered.promise;
     assert.equal(fresh.uses.list(key).length, 1, "preparation records no use while authorization is pending");
     rememberUiLocale(otherHome, "zh");
-    fresh.save(key, "A later prompt edit", null, "owner");
+    fresh.save(key, "A later prompt edit", "owner");
     held.resolve(); await draft;
     const frozen = JSON.stringify(bodies.at(-1).system);
     assert.match(frozen, /Write a Git commit message/);

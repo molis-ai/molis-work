@@ -21,7 +21,7 @@ test("W3-06-F-03 Home model actions use the shared instruction registry and loca
   const completeText: HostCompleteText = async (prompt, options = {}) => { calls.push({ prompt, options }); await options.beforeDispatch?.(); return "Home answer"; };
   const { probe, client, as, homeRequest } = await served(t, { completeText });
   const caller = as(probe.permissions), key = `${probe.id}/${probe.instruction.prompt_id}`;
-  const saved = await homeRequest("/api/agent-definitions/prompt", { method: "POST", body: { key, body: "本人修改后的指令。", expected_revision: null } });
+  const saved = await homeRequest("/api/agent-definitions/prompt", { method: "POST", body: { key, body: "本人修改后的指令。" } });
   assert.equal(saved.status, 200, await saved.clone().text());
   assert.equal(await client.invoke(caller, probe.ask, {}), "Home answer");
   assert.equal(calls[0]!.prompt, "本人修改后的指令。\n\n  原始材料\n");

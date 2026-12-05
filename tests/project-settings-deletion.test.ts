@@ -9,11 +9,12 @@ import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureHostLog, createMolisWorkLocalHost, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { addTerminalGoal, goalTerminalsPath, linkTerminalFolder } from "./fixtures/goal-terminal.js";
+import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
 const TOKEN = "project-settings-deletion-test-0123456789";
 
-async function fixture(t: TestContext) {
+/** `probe`, when given, runs in every project of the Home. */
+async function fixture(t: TestContext, probe?: ProjectTerminalProbe) {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-project-delete-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -21,7 +22,7 @@ async function fixture(t: TestContext) {
   const other = await catalog.createProject({ display_name: "保留的项目", actor_id: "test-user" });
   // Same as production: the web server's Host owns this Home.
   catalog.close();
-  const localHost = createMolisWorkLocalHost({ homeDirectory });
+  const localHost = createMolisWorkLocalHost({ homeDirectory, ...(probe ? { pluginFixtures: probe.fixtures } : {}) });
   const withFreshCatalog = localHost.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
   const withCatalog = localHost.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog;
   const server = createMolisWorkWebServer({ homeDirectory, controlToken: TOKEN, localHost });
@@ -170,20 +171,16 @@ test("project deletion reports incomplete physical cleanup and retries the same 
   assert.equal(existsSync(join(dirname(dirname(project.database_path)), staged[0])), false);
 });
 
-test("RAC-1330 RAC-2568 project deletion refuses a live Goal terminal and succeeds after the user closes it", { timeout: 20_000 }, async t => {
-  const { directory, homeDirectory, withCatalog, project, origin, post } = await fixture(t);
-  // The live terminal is a Goal's, started by Goals in a folder linked to the project; the channel below only attaches to it (S-103 ⑦).
+test("RAC-1330 RAC-2568 project deletion refuses a live plugin terminal and succeeds after the user closes it", { timeout: 20_000 }, async t => {
+  const probe = projectTerminalProbe();
+  const { directory, homeDirectory, withCatalog, project, localHost, origin, post } = await fixture(t, probe);
+  // The live terminal is a plugin's, started through services.terminal in the project's output folder; the channel below only attaches to it (S-103 ⑦).
   const folder = join(directory, "terminal-workspace");
   await mkdir(folder);
   const canonical = await realpath(folder);
-  await withCatalog({ homeDirectory }, async catalog => {
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "test-user" });
-    await linkTerminalFolder(catalog, project.project_id, canonical);
-  });
-  addTerminalGoal(project, "test-terminal-goal");
-  const opened = await post(goalTerminalsPath(project.project_id, "test-terminal-goal"), { key: "live", command: "/bin/cat" });
-  assert.equal(opened.status, 200, await opened.clone().text());
-  const panel = { panel_id: (await opened.json() as { panel_id: string }).panel_id };
+  await withCatalog({ homeDirectory }, catalog => linkOutputFolder(catalog, project.project_id, canonical));
+  await grantProjectTerminal(localHost, project, probe);
+  const panel = { panel_id: await startProjectTerminal(localHost, project, probe, { key: "live", command: "/bin/cat" }) };
   const socket = new WebSocket(origin.replace("http:", "ws:") + "/pty");
   t.after(() => socket.close());
   await once(socket, "open");
@@ -204,7 +201,7 @@ test("RAC-1330 RAC-2568 project deletion refuses a live Goal terminal and succee
   }
   try {
     await message({ type: "auth", token: TOKEN }, "ready");
-    assert.equal((await message({ type: "spawn", panelId: panel.panel_id, attachOnly: true }, "spawned")).attached, true, "Goals started it");
+    assert.equal((await message({ type: "spawn", panelId: panel.panel_id, attachOnly: true }, "spawned")).attached, true, "the plugin started it");
     const deletePath = `/api/settings/projects/${project.project_id}/delete`;
     const body = { delete_confirmed: true, idempotency_key: "live-terminal-delete" };
     const blocked = await post(deletePath, body);

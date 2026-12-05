@@ -9,7 +9,7 @@ type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
 async function openSection(browser: Browser) {
   const { navigate, command, sessionId, origin, waitFor } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=zh` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('#environment')?.dataset.boardEnvShown === 'zh' && document.querySelector('[data-board-env-snapshot]')?.dataset.same === 'true'", 20_000);
 }
 
@@ -96,7 +96,7 @@ test("FSS-61 the board section loads again in the chosen language: words, dates,
 test("FSS-61 /__ui/catalog switches across zh | en | ja with zero leftover Chinese in en and ja", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { navigate, command, sessionId, origin, waitFor, evaluate } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=zh` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=ja]') && document.querySelector('#environment')?.dataset.boardEnvShown === 'zh'", 25_000);
 
   // Collect visible text outside explicit non-translated/language-autonym/typography-proof slots
@@ -166,11 +166,11 @@ test("FSS-61 /__ui/catalog switches across zh | en | ja with zero leftover Chine
   assert.equal(await evaluate("document.querySelector('#typeface h2').textContent.trim()"), "字体");
 
   // Part B: Full-page /__ui/catalog?lang=en and ?lang=ja across every section on the board.
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=en` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=en` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.documentElement.lang === 'en'", 25_000);
-  assert.deepEqual(await scanLeftover("en"), [], "zero leftover Chinese across entire /__ui/catalog?lang=en");
+  assert.deepEqual(await scanLeftover("en"), [], "zero leftover Chinese across entire /__ui/catalog?chapter=all&lang=en");
 
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=ja` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=ja` }, sessionId));
   await waitFor("document.readyState === 'complete' && document.documentElement.lang === 'ja'", 25_000);
-  assert.deepEqual(await scanLeftover("ja"), [], "zero leftover Simplified-Chinese leaks across entire /__ui/catalog?lang=ja");
+  assert.deepEqual(await scanLeftover("ja"), [], "zero leftover Simplified-Chinese leaks across entire /__ui/catalog?chapter=all&lang=ja");
 });

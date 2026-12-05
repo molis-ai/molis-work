@@ -357,7 +357,6 @@ export const GOALS_OVERLAY_STYLES = `
   .goal-node-back svg { transform: rotate(180deg); }
   .goal-node-toolbar { gap: 12px; }
   body.immersive-workbench .goal-details-aside { background: var(--paper); box-shadow: none; }
-  body.immersive-workbench .goal-canvas-shell .tui-empty { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { border-color: var(--action); }
   body.immersive-workbench .goal-event-document .event-form { width: min(100%, 880px); }
   body .goal-trash-dialog { border-radius: 8px; box-shadow: var(--lift-1); }
@@ -374,8 +373,7 @@ export const GOALS_OVERLAY_STYLES = `
   }
   body.immersive-workbench .goal-node-toolbar { min-height: 32px; padding: 4px 12px; gap: 8px; }
   body.immersive-workbench .goal-node-heading h1 { font-size: 13px; line-height: 1.3; }
-  body.immersive-workbench .goal-node-toolbar button:not([data-tui-empty-add]),
-  body.immersive-workbench .goal-details-toggle { height: 26px; width: 26px; }
+  body.immersive-workbench .goal-node-toolbar button { height: 26px; width: 26px; }
   body.immersive-workbench .goal-workspace-hero { padding: 8px 12px; }
   body.immersive-workbench .goal-info-popover > summary { min-height: 28px; padding: 4px 12px; }
   body.immersive-workbench .goal-event-document .goal-header { padding: 8px 16px 8px; }
@@ -392,8 +390,7 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event p { line-height: 1.6; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 32px; }
   @media (max-width: 760px), (pointer: coarse) {
-    body.immersive-workbench .goal-node-toolbar button,
-    body.immersive-workbench .goal-details-toggle { width: 44px; height: 44px; min-height: 44px; }
+    body.immersive-workbench .goal-node-toolbar button { width: 44px; height: 44px; min-height: 44px; }
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }
   body.immersive-workbench .goal-kanban-empty { border: 1px dashed var(--line-strong); color: var(--ink-soft); background: transparent; }
@@ -462,5 +459,4 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) button:hover { background: var(--nav-hover); }
   body.immersive-workbench .goal-node-toolbar .goal-node-back { border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-quint); }
   body.immersive-workbench .goal-details-aside { background: var(--paper); box-shadow: inset 1px 0 0 var(--line); }
-  body.immersive-workbench .goal-details-toggle svg { transition: transform var(--dur-move) var(--ease-quint); }
 `;

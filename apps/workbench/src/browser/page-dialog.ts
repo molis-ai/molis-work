@@ -21,9 +21,9 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
   return new Promise(resolve => {
     const focus = document.activeElement;
     const dialog = document.createElement("dialog");
-    // The shell is the design system's markup; every word in it is set as text below.
-    dialog.innerHTML = '<form class="mw-form mw-dialog__shell"></form>';
-    const form = dialog.firstElementChild as HTMLFormElement;
+    const form = document.createElement("form");
+    form.className = "mw-form mw-dialog__shell";
+    dialog.append(form);
     const header = document.createElement("header");
     dialog.className = "mw-dialog mw-dialog--alert";
     dialog.dataset.pageDialog = initial === undefined ? "confirm" : "prompt";

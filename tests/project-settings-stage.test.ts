@@ -66,7 +66,7 @@ test("user settings left nav is grouped single-line categories", () => {
   });
   assert.match(html, /class="settings-navigation settings-navigation--codex"/);
   assert.match(html, />界面与语言</);
-  assert.match(html, />AI 与执行工具</);
+  assert.match(html, />外部 AI 工具</);
   assert.doesNotMatch(html, />规划方法</);
   assert.match(html, />诊断</);
   assert.match(html, /href="\/settings\/shelf"[^>]*>[\s\S]*Shelf/);

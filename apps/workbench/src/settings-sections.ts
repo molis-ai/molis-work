@@ -35,7 +35,6 @@ const HOST_ORDER_END = 100;
 
 function globalSettingsSections(
   shown: readonly string[] | undefined,
-  desktop: boolean,
   dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
 ): GlobalSettingsSection[] {
   const hostSections = listedSettingsSections();
@@ -44,7 +43,7 @@ function globalSettingsSections(
   const coveredSectionIds = new Set([...hostSections.map(item => item.id), ...builtinPluginNav.map(item => item.section_id)]);
   const dynamicNav = dynamicPlugins.filter(item => !coveredPluginIds.has(item.plugin_id) && !coveredSectionIds.has(item.section_id));
   const placed = [
-    ...hostSections.filter(section => desktop || !section.row.desktop).map(({ id, row }) => ({ id, label: row.label, icon: row.icon, group: row.group, order: row.order, kind: "host" as const, addressQuery: "", addressHash: "" })),
+    ...hostSections.map(({ id, row }) => ({ id, label: row.label, icon: row.icon, group: row.group, order: row.order, kind: "host" as const, addressQuery: "", addressHash: "" })),
     ...builtinPluginNav.map((item) => ({
       id: item.section_id,
       label: item.label,
@@ -77,11 +76,10 @@ function globalSettingsSections(
 /** The same list, split where the group changes, for a navigation with group labels. */
 export function groupedGlobalSettingsSections(
   shown?: readonly string[],
-  desktop = false,
   dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
 ): { group: string; sections: GlobalSettingsSection[] }[] {
   const groups: { group: string; sections: GlobalSettingsSection[] }[] = [];
-  for (const section of globalSettingsSections(shown, desktop, dynamicPlugins)) {
+  for (const section of globalSettingsSections(shown, dynamicPlugins)) {
     const last = groups.at(-1);
     if (last?.group === section.group) last.sections.push(section);
     else groups.push({ group: section.group, sections: [section] });

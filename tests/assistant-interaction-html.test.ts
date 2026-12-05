@@ -89,10 +89,10 @@ const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] =
   effect: "local_write", fields, missing: [], status, created_at: "2026-10-13T00:00:00.000Z", updated_at: "2026-10-13T00:00:00.000Z" });
 
 test("ASC-08 ASC-36: a completed operation exposes its protected result as navigation without an execution hook", () => {
-  const presentation = { summary: "接入方案已准备", title: "知识库 <工作>", link: { label: "继续接入", href: "/capabilities/connections?setup=request-1&from=assistant" } };
+  const presentation = { summary: "接入方案已准备", title: "知识库 <工作>", link: { label: "继续接入", href: "/settings/connections?setup=request-1&from=assistant" } };
   const html = assistantCardHtml({ ...card("done"), presentation }, say);
   assert.match(html, /知识库 &lt;工作&gt;/);
-  assert.match(html, /<a href="\/capabilities\/connections\?setup=request-1&amp;from=assistant"[^>]*class="mw-btn mw-btn--primary mw-btn--sm"/);
+  assert.match(html, /<a href="\/settings\/connections\?setup=request-1&amp;from=assistant"[^>]*class="mw-btn mw-btn--primary mw-btn--sm"/);
   assert.doesNotMatch(html, /data-ix-action="result"|data-ix-action="run"/);
   const frozen = assistantCardHtml({ ...card("done"), presentation: { summary: "提供方结果 <raw>", link: { ...presentation.link, label: "workbench.assistant-card-view.dismiss" } } }, pageText("en"));
   assert.match(frozen, /提供方结果 &lt;raw&gt;/);
@@ -230,7 +230,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
 });
 
 // specs/ai-interaction-experience §15.11: the card that ran last puts its result in the outcome slot.
-const RESULT = { summary: "接入方案已准备", title: "知识库", link: { label: "继续接入", href: "/capabilities/connections?setup=request-1" } };
+const RESULT = { summary: "接入方案已准备", title: "知识库", link: { label: "继续接入", href: "/settings/connections?setup=request-1" } };
 const ranCard = (id: string, status: AssistantCard["status"], at: string, extra: Partial<AssistantCard> = {}): AssistantCard =>
   ({ ...card(status), card_id: id, updated_at: at, ...(status === "done" ? { presentation: RESULT } : {}), ...extra });
 const roundMade: AssistantWorkView["objects"][number] = { relation: "result", open: { surface: "pages", id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报",
@@ -245,7 +245,7 @@ const afterCards = (cards: AssistantCard[], phase = "completed"): AssistantWorkV
 test("AC-06-1: the card's result offers its 「打开」 to the row, and the step presses exactly that control", () => {
   const done = ranCard("c1", "done", "2026-10-13T01:05:00.000Z");
   assert.deepEqual(assistantOutcomeSteps(afterCards([done]), say), [{ id: "card:c1:open", label: "打开「知识库」", source: "来自操作卡" }]);
-  assert.match(assistantCardHtml(done, say), /<a href="\/capabilities\/connections\?setup=request-1"[^>]*data-ix-press="open"[^>]*>[\s\S]*?继续接入/,
+  assert.match(assistantCardHtml(done, say), /<a href="\/settings\/connections\?setup=request-1"[^>]*data-ix-press="open"[^>]*>[\s\S]*?继续接入/,
     "the card draws the control the step names, on the result's own link");
   const plain = assistantOutcomeSteps(afterCards([{ ...done, presentation: { ...RESULT, title: undefined } }]), say);
   assert.equal(plain[0]?.label, "打开「新建待办」", "a result without a title of its own is named by its card");

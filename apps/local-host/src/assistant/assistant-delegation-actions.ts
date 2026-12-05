@@ -132,7 +132,7 @@ async function change(ports: Ports, offered: AgentDelegationUpdateInput | AgentD
 
 export function assistantDelegationProvider(ports: Ports): ActionProviderRegistration {
   const { prepare: read, grant: save, narrow, revoke, mode, settle } = agentDelegationActions;
-  return { provider: { provider_id: AGENT_DELEGATIONS_PROVIDER_ID, kind: "system", title: "工作权限" }, definitions: Object.values(agentDelegationActions),
+  return { provider: { provider_id: AGENT_DELEGATIONS_PROVIDER_ID, kind: "system", title: "工作权限", title_text: { owner: "workbench", key: "workbench.provider.agent-delegations" } }, definitions: Object.values(agentDelegationActions),
     handlers: [bindActionHandler(read, (input, caller) => prepare(ports, input, caller)), bindActionHandler(save, (input, caller) => grant(ports, input, caller)),
       bindActionHandler(narrow, (input, caller) => change(ports, input, caller)), bindActionHandler(revoke, (input, caller) => change(ports, input, caller)),
       bindActionHandler(mode, (input, caller) => change(ports, input, caller)), bindActionHandler(settle, (input, caller) => change(ports, input, caller, "settle"))] };

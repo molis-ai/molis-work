@@ -89,7 +89,7 @@ export const HOME_MODEL_SETTINGS_CLIENT_SCRIPT = `(() => {
     if (typeof href !== 'string') return false;
     let url;
     try { url = new URL(href, location.origin); } catch { return false; }
-    if (url.origin !== location.origin || !['/settings/models', '/settings/connectors', '/capabilities/connections'].includes(url.pathname)) return false;
+    if (url.origin !== location.origin || !['/settings/models', '/settings/connectors', '/settings/connections'].includes(url.pathname)) return false;
     if (!dialog.open) dialog.showModal(); void load(url.pathname + keptQuery(url.search, url.pathname));
     return true;
   };

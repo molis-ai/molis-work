@@ -1,5 +1,5 @@
 import readNativeMarkdown from "../native-markdown.js";
-import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { defineInstructionPrompt, type InstructionPrompt, type PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ShelfRecipeId } from "../contract.js";
 import { SHELF_RECIPES } from "../index.js";
 import { SHELF_PLUGIN_ID } from "./manifest.js";
@@ -29,14 +29,26 @@ const recipePromptVersions: Readonly<Record<string, number>> = {
   "shelf.combine.page": 2,
   "shelf.combine.full": 2,
 };
+const recipePlace = (recipeKey: string, fallback: string): readonly PromptPlaceText[] => [{
+  key: "shelf.agent-prompt.used-by-recipe",
+  args: [{ name: "recipe", kind: "ref", ref: { key: recipeKey } }],
+  fallback,
+}];
+
 export const SHELF_INSTRUCTIONS: readonly InstructionPrompt[] = [
-  ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => defineInstructionPrompt({
-    owner_id: SHELF_PLUGIN_ID, prompt_id: `shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`, version: recipePromptVersions[`shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`]!,
-    title: `${recipe.label} · ${choice.title}`, purpose: recipe.blurb, used_by: [`置物架 · ${recipe.label}`],
-    ...promptBody(`shelf.${recipe.recipe.replaceAll("_", "-")}.${choice.id}`),
-  }))),
+  ...SHELF_RECIPES.filter(recipe => recipe.requires_agent).flatMap(recipe => recipe.choices.map(choice => {
+    const slug = recipe.recipe.replaceAll("_", "-");
+    const promptId = `shelf.${slug}.${choice.id}`;
+    return defineInstructionPrompt({
+      owner_id: SHELF_PLUGIN_ID, prompt_id: promptId, version: recipePromptVersions[promptId]!,
+      title: `${recipe.label} · ${choice.title}`, purpose: recipe.blurb,
+      used_by: recipePlace(`shelf.recipe.${slug}.title`, recipe.label),
+      ...promptBody(promptId),
+    });
+  })),
   defineInstructionPrompt({ owner_id: SHELF_PLUGIN_ID, prompt_id: "shelf.shortcut", version: 2,
-    title: "置物架快捷动作", purpose: "按用户选择的快捷动作处理材料", used_by: ["置物架 · 快捷动作"],
+    title: "置物架快捷动作", purpose: "按用户选择的快捷动作处理材料",
+    used_by: recipePlace("shelf.recipe.shortcut.title", "快捷动作"),
     ...promptBody("shelf.shortcut") }),
 ];
 export function shelfInstruction(recipe: Exclude<ShelfRecipeId, "extract_text">, optionId: string | null): InstructionPrompt {

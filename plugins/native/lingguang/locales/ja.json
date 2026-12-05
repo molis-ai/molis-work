@@ -14,6 +14,7 @@
     "lingguang.action.link-hint": "Webページや動画の字幕の文字を読み取り、ひらめきとして残します",
     "lingguang.agent-prompt.lingguang-conversation.purpose": "選んだひらめきと会話の履歴を踏まえて、次に進められる具体的な返答をします",
     "lingguang.agent-prompt.lingguang-conversation.title": "ひらめきについて話す",
+    "lingguang.agent-prompt.lingguang-conversation.used-by-1": "アイデアとの対話",
     "lingguang.assistant.ask": "アシスタントに何を頼みますか？",
     "lingguang.assistant.bring": "添付だけして自分で送る",
     "lingguang.assistant.hand": "アシスタントに渡す",

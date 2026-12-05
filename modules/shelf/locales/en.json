@@ -328,6 +328,8 @@
     "shelf.ui.v-pastes-current": "⌘V pastes current",
     "shelf.ui.view-original-saved-result": "View original saved result",
     "shelf.ui.write": "Write",
+    "shelf.agent-prompt.used-by-recipe": "Shelf · {recipe}",
+    "shelf.recipe.shortcut.title": "Quick actions",
     "shelf.agent-prompt.shelf-summarize-short.title": "Summarize file · Short · 200 characters",
     "shelf.agent-prompt.shelf-summarize-short.purpose": "Extract the main points and produce a summary",
     "shelf.agent-prompt.shelf-summarize-medium.title": "Summarize file · Medium · 500 characters",

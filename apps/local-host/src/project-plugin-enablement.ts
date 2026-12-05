@@ -1,4 +1,4 @@
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { builtinPluginByManifestId, builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -34,6 +34,57 @@ export async function readPartitionMembership<T>(
   if (!catalog) return { state: everyWithoutCatalog || everyShippedPluginWithoutCatalog(home) ? "every" : "unknown" };
   const value = await catalog({ homeDirectory: home }, value => read(value));
   return value === null ? { state: "unknown" } : { state: "known", value };
+}
+
+/**
+ * One partition's member and disabled plugin UUIDs, normalized once from the project catalog so built-in plugins
+ * (stored in `partition_plugins` by `project_plugin_id`, plus any `embedded_plugins` reach) and installed packages
+ * (stored by `plugin_uuid`) are judged by the exact same `members.has(plugin_id)` / `disabled.has(plugin_id)` rule.
+ */
+export interface PartitionPluginMembershipSet {
+  readonly members: ReadonlySet<string>;
+  readonly disabled: ReadonlySet<string>;
+}
+
+/** Reads a partition's member and disabled plugin UUID sets from the project catalog. */
+export async function readPartitionPluginMembershipSet(
+  home: string | undefined,
+  partitionId: string,
+  everyWithoutCatalog = false,
+): Promise<PartitionMembershipRead<PartitionPluginMembershipSet>> {
+  if (!home) return { state: "unknown" };
+  return readPartitionMembership(home, catalog => {
+    if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
+    const membership = catalog.projectPluginMembership(partitionId);
+    const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
+    const members = new Set([...membership.plugins, ...projectMembershipReach(membership)].map(pluginId));
+    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
+    return { members, disabled };
+  }, everyWithoutCatalog);
+}
+
+/**
+ * The single judgment of whether a Home install record belongs to the personal space (`personal`), shared by
+ * `personalSpacePlugins` (`plugins.home.installed.list@1`) and `scopeInstallations` (Home-scope AI kits and skills):
+ * - Home's own registered surfaces (`homeOwn`) always belong.
+ * - Personal Skill packs (`isPersonalSkill`) belong to every partition (user decision 2026-11-28).
+ * - Under `every` (disposable Host without a catalog) every record belongs; under `unknown` only `homeOwn` and
+ *   personal Skill packs belong (C-09).
+ * - Under `known`, built-in and installed plugins go through the exact same `members.has(record.plugin_id)` check.
+ */
+export function personalSpaceMembershipOf(
+  record: Pick<PluginInstanceRecord, "plugin_id">,
+  context: {
+    readonly homeOwn: ReadonlySet<string>;
+    readonly membership: PartitionMembershipRead<PartitionPluginMembershipSet>;
+    readonly isPersonalSkill?: boolean;
+  },
+): { readonly scope: "home" | "partition"; readonly disabled: boolean } | null {
+  if (context.homeOwn.has(record.plugin_id)) return { scope: "home", disabled: false };
+  const { membership } = context;
+  const member = membership.state === "every" || (membership.state === "known" && membership.value.members.has(record.plugin_id));
+  if (!member && !context.isPersonalSkill) return null;
+  return { scope: "partition", disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
 }
 
 /**

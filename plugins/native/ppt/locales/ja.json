@@ -12,6 +12,7 @@
     "ppt.actions.pages-unreadable": "Pages ドキュメントを読み込めませんでした。",
     "ppt.agent-prompt.ppt-draft-outline.purpose": "入力された文章をスライドのアウトラインに整理します",
     "ppt.agent-prompt.ppt-draft-outline.title": "アウトラインを整理",
+    "ppt.agent-prompt.ppt-draft-outline.used-by-1": "テキストから PPT のアウトライン作成",
     "ppt.artifacts.type-title": "プレゼンテーション",
     "ppt.capability-library.ppt-create-v1.title": "新規プレゼンテーション",
     "ppt.capability-library.ppt-files-entries-v1.title": "プレゼンテーション",

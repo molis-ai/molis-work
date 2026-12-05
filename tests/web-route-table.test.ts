@@ -35,7 +35,6 @@ const HOME_PROBES: Probe[] = [
   { method: "GET", path: "/functions", html: true },
   { method: "GET", path: "/settings", html: true },
   { method: "GET", path: "/settings/connectors", html: true },
-  { method: "GET", path: "/settings/mcp", html: true },
   { method: "GET", path: "/settings/functions", html: true },
   { method: "GET", path: "/__ui/catalog", html: true },
   { method: "GET", path: "/api/agent-definitions/" },

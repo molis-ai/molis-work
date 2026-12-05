@@ -19,6 +19,17 @@ export interface PackageInstallSheet {
   runtime_scope: "home" | "project";
   publisher: { label: string; local: boolean };
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
+  /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
+  local_access?: { files: boolean; network: boolean; reason: string };
+}
+
+/**
+ * Every row the sheet asks the person to agree to: the Manifest's permissions, then the package's own use of this computer's files and
+ * network, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
+ */
+export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
+  const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, meaning: null, fresh: false });
+  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : [])];
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -53,6 +64,9 @@ function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission
   if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
   // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
   if (row.permission === "terminal:run") return { icon: "terminal", tint: "amber", name: t("workbench.package-install-card.run-programs-on-your-computer"), note: said };
+  // The package's own code, not a platform service, touches this computer (spec §3.4): each its own line, under the plugin's reason.
+  if (row.permission === "local:files") return { icon: "folder", tint: "amber", name: t("workbench.package-install-card.use-files-on-your-computer"), note: said };
+  if (row.permission === "local:network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.go-online-on-its-own"), note: said };
   if (row.permission === "local-tools:read") return { icon: "search", tint: "plain", name: t("workbench.package-install-card.see-installed-tools"), note: said };
   if (kind === "model") return { icon: "sparkles", tint: "accent", name: t("workbench.package-install-card.use-your-model"), note: said };
   return { icon: "shield", tint: "plain", name: row.permission, note: said };
@@ -75,14 +89,14 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
-  const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
+  const body = rows(packageInstallRows(sheet).length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
 
 /** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
 export function packageInstallSummary(say: Say, view: PackageInstallView): string {
-  const count = view.sheet!.permissions.length;
+  const count = packageInstallRows(view.sheet!).length;
   return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
 
@@ -146,9 +160,10 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
     return `<li class="install-tile" tabindex="0">${copy}</li>`;
   };
+  const asked = packageInstallRows(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
   const body = `<div class="${PART}grid" data-single>`
-      + (sheet.permissions.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${sheet.permissions.map(row => tile(row)).join("")}</ul>`
+      + (asked.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${asked.map(row => tile(row)).join("")}</ul>`
         + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")

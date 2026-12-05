@@ -41,7 +41,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 | `network:<host>` | 访问该主机 |
 | `secret:<name>` | 凭据引用，不要自己存可导出密钥 |
 
-**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装时会问用户一次，同意即长期有效（记成 `local:files` / `local:network`），用户可随时撤销。只用平台服务（`services.*`）的插件不写它。SDK 现在只核形状，安装时那一问在第 113 批后续步骤接上。
+**本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装确认单上单列一行问用户一次（文字就是你的 `reason_text`），同意即长期有效（在 Home 范围记成 `local:files` / `local:network`），重装不再问；用户关掉的那项一直关着，重装也不会打开。只用平台服务（`services.*`）的插件不写它。
 
 **平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不要用这些前缀，第 113 批后续步骤起安装时会被拒。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
 

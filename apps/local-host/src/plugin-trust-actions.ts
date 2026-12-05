@@ -25,6 +25,8 @@ import { hostTextForCommit, textModelAvailability, type HostCompleteText } from 
 import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
+import { recordInstalledLocalAccess } from "./permission-host.js";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const LOCAL_PUBLISHER_ID = "molis-home";
 const signing = { capability_id: localPackageSignAction.capability_id, version: localPackageSignAction.version, provider_id: PLUGIN_INSTALL_PROVIDER_ID };
@@ -137,16 +139,18 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
 
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
-  resolveProject?: (projectId: string) => Promise<LocalHostProjectReference | null>, completion?: HostCompleteText | null, systemSkillsDirectory?: string): ActionProviderRegistration {
-  const service = pluginInstallServiceFor(home, source);
+  resolveProject?: (projectId: string) => Promise<LocalHostProjectReference | null>, completion?: HostCompleteText | null, systemSkillsDirectory?: string,
+  permissions?: UnifiedPermissionService): ActionProviderRegistration {
+  const service = pluginInstallServiceFor(home, source, permissions);
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service, homedir(), resolveProject), home, skillAuthoringFor(home, source, service, resolveProject, completion));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
-function pluginInstallServiceFor(home: string, source: ProjectPluginHost): PluginInstallService {
+function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: UnifiedPermissionService | undefined): PluginInstallService {
   return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
+    ...(permissions ? { recordLocalAccess: (manifest, caller) => recordInstalledLocalAccess(permissions, manifest, caller) } : {}),
     installInProject: (projectId, release, check, complete, choices) => installPackageInProject(source, projectId, release, check, complete, choices),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),

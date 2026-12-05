@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -113,4 +114,19 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     stop = undefined;
   };
   return { service, close };
+}
+
+/**
+ * The install sheet's agreement to a package's own use of this computer's files or network (Manifest `local_access`, spec §3.4): a lasting
+ * allow in the Home scope under the plugin's UUID, for each item it declares that has no record yet. An item the person turned off keeps its
+ * deny, and an allow it already has stays as it is, so reinstalling neither asks again nor turns a revocation back on.
+ */
+export async function recordInstalledLocalAccess(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "local_access">, caller: PermissionCaller): Promise<void> {
+  const scope: PermissionScope = { kind: "home" }, subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
+  for (const item of [declared?.files ? capability.localFiles : null, declared?.network ? capability.localNetwork : null]) {
+    if (!item) continue;
+    const held = await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+    if (held.items.some(row => row.capability === item)) continue;
+    await service.recordActionGrant(caller, { scope, subjectKey, capability: item, source: "install_consent" });
+  }
 }

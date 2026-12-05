@@ -62,6 +62,8 @@ export interface PageInstallView {
   publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
+  /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
+  local_access?: { files: boolean; network: boolean; reason: string };
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -134,6 +136,8 @@ export async function pagePackageInstall(
         meaning: row.meaning,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
+      // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
+      ...(shown.local_access ? { local_access: shown.local_access } : {}),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
     };
   }

@@ -21,16 +21,22 @@ const resultSchema = { type: "object", properties: {
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "version", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
+/** Which of the person's rules use the judgment connection, for the connection card on the settings page: never offered to a plugin. */
+const personOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
+
 function define<Input, Output>(id: string, version: number, title: string, description: string, input: Record<string, unknown>, output: Record<string, unknown>, judgment = false): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(id, judgment ? "local_write" : "query", {
     title, description, kind: judgment ? "judgment" : "query", scope: "home", audiences: ["user", "agent", "workflow", "mcp"],
+    // The person's rules, kept on the Home and in no project: reading their names, models and wording is not offered to a plugin calling as
+    // itself (C-11). Running a published rule is, with `functions:invoke`, so Feed and Inbox judge their entries as before.
+    ...(judgment ? {} : { plugin: false }),
     permissions: judgment ? ["functions:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: output,
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
   }, version);
 }
 
 export const functionsActions = {
-  connectionUsages: defineConnectorUsagesAction("functions.connection.usages", 1, "判断规则使用的连接", [], "home"),
+  connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", 1, "判断规则使用的连接", [], "home")),
   list: define<Record<string, never>, { functions: JudgmentRuleSummary[] }>("functions.list", 1, "已发布判断规则", "列出已发布规则及稳定身份；草稿不在调用目录中。", empty,
     { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
   describe: define<{ function_key: string }, { function: JudgmentRuleDescribe }>("functions.describe", 1, "查看判断合同", "读取指定已发布规则的输入、判断条件和版本。", {

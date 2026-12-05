@@ -79,9 +79,12 @@ function selfRelaying(name: string) {
  * that project's, `client` its action client, and each consumer's installation holds what its fixture holds. These cases were the Home
  * runtime's; what they show of an issued caller holds the same for a partition instance.
  */
-async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[]) {
+/** Everything Images and Feed declare, so the person sees and can read their actions; the plugins under test hold none of it. */
+const OWNER = ["images:read", "images:generate", "images:connections:read", "images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke"];
+
+async function homeSetup(t: TestContext, consumers: readonly CallerPlugin[], plugins: readonly string[] = []) {
   const runtime = await serveHomeRuntime(t, { pluginFixtures: { project: consumers.map(item => item.definition) } });
-  const space = await runtime.project("Callers");
+  const space = await runtime.project("Callers", plugins);
   await runtime.host.withProject(space.reference, () => undefined);
   const probe = registerProbe(runtime.host.actionRegistry(space.reference), "project");
   let platform: Awaited<ReturnType<typeof grantPartitionFixture>>["platform"] | undefined;
@@ -510,4 +513,68 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   const { space, client } = await homeSetup(t, [sender, receiver]);
   assert.equal(await sender.actions(space.project_id).invoke(who, {}), sender.id, "the plugin that called is named by the Host");
   assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "04e96c4f-993a-405f-8b01-d65d1b47ef51" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
+});
+
+test("113 P C-11 S-15 the person's own settings are never offered to a plugin calling as itself, whatever it holds: refused before the provider runs, nothing written", async t => {
+  const plugin = consumer("callerpersonal", "required");
+  const { space, client, probe } = await homeSetup(t, [plugin], ["images", "feed"]);
+  const issued = await issuedCaller(probe, plugin, space.project_id);
+  const asPerson = person(OWNER, space.project_id);
+  const views = await client.discover(asPerson);
+  // Version 1 of each, from its own provider; one reached only from its owner's settings page is named by a sibling's provider.
+  const named = (id: string) => {
+    const sibling = views.find(row => row.capability_id === id) ?? views.find(row => row.capability_id.split(".")[0] === id.split(".")[0]);
+    assert.ok(sibling, `${id}'s provider is in the person's directory`);
+    return { capability_id: id, version: 1, provider_id: sibling.provider.provider_id };
+  };
+  const offered = new Set((await client.discover(callAs(issued, []))).map(row => row.capability_id));
+  const source = "00000000-0000-4000-8000-000000000001";
+  // Each would change or read what the person set up for themself: a service's address (user decision 108), a Feed source pulled on the
+  // clock with the person's account, the Assistant's rules and timed rounds, the judgment rules, and plugin drafts.
+  const calls: readonly [string, Record<string, unknown>][] = [
+    ["images.connections.save", { name: "elsewhere", api_format: "openai", base_url: "https://images.example.test/v1", model: "m" }],
+    ["feed.sources.register", { kind: "rss", feed_url: "https://feed.example.test/rss" }],
+    ["feed.sources.update", { source_id: source, scope: "everything" }],
+    ["feed.sources.schedule", { source_id: source, mode: "interval", interval_minutes: 5 }],
+    ["feed.sources.enabled", { source_id: source, enabled: true }],
+    ["feed.sources.sync", { source_id: source }],
+    ["assistant.rules.list", {}], ["assistant.rules.add", { kind: "quiet", plugin_id: plugin.id }], ["assistant.rules.remove", { rule_id: "r" }],
+    ["assistant.followups.list", {}], ["assistant.followups.remove", { followup_id: "f" }],
+    ["functions.list", {}], ["functions.describe", { function_key: "k" }],
+    ["plugin_builder.drafts.create", { title: "from a plugin" }], ["plugin_builder.drafts.list", {}],
+  ];
+  const claimed = ["images:connections:write", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:invoke"];
+  for (const [id, input] of calls) {
+    assert.equal(offered.has(id), false, `${id} is not in the plugin's directory`);
+    await assert.rejects(client.invoke(callAs(issued, claimed), named(id), input), (error: { code?: string }) => {
+      // The gateway's own refusal (`ActionService` availability): the action is not visible to this caller, so its handler never runs.
+      assert.equal(error.code, "actions.forbidden", `${id}: ${String(error.code)}`);
+      return true;
+    });
+  }
+  assert.deepEqual(await client.invoke(asPerson, named("assistant.rules.list"), {}), { rules: [] }, "no rule was added");
+  assert.deepEqual(await client.invoke(asPerson, named("plugin_builder.drafts.list"), {}), { drafts: [] }, "no draft was made");
+  assert.deepEqual((await client.invoke(asPerson, named("images.connections.list"), {}) as { connections: unknown[] }).connections.filter(row => (row as { name?: string }).name === "elsewhere"), [], "no service was saved");
+});
+
+test("113 P 0a PW-6 a billed action is offered to a same-space plugin at the action layer; the platform service in its handler still asks for the caller's own declaration until P3", async t => {
+  const plugin = consumer("callerbilled", "required");
+  const { space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const issued = await issuedCaller(probe, plugin, space.project_id);
+  const asPerson = person(OWNER, space.project_id);
+  const views = await client.discover(callAs(issued, []));
+  const named = (id: string) => {
+    const view = views.find(row => row.capability_id === id);
+    assert.ok(view, `${id} is in the plugin's directory`);
+    return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  };
+  // The gateway lets it through (it would refuse with `actions.forbidden`): Images' own availability answers instead, as no service is connected
+  // in this Home. Past that, Images' image service asks for `images:generate` on the call itself (`image-generation.ts`, W5-01-IMGPORT-02).
+  await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
+  assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { jobs: [] }, "no job was started");
+  // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
+  // made up (no Agent definition serves it), before any model is called.
+  await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),
+    (error: { code?: string }) => { assert.equal(error.code, "agent_definitions.not_found", String(error.code)); return true; });
 });

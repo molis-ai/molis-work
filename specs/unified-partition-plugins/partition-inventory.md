@@ -257,7 +257,7 @@
 | `apps/local-host/src/plugin-database-partitions.ts` | 1 | ② | 旧共用库按分区复用器的调用方作用域判断 | 107 随 6 个独立库迁 `databases.partition` 删除复用器 | 107 |
 | `apps/local-host/src/uninstall-retained.ts` | 1 | ① | 卸载留存数据键（Home 级安装 `projectId === null`） | 保留 `null` | — |
 | `apps/local-host/src/web-capabilities.ts` | 1 | ① | 能力页调用历史列表（未选项目时查 Home 级 `null`） | 保留 `null` | — |
-| `apps/workbench/src/browser/appearance-sync.ts` | 2 | ① | 浏览器同源外观同步匹配（无项目页面用空串比较） | 保留 `null`/空 | — |
+| `apps/workbench/src/browser/appearance-sync.ts` | 2 | ① | 浏览器同源外观同步匹配（无项目页面用空串比较） | 文件已删（113 ⑩，外观改为无内容的过时信号加各页自读） | 113 |
 | `apps/workbench/src/browser/work-bar.ts` | 2 | ① | 浏览器本地缓存键（按页面 `dataset.projectId` 隔离） | 保留 | — |
 | `apps/workbench/src/browser/work-event-card.ts` | 2 | ① | 浏览器事项卡片停靠缓存与链接拼装 | 保留 | — |
 | `apps/workbench/src/scripts/client/assistant-choosers.ts` | 1 | ③ | 助理界面角色选择器的可空项目 | 拆清本人级与个人空间（R15） | 110 |

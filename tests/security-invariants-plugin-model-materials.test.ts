@@ -4,6 +4,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
 import { gif, modelRuntimeFixture, png } from "./fixtures/plugin-model-runtime.js";
 
@@ -178,9 +180,13 @@ test("W5-01-SHM-03 choices use live metadata with zero requests/decryption and r
   withConnectorConnections(f.home, store => store.disconnect(f.connectionId));
   assert.deepEqual(choices(), []);
   assert.equal(f.requests.length, 0);
-  await f.platform.runtime.stop(f.install.install_id);
-  f.platform.runtime.grant(f.install.install_id, f.probe.permissions.filter(permission => permission !== "model:invoke"));
-  await f.platform.supervisor.restart(f.probe.id);
+  // Batch 113 P3 (coordinator ruling 12-05, not the user's words; as SYS-15-N2): the installation's own grant no longer decides a read or local
+  // write service, so revoking is the person's revocation in the permission service, of both permissions that let the list be read
+  // (was: the installation re-granted without model:invoke and restarted).
+  for (const permission of ["model:read", "model:invoke"]) {
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service(permission), enabled: false });
+  }
   const revokedModel = f.model();
   assert.throws(() => choices(() => revokedModel.choices()));
   await f.platform.runtime.stop(f.install.install_id);

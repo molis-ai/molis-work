@@ -1,4 +1,4 @@
-import { actionPermission, createHostPermissions } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /**
@@ -26,6 +26,9 @@ export function hostPluginPermits(...enabled: readonly string[]) {
         { scope: { kind: "partition", partitionId }, subjectKey: `plugin:${pluginUuid}`, capability: capability.action(capabilityId), origin: "explicit_grant", effect: "deny" });
       return () => permissions.service.revoke(person, grantId);
     },
+    /** Records the person's agreement to platform services this plugin declares, as their enable does (`recordInstallConsent`). */
+    allow: (pluginUuid: string, partitionId: string, granted: readonly string[]) => recordInstallConsent(permissions.service,
+      { plugin_uuid: pluginUuid, permissions: granted.map(permission => ({ permission, reason: "test" })) }, partitionId, { principal: { kind: "human", entry: "workbench" }, project_id: partitionId }),
     close: () => permissions.close(),
   };
 }

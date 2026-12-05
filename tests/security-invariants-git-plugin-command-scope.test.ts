@@ -138,6 +138,9 @@ test("S-git-plugin-command-scope ① an installed package declaring vcs and a ca
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
   assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  // `vcs:run` alone (batch 113 #2627, coordinator ruling 12-05, not the user's words; was: a declaration error): the plugin drives actions
+  // that run git, such as Git's, on its holding, and gets no service of its own to run git or gh.
+  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, vcs: undefined } as PluginManifest }), undefined);
   // An owned installation whose grant was withdrawn: every call is refused before any process.
   f.state.granted = false;
   try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }

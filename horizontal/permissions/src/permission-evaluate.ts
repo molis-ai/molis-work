@@ -65,11 +65,11 @@ const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"])
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
 /**
  * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
- * tools): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
+ * tools, reading the person's own command files): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
  * other held service is kept in, and read from, only the space the plugin was installed or enabled in (batch 113 P3 review: a Home allow of
  * any other service never reaches a space).
  */
-export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read"];
+export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read", "commands:read"];
 const THIS_COMPUTER_CAPABILITIES: ReadonlySet<string> = new Set(THIS_COMPUTER_SERVICES.map(permission => capabilities.service(permission)));
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });

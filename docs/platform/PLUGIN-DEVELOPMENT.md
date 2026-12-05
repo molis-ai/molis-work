@@ -137,7 +137,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state
 
 ## 项目后台调度与投递
 
-项目 Runtime 插件可使用以下公共服务；不存在 Schedule 专用装配口。平台服务按宿主服务表（`apps/local-host/src/plugin-service-permissions.ts`）一处定效果（第 113 批 P3）：读与本机写（下表绝大多数）对同空间已启用的插件一律发出，每次调用只问权限服务、按同空间默认放行，Manifest 不声明也能用；查看本机（`local-tools:read`，只看这台电脑装了哪些声明的命令行工具、不运行，按读来问但同样要本人同意，12-05 评审）、执行（`terminal:run`、`vcs:run`、`materials:fetch_local`）与外发（`materials:fetch`、`connections:use`、`sources:*`）只认本人安装、启用时记下的长期允许，Manifest 声明了、本人同意了才有；Home 级插件（自带的与装进来的一样）在这个 Home 第一次启用时按它自己的 Manifest 记在 Home 范围（口径（二十四），`recordHomeEnabledConsent`）。动作自己的 `permissions` 写了某项许可时，Manifest 仍要声明它（读 Manifest 时核对）。身份和项目来自当前激活，插件不能指定安装、actor 或数据库连接。所有服务都随停用、撤权、取消与原调用结束失效，查询动作不能转为写入。
+项目 Runtime 插件可使用以下公共服务；不存在 Schedule 专用装配口。平台服务按宿主服务表（`apps/local-host/src/plugin-service-permissions.ts`）一处定效果（第 113 批 P3）：读与本机写（下表绝大多数）对同空间已启用的插件一律发出，每次调用只问权限服务、按同空间默认放行，Manifest 不声明也能用；查看本机（`local-tools:read`，只看这台电脑装了哪些声明的命令行工具、不运行；`commands:read`，读本人家目录下的命令文件，项目里的命令仍按同空间默认；两者按读来问但同样要本人同意，12-05 评审）、执行（`terminal:run`、`vcs:run`、`materials:fetch_local`）与外发（`materials:fetch`、`connections:use`、`sources:*`）只认本人安装、启用时记下的长期允许，Manifest 声明了、本人同意了才有；Home 级插件（自带的与装进来的一样）在这个 Home 第一次启用时按它自己的 Manifest 记在 Home 范围（口径（二十四），`recordHomeEnabledConsent`）。动作自己的 `permissions` 写了某项许可时，Manifest 仍要声明它（读 Manifest 时核对）。会跑程序、外发或用本人账号的动作把对应许可写在动作自己的 `permissions` 上（例如 Git 读仓库的动作写 `vcs:run`），调用方要自己持有，不能借提供方的许可（12-05 安全复审）；调用方只在 Manifest 写 `vcs:run`、不写 `vcs` 即可，这样它不会拿到自己跑 git 的服务。身份和项目来自当前激活，插件不能指定安装、actor 或数据库连接。所有服务都随停用、撤权、取消与原调用结束失效，查询动作不能转为写入。
 
 | 服务 | 声明与输入 | 行为 |
 | --- | --- | --- |

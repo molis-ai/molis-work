@@ -11,6 +11,11 @@ import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime
 import { deferred, grantPartitionFixture, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantMaterials, materialsProbe } from "./fixtures/materials-runtime.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+
+/** Revoked, the plugin's own action naming the service is refused at the action layer, before its handler runs. */
+const REVOKED = "actions.plugin_permission";
 
 type Space = Parameters<typeof grantMaterials>[1];
 
@@ -87,6 +92,23 @@ test("RAC-25 material methods are given to every enabled plugin and each call is
   await assert.rejects(client.invoke(caller, probe.plain, {}), { code: "plugin.materials_permission_undeclared" });
   await assert.rejects(probe.contexts.at(-1)!.services!.materials!.extract!({ file_name: "note.txt", bytes: Buffer.from("outside") }), { code: "plugin.materials_action_required" });
   await assert.rejects(client.invoke(as(probes[1]!.permissions), probes[1]!.source, {}), { code: "material.source.private_address" });
+});
+
+test("RAC-25 revoking materials:read for a plugin in the permission service refuses its reads and its attachment, and nothing reaches the Host", async t => {
+  const probe = materialsProbe("materialsrevoked", { permissions: ["materials:read"] });
+  const { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantMaterials(host, space, probe);
+  const caller = as(probe.permissions);
+  assert.equal((await client.invoke(caller, probe.read, {}) as { text: string }).text, "材料原文", "the partition's default reads first");
+  // Batch 113 #2627 security review (coordinator ruling 12-05, not the user's words): the reader is issued to every enabled plugin, so the
+  // person's revocation in the permission service is what refuses it; nothing is extracted and no attachment is kept.
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service("materials:read"), enabled: false });
+  await assert.rejects(client.invoke(caller, probe.read, {}), { code: REVOKED }, "extraction is refused");
+  let attached = false;
+  probe.behavior.read = async context => { const kept = await context.services!.materials!.attach!({ file_name: "note.txt", data_base64: Buffer.from("附件").toString("base64") }); attached = true; return kept; };
+  await assert.rejects(client.invoke(caller, probe.read, {}), { code: REVOKED }, "the attachment is refused");
+  assert.equal(attached, false, "nothing was kept");
 });
 
 test("PG-050 / W5-01-PAGES-01 a document batch is read by the Host under materials:read, inside the plugin's own concurrent action, and a bad upload is refused before parsing", async t => {

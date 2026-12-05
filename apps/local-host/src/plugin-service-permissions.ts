@@ -1,4 +1,5 @@
 // Manifest permission names the Host's plugin services are built for.
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 
 export const AGENT_RUN_PERMISSION = "agent:run";
 export const SCHEDULE_READ_PERMISSION = "schedule:read";
@@ -30,6 +31,9 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
   "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",
   "materials:fetch_local": "exec", [TERMINAL_RUN_PERMISSION]: "exec", "vcs:run": "exec", "local-tools:read": "local_read",
+  // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
+  // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
+  [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",
   "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
   "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",
 };

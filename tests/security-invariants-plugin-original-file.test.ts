@@ -9,8 +9,10 @@ import { ORIGINAL_FILE_MAX_BYTES, projectDeletedHooksFor, readOriginalFile, regi
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { localOriginalProbe } from "./fixtures/materials-local-original.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
-const HEADER = "sec-molis-work-original-path", NOT_OFFERED = "plugin.materials_original_not_offered";
+const HEADER = "sec-molis-work-original-path", NOT_OFFERED = "plugin.materials_original_not_offered", REVOKED = "actions.plugin_permission";
 type Probe = ReturnType<typeof localOriginalProbe>;
 
 /** The Host's entry as the desktop shell or a local client without Fetch Metadata sends it: Node's `http`, so no `Sec-Fetch-*` is added. */
@@ -76,6 +78,24 @@ test("S-45 an action that does not name materials:original keeps and reads no fi
   const refused = await importFile(env, probe, "other", file);
   assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "actions.forbidden");
   await assert.rejects(env.read(probe, "other"), { code: "material.original.not_registered" }, "the refused import registered nothing");
+});
+
+test("S-45 revoking materials:original for a plugin in the permission service refuses reading and offering, and nothing is kept or released", { timeout: 60_000 }, async t => {
+  const probe = localOriginalProbe("origrevoked");
+  const env = await serve(t, [probe]), file = env.file("kept.txt", "kept bytes");
+  assert.deepEqual(await importFile(env, probe, "doc", file), { status: 200, body: { claimed: "doc" } });
+  // Batch 113 #2627 security review (coordinator ruling 12-05, not the user's words): the original-file methods are issued to every enabled
+  // plugin, so the person's revocation in the permission service is what refuses them.
+  const toggle = (enabled: boolean) => env.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: env.space.project_id },
+    { scope: { kind: "partition", partitionId: env.space.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service("materials:original"), enabled });
+  await toggle(false);
+  await assert.rejects(env.read(probe, "doc"), { code: REVOKED }, "the kept file is not read");
+  const refused = await importFile(env, probe, "later", file);
+  // The offer is refused at the plugin's own route, before its claim action runs.
+  assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
+  await toggle(true);
+  await assert.rejects(env.read(probe, "later"), { code: "material.original.not_registered" }, "the refused offer kept nothing");
+  assert.equal((await env.read(probe, "doc")).text, "kept bytes", "the refused read released nothing");
 });
 
 test("S-45 only the Host's entry can offer a file: nothing a plugin, an input or another audience names becomes a path", { timeout: 60_000 }, async t => {

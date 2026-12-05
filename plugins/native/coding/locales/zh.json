@@ -2113,6 +2113,7 @@
     "coding.permission.knowledge-read.reason": "读取你为下一轮选定的项目资料",
     "coding.permission.prompt-commands-read.reason": "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限",
     "coding.permission.skills-read.reason": "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文",
+    "coding.permission.vcs-run.reason": "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行",
     "coding.permission.storage-private.reason": "保存编码会话的未发送草稿与会话设置",
     "coding.permission.artifact-write.reason": "把变更集、报告与图发布为带来源和版本的项目成果",
     "coding.permission.workspace-read.reason": "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录",

@@ -8,6 +8,7 @@ import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-wor
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { runsOutsideSupervisors } from "./outside-supervisors.js";
+import { holdServicesAsGranted } from "./home-runtime.js";
 
 /** Command actions a fixture plugin provides itself, with their handlers made from its started context (`services.reviews` is asked from inside one). */
 export interface ProvidedActions {
@@ -55,6 +56,8 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
           ...(provided ? { actions: [...provided.definitions] } : {}) },
         async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });
       installs.push(install.install_id);
+      // What it was granted that a platform service gives only on a stored allow (`vcs:run` for driving Git's reads) is the person's agreement.
+      await holdServicesAsGranted(host, reference.project_id, plugin_id, grants);
       await runtime.start(install.install_id);
       return install.install_id;
     },

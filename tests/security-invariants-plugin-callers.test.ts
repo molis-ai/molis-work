@@ -653,6 +653,35 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   await refusedFor(holder, "the plugin after a pull was taken back");
 });
 
+test("113 P3 C-06 C-11 S-15 a plugin reaches Git's actions that run git or gh only while it holds vcs:run itself: without it refused before Git runs anything", async t => {
+  // #2627 security review (coordinator ruling 12-05, not the user's words): Git's reads run git and gh on Git's own vcs:run, so each names
+  // vcs:run and the caller must hold it; was: a same-space plugin holding only workspace:read ran them on Git's holding.
+  const reads = ["workspace:read", "artifact:read", "storage:private"];
+  const bare = consumer("callernovcs", "required", reads), declared = consumer("callervcs", "required", [...reads, "vcs:run"]);
+  // vcs:run comes with the programs it may run (`pluginVcsFor`): the holder declares both, as a plugin running git itself would.
+  const holder: CallerPlugin = { ...declared, definition: { ...declared.definition, manifest: { ...declared.definition.manifest, vcs: { programs: ["git"] } } } };
+  const { space, client, probe } = await homeSetup(t, [bare, holder], ["git"]);
+  const views = await client.discover(person([...reads, "vcs:run"], space.project_id));
+  const inspect = views.find(row => row.capability_id === "git.inspect");
+  assert.ok(inspect, "git.inspect is in the person's directory");
+  const provider_id = inspect.provider.provider_id;
+  const calls: readonly [string, Record<string, unknown>][] = [
+    ["git.inspect", { workspace_id: "out", kind: "status" }], ["git.pr-support", {}], ["git.writers.list", { workspace_id: "out" }],
+  ];
+  const claimed = [...reads, "vcs:run"];
+  const usable = async (plugin: CallerPlugin) => new Set((await client.discover(callAs(await issuedCaller(probe, plugin, space.project_id), claimed)))
+    .filter(row => row.availability.available).map(row => row.capability_id));
+  const offeredBare = await usable(bare), issued = await issuedCaller(probe, bare, space.project_id);
+  for (const [id, input] of calls) {
+    assert.equal(offeredBare.has(id), false, `${id} is not usable without vcs:run`);
+    // Refused at the action layer, before Git's handler, so no git or gh process starts.
+    await assert.rejects(client.invoke(callAs(issued, claimed), { capability_id: id, version: 1, provider_id }, input),
+      (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", `${id}: ${String(error.code)}`); return true; });
+  }
+  const offeredHolder = await usable(holder);
+  for (const [id] of calls) assert.ok(offeredHolder.has(id), `${id} is usable by the plugin holding vcs:run`);
+});
+
 test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the action layer, and the platform service in its handler asks nothing more of the caller", async t => {
   const plugin = consumer("callerbilled", "required");
   const { space, client, probe } = await homeSetup(t, [plugin], ["images"]);

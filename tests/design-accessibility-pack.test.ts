@@ -38,7 +38,8 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
     assert.deepEqual([manifest.kind, manifest.runtime?.scope, manifest.publisher.publisher_id, manifest.name, manifest.name_text],
       ["content", undefined, "molis-work", "设计与无障碍", { key: "design-accessibility.directory.name" }], "installed in a partition like every signed package (batch 109-3): no Home scope");
     assert.deepEqual([manifest.entrypoints, manifest.permissions, manifest.capabilities, manifest.ui.contributions],
-      [[], [], { provides: [], consumes: [] }, []], "nothing to start, grant, provide or place");
+      // `capabilities.consumes` is gone with the second allow-list (batch 113 P3, decision 70), so the Manifest has nothing to list there.
+      [[], [], { provides: [] }, []], "nothing to start, grant, provide or place");
     const methods = manifest.methods ?? [];
     assert.deepEqual(Object.fromEntries(methods.map(method => [method.skill_id, method.applies_to])), APPLIES_TO);
     for (const method of methods) {

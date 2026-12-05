@@ -6,10 +6,14 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
+import { holdServicesAsGranted } from "./fixtures/home-runtime.js";
 
 const NAMES = ["second", "third", "fourth", "fifth", "sixth"];
-/** What Git's `git.prepare-operation@1` and `git.operations@1` declare, and the repository read: a caller holds them (Git holds the review kinds). */
-const GRANTS = ["artifact:read", "storage:private", "workspace:read"];
+/**
+ * What Git's `git.prepare-operation@1` and `git.operations@1` declare, and the repository read: a caller holds them (Git holds the review kinds);
+ * `vcs:run` too, since Git's reads run git on the caller's holding (batch 113 #2627).
+ */
+const GRANTS = ["artifact:read", "storage:private", "workspace:read", "vcs:run"];
 
 // What an approved Git operation produced is kept beside its review, since a receipt only says whether it happened; since batch 109-2
 // that is the Git plugin's own storage, no longer a Home file (`git-operation-details.json`). Operations in different workspaces run at the
@@ -24,6 +28,8 @@ test("Git operations approved together in several workspaces each keep what they
     const store = new LocalProjectDatabase(join(f.root, `plugins-${index}.sqlite`));
     t.after(() => store.close());
     await startPlugin(f.host, reference, store, plugin, { grants: GRANTS, dependencies: f.host.client(reference) });
+    // The person's agreement to vcs:run, kept in the permission service as their enable records it (batch 113 P3).
+    await holdServicesAsGranted(f.host, reference.project_id, plugin.id, GRANTS);
   }
   const reviews = f.agent.agentHost.reviews;
   const prepared = [];

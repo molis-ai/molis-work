@@ -72,7 +72,7 @@ test("S-prompt-commands: only plain .md files one folder down, at most 100 a pla
   assert.equal((await personalPromptCommands(root)).filter(one => one.location === ".molis/commands").length, 100);
 });
 
-test("S-prompt-commands: PW-4 PW-6 a plugin the person denied the read, a person and an agent are refused; a plugin without commands:read is not", async t => {
+test("S-prompt-commands: PW-4 a plugin reads the person's own commands only on their stored allow of commands:read; one the person denied, a person and an agent are refused", async t => {
   const { root, molis } = await home(t);
   await writeFile(join(molis, "tests.md"), "Add tests");
   const prior = process.env.HOME; process.env.HOME = root;
@@ -90,6 +90,10 @@ test("S-prompt-commands: PW-4 PW-6 a plugin the person denied the read, a person
     return { actor_id: "owner", project_id: "project-a", audience: "plugin", principal: { kind: "plugin", plugin_uuid: host_plugin.plugin_id }, permissions: [PROMPT_COMMANDS_READ_PERMISSION], plugin_install_id: host_plugin.install_id, host_plugin };
   };
   const holding = plugin([PROMPT_COMMANDS_READ_PERMISSION]), bare = plugin([]);
+  // 统筹 12-05 security review (总规范 §5.9 统筹口径二十四「读这台电脑本身的不放开」): the person's own command files are this computer itself, so
+  // a plugin reads them only on the person's stored allow of commands:read; without it the call is refused before anything is read.
+  for (const caller of [holding, bare]) await assert.rejects(client.invoke(caller, personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "no stored allow");
+  await permissions.allow(CODING, "project-a", [PROMPT_COMMANDS_READ_PERMISSION]);
   // PW-4: the person denied plugins this read, so holding commands:read lets none through.
   const withdraw = await permissions.deny(CODING, "project-a", personalPromptCommandsCapability.capability_id);
   await assert.rejects(client.invoke(holding, personalPromptCommandsCapability, {}), { code: "actions.plugin_permission" }, "a deny outweighs the permission held");
@@ -100,7 +104,7 @@ test("S-prompt-commands: PW-4 PW-6 a plugin the person denied the read, a person
   }
   const allowed = await client.invoke(holding, personalPromptCommandsCapability, {});
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
-  // PW-6 (batch 113 P 0a): the permission the action lists no longer decides a plugin's call; one not holding it reads by the scope default.
+  // What the call carries does not stand in for the person's allow, either way: the stored allow is the plugin's (batch 113 P 0a).
   assert.deepEqual(((await client.invoke(bare, personalPromptCommandsCapability, {})) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);
 });
 

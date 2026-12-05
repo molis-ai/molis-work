@@ -975,6 +975,7 @@ export interface UiPageFiles<Element = unknown> {
         pick(query: string): Promise<readonly File[]>;
     };
     copyText(text: string): Promise<void>;
+    pickMaterialText?(): Promise<string | null>;
     download(blob: Blob, filename: string): Promise<void>;
     printDocument(html: string): void;
     loadMedia(element: Element, path: string): void;

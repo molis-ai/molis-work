@@ -492,6 +492,8 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   const prompt = "[data-page-dialog=prompt]";
   await browser.waitFor(`document.querySelector('${prompt} input') === document.activeElement`);
   assert.equal(await browser.evaluate(`document.querySelector('${prompt} input').value`), "");
+  // Route keyboard input back to the workbench after the pointer was used inside the opaque frame.
+  await browser.click(prompt + " input");
   await browser.command("Input.insertText", { text: url }, browser.sessionId);
   await browser.click(prompt + " button[type=submit]");
   await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");

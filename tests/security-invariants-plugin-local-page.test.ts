@@ -166,6 +166,7 @@ test("C-04 D-19 only a trusted paste reads the exact local document and returns 
   const probe = localOriginalProbe("pastedlinks", { permissions: ["materials:fetch"] });
   const { host, origin, space, request, client, as } = await serve(t, [probe.definition]);
   await grantLocalOriginal(host, space, probe);
+  const pluginActions = probe.contexts.findLast(context => context.project_id === space.project_id)!.services!.actions!;
   const page = await listen(t, path => {
     if (path === "/guide.md") return { status: 203, headers: { "content-type": "application/octet-stream" }, body: "# Local guide" };
     if (path === "/data.json") return { headers: { "content-type": "application/json" }, body: '{"team":"local"}' };
@@ -190,7 +191,7 @@ test("C-04 D-19 only a trusted paste reads the exact local document and returns 
   const refusal = { code: "material.source.invalid_url" };
   for (const input of [{ url }, fake]) {
     await assert.rejects(client.invoke({ ...caller, audience: "agent", principal: { kind: "assistant" } }, probe.source, input), refusal);
-    await assert.rejects(client.invoke({ ...caller, audience: "plugin", principal: { kind: "plugin", plugin_uuid: probe.id } }, probe.source, input), refusal);
+    await assert.rejects(pluginActions.invoke(probe.source, input), refusal);
     await assert.rejects(client.invoke(caller, probe.source, input), refusal);
   }
   for (const response of [await submit(fake), await submit({ ...fake, picked: root + "/data.json" }, "picked")]) {

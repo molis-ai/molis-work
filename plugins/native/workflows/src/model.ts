@@ -133,8 +133,30 @@ export interface WorkflowStep {
   readonly result_presentation?: ActionResultPresentation;
   /** The owner's own undo command for what this action did, kept only when the caller could reach that command when it ran. */
   readonly undo?: DeclaredUndo;
-  /** Set once the person undid this step from the run page; later steps are not touched. */
+  /** Set when the owner's undo was sent for this step and taken back when it refused; left behind, the undo's outcome is not known. */
+  readonly undo_sent_at?: string;
+  /** Set once the owner's undo for this step returned; later steps are not touched. */
   readonly undone_at?: string;
+}
+
+const withoutUndoMarks = ({ undo_sent_at: _sent, undone_at: _undone, ...step }: WorkflowStep) => step;
+/** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+
+/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undone_at`): nothing a run's own write depends on moved. */
+export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
+  return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
+    && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
+}
+
+/** `next`, computed from `previous`, over the stored run's undo marks: a step whose marks this write did not change keeps the stored ones. */
+export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
+  return { ...next, steps: next.steps.map((step, index) => {
+    const before = previous.steps[index], stored = latest.steps[index];
+    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || step.undone_at !== before.undone_at) return step;
+    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+  }) };
 }
 
 /** What an action step brings to the station it arrives at. */

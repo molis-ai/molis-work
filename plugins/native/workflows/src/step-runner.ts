@@ -3,7 +3,7 @@
  * resolved to what it is now, the content of a step read back, and an action step run with the handoff mapped into its fields.
  * `createWorkflowsActionHandlers` binds these to the actions; they hold no state of their own.
  */
-import { declaredUndo, presentActionResult, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaredUndo, isIrreversible, presentActionResult, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isActionStation, mapActionInput, type WorkflowActionStep, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
 import type { WorkflowsStore } from "./store.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
@@ -154,9 +154,11 @@ export async function runActionStep(scope: RunScope, caller: ActionExecutionCont
     throw error;
   }
   const presentation = presentActionResult(view.action.result_view, result, scope.projectId);
-  // The undo is offered only when its command is in this caller's directory now; running it is checked again then.
+  // The undo is offered only when its command is in this caller's directory and can run now, and a workflow may run it (not a deletion or
+  // a send: the kernel refuses those to a workflow); running it is checked again then.
   const declared = declaredUndo(view, result);
-  const undo = declared && await reach.find(declared.reference) ? declared : null;
+  const command = declared ? await reach.find(declared.reference) : undefined;
+  const undo = declared && command?.availability.available && !isIrreversible(command.action.effect) ? declared : null;
   return { instance, arrived: { plugin: "action", item_id: `${choice.ref.capability_id}@${choice.ref.version}:${attempt.key}`, title: target.action.title },
     arrival: { payload: attempt.output, result: result ?? null, ...(presentation ? { result_presentation: presentation } : {}), ...(undo ? { undo } : {}) } };
 }

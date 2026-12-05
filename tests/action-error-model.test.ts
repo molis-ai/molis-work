@@ -11,11 +11,12 @@ import {
   ActionError,
   defineErrorCodes,
   pluginMayNameTextKey,
+  type ActionCallContext,
   type ActionDefinition,
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindLocalWebActions, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, MolisWorkLocalHost, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, classifyPrologueStopReason, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
@@ -26,6 +27,7 @@ import {
   bindPluginActionRoute,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -351,7 +353,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   };
   const probe = (id: string, prefix: string) => {
     const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
-      action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
+      action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
     const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
       publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
@@ -375,7 +377,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     }) };
   };
   const probes = [probe(ownId, "refusing"), probe(otherId, "forging")];
-  const { request, grant, host, space } = await servePartition(t, probes as never, {}, "Refusing");
+  const { request, grant, host, space, home, web, origin, token } = await servePartition(t, probes as never, {}, "Refusing");
   await grant({ id: ownId, permissions: ["storage:private", "refusing:write"] });
   await grant({ id: otherId, permissions: ["storage:private", "forging:write"] });
   const refuse = async (id: string, locale: string, body: { key: string; owner?: string }) => {
@@ -436,6 +438,32 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   }
   assert.doesNotMatch(await act(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner at the action exit is not the refusing plugin");
   assert.equal(await act(1, "en", { key: "forging.error.other" }), "Another plugin");
+
+  // The MCP gateway (user 12-05, "also show the plugin's words"): an MCP tool calling the same action through the real gateway gets the
+  // plugin's own sentence in the Home's language, and the same refusals of other owners' words, with the code kept.
+  const clientId = "refusing-tool";
+  changeMcpClientCredential(home, clientId, "connect");
+  const tool = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId, projectId: space.project_id, controlToken: token });
+  const mcpCaller: ActionCallContext = { actor_id: clientId, project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] };
+  const offered = (await host.inspectActions(mcpCaller, space.reference)).filter(view => probes.some(item => item.run.capability_id === view.capability_id));
+  assert.equal(offered.length, 2, "both probes' actions are offered to the tool");
+  await grantMcpActions(web, { clientId, projectId: space.project_id, actions: offered });
+  await tool.discover(mcpCaller);
+  const viaMcp = async (index: number, locale: "zh" | "en" | "ja", body: { key: string; owner?: string }) => {
+    rememberUiLocale(home, locale);
+    const failure = await tool.invoke(mcpCaller, probes[index]!.run, body).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+    assert.ok(failure instanceof ActionError);
+    assert.equal(failure.code, "actions.input_invalid");
+    return failure.message;
+  };
+  assert.equal(await viaMcp(0, "en", { key: own }), "Pick a time later than 9:00", "its own words through the MCP gateway");
+  assert.equal(await viaMcp(0, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  assert.doesNotMatch(await viaMcp(0, "ja", { key: own }), /Pick a time|请选一个/u, "a language its files lack is not answered in another one");
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing"]) {
+    assert.doesNotMatch(await viaMcp(0, "en", { key }), /Another plugin|Pick a time/u, key);
+  }
+  assert.doesNotMatch(await viaMcp(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner through MCP is not the refusing plugin");
+  assert.equal(await viaMcp(1, "en", { key: "forging.error.other" }), "Another plugin");
 });
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {

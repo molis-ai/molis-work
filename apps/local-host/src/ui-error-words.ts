@@ -553,6 +553,17 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
 }
 
+/**
+ * A machine gateway's answer to a failure (`action-gateway-http.ts`, `mcp-context-gateway.ts`). A plugin's refusal in its own words reads
+ * them the way the pages do (`resolveActionErrorText`, from the activation the Runtime's door recorded), in `locale` (user 12-05: MCP gets
+ * the plugin's own sentence too); every other failure keeps its body as before. `sendLocalGatewayJson` still scrubs paths and stacks after.
+ */
+export function gatewayActionErrorResponse(error: unknown, locale: string | null): { status: number; body: ActionErrorBody } {
+  const response = actionErrorResponse(error);
+  const words = refusingActivation(error) ? resolveActionErrorText(error, locale) : null;
+  return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
+}
+
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);

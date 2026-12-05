@@ -36,6 +36,8 @@ test("a workflow step runs any registered action — even one the Host never hea
   // The owner's own undo: the ticket it took back, and a refusal when the ticket changed since.
   const discarded: number[] = [];
   let refuseDiscard = false;
+  let pauseDiscard: (() => Promise<void>) | undefined;
+  let afterDiscard: (() => void) | undefined;
   const notes: string[] = [];
   const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", version: 1, operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
@@ -56,8 +58,10 @@ test("a workflow step runs any registered action — even one the Host never hea
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async (_context, input) => {
+      await pauseDiscard?.();
       if (refuseDiscard) throw new ActionError("fixture.tickets.changed", "工单之后又改过，不能撤回");
       discarded.push(input.ticket_id);
+      afterDiscard?.();
       return { ok: true as const };
     });
   // An undo a workflow cannot reach: its command is not offered to the workflow audience, so the step keeps no undo.
@@ -236,6 +240,63 @@ test("a workflow step runs any registered action — even one the Host never hea
       assert.equal(tickets.length, before + 2, "only an explicit retry sends another call");
     }
 
+    // Batch 113 B2 review: the owner's undo is sent once. Two undos of one step at the same time (two tabs, or MCP and the page) share the
+    // first one's outcome: the owner is called once and both read the step undone.
+    const twice = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const twiceTicket = (twice.steps[1]!.result as { ticket_id: number }).ticket_id;
+    const discardEntered = Promise.withResolvers<void>(), discardRelease = Promise.withResolvers<void>();
+    pauseDiscard = async () => { discardEntered.resolve(); await discardRelease.promise; };
+    const first = actions.invoke(w.undoStep, { id: twice.instance_id, step: 1 });
+    const again = actions.invoke(w.undoStep, { id: twice.instance_id, step: 1 });
+    await discardEntered.promise;
+    pauseDiscard = undefined; discardRelease.resolve();
+    const [one, other] = await Promise.all([first, again]);
+    assert.equal(discarded.filter(id => id === twiceTicket).length, 1, "the owner's undo is called once");
+    assert.ok(one.instance.steps[1]!.undone_at);
+    assert.equal(other.instance.steps[1]!.undone_at, one.instance.steps[1]!.undone_at);
+    assert.equal(one.instance.steps[1]!.undo_sent_at, undefined);
+
+    // The owner took the undo back but the call stopped before the run was marked: the run keeps "sent", an ordinary undo sends nothing
+    // again, and only the person's explicit "undo again" (`retry`) does.
+    const stopped = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const stoppedTicket = (stopped.steps[1]!.result as { ticket_id: number }).ticket_id;
+    const controller = new AbortController();
+    afterDiscard = () => controller.abort();
+    await assert.rejects(host.actionClient(reference).invoke({ ...caller, signal: controller.signal }, w.undoStep, { id: stopped.instance_id, step: 1 }));
+    afterDiscard = undefined;
+    const unsure = (await actions.invoke(w.instance, { id: stopped.instance_id })).instance.steps[1]!;
+    assert.ok(unsure.undo_sent_at, "the run says the undo was sent");
+    assert.equal(unsure.undone_at, undefined);
+    await assert.rejects(actions.invoke(w.undoStep, { id: stopped.instance_id, step: 1 }), { code: "workflows.conflict", text_key: "workflows.error.undo-unconfirmed" });
+    assert.equal(discarded.filter(id => id === stoppedTicket).length, 1, "an ordinary undo does not send it again");
+    const retried = (await actions.invoke(w.undoStep, { id: stopped.instance_id, step: 1, retry: true })).instance.steps[1]!;
+    assert.equal(discarded.filter(id => id === stoppedTicket).length, 2, "undo again sends it once more");
+    assert.ok(retried.undone_at);
+    assert.equal(retried.undo_sent_at, undefined);
+
+    // Undoing one step while the next one runs: the next step's result and undo are kept, and so is the undo.
+    const { workflow: double } = await actions.invoke(w.create, { title: "两张工单", chain: { stations: [{ plugin: "feed" }, station(ticketStep, { title: { from: "title" }, priority: { value: "low" } }),
+      station(ticketStep, { title: { from: "title" }, priority: { value: "high" } })], links: [template, pass] } });
+    const running = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: double.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const ticketEntered = Promise.withResolvers<void>(), ticketRelease = Promise.withResolvers<void>();
+    pauseTicket = async () => { ticketEntered.resolve(); await ticketRelease.promise; };
+    const next = actions.invoke(w.continue, { id: running.instance_id });
+    await ticketEntered.promise;
+    pauseTicket = undefined;
+    // The owner's undo command waits behind the running step in the project's queue, so the two writes meet once that step returns,
+    // in either order; the store's own test pins the stale write's merge.
+    const undoMeanwhile = actions.invoke(w.undoStep, { id: running.instance_id, step: 1 });
+    ticketRelease.resolve();
+    const [advancedRun, undoneMeanwhile] = await Promise.all([next, undoMeanwhile]);
+    assert.ok(undoneMeanwhile.instance.steps[1]!.undone_at);
+    const advanced = (await actions.invoke(w.instance, { id: running.instance_id })).instance;
+    assert.deepEqual(advancedRun.instance.steps[2], advanced.steps[2], "the next step returns what a reload reads");
+    assert.equal(advanced.status, "done", "the next step's commit is not lost to the undo");
+    assert.ok(advanced.steps[1]!.undone_at, "and the undo stays");
+    assert.ok((advanced.steps[2]!.result as { ticket_id?: number }).ticket_id);
+    assert.equal(advanced.steps[2]!.undo?.reference.capability_id, "fixture.tickets.discard");
+    const fromUndoCases = 4;
+
     // The plugin goes away: the step keeps its reference, says why, and does not run.
     const third = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
     await runtime.stop(installed.install_id);
@@ -245,7 +306,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.equal(described.stations[1]!.action?.ref.capability_id, "fixture.tickets.create");
     await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id }), { code: "workflows.unavailable" });
     await assert.rejects(actions.invoke(w.continue, { id: third.instance_id }), { code: "workflows.unavailable" });
-    assert.equal(tickets.length, 9, "includes the successful nested call already dispatched before cancellation; nothing after the plugin went away");
+    assert.equal(tickets.length, 9 + fromUndoCases, "includes the successful nested call already dispatched before cancellation and the undo cases' tickets; nothing after the plugin went away");
   } finally {
     await runtime.stop(installed.install_id).catch(() => undefined);
     await served.close();

@@ -128,6 +128,8 @@ function resultActionsHtml(step: WorkflowStep, index: number, laterRan: boolean)
   const undo = step.undone_at
     ? `<span class="wf-result-undone" data-wf-undone>${ico("check")}<span>${esc(uiText.text("workflows.result.undone"))}</span></span>`
       + (laterRan ? `<span class="wf-muted" data-wf-undone-later>${esc(uiText.text("workflows.result.undone-later-steps"))}</span>` : "")
+    : step.undo_sent_at && step.undo ? `<span class="wf-muted" data-wf-undo-unconfirmed>${esc(uiText.text("workflows.result.undo-unconfirmed"))}</span>`
+      + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="undo-step" data-retry="1" data-index="${index}">${ico("undo")}<span>${esc(uiText.text("workflows.result.undo-again"))}</span></button>`
     : step.undo ? `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="undo-step" data-index="${index}">${ico("undo")}<span>${esc(uiText.text("common.control.undo"))}</span></button>` : "";
   return open || undo ? `<div class="wf-result-actions">${open}${undo}</div>` : "";
 }
@@ -140,7 +142,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
     // Undoing this step leaves the later ones as they are; the note says so only when one of them has already run.
     const laterRan = step.undone_at ? run.steps.slice(index + 1).some(later => later.arrived_at) : false;
     const key = "action:" + (step.item ? step.item.item_id : "pending") + ":" + (step.result === undefined ? "" : "done")
-      + ":" + (step.undone_at ? (laterRan ? "undone-later" : "undone") : step.undo ? "undo" : "");
+      + ":" + (step.undone_at ? (laterRan ? "undone-later" : "undone") : step.undo_sent_at ? "undo-sent" : step.undo ? "undo" : "");
     if (slot.dataset.src === key) return;
     slot.dataset.src = key; slot.className = "wf-stage__frame is-empty";
     const result = step.result_presentation;

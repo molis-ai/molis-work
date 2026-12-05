@@ -88,7 +88,7 @@ export function wireClicks(page: WorkflowsPage) {
         const run = ui.instance!;
         const button = tgt as HTMLButtonElement;
         button.disabled = true;
-        try { ui.instance = (await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/undo-step", { step: Number(tgt.dataset.index) })).instance; }
+        try { ui.instance = (await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/undo-step", { step: Number(tgt.dataset.index), ...(tgt.dataset.retry ? { retry: true } : {}) })).instance; }
         finally { button.disabled = false; }
         drawRun(page);
         return;

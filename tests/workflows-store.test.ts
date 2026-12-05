@@ -37,3 +37,28 @@ test("W5-01-WORKFLOWS-STORE-02: a refused beforeEffect does not enter the write"
   assert.equal(entered, false);
   assert.deepEqual(store.list(), []);
 });
+
+// An undo does not move the run: a write that started before it is made again over the stored run with the undo kept,
+// and any other change made meanwhile is still a conflict.
+test("a write that started before an undo keeps the undo; a write that started before any other change is refused", async t => {
+  const home = await mkdtemp(join(tmpdir(), "workflows-store-undo-"));
+  const store = openWorkflowsStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const workflow = store.create({ title: "Flow", chain: { stations: [{ station_id: "s1", plugin: "feed" }, { station_id: "s2", plugin: "inbox" }], links: [] } });
+  const started = store.startInstance(workflow, { plugin: "feed", item_id: "item-1", title: "Item" });
+  const step = (instance: typeof started, index: number, change: object) => ({ ...instance, updated_at: new Date().toISOString(),
+    steps: instance.steps.map((item, at) => at === index ? { ...item, ...change } : item) });
+
+  const read = store.instance(started.instance_id);
+  const undone = store.saveInstance(read, step(read, 0, { undone_at: "2026-12-05T00:00:00.000Z" }));
+  const advanced = store.saveInstance(read, step(read, 1, { result: { ticket_id: 7 } }));
+  assert.equal(advanced.steps[0]!.undone_at, "2026-12-05T00:00:00.000Z", "the undo stays");
+  assert.deepEqual(advanced.steps[1]!.result, { ticket_id: 7 }, "and the stale write keeps what it brought back");
+  assert.ok(advanced.updated_at > undone.updated_at);
+  assert.deepEqual(store.instance(started.instance_id).steps, advanced.steps, "a reload reads the same");
+
+  const stale = store.instance(started.instance_id);
+  store.saveInstance(stale, step(stale, 1, { result: { ticket_id: 8 } }));
+  assert.throws(() => store.saveInstance(stale, step(stale, 1, { result: { ticket_id: 9 } })), { code: "workflows.conflict" });
+  assert.deepEqual(store.instance(started.instance_id).steps[1]!.result, { ticket_id: 8 });
+});

@@ -5,7 +5,7 @@ import { ActionError, isIrreversible, retainActionAuthority, defineActionUsagesA
 import {
   applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
   isActionStation, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
@@ -72,7 +72,7 @@ const workflow = { type: "object", required: ["workflow_id", "title", "stations"
 const instance = { type: "object", required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
 const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
-const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 } });
+const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
@@ -166,6 +166,36 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
     ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); });
   const scope = { projectId, commit, ports };
+  const undoing = new Map<string, Promise<{ instance: WorkflowInstance }>>();
+  /** One step's undo mark, changed on the stored run inside the write: nothing read before it is written back. */
+  const markUndo = (caller: ActionExecutionContext, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) => commit(caller, store => {
+    const latest = store.instance(instanceId);
+    const step = latest.steps[index]!, next = change(step);
+    return next === step ? latest : store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(), steps: latest.steps.map((item, at) => at === index ? next : item) });
+  });
+  const undoStep = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<{ instance: WorkflowInstance }> => {
+    const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
+    const retry = input.retry === true;
+    const { reference, input: undoInput } = undoable(current.steps[input.step], retry);
+    if (!await reach.find(reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+    await reach.check(reference, undoInput);
+    await caller.beforeEffect();
+    // Marked on the run before the owner is called, so the undo is sent once: a call stopped after sending leaves the mark, and the page
+    // asks the person to look at the owner before sending it again.
+    const sentAt = new Date().toISOString();
+    await markUndo(caller, input.id, input.step, step => { undoable(step, retry); return { ...step, undo_sent_at: sentAt }; });
+    const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
+    try { await reach.invoke(reference, undoInput); }
+    catch (error) {
+      // The owner refused: the mark is taken back, and the person can try again once what it said is fixed.
+      try { await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? withoutSent(step) : step); }
+      catch { /* stopped or no longer allowed meanwhile: the mark stays, and the outcome is the owner's to show */ }
+      throw error;
+    }
+    await caller.beforeEffect();
+    const undoneAt = new Date().toISOString();
+    return changed({ instance: await markUndo(caller, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step) });
+  };
   return [
     bind(workflowsActions.list, async (_input, content, _caller, reach) => ({
       workflows: await Promise.all(ports.read(store => store.list()).map(row => describe(content, row, reach))),
@@ -228,24 +258,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const instance = await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; });
       return changed({ instance });
     }),
-    // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is found and checked again now, and the owner decides whether it still applies.
-    bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
-      const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
-      const step = current.steps[input.step];
-      if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果");
-      if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了");
-      const { reference, input: undoInput } = step.undo;
-      if (!await reach.find(reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了");
-      await reach.check(reference, undoInput);
-      await reach.invoke(reference, undoInput);
-      await caller.beforeEffect();
-      const instance = await commit(caller, store => {
-        const latest = store.instance(input.id);
-        const at = new Date().toISOString();
-        return store.saveInstance(latest, { ...latest, updated_at: at,
-          steps: latest.steps.map((item, index) => index === input.step ? { ...item, undone_at: item.undone_at ?? at } : item) });
-      });
-      return changed({ instance });
+    // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is
+    // found and checked again now, and the owner decides whether it still applies. A second call while one runs (another tab, the assistant
+    // at the same time) gets that one's outcome and sends nothing.
+    bind(workflowsActions.undoStep, (input, _content, caller, reach) => {
+      const claim = `${input.id}:${input.step}`;
+      const running = undoing.get(claim);
+      if (running) return running;
+      const undo = undoStep(input, caller, reach);
+      undoing.set(claim, undo);
+      return undo.finally(() => undoing.delete(claim));
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
     bind(workflowsActions.actionSteps, async (_input, _content, _caller, reach) => ({
@@ -290,3 +312,13 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
 function workflowTitle(store: WorkflowsStore, current: WorkflowInstance): string {
   try { return store.get(current.workflow_id).title; } catch { return "已删除的流程"; }
 }
+
+/** The undo a step can take now: refused when there is none, when it is done, or when one was sent and its outcome is not known yet. */
+function undoable(step: WorkflowStep | undefined, retry: boolean): NonNullable<WorkflowStep["undo"]> {
+  if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
+  if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了", undefined, { key: "workflows.error.undo-done" });
+  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("这一步的撤销已经发出，还没确认结果", undefined, { key: "workflows.error.undo-unconfirmed" });
+  return step.undo;
+}
+
+const withoutSent = ({ undo_sent_at: _sent, ...step }: WorkflowStep): WorkflowStep => step;

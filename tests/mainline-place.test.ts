@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 
 /*
@@ -27,6 +28,14 @@ async function rigged(t: import("node:test").TestContext) {
   const a = rig.project("A");
   return { plugin, client: rig.host.actionClient(a), projectId: a.project_id };
 }
+
+test("SUP-09 the placement output contract accepts every item reference in a task's result", () => {
+  const validate = compileActionSchema(mainlineActions.place.action.output_schema!);
+  const items = Array.from({ length: 32 }, (_, index) => ({ kind: WORK_ITEM_KIND, id: `item-${index}` }));
+  const result = { task: T1, serves: [E1], items };
+  assert.ok(validate(result), JSON.stringify(validate.errors));
+  assert.equal(validate({ ...result, items: [...items, { kind: WORK_ITEM_KIND }] }), false);
+});
 
 test("WLN-32, WLN-34 mainline.place hangs a task on an event, moves it, registers it as a new event and takes it off, through the owner's own declared parts; the page and the Assistant call the same action", { timeout: 60_000 }, async t => {
   const { plugin, client, projectId } = await rigged(t), me = person(projectId);

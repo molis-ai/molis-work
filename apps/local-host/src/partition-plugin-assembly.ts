@@ -18,7 +18,7 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
 // group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
 // (C7) and the default port wiring hold among them. Plugin events reach across all of a partition's instances: they share the partition's
-// one event log, and what one instance accepts the Host offers to the others (`joinPartitionEvents` in project-plugins.ts). Which members the group runs is still `partition_plugins`, one by one.
+// one event log, and what one instance accepts the Host offers to the others (the `PartitionEvents` the partition plugin host keeps for each partition and gives every instance it starts there). Which members the group runs is still `partition_plugins`, one by one.
 
 /** Whether a plugin keeps a library in each partition (`databases.partition`): its own (plugin, partition) instance, else the main-library group's member. */
 export function assembledPerPartition(manifest: { readonly databases?: { readonly partition?: unknown } }): boolean {

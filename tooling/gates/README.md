@@ -144,6 +144,8 @@ W1-09。工具是 Biome（根 `biome.jsonc`，锁文件里一个精确版本的 
 
 `scripts/gates/native-checks.mjs`（开头的注释是口径的出处）。这几项不是数字，没有基线：通过，或者失败，每个告警都算错误。CI 里 `native-checks` 任务（macOS）跑 Rust 和 Swift，`shell-checks` 任务（Linux）跑 shell 与 Python，两个都在 `Verify` 的 `needs` 里；本机 `node scripts/gates/native-checks.mjs rust|swift|shell|python`。
 
+另一个 macOS 作业 `security-invariants-macos` 按 `tests/ci-shard-weights-macos.json` 配平两片，缺少的耗时沿用 `tests/ci-shard-weights.json` 的 Linux 样本。PR 按 `macos_mode` 选文件，安全不变量改动、含代码的合并组和需要验证的推送跑完整两片。
+
 **`native-checks` 只在相关改动时跑**（用户 2026-11-04 在弹窗里批准；改 CI 属红线，已问过）。原因：GitHub 的 macOS arm64 托管机器容量不够，任务排了约 40 分钟也领不到机器（「The job was not acquired by Runner of type hosted even after multiple attempts」），随后被取消，`Verify` 跟着红，PR 和合并队列里的条目都被堵。做法照 `security-invariants`、`product-subset` 已有的写法：`test-selection` 作业（`scripts/ci-test-selection.mjs`）多出一个 `native_mode`（`whole` 或 `none`），`native-checks` 的条件和 `Verify` 都读它：
 
 - **只有选择明确说 `none` 才放行**：事件是 `pull_request` 或 `merge_group`，`test-selection` 成功，`native_mode` 是 `none`，`native-checks` 被跳过，`Verify` 才算通过。选择作业失败、取消、被跳过，或 mode 为空、未知，`native-checks` 照旧要跑，跳过也不通过。直推 main、每晚和手动运行不看选择，照旧跑；合并队列已验过的 push main 照旧由 `queue-check` 放行（现行逻辑没动）。

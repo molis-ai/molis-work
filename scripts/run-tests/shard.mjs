@@ -4,22 +4,33 @@
 // computes the same deal from the same list and the same weights, so each file still belongs to exactly one shard.
 //
 // The weights estimate CI seconds from previous runs, including observed retry costs where they affect the critical path.
-// scripts/ci-shard-weights.mjs refreshes the timings in tests/ci-shard-weights.json.
+// scripts/ci-shard-weights.mjs refreshes separate Linux and macOS tables from stable successful samples.
 // They only steer the balance: a file the table does not know (new, renamed) gets the median of the known ones, a missing or unreadable
 // table gives every file the same weight, and stale numbers make a leg slower, never a file unrun.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 export const WEIGHTS_FILE = "tests/ci-shard-weights.json";
+/**
+ * Timings taken on the macOS job. Its files run the cases Linux skips (signed packages in the ExtensionHost, native input), so the
+ * Linux timings of the same files undercount them about fourfold and two macOS shards planned from them came out 11 and 14 minutes.
+ */
+export const MACOS_WEIGHTS_FILE = "tests/ci-shard-weights-macos.json";
 
-export function readWeights(root) {
+export function readTable(root, file) {
   try {
-    const value = JSON.parse(readFileSync(path.join(root, WEIGHTS_FILE), "utf8"));
+    const value = JSON.parse(readFileSync(path.join(root, file), "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     return Object.fromEntries(Object.entries(value).filter(([, seconds]) => Number.isFinite(seconds) && seconds > 0));
   } catch {
     return {};
   }
+}
+
+/** The timings for this platform: on macOS the macOS table wins for each file it has, the Linux table fills the rest. */
+export function readWeights(root, { platform = process.platform } = {}) {
+  const linux = readTable(root, WEIGHTS_FILE);
+  return platform === "darwin" ? { ...linux, ...readTable(root, MACOS_WEIGHTS_FILE) } : linux;
 }
 
 const median = (numbers) => {

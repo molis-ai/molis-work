@@ -2,6 +2,13 @@
 
 状态：11 月 23 日的本机调度、门禁自测并行及 Full 重试已在独立工作树验证。50 个普通代码 PR 的采用前中位为 16 分 40 秒，目标为 10 分钟。候选 PR 云端检查及采用后 50 个 PR 的实耗另行验证。11 月 6 日的 P0/P1 本地实现与核心 CI 已通过；Full 及云端实测的后续结果在 [PR #1897 验证段](https://github.com/molis-ai/molis-work/pull/1897)维护，纯文档 PR / 合并队列仍待采用后采样（2026-11-06）。负责人：Codex。11 月 6 日用户批准了当时 P0、P1 的实施、推送、开 PR、CI / Full 实测及问题修复，并要求增加单个 PR 的分片，按耗时平均分配，避免少数分片拖尾。当前目标为功能可用，云端耗时改进另以相同类型运行的实测证明。
 
+## 2026-12-05 macOS 选测与两片配平验收
+
+PR 的 macOS 清单取自 `test:security:macos` 和 `--with-macos-cases` 发现的文件。用同一个受影响测试选择器计算交集，按 Mac 上的耗时决定片数。沿用安全不变量的整跑路径、纯文档豁免和已验证推送的队列复用。本次在本机验证选择器、工作流条件、实际分片计划及双表写入，云端耗时留待实际运行测量。
+
+- **CIP-18** PR 选中部分 Mac 文件时只运行交集，可信空集或普通文档跳过。安全不变量、公共运行器、Mac 权重改动和选测故障走完整两片。含代码的合并组与需要验证的 push 均用 `--with-macos-cases` 跑完整两片。Verify 按 macOS 自己的选择结果判断跳过。
+- **CIP-19** 成功且稳定的 Linux 与 Mac 样本分别更新 `tests/ci-shard-weights.json` 与 `tests/ci-shard-weights-macos.json`。macOS 优先使用自己的样本，缺项沿用 Linux 值。刷新报告按运行器实际并发预测两片耗时。
+
 ## 2026-11-24 Full 的原生自测环境
 
 - **CIP-17** 手动点名、夜间及集成分支的 Linux Full 在实际选中 `tests/native-checks.test.mjs` 的分片准备原生 CI 固定版本的 Rust、clippy、rustfmt 和 `wasm32-unknown-unknown`。其余分片沿用原环境。准备失败应立即报错。用点名该文件的手动 Full 验证真实 WASM 编译，再用整组 Full 核对分片归属和运行结果。[首次失败](https://github.com/molis-ai/molis-work/actions/runs/45374982948/job/138380388952)
@@ -80,7 +87,7 @@ P2（共享构建产物、夜间 probe 合并、发布优化）、产品源码/�
 
 ## 文件边界、依赖与实施顺序
 
-唯一需求来源是本 spec。实现位于 `.github/workflows/ci.yml`、`.github/workflows/full-suite.yml`、`scripts/ci-test-selection.mjs` 及小型选择/汇总辅助模块、`scripts/run-tests/shard.mjs`、`scripts/ci-shard-weights.mjs` 和必要的调用点。验证修改现有 `tests/ci-*.test.ts`、`tests/run-tests-shard.test.ts`、工作流夹具，并新增能证明新边界的回归。云端发现且已复现的测试准备缺陷可在对应测试内修复（本次为 `tests/connections-page.e2e.test.ts` 的 OAuth 后返回设置页）；不放宽断言、超时或产品语义。权重事实仍在 `tests/ci-shard-weights.json`。
+唯一需求来源是本 spec。实现位于 `.github/workflows/ci.yml`、`.github/workflows/full-suite.yml`、`scripts/ci-test-selection.mjs` 及小型选择/汇总辅助模块、`scripts/run-tests/shard.mjs`、`scripts/ci-shard-weights.mjs` 和必要的调用点。验证修改现有 `tests/ci-*.test.ts`、`tests/run-tests-shard.test.ts`、工作流夹具，并新增能证明新边界的回归。云端发现且已复现的测试准备缺陷可在对应测试内修复（本次为 `tests/connections-page.e2e.test.ts` 的 OAuth 后返回设置页）；不放宽断言、超时或产品语义。Linux 和 macOS 分别使用本 spec 所列的耗时表。
 
 先实现 P0 的选择与 Verify，再增加分片和平衡算法，随后刷新实测权重、同步 `docs/system/PARALLEL-DEVELOPMENT.md`、`docs/system/PACKAGE-BOUNDARIES.md` 的现行说明。`specs/README.md` 只增加本任务索引。独立工作树 `feature/ci-acceleration-p0-p1`，主检出不改；本机测试经机器槽、`--jobs 1`。
 

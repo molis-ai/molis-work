@@ -1,9 +1,5 @@
-// T-130: which files of the two test jobs of .github/workflows/ci.yml (`security-invariants`, `product-subset`, blocking since decision
-// #14, 2026-10-31) a pull request runs (scripts/ci-test-selection.mjs). The decision is checked rule by rule (every way to `whole`,
-// `none`, `some` on one or two runners), then end to end on a scratch repository with the real script and affected-tests, then the
-// workflow that reads it: the selector runs on pull requests only. A successful per-job `none` skips that job; only a successful
-// `some` selects files and shards. `whole`, empty or unknown modes, and a failed, cancelled or skipped selector fall back to the full
-// list on two shards, ignoring residual outputs. Non-PR runs use the whole list, apart from the existing trusted push reuse.
+// T-130/CIP-18: test the selection for the Linux security, macOS and product jobs, the outputs written on a scratch repository
+// with real affected-tests, and the ci.yml conditions that consume them.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +9,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decideJob, decideNative, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
 import { decideChecks } from "../scripts/ci-check-selection.mjs";
-import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, workflow } from "./fixtures/ci-workflow.js";
+import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, stepScript, workflow } from "./fixtures/ci-workflow.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const directories: string[] = [];
@@ -25,12 +21,13 @@ const affected = (over: Partial<Affected> = {}): Affected => ({ changes: [{ path
 const touching = (...files: string[]) => files.map((file) => ({ file }));
 const LIST = Array.from({ length: 10 }, (_, index) => `tests/item-${index}.test.ts`);
 const PRODUCT = [...LIST.map((file) => ({ file, browser: false })), ...["a", "b", "c", "d"].map((name) => ({ file: `tests/smoke-${name}.e2e.test.ts`, browser: true }))];
+const wholeShards = { security: [1, 2, 3, 4, 5, 6, 7, 8], product: [1, 2, 3, 4, 5, 6], macos: [1, 2] };
 
 test("RAC-1760 a job runs whole when affected-tests cannot narrow it, when what it runs with changed, or when it would select nearly all", () => {
-  const whole = (job: "security" | "product", input: Partial<Record<keyof Affected, unknown>> | null, pattern: RegExp, list: Array<string | { file: string; browser: boolean }> = LIST) => {
+  const whole = (job: keyof typeof wholeShards, input: Partial<Record<keyof Affected, unknown>> | null, pattern: RegExp, list: Array<string | { file: string; browser: boolean }> = LIST) => {
     const decision = decideJob({ job, list, affected: input, failure: input ? undefined : "affected-tests failed: boom" });
     assert.equal(decision.mode, "whole", `${pattern}: ${JSON.stringify(decision)}`);
-    assert.deepEqual(decision.shards, job === "security" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6], "whole is every leg of the job: four for the security invariants, three for the product subset");
+    assert.deepEqual(decision.shards, wholeShards[job], "whole is every leg of this job");
     assert.deepEqual(decision.files, [], "whole names no files: an empty list is what the jobs read as the whole list");
     assert.ok(decision.reasons.some((reason: string) => pattern.test(reason)), `${pattern} in ${JSON.stringify(decision.reasons)}`);
   };
@@ -47,7 +44,7 @@ test("RAC-1760 a job runs whole when affected-tests cannot narrow it, when what 
     "scripts/package-dev-requirements.mjs", "scripts/ci-linux-probe/run.mjs", "scripts/ci-product-subset/plan.mjs", "scripts/machine-slot.mjs", "scripts/script-paths.mjs",
   ];
   for (const file of BOTH) {
-    for (const job of ["security", "product"] as const) whole(job, affected({ tests: someTests, changes: [{ path: file }] }), new RegExp(`runs whole when these change: ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    for (const job of ["security", "product", "macos"] as const) whole(job, affected({ tests: someTests, changes: [{ path: file }] }), new RegExp(`runs whole when these change: ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   }
   assert.equal(FULL_WHEN.both.length, BOTH.length, "a new entry of FULL_WHEN.both is added to BOTH too");
   // An answer that lacks one of its four lists is not trusted: a missing `uncovered` is not "every file is covered".
@@ -63,6 +60,10 @@ test("RAC-1760 a job runs whole when affected-tests cannot narrow it, when what 
   whole("security", affected({ tests: someTests, changes: [{ path: "docs/system/SECURITY-INVARIANTS.md" }] }), /SECURITY-INVARIANTS\.md/);
   // CCR-08: independent security records retain the protected-document selection boundary.
   whole("security", affected({ tests: someTests, changes: [{ path: "docs/system/security-invariants/S-new-rule.md" }] }), /security-invariants/);
+  for (const file of ["docs/system/SECURITY-INVARIANTS.md", "docs/system/security-invariants/S-new-rule.md", "tests/security-invariants-host.test.ts", "scripts/gates/security-invariants.mjs", "tests/ci-shard-weights-macos.json"]) {
+    whole("macos", affected({ changes: [{ path: file }] }), /runs whole when these change/);
+  }
+  whole("macos", affected({ changes: [{ path: "docs/guide.md", from: "docs/system/security-invariants/S-old.md" }] }), /S-old/);
   whole("product", affected({ tests: someTests, changes: [{ path: "tests/quarantine.json" }] }), /quarantine\.json/, PRODUCT);
   whole("product", affected({ tests: someTests, changes: [{ path: "scripts/ci-linux-probe/select.mjs" }] }), /ci-linux-probe/, PRODUCT);
   whole("security", affected({ tests: someTests, changes: [{ path: "biome.jsonc" }] }), /biome\.jsonc/);
@@ -96,14 +97,14 @@ function importClosure(entry: string): string[] {
 
 test("RAC-1760 every file the selection, affected-tests and the two runners load is a trigger, followed from the code, not from FULL_WHEN", () => {
   const someTests = touching(LIST[0]!);
-  const trigger = (job: "security" | "product", file: string) => decideJob({ job, list: job === "security" ? LIST : PRODUCT, affected: affected({ tests: someTests, changes: [{ path: file }] }) }).mode === "whole";
+  const trigger = (job: keyof typeof wholeShards, file: string) => decideJob({ job, list: job === "product" ? PRODUCT : LIST, affected: affected({ tests: someTests, changes: [{ path: file }] }) }).mode === "whole";
   // Both jobs are chosen by the selection and affected-tests, and both run through run-tests.mjs (the product runner's pool is its own,
   // but the probe's runner it shares is under scripts/ci-linux-probe/).
   const shared = [...new Set(["scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs", "scripts/affected-tests.mjs", "scripts/run-tests.mjs"].flatMap(importClosure))];
   for (const known of ["scripts/package-dev-requirements.mjs", "scripts/ci-linux-probe/select.mjs", "scripts/ci-linux-probe/run.mjs", "scripts/machine-slot.mjs", "scripts/ci-product-subset/plan.mjs"]) {
     assert.ok(shared.includes(known), `the import walk finds ${known} (it is not blind)`);
   }
-  for (const file of shared) for (const job of ["security", "product"] as const) assert.ok(trigger(job, file), `${job}: ${file} is loaded by the selection or a runner, so changing it runs the job whole`);
+  for (const file of shared) for (const job of ["security", "product", "macos"] as const) assert.ok(trigger(job, file), `${job}: ${file} is loaded by the selection or a runner, so changing it runs the job whole`);
   const product = importClosure("scripts/ci-product-subset.mjs");
   assert.ok(product.includes("scripts/ci-product-subset/report.mjs"), "the import walk follows the product runner");
   for (const file of product) assert.ok(trigger("product", file), `product: ${file} is loaded by its runner`);
@@ -124,17 +125,20 @@ test("RAC-1761 CIP-06 selected runner counts follow duration and browser capacit
 test("RAC-1762 the outputs: files only for some, an anchored pattern that matches the chosen files and nothing else, the shards as JSON", () => {
   const product = decideJob({ job: "product", list: PRODUCT, affected: affected({ tests: touching(LIST[1]!, "tests/smoke-a.e2e.test.ts") }) });
   const security = decideJob({ job: "security", list: LIST, affected: affected({ tests: touching(LIST[2]!, LIST[3]!) }) });
-  const lines = Object.fromEntries(outputLines({ security, product }).map((line: string) => line.split(/=(.*)/s).slice(0, 2)));
+  const macos = decideJob({ job: "macos", list: LIST, affected: affected({ tests: touching(LIST[4]!) }) });
+  const lines = Object.fromEntries(outputLines({ security, product, macos }).map((line: string) => line.split(/=(.*)/s).slice(0, 2)));
   assert.deepEqual(lines, {
     security_mode: "some", security_shards: "[1]", security_files: `${LIST[2]} ${LIST[3]}`,
     product_mode: "some", product_shards: "[1]", product_only: lines.product_only,
+    macos_mode: "some", macos_shards: "[1]", macos_files: LIST[4],
   });
   const only = new RegExp(lines.product_only!);
   assert.deepEqual(PRODUCT.map((entry) => entry.file).filter((file) => only.test(file)), [LIST[1], "tests/smoke-a.e2e.test.ts"]);
   assert.ok(!only.test(`${LIST[1]}x`) && !only.test(`x${LIST[1]}`) && !only.test("tests/item-1-test-ts"), "anchored, and a dot is a dot");
   const whole = decideJob({ job: "security", list: LIST, affected: null });
-  const wholeLines = outputLines({ security: whole, product: whole });
+  const wholeLines = outputLines({ security: whole, product: whole, macos: decideJob({ job: "macos", list: LIST, affected: null }) });
   assert.ok(wholeLines.includes("security_files=") && wholeLines.includes("product_only=") && wholeLines.includes("security_shards=[1,2,3,4,5,6,7,8]"), wholeLines.join(" | "));
+  assert.deepEqual(wholeLines.filter((line: string) => line.startsWith("macos_")), ["macos_mode=whole", "macos_shards=[1,2]", "macos_files="]);
 });
 
 test("RAC-1762 the security list is test:security with its globs expanded over tests/", () => {
@@ -156,14 +160,23 @@ function scratch() {
   const git = (...args: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=selection", "-c", "user.email=selection@example.invalid", ...args], { cwd: root, encoding: "utf8", stdio: "pipe" });
   const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
   for (const item of SCRIPTS) cpSync(path.join(repoRoot, item), path.join(root, item), { recursive: true });
-  put("package.json", JSON.stringify({ name: "scratch", private: true, scripts: { "test:security": "node scripts/run-tests.mjs tests/security-invariants-*.test.ts tests/demo-guard.test.ts" } }));
+  put("package.json", JSON.stringify({ name: "scratch", private: true, scripts: {
+    "test:security": "node scripts/run-tests.mjs tests/security-invariants-*.test.ts tests/demo-guard.test.ts",
+    "test:security:macos": "node scripts/run-tests.mjs tests/security-invariants-*.test.ts tests/demo-guard.test.ts tests/demo-window.test.mjs",
+  } }));
   put("plugins/native/demo/package.json", JSON.stringify({ name: "@molis-ai/molis-work-plugin-demo", private: true }));
   put("plugins/native/demo/src/thing.ts", "export function demoThingCount() { return 1; }\n");
   put("plugins/native/other/package.json", JSON.stringify({ name: "@molis-ai/molis-work-plugin-other", private: true }));
   put("plugins/native/other/src/other.ts", "export function otherPieceCount() { return 2; }\n");
   const plain = (body: string) => `import test from "node:test";\n${body}\ntest("ok", () => {});\n`;
-  put("tests/demo-guard.test.ts", plain('import { demoThingCount } from "../plugins/native/demo/src/thing.ts";\nvoid demoThingCount;'));
-  put("tests/demo-flow.test.ts", plain('import { demoThingCount } from "../plugins/native/demo/src/thing.ts";\nvoid demoThingCount;'));
+  const demoTest = plain('import { demoThingCount } from "../plugins/native/demo/src/thing.ts";\nvoid demoThingCount;');
+  put("tests/demo-guard.test.ts", demoTest);
+  put("tests/demo-flow.test.ts", demoTest);
+  put("tests/demo-native.test.ts", `// @requires-platform darwin\n${demoTest}`);
+  put("tests/demo-window.test.mjs", demoTest + 'import { readFileSync } from "node:fs";\nreadFileSync("docs/guide.md", "utf8");\n');
+  const macFiles = ["tests/demo-guard.test.ts", "tests/demo-native.test.ts", "tests/demo-window.test.mjs"];
+  put("tests/ci-shard-weights.json", JSON.stringify(Object.fromEntries(macFiles.map(file => [file, 10]))));
+  put("tests/ci-shard-weights-macos.json", JSON.stringify(Object.fromEntries(macFiles.map(file => [file, 240]))));
   put("tests/other-flow.test.ts", plain('import { otherPieceCount } from "../plugins/native/other/src/other.ts";\nvoid otherPieceCount;'));
   for (const name of ["host", "socket", "paths"]) put(`tests/security-invariants-${name}.test.ts`, plain(""));
   put("tests/i18n.test.ts", plain(""));
@@ -193,15 +206,23 @@ test("CIP-12 end to end: a single changed gate test reaches the runner as a JSON
   assert.equal(code, 0, text);
   assert.equal(outputs.gate_rules_mode, "some", text);
   assert.deepEqual(JSON.parse(outputs.gate_rule_files!), ["tests/ci-install.test.ts"]);
+  assert.equal(outputs.documentation_mode, "code");
+  assert.deepEqual([outputs.macos_mode, outputs.macos_shards, outputs.macos_files], ["none", "[1]", ""], "a code PR can miss the Mac list");
 });
 
-test("RAC-1763 end to end: a document skips both jobs, a plugin change runs its own files, a failure runs everything and still exits 0", () => {
+test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin selects its own files, and security changes or faults run whole", () => {
   const { root, put, commit } = scratch();
   put("docs/guide.md", "# Guide\n\nMore words.\n");
   commit("docs");
+  const docReaders = JSON.parse(execFileSync(process.execPath, ["scripts/affected-tests.mjs", "--base", "HEAD^1", "--wide", "--json"], { cwd: root, encoding: "utf8" }));
+  assert.ok(docReaders.tests.some(({ file }: { file: string }) => file === "tests/demo-window.test.mjs"), "the doc-only override applies even when the Mac test reads the guide");
   const docs = select(root);
   assert.equal(docs.code, 0, docs.text);
-  assert.deepEqual(docs.outputs, { security_mode: "none", security_shards: "[1]", product_mode: "none", product_shards: "[1]", security_files: "", product_only: "", native_mode: "none", documentation_mode: "only", gate_rules_mode: "none", gate_rule_files: "", shell_mode: "none", account_login_mode: "none" }, docs.text);
+  assert.deepEqual(docs.outputs, {
+    security_mode: "none", security_shards: "[1]", security_files: "", product_mode: "none", product_shards: "[1]", product_only: "",
+    macos_mode: "none", macos_shards: "[1]", macos_files: "", native_mode: "none", documentation_mode: "only",
+    gate_rules_mode: "none", gate_rule_files: "", shell_mode: "none", account_login_mode: "none",
+  }, docs.text);
 
   put("plugins/native/demo/src/thing.ts", "export function demoThingCount() { return 3; }\n");
   commit("demo");
@@ -211,6 +232,10 @@ test("RAC-1763 end to end: a document skips both jobs, a plugin change runs its 
   assert.equal(demo.outputs.security_files, "tests/demo-guard.test.ts");
   assert.equal(demo.outputs.product_mode, "some");
   assert.equal(demo.outputs.product_only, "^(?:tests/demo-flow\\.test\\.ts)$");
+  assert.equal(demo.outputs.macos_mode, "some", demo.text);
+  assert.equal(demo.outputs.macos_files, "tests/demo-guard.test.ts tests/demo-native.test.ts tests/demo-window.test.mjs", "explicit and discovered Mac tests, with the Linux-only flow left out");
+  assert.equal(demo.outputs.macos_shards, "[1,2]", "three four-minute files exceed six minutes on one two-worker Mac");
+  assert.match(demo.text, /### Security invariants \(macOS\): some, 2 runners/);
   assert.equal(demo.outputs.native_mode, "none", "a plugin's TypeScript is not read by the Rust and Swift checks");
   assert.match(demo.text, /### Security invariants: some, 1 runner/);
 
@@ -219,12 +244,19 @@ test("RAC-1763 end to end: a document skips both jobs, a plugin change runs its 
   const invariant = select(root);
   assert.equal(invariant.outputs.security_mode, "whole", invariant.text);
   assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5,6,7,8]");
+  assert.deepEqual([invariant.outputs.macos_mode, invariant.outputs.macos_shards, invariant.outputs.macos_files], ["whole", "[1,2]", ""], invariant.text);
   assert.equal(invariant.outputs.product_mode, "none", "the invariant test is not in the product list");
+
+  put("docs/system/security-invariants/S-example.md", "# An invariant record\n");
+  commit("edit only a protected invariant record");
+  const protectedDoc = select(root);
+  assert.deepEqual([protectedDoc.outputs.documentation_mode, protectedDoc.outputs.macos_mode, protectedDoc.outputs.macos_shards], ["code", "whole", "[1,2]"], protectedDoc.text);
 
   const broken = select(root, "no-such-ref");
   assert.equal(broken.code, 0, broken.text);
   assert.equal(broken.outputs.security_mode, "whole");
   assert.equal(broken.outputs.product_mode, "whole");
+  assert.deepEqual([broken.outputs.macos_mode, broken.outputs.macos_shards, broken.outputs.macos_files], ["whole", "[1,2]", ""]);
   assert.equal(broken.outputs.native_mode, "whole", "a selection that failed runs the macOS checks");
   assert.match(broken.text, /affected-tests failed/);
 
@@ -232,7 +264,7 @@ test("RAC-1763 end to end: a document skips both jobs, a plugin change runs its 
   commit("a list that breaks its rules");
   const badList = select(root);
   assert.equal(badList.code, 0, badList.text);
-  assert.deepEqual([badList.outputs.security_mode, badList.outputs.product_mode], ["whole", "whole"], badList.text);
+  assert.deepEqual([badList.outputs.security_mode, badList.outputs.product_mode, badList.outputs.macos_mode], ["whole", "whole", "whole"], badList.text);
   assert.match(badList.text, /the job lists could not be read/);
   assert.equal(badList.outputs.native_mode, "none", "the native decision reads no test list: an unreadable one does not make it run");
 
@@ -272,12 +304,12 @@ test("RAC-1763 end to end: a summary that cannot be written fails nothing, and a
   put("scripts/affected-tests.mjs", `console.log(JSON.stringify({ tests: [{ file: "tests/demo-guard.test.ts" }, { file: "tests/demo-flow.test.ts" }], full: [], changes: [{ path: "plugins/native/demo/src/thing.ts" }] }));\n`);
   const partial = select(root);
   assert.equal(partial.code, 0, partial.text);
-  assert.deepEqual([partial.outputs.security_mode, partial.outputs.product_mode], ["whole", "whole"], partial.text);
+  assert.deepEqual([partial.outputs.security_mode, partial.outputs.product_mode, partial.outputs.macos_mode], ["whole", "whole", "whole"], partial.text);
   assert.match(partial.text, /answered without uncovered/);
   // What this scratch repository needs copied for the selection to run at all is a trigger of both jobs.
-  for (const item of SCRIPTS) for (const job of ["security", "product"] as const) {
+  for (const item of SCRIPTS) for (const job of ["security", "product", "macos"] as const) {
     const file = item.endsWith(".mjs") ? item : `${item}/index.mjs`;
-    assert.equal(decideJob({ job, list: job === "security" ? LIST : PRODUCT, affected: affected({ tests: touching(LIST[0]!), changes: [{ path: file }] }) }).mode, "whole", `${job}: ${file}`);
+    assert.equal(decideJob({ job, list: job === "product" ? PRODUCT : LIST, affected: affected({ tests: touching(LIST[0]!), changes: [{ path: file }] }) }).mode, "whole", `${job}: ${file}`);
   }
 });
 
@@ -311,37 +343,49 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.match(product, /set --\n\s+if \[ -n "\$ONLY" \]; then set -- --only "\$ONLY"; fi\n\s+exec node scripts\/ci-product-subset\.mjs --expect-platform linux "\$@" /, "--only only when files were chosen");
   // Evaluate the actual if/matrix/list expressions. Stale outputs from a failed selector, empty/unknown modes and
   // non-PR events must not turn a complete run into a one-shard or selected-file run.
-  const NONE = { security_mode: "none", security_shards: "[1]", security_files: "", product_mode: "none", product_shards: "[1]", product_only: "" };
-  const SOME = { security_mode: "some", security_shards: "[1]", security_files: "tests/a.test.ts", product_mode: "some", product_shards: "[1]", product_only: "^(?:tests/a\\.test\\.ts)$" };
-  const WHOLE = { ...SOME, security_mode: "whole", product_mode: "whole" };
-  const EMPTY = { security_mode: "", security_shards: "", security_files: "", product_mode: "", product_shards: "", product_only: "" };
-  const UNKNOWN = { ...SOME, security_mode: "unknown", product_mode: "unknown" };
+  const NONE = { security_mode: "none", security_shards: "[1]", security_files: "", product_mode: "none", product_shards: "[1]", product_only: "", macos_mode: "none", macos_shards: "[1]", macos_files: "" };
+  const SOME = { security_mode: "some", security_shards: "[1]", security_files: "tests/a.test.ts", product_mode: "some", product_shards: "[1]", product_only: "^(?:tests/a\\.test\\.ts)$", macos_mode: "some", macos_shards: "[1]", macos_files: "tests/mac.test.ts" };
+  const WHOLE = { ...SOME, security_mode: "whole", product_mode: "whole", macos_mode: "whole" };
+  const EMPTY = { security_mode: "", security_shards: "", security_files: "", product_mode: "", product_shards: "", product_only: "", macos_mode: "", macos_shards: "", macos_files: "" };
+  const UNKNOWN = { ...SOME, security_mode: "unknown", product_mode: "unknown", macos_mode: "unknown" };
   const SECURITY_NONE = { ...SOME, security_mode: "none" };
   const PRODUCT_NONE = { ...SOME, product_mode: "none" };
+  const MACOS_NONE = { ...SOME, macos_mode: "none" };
   type Expected = { runs: boolean; shards?: number[]; list?: string };
-  const everything = { security: { runs: true, shards: [1, 2, 3, 4, 5, 6, 7, 8], list: "" } as Expected, product: { runs: true, shards: [1, 2, 3, 4, 5, 6], list: "" } as Expected };
+  const everything = {
+    security: { runs: true, shards: wholeShards.security, list: "" },
+    product: { runs: true, shards: wholeShards.product, list: "" },
+    macos: { runs: true, shards: wholeShards.macos, list: "" },
+  };
   const some: Expected = { runs: true, shards: [1], list: "some" };
   const none: Expected = { runs: false };
-  const both = (expected: Expected) => ({ security: expected, product: expected });
-  const cases: Array<[string, string, Record<string, string>, { security: Expected; product: Expected }]> = [
-    ["pull_request", "success", NONE, both(none)],
-    ["pull_request", "success", SOME, both(some)],
+  const all = (expected: Expected) => ({ security: expected, product: expected, macos: expected });
+  type Case = [string, string, Record<string, string>, ReturnType<typeof all>];
+  const cases: Case[] = [
+    ["pull_request", "success", NONE, all(none)],
+    ["pull_request", "success", SOME, all(some)],
+    ["pull_request", "success", { ...SOME, macos_shards: "[1,2]" }, { ...all(some), macos: { ...some, shards: [1, 2] } }],
     ["pull_request", "success", WHOLE, everything],
     ["pull_request", "success", EMPTY, everything],
     ["pull_request", "success", UNKNOWN, everything],
-    ["pull_request", "success", SECURITY_NONE, { security: none, product: some }],
-    ["pull_request", "success", PRODUCT_NONE, { security: some, product: none }],
+    ["pull_request", "success", SECURITY_NONE, { ...all(some), security: none }],
+    ["pull_request", "success", PRODUCT_NONE, { ...all(some), product: none }],
+    ["pull_request", "success", MACOS_NONE, { ...all(some), macos: none }],
     ...["failure", "cancelled", "skipped"].flatMap(result =>
-      [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE].map(left =>
-        ["pull_request", result, left, everything] as [string, string, Record<string, string>, ReturnType<typeof both>])),
+      [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
+        ["pull_request", result, left, everything])),
     ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => [
-      [event, "skipped", EMPTY, everything] as [string, string, Record<string, string>, ReturnType<typeof both>],
-      // A selector cannot legitimately succeed on these events; even stale successful some/none outputs are ignored.
-      [event, "success", SOME, everything] as [string, string, Record<string, string>, ReturnType<typeof both>],
-      [event, "success", NONE, everything] as [string, string, Record<string, string>, ReturnType<typeof both>],
+      [event, "skipped", EMPTY, everything] as Case,
+      // Even a successful partial selection from a code merge group must use the complete lists.
+      [event, "success", SOME, everything] as Case,
+      [event, "success", NONE, everything] as Case,
     ]),
   ];
-  for (const [name, key, env] of [["security-invariants", "security", "SELECTED"], ["product-subset", "product", "ONLY"]] as const) {
+  for (const [name, key, env, files] of [
+    ["security-invariants", "security", "SELECTED", "security_files"],
+    ["product-subset", "product", "ONLY", "product_only"],
+    ["security-invariants-macos", "macos", "SELECTED", "macos_files"],
+  ] as const) {
     const job = jobBlock(name);
     const expression = (pattern: RegExp) => { const found = pattern.exec(job)?.[1]; assert.ok(found, `${name}: ${pattern}`); return found; };
     const condition = expression(/^    if: \$\{\{ (.*) \}\}$/m);
@@ -354,12 +398,31 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
       assert.equal(Boolean(evaluate(condition, scope)), expected.runs, `${what}: runs`);
       if (!expected.runs) continue;
       assert.deepEqual(evaluate(matrix, scope), expected.shards, `${what}: shards`);
-      assert.equal(evaluate(list, scope), expected.list === "some" ? SOME[key === "security" ? "security_files" : "product_only"] : expected.list, `${what}: the files`);
+      assert.equal(evaluate(list, scope), expected.list === "some" ? SOME[files] : expected.list, `${what}: the files`);
     }
   }
   // The retired linux-probe job is no longer in ci.yml (superseded by full-suite.yml).
   assert.doesNotMatch(workflow, /^  linux-probe:/m, "linux-probe has been retired from ci.yml");
   assert.ok(blockingTestRuns().some((words) => words.includes("tests/ci-test-selection.test.ts")), "a blocking job runs this file");
+});
+
+test("CIP-18 the macOS step passes selected files literally or runs each whole shard with --with-macos-cases", () => {
+  const macos = jobBlock("security-invariants-macos");
+  assert.doesNotMatch(macos, /^    continue-on-error:/m);
+  assert.match(macos, /^      MOLIS_WORK_TEST_JOBS: 2$/m);
+  const step = macos.split("\n      - ").find(item => item.startsWith("name: Security invariants (macOS)"));
+  assert.ok(step);
+  const run = (selected: string, shard: number, total: number) => {
+    const script = stepScript(step).replaceAll("${{ matrix.shard }}", String(shard)).replaceAll("${{ strategy.job-total }}", String(total));
+    // Record the two commands' argument vectors while executing the workflow's actual branching and quoting.
+    const capture = `node() { printf '%s\\n' node "$@"; }\npnpm() { printf '%s\\n' pnpm "$@"; }\n`;
+    return execFileSync("bash", ["-e", "-c", capture + script], { env: { ...process.env, SELECTED: selected }, encoding: "utf8" }).trimEnd().split("\n");
+  };
+  const selected = ["tests/a.test.ts", "tests/b.test.mjs"];
+  assert.deepEqual(run(selected.join(" "), 1, 1), ["node", "scripts/run-tests.mjs", "--shard", "1/1", "--retries", "1", ...selected]);
+  for (const shard of [1, 2]) {
+    assert.deepEqual(run("", shard, 2), ["pnpm", "test:security:macos", "--with-macos-cases", "--retries", "1", "--shard", `${shard}/2`]);
+  }
 });
 
 /**
@@ -374,7 +437,8 @@ function evaluate(expression: string, scope: { event: string; result: string; ou
 
 test("RAC-1765 ci.yml: every output the script writes is passed on by the job, and the jobs read only those", () => {
   const security = decideJob({ job: "security", list: LIST, affected: null });
-  const written = outputLines({ security, product: security, native: decideNative({ affected: null }), ...decideChecks({ affected: null }) }).map((line: string) => line.split("=")[0]).sort();
+  const macos = decideJob({ job: "macos", list: LIST, affected: null });
+  const written = outputLines({ security, product: security, macos, native: decideNative({ affected: null }), ...decideChecks({ affected: null }) }).map((line: string) => line.split("=")[0]).sort();
   const selection = jobBlock("test-selection");
   const passed = [...selection.matchAll(/^      ([a-z_]+): \$\{\{ steps\.select\.outputs\.([a-z_]+) \}\}$/gm)].map((match) => { assert.equal(match[1], match[2]); return match[1]!; }).sort();
   assert.deepEqual(passed, written);
@@ -412,6 +476,7 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
   }
   assert.match(decideNative({ affected: null, failure: "affected-tests failed: boom" }).reasons[0]!, /affected-tests failed: boom/);
   // The outputs name the mode and nothing else: no shards, no files.
-  assert.deepEqual(outputLines({ security: decideJob({ job: "security", list: LIST, affected: null }), product: decideJob({ job: "product", list: LIST, affected: null }), native: none }).filter((line: string) => line.startsWith("native")), ["native_mode=none"]);
+  const wholeJob = (job: keyof typeof wholeShards) => decideJob({ job, list: LIST, affected: null });
+  assert.deepEqual(outputLines({ security: wholeJob("security"), product: wholeJob("product"), macos: wholeJob("macos"), native: none }).filter((line: string) => line.startsWith("native")), ["native_mode=none"]);
   assert.ok(NATIVE_RUN_WHEN.extensions.includes(".rs") && NATIVE_RUN_WHEN.extensions.includes(".swift"));
 });

@@ -1,12 +1,40 @@
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { newPublisher, NOTES_CLIENT, signedPackage, withStage } from "./fixtures/code-package.js";
+import { mac, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+
+test("BL-912 U1 opening an installed package draws its stage icon on the tab", mac, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null);
+  if (!browser) return;
+  const { projectId, localHost, databasePath, origin, navigate, command, sessionId, waitFor, evaluate } = browser;
+  assert.ok(projectId && localHost);
+  const bundle = signedPackage(newPublisher(), (files, manifest) => {
+    withStage(files, manifest);
+    files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
+    const stage = manifest.ui.views![0]!;
+    return { ...manifest, ui: { ...manifest.ui, views: [
+      { view_id: "shelves", slot: "navigator", title: "Shelves", contribution_id: manifest.ui.contributions[0], icon: "status-done" },
+      { ...stage, icon: "book" },
+    ] } };
+  });
+  const client = localHost.actionClient(molisWorkHostProjectReference({ databasePath, projectId }));
+  const caller = person(projectId);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const id = bundle.payload.manifest.plugin_uuid;
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}` }, sessionId));
+  const tab = `document.querySelector('[data-tab-kind="plugin"][data-plugin="${id}"] .tab-item-trigger')`;
+  await waitFor(tab);
+  assert.equal(await evaluate(`${tab}.querySelector('.tab-item-icon use')?.getAttribute('href')`), "#icon-book");
+});
 
 test("Project navigation preserves the fixed Goal workspace and camera without writing Goal facts", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t);

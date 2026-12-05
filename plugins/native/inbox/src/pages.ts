@@ -10,14 +10,14 @@ interface InboxPagesPorts {
   readDocument(id: string, caller: ActionCallContext): Promise<InboxPagesDocument>;
   generate(input: Pick<InboxPagesGeneration, "request_id" | "request_hash" | "inputs" | "title" | "instructions">, caller: ActionCallContext): Promise<{ document: InboxPagesDocument; replayed: boolean }>;
   generateReference?(caller: ActionCallContext): Promise<ActionReference>;
-  readMaterial(entryId: string, caller: ActionCallContext): InboxPagesInputSnapshot | Promise<InboxPagesInputSnapshot>;
+  readMaterial(entryKey: string, caller: ActionCallContext): InboxPagesInputSnapshot | Promise<InboxPagesInputSnapshot>;
   /** Before the document is kept: the material's source is still there and still allowed; the entry's state and version are not asked. */
-  recheckSource(entryId: string, caller: ActionCallContext): Promise<void>;
+  recheckSource(entryKey: string, caller: ActionCallContext): Promise<void>;
 }
 
 /** The identity of a request: the entries and what was asked, not the version of their material (the generation records that). */
 export function inboxPagesRequestHash(input: InboxPagesInput): string {
-  return createHash("sha256").update(JSON.stringify({ entryIds: [...new Set(input.entry_ids)].sort(),
+  return createHash("sha256").update(JSON.stringify({ entryKeys: [...new Set(input.entry_keys)].sort(),
     instructions: input.instructions.trim(), title: input.title.trim() })).digest("hex");
 }
 
@@ -39,21 +39,21 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       try { material = await ports.readMaterial(input.subject.id, caller); }
       catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
       return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
-        entry_ids: [material.entry_id], title: "材料整理",
+        entry_keys: [material.entry_id], title: "材料整理",
         instructions: "围绕所选材料整理一份简洁的综合工作稿，区分事实、作者自述、推断和待核查。每个主要结论标明材料编号，不把多条材料的差异抹平成共识。正文不重复标题。" };
     },
     pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))
-      .map(({ inputs, ...record }) => ({ ...record, entry_ids: inputs.map(item => item.entry_id) })),
+      .map(({ inputs, ...record }) => ({ ...record, entry_keys: inputs.map(item => item.entry_id) })),
     generatePages: async (input: InboxPagesInput, caller: ActionExecutionContext) => {
-      const entryIds = [...new Set(input.entry_ids)].sort();
+      const entryKeys = [...new Set(input.entry_keys)].sort();
       const instructions = input.instructions.trim(), title = input.title.trim();
       if (!instructions || !title) throw inboxErrors.invalid("请填写标题和处理要求");
       const request_hash = inboxPagesRequestHash(input);
       const existing = await ports.generation(input.request_id, caller);
       if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");
       if (existing?.status === "completed" && existing.document_id) return { document: await ports.readDocument(existing.document_id, caller),
-        replayed: true, request_id: input.request_id, entry_ids: entryIds };
-      const inputs = existing ? [...existing.inputs] : await Promise.all(entryIds.map(id => ports.readMaterial(id, caller)));
+        replayed: true, request_id: input.request_id, entry_keys: entryKeys };
+      const inputs = existing ? [...existing.inputs] : await Promise.all(entryKeys.map(key => ports.readMaterial(key, caller)));
       // Before the model is asked and again before the document is saved, only what C-09 asks: the call is still allowed (not cancelled,
       // revoked or turned off) and each material's source is still there and allowed; a source disconnected meanwhile refuses. An entry
       // handled, or a material edited, meanwhile does not: the paid document is kept, and the generation records the version it was made
@@ -61,12 +61,12 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       const guarded: ActionCallContext = { ...caller, validate_authority: async reference => {
         await caller.beforeEffect();
         await caller.validate_authority?.(reference);
-        await Promise.all(entryIds.map(id => ports.recheckSource(id, caller)));
+        await Promise.all(entryKeys.map(key => ports.recheckSource(key, caller)));
         await caller.beforeEffect();
       } };
       if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));
       const result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded);
-      return { ...result, request_id: input.request_id, entry_ids: entryIds };
+      return { ...result, request_id: input.request_id, entry_keys: entryKeys };
     },
   };
 }

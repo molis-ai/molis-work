@@ -10,6 +10,7 @@ import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { boardSnapshot } from "./fixtures/goal-application.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 // The Home events' issue lines are built with the platform's words (label separator, in-parens, source-unavailable): the
 // process needs the Host's text context installed, as a running Host has it. Without a language scope the words come from
 // the owner's default language, so the Chinese assertions below read as before.
@@ -112,8 +113,9 @@ test("native event providers project original Feed, Inbox and source state", asy
     assert.equal(find("feed_item", materialItem.item_id)[0]?.content, retainedText, "Home reads decrypted retained materials when the item has no inline body");
     assert.equal(find("feed_item", ordinary.item_id)[0]?.facts.find(fact => fact[0] === "挂在")?.[1], goal.title);
     assert.equal(find("feed_item", active.item_id).length, 0); assert.equal(find("feed_item", done.item_id).length, 0);
-    const attention = find("inbox_entry", activeEntry.entry_id); assert.equal(attention.length, 1); assert.equal(attention[0]?.placement, "active"); assert.match(attention[0]?.content || "", /完整原文 active/);
-    assert.equal(find("inbox_entry", doneEntry.entry_id).length, 0);
+    // The Home names an Inbox entry by its owner's key, not by the entry's id alone.
+    const attention = find("inbox_entry", attentionEntryKey(activeEntry)); assert.equal(attention.length, 1); assert.equal(attention[0]?.placement, "active"); assert.match(attention[0]?.content || "", /完整原文 active/);
+    assert.equal(find("inbox_entry", attentionEntryKey(doneEntry)).length, 0);
     const fault = find("source", source.source_id)[0]!; assert.ok(fault); assert.equal(fault.open?.label, "查看来源"); assert.match(fault.content, /同步出现问题/); assert.ok(!fault.content.includes("授权"));
     const open = { window: range, source: fault.source, event_id: fault.event_id, target: fault.open };
     assert.deepEqual(await client.invoke(owner, homeEventActions.openEvent, open), { target: fault.open });
@@ -124,13 +126,13 @@ test("native event providers project original Feed, Inbox and source state", asy
     const sourceEntry = feed.createInboxEntry({ projectId: reference.project_id, subjectType: "source_fault", subjectId: source.source_id, reason: "source_fault", detail: { user_action: "请检查连接设置" } }).entry;
     const withFault = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.equal(withFault.events.some(event => event.subject.kind === "source" && event.subject.id === source.source_id), false, "one fault has only its original attention row");
-    assert.equal(withFault.events.find(event => event.subject.id === sourceEntry.entry_id)?.content, "请检查连接设置");
+    assert.equal(withFault.events.find(event => event.subject.id === attentionEntryKey(sourceEntry))?.content, "请检查连接设置");
     feed.setInboxEntryStatus(reference.project_id, sourceEntry.entry_id, "dismissed", sourceEntry.revision);
     const dismissed = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
-    assert.equal(dismissed.events.some(event => event.subject.id === sourceEntry.entry_id || event.subject.kind === "source" && event.subject.id === source.source_id), false, "dismissed faults do not reappear as raw source events");
+    assert.equal(dismissed.events.some(event => event.subject.id === attentionEntryKey(sourceEntry) || event.subject.kind === "source" && event.subject.id === source.source_id), false, "dismissed faults do not reappear as raw source events");
     feed.setInboxEntryStatus(reference.project_id, activeEntry.entry_id, "done", activeEntry.revision);
     const after = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
-    assert.equal(after.events.some(event => event.subject.id === activeEntry.entry_id || event.subject.id === active.item_id), false);
+    assert.equal(after.events.some(event => event.subject.id === attentionEntryKey(activeEntry) || event.subject.id === active.item_id), false);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

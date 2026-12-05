@@ -9,6 +9,7 @@ import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 // The time limit only catches a hang: 13-16 s on macOS, and Linux CI runs about 2.3-2.5 times slower (user, 2026-10-15).
 test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its independent scene permission is revoked", { timeout: 90_000 }, async t => {
@@ -52,7 +53,7 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
     return home.host.sceneClient(project.reference).runScene({ ...origin, validate_permissions: async permissions => {
       await origin.validate_permissions?.(permissions);
       if (returned && permissions.includes("home:read")) scenePermissionsChecked = true;
-    } }, { scene_id: "home.dock", version: 1 }, bindingId, { kind: "inbox_entry", id: entry.entry_id });
+    } }, { scene_id: "home.dock", version: 1 }, bindingId, { kind: "inbox_entry", id: attentionEntryKey(entry) });
   } }] });
   try {
     const clientId = "runtime:home-scene-authority", directory = await home.inspect(clientId, project.project_id);

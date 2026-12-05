@@ -18,18 +18,25 @@ export function createPersonalPluginRegistrations(home:string,spaceId:string,use
   return builtinSyncBindings().flatMap<SyncRegistration>(({entry,collection,binding:sync,selection,dependencies})=>{
     if(sync.scope==='project-database'||sync.scope==='project-library'||sync.scope==='project-sections'||sync.scope==='project-fixed-versions')return [];
     if(sync.scope==='home-document'){
-      const context = personalDocumentOptions(home, sync.path, check, entry.manifest.owner_files
-        ? { declaration: entry.manifest.owner_files, read: check, write: check } : undefined);
-      if (!context || context.spaceId !== spaceId) throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
+      // The document sits in the plugin's own folder, `plugin-files/<plugin_uuid>/`; the folder is made on the first borrow, never by listing.
+      let context: NonNullable<ReturnType<typeof personalDocumentOptions>> | undefined;
+      const documentContext = () => {
+        if (context) return context;
+        const declaration = entry.manifest.owner_files;
+        if (!declaration?.entries.some(file => file.kind === 'file' && file.name === sync.path)) throw new Error('SYNC_DOCUMENT_OWNER_MISMATCH');
+        const options = personalDocumentOptions(home, entry.manifest.plugin_uuid, sync.path, check, { declaration, read: check, write: check });
+        if (!options || options.spaceId !== spaceId) throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
+        return context = options;
+      };
       let replica: ReturnType<typeof sync.open> | undefined;
       const registration: SyncRegistration & { settingsRevision(): string | null } = {
         locate: sync.locate, selection, dependencies, title: collection.title, content: sync.content?.({ spaceId, authorize: check }),
         async refresh() { check(); }, async prepare() { check(); },
         settingsRevision() { check(); return replica?.statusRevision?.() ?? null; },
-        withReplica(run) { check(); replica ??= sync.open(home, context); check(); return run(replica); },
+        withReplica(run) { check(); if (!replica) { const opened = documentContext(); replica = sync.open(opened.root, opened); } check(); return run(replica); },
       };
       return sync.statusScope === 'document'
-        ? versionedSyncRegistration(registration, context.storage.revision, context.authorize)
+        ? versionedSyncRegistration(registration, () => documentContext().storage.revision(), () => documentContext().authorize())
         : registration;
     }
     const ownerStore=sync.scope==='home-store'?homeStores().get(sync.path):undefined;

@@ -62,8 +62,8 @@ test("UPG1-10 the platform's step goes through, one plugin's fails: that plugin 
   const report = round(root, lock, file);
   assert.deepEqual(report.units.map(unit => [unit.relative_path, unit.kind, unit.state, unit.error?.code ?? null]), [
     [LIBRARY, "sqlite", "committed", null],
-    [`${LIBRARY}#good`, "plugin_tables", "committed", null],
-    [`${LIBRARY}#bad`, "plugin_tables", "failed", "plugin.project_database.upgrade_out_of_scope"],
+    [`${LIBRARY}#${GOOD.plugin_uuid}`, "plugin_tables", "committed", null],
+    [`${LIBRARY}#${BAD.plugin_uuid}`, "plugin_tables", "failed", "plugin.project_database.upgrade_out_of_scope"],
   ]);
   const after = state(file);
   assert.deepEqual(mineOf(after, BAD_TABLES), mineOf(before, BAD_TABLES), "every table of the plugin that failed: its rows and its structure, word for word");
@@ -72,7 +72,7 @@ test("UPG1-10 the platform's step goes through, one plugin's fails: that plugin 
   assert.equal(report.stamped, false, "a failed unit leaves no stamp");
   const recorded = readFileSync(ledgerFile(root), "utf8");
   assert.ok(!recorded.includes("as it was"), "the record keeps the code and the reason, never a row");
-  assert.equal(round(root, lock, file).units.find(unit => unit.relative_path === `${LIBRARY}#bad`)?.state, "failed", "under the same build it is not tried again");
+  assert.equal(round(root, lock, file).units.find(unit => unit.relative_path === `${LIBRARY}#${BAD.plugin_uuid}`)?.state, "failed", "under the same build it is not tried again");
 });
 
 test("UPG1-10 a plugin's tables wait for their file: when the platform's step fails, they are not touched", t => {
@@ -80,7 +80,7 @@ test("UPG1-10 a plugin's tables wait for their file: when the platform's step fa
   useDescriptors(t, platform("CREATE TABLE platform_extra (id INTEGER PRIMARY KEY); SELECT no_such_function()"), pluginTablesDescriptor(GOOD_V2, library));
   const report = round(root, lock, file);
   assert.deepEqual(report.units.map(unit => [unit.relative_path, unit.state, unit.error?.reason ?? null]), [
-    [LIBRARY, "failed", "step_failed"], [`${LIBRARY}#good`, "failed", "prerequisite_failed"]]);
+    [LIBRARY, "failed", "step_failed"], [`${LIBRARY}#${GOOD.plugin_uuid}`, "failed", "prerequisite_failed"]]);
   assert.deepEqual(state(file), before, "the platform's snapshot went back, and the plugin's tables were never opened to write");
 });
 
@@ -95,6 +95,6 @@ test("UPG1-10 a plugin's tables newer than this build are left as they are, and 
   const before = state(file);
   useDescriptors(t, pluginTablesDescriptor(newer, library));
   const report = round(root, lock, file);
-  assert.deepEqual(report.units.filter(unit => unit.kind === "plugin_tables").map(unit => [unit.relative_path, unit.state, unit.from]), [[`${LIBRARY}#good`, "too_new", 3]]);
+  assert.deepEqual(report.units.filter(unit => unit.kind === "plugin_tables").map(unit => [unit.relative_path, unit.state, unit.from]), [[`${LIBRARY}#${GOOD.plugin_uuid}`, "too_new", 3]]);
   assert.deepEqual(state(file), before);
 });

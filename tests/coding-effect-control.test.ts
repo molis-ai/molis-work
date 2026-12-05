@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./fixtures/plugin-actions.js";
@@ -51,7 +51,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
       if (captured) unregisterProduction ??= unregister;
       return unregister;
     });
-    const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined, stores: homeStores() },
+    const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined },
       actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) });
     await platform.start([{ definition: registerHostCode(createCodingPlugin()), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }

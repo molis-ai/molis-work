@@ -17,7 +17,7 @@ const object = Object.fromEntries(keys.map(key => [key, `value ${key}`]));
 
 const artifactText = canonicalArtifactJson(normalizeArtifactPayload({ nested: object, ...object }));
 const judgmentHash = hashFunctionConfig({ primitive: "choice", instructions: "选一个", criteria: keys.map(key => ({ key, description: `说明 ${key}` })) });
-const inboxHash = inboxPagesRequestHash({ request_id: "request", entry_ids: keys, title: "标题", instructions: "说明" });
+const inboxHash = inboxPagesRequestHash({ request_id: "request", entry_keys: keys, title: "标题", instructions: "说明" });
 
 const source = (ownerId: string): ProjectCopySource => {
   const kind = `${ownerId}:record`;

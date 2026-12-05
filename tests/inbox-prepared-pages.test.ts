@@ -15,6 +15,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-offer-actions.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 type Feed = ReturnType<typeof createLocalFeedApplication>;
@@ -38,9 +39,9 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const real = options.feed ? await realFeed(t, home) : undefined;
   const actions = new ActionService();
   let authorized = true, permitted = true, dispatches = 0, clock = 0;
-  const entry: InboxActionEntry = { entry_id: "entry", project_id: "board", subject_type: "feed_item", subject_id: "item",
+  const entry: InboxActionEntry = { entry_id: "entry", entry_key: attentionEntryKey({ owner_plugin_uuid: feedId, entry_id: "entry" }), owner_plugin_uuid: feedId, project_id: "board", subject_type: "feed_item", subject_id: "item",
     reason: "manual", status: "open", revision: 1, detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
-  const material: PagesInputSnapshot = { entry_id: "entry", item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
+  const material: PagesInputSnapshot = { entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
     url: "https://example.com/observation", source_label: "来源", captured_at: "initial", provenance: [{ scope: "summary" }] };
   let beforeRequest = async (guard?: () => Promise<void>) => { await guard?.(); };
   let beforeRead = async () => {};
@@ -55,13 +56,13 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
     async generations(current) { return (await actions.invoke(current, { ...pagesActions.generations, provider_id: pagesId }, {}) as { records: ReturnType<typeof store.generations> }).records; },
     async readDocument(id, current) { return (await actions.invoke(current, { ...pagesActions.get, provider_id: pagesId }, { id }) as { document: ReturnType<typeof store.get> }).document; },
     async generate(input, current) { return await actions.invoke(current, { ...pagesActions.generate, provider_id: pagesId }, input) as { document: ReturnType<typeof store.get>; replayed: boolean }; },
-    async readMaterial(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_id);
+    async readMaterial(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_key);
       await beforeRead();
       if (!authorized) throw new ActionError("actions.source_unavailable", "来源已断开");
       // As Inbox's own reader: a handled entry is not offered as material.
       if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
       return { ...structuredClone(material), captured_at: String(++clock) }; },
-    async recheckSource(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_id);
+    async recheckSource(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_key);
       await beforeRead();
       // With a real Feed, the recheck is Inbox's own, through Feed's own material action; otherwise only the source's answer is played.
       if (real) return await recheckFeedSource(item_id => actions.invoke(current, { ...feedInboxActions.material, provider_id: feedId }, { item_id }), real.item_id);
@@ -78,7 +79,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const withdrawInbox = actions.registerProvider({ provider: { provider_id: inboxId, kind: "plugin", title: "Inbox", project_id: "project" }, definitions: INBOX_ACTIONS,
     handlers: createInboxActionHandlers({ ...pages, listEntries: () => [entry], setStatus: () => { throw new Error("unused"); } }) });
   actions.registerProvider({ provider: { provider_id: "home", kind: "system", title: "Home", project_id: "project" }, definitions: Object.values(homeOfferActions), handlers: createHomeOfferHandlers(actions) });
-  const request = { subject: { kind: "inbox_entry", id: entry.entry_id }, request_id: "来自首页的一次确认 / 📝" };
+  const request = { subject: { kind: "inbox_entry", id: entry.entry_key }, request_id: "来自首页的一次确认 / 📝" };
   const prepare = async () => await actions.invoke(caller, homeOfferActions.offers, request) as HomeActionOffers;
   const execute = (offer: HomeActionOffers["offers"][number]) => actions.invoke(caller, homeOfferActions.execute,
     { ...request, offer: Object.fromEntries(Object.entries(offer).filter(([key]) => key !== "availability")) } as unknown as HomeOfferExecutionInput);
@@ -99,7 +100,7 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   assert.equal(JSON.stringify(input).includes(f.material.body), false);
   assert.equal(f.dispatches(), 0); assert.equal(f.store.generations().length, 0);
   const unavailable = await f.actions.invoke({ ...f.caller, permissions: ["inbox:read", "home:read"] }, homeOfferActions.offers,
-    { subject: { kind: "inbox_entry", id: "entry" }, request_id: "no-grant" }) as HomeActionOffers;
+    { subject: { kind: "inbox_entry", id: f.entry.entry_key }, request_id: "no-grant" }) as HomeActionOffers;
   assert.equal(unavailable.offers.find(value => value.offer_id === "inbox.pages")!.availability.available, false);
   f.entry.status = "done"; assert.equal((await f.prepare()).offers.length, 0);
 });

@@ -13,7 +13,6 @@ export const PLUGIN_PROJECT_DATABASES_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS plugin_project_databases (
       plugin_id TEXT PRIMARY KEY,
       publisher_signature TEXT NOT NULL,
-      store_name TEXT NOT NULL UNIQUE,
       version INTEGER NOT NULL CHECK (version >= 1),
       tables_json TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -56,7 +55,6 @@ export interface PluginProjectSchemaInspector {
 export interface PluginProjectDatabaseRecord {
   readonly plugin_id: string;
   readonly publisher_signature: string;
-  readonly store_name: string;
   readonly version: number;
   /** The tables and indexes the declaration made, by name; SQLite's own indexes for keys are not listed. */
   readonly objects: readonly string[];
@@ -220,19 +218,19 @@ function triggersMatch(connection: PluginRuntimeDatabase, declared: DeclaredSche
   return true;
 }
 
-interface LedgerRow { plugin_id: string; publisher_signature: string; store_name: string; version: number; tables_json: string; created_at: string }
+interface LedgerRow { plugin_id: string; publisher_signature: string; version: number; tables_json: string; created_at: string }
 
 const record = (row: LedgerRow, where = ""): PluginProjectDatabaseRecord => {
   let objects: string[];
   try { objects = JSON.parse(row.tables_json) as string[]; }
   catch { throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 的账本记录读不出来：objects 不是 JSON 字符串数组`); }
-  return { plugin_id: row.plugin_id, publisher_signature: row.publisher_signature, store_name: row.store_name, version: Number(row.version),
+  return { plugin_id: row.plugin_id, publisher_signature: row.publisher_signature, version: Number(row.version),
     objects, created_at: row.created_at };
 };
 
 /** The actual ledger subversions for an offline backup; no table creation, write transaction, or plugin activation. */
 export function listPluginProjectDatabases(connection: PluginRuntimeDatabase): readonly PluginProjectDatabaseRecord[] {
-  const rows = connection.prepare("SELECT plugin_id, publisher_signature, store_name, version, tables_json, created_at FROM plugin_project_databases ORDER BY plugin_id").all() as LedgerRow[];
+  const rows = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases ORDER BY plugin_id").all() as LedgerRow[];
   return rows.map(row => {
     const entry = record(row);
     if (!Number.isSafeInteger(entry.version) || entry.version < 1 || !Array.isArray(entry.objects)
@@ -248,15 +246,15 @@ function inspectRecordedProjectDatabase(row: LedgerRow,
   owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
   declared: DeclaredSchema, connection: PluginRuntimeDatabase, inspector: PluginProjectSchemaInspector, path: string): PluginProjectDatabaseRecord {
   const declaration = owner.declaration;
-  const where = `项目库 ${path} 里插件 ${owner.plugin_id} 的库 ${declaration.store_name}`;
+  const where = `项目库 ${path} 里插件 ${owner.plugin_id} 的表`;
   if (row.publisher_signature !== owner.publisher_signature) throw pluginProjectDatabaseErrors.publisher_mismatch(`${where} 是另一个发布者建的，换了发布者不能打开`);
   if (Number(row.version) !== declaration.version) {
     throw pluginProjectDatabaseErrors.version_mismatch(`${where} 是第 ${row.version} 版，这次声明的是第 ${declaration.version} 版`,
-      { path, store_name: declaration.store_name, recorded_version: Number(row.version), declared_version: declaration.version });
+      { path, plugin_id: owner.plugin_id, recorded_version: Number(row.version), declared_version: declaration.version });
   }
-  if (row.store_name !== declaration.store_name || canonical(record(row, where).objects) !== canonical(declared.objects)
+  if (canonical(record(row, where).objects) !== canonical(declared.objects)
     || standing(connection, declared, inspector) !== canonical(declared.shape) || !triggersMatch(connection, declared)) {
-    throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 的表和索引与声明不同（账本记的库名 ${row.store_name}）`);
+    throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 的表和索引与声明不同`);
   }
 
   return record(row, where);
@@ -275,7 +273,7 @@ export function inspectProjectLibrary(connection: PluginRuntimeDatabase,
   inspector: PluginProjectSchemaInspector, path: string,
   extension?: { readonly platformSchema?: string; readonly platformPrelude?: string }) {
   const declared = platformDeclaration(owner.declaration, inspector, extension?.platformSchema, extension?.platformPrelude);
-  const row = connection.prepare("SELECT plugin_id, publisher_signature, store_name, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
+  const row = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
     .get(owner.plugin_id) as LedgerRow | undefined;
   if (!row) throw pluginProjectDatabaseErrors.shape_mismatch("项目插件库缺少原 owner 账本");
   return {record: inspectRecordedProjectDatabase(row, owner, declared, connection, inspector, path), declared};
@@ -291,17 +289,15 @@ export function openPluginProjectDatabase(connection: PluginRuntimeDatabase,
   owner: { readonly plugin_id: string; readonly publisher_signature: string; readonly declaration: PluginDatabaseDeclaration },
   inspector: PluginProjectSchemaInspector, options: { readonly path: string; readonly now?: () => Date; readonly platformSchema?: string; readonly platformPrelude?: string }): { record: PluginProjectDatabaseRecord; created: boolean } {
   const { declaration } = owner, declared = platformDeclaration(declaration, inspector, options.platformSchema, options.platformPrelude);
-  const where = `项目库 ${options.path} 里插件 ${owner.plugin_id} 的库 ${declaration.store_name}`;
+  const where = `项目库 ${options.path} 里插件 ${owner.plugin_id} 的表`;
   connection.exec("BEGIN IMMEDIATE");
   try {
-    const row = connection.prepare("SELECT plugin_id, publisher_signature, store_name, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
+    const row = connection.prepare("SELECT plugin_id, publisher_signature, version, tables_json, created_at FROM plugin_project_databases WHERE plugin_id = ?")
       .get(owner.plugin_id) as LedgerRow | undefined;
     let opened: { record: PluginProjectDatabaseRecord; created: boolean };
     if (row) {
       opened = { record: inspectRecordedProjectDatabase(row, owner, declared, connection, inspector, options.path), created: false };
     } else {
-      const holder = connection.prepare("SELECT plugin_id FROM plugin_project_databases WHERE store_name = ?").get(declaration.store_name) as { plugin_id: string } | undefined;
-      if (holder) throw pluginProjectDatabaseErrors.object_taken(`${where}：库名已归插件 ${holder.plugin_id}`);
       const existing = new Set(inspector.objects(connection).map(object => fold(object.name)));
       const taken = declared.objects.filter(name => existing.has(fold(name)));
       if (taken.length > 0) throw pluginProjectDatabaseErrors.object_taken(`${where}：项目库里已经有同名的对象 ${taken.join("、")}`);
@@ -311,10 +307,10 @@ export function openPluginProjectDatabase(connection: PluginRuntimeDatabase,
       if (canonical(made) !== canonical(declared.objects) || standing(connection, declared, inspector) !== canonical(declared.shape) || !triggersMatch(connection, declared)) {
         throw invalid(`${where}：在项目库里建出的表和索引与空库里试建的不同`);
       }
-      const created: LedgerRow = { plugin_id: owner.plugin_id, publisher_signature: owner.publisher_signature, store_name: declaration.store_name,
+      const created: LedgerRow = { plugin_id: owner.plugin_id, publisher_signature: owner.publisher_signature,
         version: declaration.version, tables_json: JSON.stringify(declared.objects), created_at: (options.now?.() ?? new Date()).toISOString() };
-      connection.prepare("INSERT INTO plugin_project_databases (plugin_id, publisher_signature, store_name, version, tables_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(created.plugin_id, created.publisher_signature, created.store_name, created.version, created.tables_json, created.created_at);
+      connection.prepare("INSERT INTO plugin_project_databases (plugin_id, publisher_signature, version, tables_json, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(created.plugin_id, created.publisher_signature, created.version, created.tables_json, created.created_at);
       opened = { record: record(created, where), created: true };
     }
     connection.exec("COMMIT");

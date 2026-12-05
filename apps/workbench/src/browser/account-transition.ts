@@ -6,11 +6,20 @@ import { flushTypedDrafts } from './page-drafts.js';
  * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
  * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
  * `'late'`: the language switch, the account switch and sign-out each ask the person once before going on without that text
- * (user decision 102, 2026-12-04); results that come later are ignored.
+ * (user decision 102, 2026-12-04); results that come later are ignored. Leaving the account (`invalidate`) waits for its browser copies
+ * to be deleted no longer than the same deadline.
  */
 const DRAFT_SAVE_DEADLINE_MS = 10000;
-/** Why the page is prepared: the account changes, or the page loads again in the same account (a language change). */
-export type TransitionPurpose = 'account' | 'reload';
+/** `work`, or `'late'` once the deadline passes first; only the top document waits with a deadline. */
+async function byDeadline<T>(work: Promise<T>): Promise<T | 'late'> {
+  if (window.parent !== window) return await work;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>(resolve => { deadline = setTimeout(() => resolve('late'), DRAFT_SAVE_DEADLINE_MS); });
+  try { return await Promise.race([work, late]); }
+  finally { clearTimeout(deadline); }
+}
+/** Why the page is prepared: the person switches accounts or signs out, or the page loads again in the same account (a language change). */
+export type TransitionPurpose = 'switch' | 'logout' | 'reload';
 interface AccountTransition {
   readonly preparing: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
@@ -19,7 +28,7 @@ interface AccountTransition {
    * Saves every view's drafts and locks the page; true when a view still holds typed text it does not keep across a reload, `'late'`
    * when the page's deadline passed before every save settled (that text counts as not kept).
    */
-  prepare(purpose?: TransitionPurpose): Promise<boolean | 'late'>;
+  prepare(purpose: TransitionPurpose): Promise<boolean | 'late'>;
   hasDrafts(): Promise<boolean>;
   lock(): void;
   resume(): void;
@@ -50,10 +59,10 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const accountCache = accountCacheOwner(scope, installAccountCache);
   let preparing = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
-  const lock = (purpose: TransitionPurpose = 'account') => {
+  const lock = (purpose: TransitionPurpose = 'switch') => {
     preparing = true;
     if (document.body.hasAttribute('data-account-entry')) return;
-    if (purpose === 'account') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
+    if (purpose !== 'reload') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
     owned(owners.takeRecords());
     for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')) {
       if (!inert.has(node)) { inert.set(node, node.inert); owners.observe(node, {attributeFilter: ['inert']}); } node.inert = true;
@@ -66,7 +75,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     lock: () => lock(),
-    async prepare(purpose = 'account') {
+    async prepare(purpose) {
       if (invalidated) throw new Error('Account page has expired');
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
@@ -74,12 +83,8 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
-      if (window.parent !== window) return await saved;
       // A save that never settles, or a view that never answers, cannot hold the page forever.
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<'late'>(resolve => { deadline = setTimeout(() => resolve('late'), DRAFT_SAVE_DEADLINE_MS); });
-      try { return await Promise.race([saved, late]); }
-      finally { clearTimeout(deadline); }
+      return await byDeadline(saved);
     },
     resume() {
       if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();
@@ -95,7 +100,9 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
         disposal = Promise.all([...pages.values()].map(async page => page.dispose())).then(() => {});
         pages.clear();
       }
-      return Promise.all([cleanup, disposal]).then(() => {});
+      // A cache write that never settles, or a view that never closes, cannot keep the page from leaving: past the same deadline it
+      // goes on, and the copies not yet deleted are the tombstone's to clear on the next page (account-cache.ts).
+      return byDeadline(Promise.all([cleanup, disposal])).then(() => {});
     },
   };
 }

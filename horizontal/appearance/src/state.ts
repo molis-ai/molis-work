@@ -1,35 +1,19 @@
-import { realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
-import { UI_FILE_PATTERNS, type UiAppearanceChoice, type UiAppearanceReceipt, type UiAppearanceSelection, type UiDefinitionRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isRecord, parseSyncDocumentValue } from "@molis-ai/molis-work-plugin-sdk";
-import { entryAt, readVersionedFile, sqliteVersionRefusal, type VersionedFile, type VersionedFileRead } from "@molis-ai/molis-work-storage";
+import { UI_FILE_PATTERNS, type UiAppearanceSelection, type UiDefinitionRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 
-export const APPEARANCE_STATE_PATH = join("interface", "state.json");
-export const APPEARANCE_STATE_VERSION = 1;
+/**
+ * The Home's appearance choice in `home.db` (113 ⑩): one row, written by `horizontal/appearance` only. `selection_json` is the chosen
+ * selection (no row, or a null one, means none was chosen and the baseline is used); `sync_json` is the personal space's sync journal for it,
+ * kept beside the value so one conditional replacement covers both. No revision and no application ledger: setting a value is idempotent and
+ * the last one written wins. No version, no upgrade step.
+ */
+export const APPEARANCE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/appearance", schema: `
+CREATE TABLE IF NOT EXISTS appearance_selection (id INTEGER PRIMARY KEY CHECK (id = 1), selection_json TEXT, sync_json TEXT, updated_at TEXT NOT NULL);
+` };
 
-export interface AppearanceApplication {
-  readonly actor_id: string;
-  readonly choice: UiAppearanceChoice;
-  readonly applied: UiAppearanceReceipt;
-  readonly undone?: UiAppearanceReceipt;
-}
-
-export interface AppearanceValues {
-  readonly schema_version: typeof APPEARANCE_STATE_VERSION;
-  readonly selection_revision: number;
-  readonly selection: UiAppearanceSelection;
-  readonly last_recoverable: UiAppearanceSelection;
-  /** Previous formal selection for the one application that can still be undone. */
-  readonly undo_selection: UiAppearanceSelection | null;
-  readonly applications: readonly AppearanceApplication[];
-}
-export type AppearanceJournal = Omit<ReturnType<typeof parseSyncDocumentValue<AppearanceValues>>, 'data'>;
-export interface AppearanceState extends AppearanceValues { readonly sync: AppearanceJournal | null }
-
-function hasFields(value: unknown, required: readonly string[], optional: readonly string[] = []): value is Record<string, unknown> {
-  return isRecord(value) && required.every(key => Object.hasOwn(value, key))
-    && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+function hasFields(value: unknown, required: readonly string[]): value is Record<string, unknown> {
+  return isRecord(value) && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key));
 }
 
 const positiveRevision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -46,93 +30,66 @@ export function isSelection(value: unknown): value is UiAppearanceSelection {
     || (hasFields(font, ["policy", "scheme"]) && font.policy === "pinned" && isRef(font.scheme));
 }
 
-function isChoice(value: unknown): value is UiAppearanceChoice {
-  return (hasFields(value, ["kind"]) && value.kind === "restore")
-    || (hasFields(value, ["kind", "selection"]) && value.kind === "selection" && isSelection(value.selection));
+/** The row as stored: the chosen selection (null when none) and the sync journal (null until the personal space first syncs it). */
+export interface AppearanceRow { readonly selection: UiAppearanceSelection | null; readonly sync: string | null }
+
+const EMPTY: AppearanceRow = { selection: null, sync: null };
+
+function parseSelection(text: string | null): UiAppearanceSelection | null {
+  if (text === null) return null;
+  const value: unknown = JSON.parse(text);
+  if (!isSelection(value)) throw new Error("appearance_selection holds no appearance selection");
+  return value;
 }
 
-function isReceipt(value: unknown): value is UiAppearanceReceipt {
-  return hasFields(value, ["request_id", "selection_revision", "selection"]) && typeof value.request_id === "string"
-    && value.request_id.length > 0 && [...value.request_id].length <= 200
-    && positiveRevision(value.selection_revision) && isSelection(value.selection);
+function readableSelection(text: string | null): UiAppearanceSelection | null {
+  try { return parseSelection(text); } catch { return null; }
 }
 
-function isApplication(value: unknown): value is AppearanceApplication {
-  return hasFields(value, ["actor_id", "choice", "applied"], ["undone"]) && typeof value.actor_id === "string" && value.actor_id.length > 0
-    && isChoice(value.choice) && isReceipt(value.applied) && (!Object.hasOwn(value, "undone") || isReceipt(value.undone));
+type Row = { selection_json: string | null; sync_json: string | null };
+
+/** Reads the row; a Home that never chose has none. Throws when the block cannot be read or the stored value is not a selection. */
+export function readAppearanceRow(home: string): AppearanceRow {
+  const row = withHomeDatabase(home, APPEARANCE_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined);
+  return row ? { selection: parseSelection(row.selection_json), sync: row.sync_json } : EMPTY;
 }
 
-function hasConsistentReceipts(applications: readonly AppearanceApplication[], selection: UiAppearanceSelection, revision: number, undoSelection: UiAppearanceSelection | null): boolean {
-  const keys = new Set<string>();
-  let current: UiAppearanceReceipt | undefined;
-  for (const { actor_id, choice, applied, undone } of applications) {
-    const key = JSON.stringify([actor_id, applied.request_id]);
-    if (keys.has(key) || applied.selection_revision !== (current?.selection_revision ?? 0) + 1) return false;
-    if (choice.kind === "selection" && !isDeepStrictEqual(choice.selection, applied.selection)) return false;
-    if (undone && (undone.request_id !== applied.request_id || undone.selection_revision !== applied.selection_revision + 1)) return false;
-    keys.add(key);
-    current = undone ?? applied;
-  }
-  const last = applications.at(-1);
-  return current?.selection_revision === revision && isDeepStrictEqual(current.selection, selection)
-    && (undoSelection === null) === Boolean(last?.undone);
+/**
+ * What the personal space's sync status keys its cached conflict pages on: the row exactly as stored, so it changes when the choice or its
+ * sync journal does and never otherwise. Throws only when the block cannot be read.
+ */
+export function appearanceSyncRevision(home: string): string {
+  const row = withHomeDatabase(home, APPEARANCE_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined);
+  return JSON.stringify(row ? [row.selection_json, row.sync_json] : null);
 }
 
-export function parseAppearanceValues(value: unknown): AppearanceValues {
-  if (hasFields(value, ["schema_version", "selection_revision", "selection", "last_recoverable", "undo_selection", "applications"])
-    && value.schema_version === APPEARANCE_STATE_VERSION && (value.selection_revision === 0 || positiveRevision(value.selection_revision))
-    && isSelection(value.selection) && isSelection(value.last_recoverable)
-    && (value.undo_selection === null || isSelection(value.undo_selection))
-    && Array.isArray(value.applications) && value.applications.every(isApplication)
-    && (value.selection_revision === 0 ? value.applications.length === 0 && value.undo_selection === null && isDeepStrictEqual(value.selection, value.last_recoverable)
-      : hasConsistentReceipts(value.applications, value.selection, value.selection_revision, value.undo_selection))) {
-    return { schema_version: value.schema_version, selection_revision: value.selection_revision, selection: value.selection,
-      last_recoverable: value.last_recoverable, undo_selection: value.undo_selection, applications: value.applications };
-  }
-  throw new Error("interface/state.json is not an appearance record of this version");
+/**
+ * Reads the row for a writer: a stored selection that is not one reads as none, so the next write replaces it instead of failing on it.
+ * `sync` is returned as stored; its owner decides whether it is readable. Throws only when the block cannot be read.
+ */
+export function readAppearanceRowForWrite(home: string): AppearanceRow {
+  const row = withHomeDatabase(home, APPEARANCE_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined);
+  return row ? { selection: readableSelection(row.selection_json), sync: row.sync_json } : EMPTY;
 }
 
-/** The Host registers the same declaration for upgrade inspection. Only this owner reads or replaces the state. */
-export const APPEARANCE_STATE_FILE: VersionedFile<AppearanceState> = {
-  version: APPEARANCE_STATE_VERSION, field: 'schema_version',
-  upgrades: [],
-  parse(value) {
-    if (!isRecord(value) || !Object.hasOwn(value, 'sync')) throw new Error('外观的同步状态无效');
-    const { sync, ...data } = value;
-    const values = parseAppearanceValues(data);
-    if (sync === null) return { ...values, sync };
-    if (!isRecord(sync) || typeof sync.spaceId !== 'string' || Object.hasOwn(sync, 'data')) throw new Error('外观的同步状态无效');
-    const { data: _data, ...journal } = parseSyncDocumentValue({ ...sync, data: values }, sync.spaceId, parseAppearanceValues);
-    return { ...values, sync: journal };
-  },
-};
-
-export function createStateFile(home: string, baseline: UiAppearanceSelection) {
-  const resolvedHome = resolve(home), path = join(resolvedHome, APPEARANCE_STATE_PATH), directory = dirname(path);
-  const stateDirName = dirname(APPEARANCE_STATE_PATH);
-  const read = (): VersionedFileRead<AppearanceState> => {
-    try {
-      const root = entryAt(resolvedHome);
-      if (!root || !root.isDirectory() || root.isSymbolicLink()) return { status: "unreadable" };
-      const realHome = realpathSync(resolvedHome);
-      const parent = entryAt(directory);
-      if (parent && (!parent.isDirectory() || parent.isSymbolicLink() || realpathSync(directory) !== join(realHome, stateDirName))) {
-        return { status: "unreadable" };
-      }
-    } catch { return { status: "unreadable" }; }
-    return readVersionedFile(APPEARANCE_STATE_FILE, path, resolvedHome);
-  };
-  const empty: AppearanceState = { schema_version: APPEARANCE_STATE_VERSION, selection_revision: 0, selection: baseline,
-    last_recoverable: baseline, undo_selection: null, applications: [], sync: null };
-  return {
-    path, read, empty,
-    writable(seen: VersionedFileRead<AppearanceState>): AppearanceState {
-      if (seen.status === "absent") return empty;
-      if (seen.status === "current") return seen.value;
-      throw sqliteVersionRefusal(path, seen.status === "unreadable" ? 0 : seen.found, APPEARANCE_STATE_FILE.version, home);
-    },
-  };
+/**
+ * Replaces the row in one transaction. `check` runs inside it, after the current row is read and before anything is written, so a call
+ * cancelled or revoked by then writes nothing (C-09); `next` returns the row to write, or null to leave it (false is returned then).
+ */
+export function writeAppearanceRow(home: string, check: () => void, next: (current: AppearanceRow) => AppearanceRow | null): boolean {
+  return withHomeTransaction(home, APPEARANCE_HOME_TABLES, db => {
+    const row = db.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined;
+    // A stored value that is not a selection is replaced like any other: the write is what repairs it.
+    const current = row ? { selection: readableSelection(row.selection_json), sync: row.sync_json } : EMPTY;
+    check();
+    const written = next(current);
+    if (!written) return false;
+    db.prepare(`INSERT INTO appearance_selection (id, selection_json, sync_json, updated_at) VALUES (1, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET selection_json = excluded.selection_json, sync_json = excluded.sync_json, updated_at = excluded.updated_at`)
+      .run(written.selection === null ? null : JSON.stringify(written.selection), written.sync, new Date().toISOString());
+    return true;
+  });
 }
-
-export const findApplication = (state: AppearanceState, actor: string, request: string) =>
-  state.applications.find(row => row.actor_id === actor && row.applied.request_id === request);

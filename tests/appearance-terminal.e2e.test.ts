@@ -63,7 +63,7 @@ test("FSS-18 changing the mono role remeasures the attached terminal without sta
   await b.evaluate(`window.appearanceTerminal = ${rows}.closest('.xterm')`);
   armed = true;
   await b.evaluate(`molisWorkRequest('/api/ui/appearance', ${JSON.stringify({ body: {
-    request_id: randomUUID(), expected_revision: 0, choice: { kind: "selection", selection: {
+    choice: { kind: "selection", selection: {
       skin: { id: "soft-workbench", revision: 1 }, font: { policy: "follow-skin" }, mono: { id: "system-menlo", revision: 1 },
     } },
   } })})`);

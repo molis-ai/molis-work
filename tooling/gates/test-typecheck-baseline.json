@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3507,
+  "total": 3504,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -46,8 +46,8 @@
     "tests/agent-start-authority.test.ts": 4,
     "tests/agent-view-schema.test.ts": 3,
     "tests/agent-workspace-none.test.ts": 1,
-    "tests/appearance-owner.test.ts": 3,
-    "tests/appearance-settings.e2e.test.ts": 4,
+    "tests/appearance-owner.test.ts": 2,
+    "tests/appearance-settings.e2e.test.ts": 3,
     "tests/appearance-terminal.e2e.test.ts": 2,
     "tests/artifact-browser.test.ts": 2,
     "tests/artifact-consumes-file.test.ts": 2,

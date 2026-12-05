@@ -8,7 +8,7 @@ import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge
 import { createWorkbenchLocale } from "../i18n.js";
 import { renderInlinePageText, renderLanguageHead, type InlinePageText } from "../language-resource.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, type WorkbenchAppearancePorts } from "../appearance-document.js";
-import { renderAppearanceRecovery } from "../settings-appearance.js";
+import { renderAppearanceNotice } from "../settings-appearance.js";
 
 /**
  * The frame every arrival screen shares: a titlebar, a stage and the resident bottom bar on the desk. A screen is
@@ -69,7 +69,7 @@ interface ArrivalDocumentOptions {
 }
 
 export function createArrivalShell(p: ArrivalShellPrimitives) {
-  const { readText, escapeHtml, icon } = p;
+  const { escapeHtml, icon } = p;
   const href = (desktopShell: boolean, path: string) => desktopShell ? p.withDesktopQuery(path) : path;
 
   const caption = () => renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
@@ -121,7 +121,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
     ${options.bar}
     ${side}
   </div>
-  ${options.after ?? ""}${renderAppearanceRecovery(readText, appearance)}${renderShellEnvironmentBadge(p.environmentName?.())}
+  ${options.after ?? ""}${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(p.environmentName?.())}
   <script>${options.scripts}${options.screen === "chooser" ? ACCOUNT_CLIENT_SCRIPT : ""}${side ? SIDE_PANEL_SCRIPT : ""}</script>${appearanceClientTag(appearance)}
 </body>
 </html>`;

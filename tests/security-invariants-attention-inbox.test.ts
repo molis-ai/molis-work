@@ -26,6 +26,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { attentionOwnerPlugin } from "./fixtures/attention-owner-plugin.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // Batch 113 item 20: the partition's Attention is read from each owner — every installation that declares `attention.subjects` and holds
@@ -433,7 +434,7 @@ test("P0-08 local Attention writes and personal sync replication share one valid
   }
 });
 
-test("P0-08 Attention detail anti-abuse bounds match identically between local write and personal sync validation", () => {
+test("P0-08 Attention detail: local write and personal sync validation agree; its size and key names are the owner's (decision 70)", () => {
   const data = fixture();
   try {
     const valid = data.attention.commands.create({
@@ -447,39 +448,36 @@ test("P0-08 Attention detail anti-abuse bounds match identically between local w
     const baseEntries = data.store.db.prepare("SELECT * FROM attention_entries WHERE project_id = ?").all(PROJECT) as Array<Record<string, string | number | null>>;
     const baseEvents = data.store.db.prepare("SELECT * FROM attention_events WHERE project_id = ?").all(PROJECT) as Array<Record<string, string | number | null>>;
     const definition = attentionContentReplicationDefinition(assertPortableConfig);
+    const validate = (detail: unknown) => definition.validate({
+      attention_entries: baseEntries.map((row) => ({ ...row, detail_json: JSON.stringify(detail) })), attention_events: baseEvents, attention_dispositions: [],
+    }, PROJECT);
+    const write = (detail: Record<string, unknown>, index: number) => data.attention.commands.create({
+      project_id: PROJECT, owner_plugin_uuid: FEED_OWNER, subject_type: "feed_item", subject_id: `detail-${index}`, reason: "manual", detail,
+    });
 
-    const tooManyKeys = Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`k_${index}`, "v"]));
-    const oversizedBytes = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`field_${index}`, "x".repeat(450)]));
-    const invalidDetails: Array<{ label: string; detail: Record<string, unknown> }> = [
-      { label: "top-level forbidden body", detail: { body: "copied" } },
-      { label: "nested forbidden summary", detail: { nested: { summary: "leaked" } } },
-      { label: "too many keys", detail: tooManyKeys },
-      { label: "array too long", detail: { tags: Array.from({ length: 33 }, (_, index) => `tag_${index}`) } },
-      { label: "string too long", detail: { note: "a".repeat(501) } },
-      { label: "nesting too deep", detail: { a: { b: { c: { d: 1 } } } } },
-      { label: "oversized bytes", detail: oversizedBytes },
-      { label: "dangerous prototype key", detail: JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown> },
+    // What the platform used to cap or guess at is the owner's: written and synced as it is, never dropped (AGENTS.md decision 70).
+    const owners: Array<{ label: string; detail: Record<string, unknown> }> = [
+      { label: "a key named body", detail: { body: "the owner's word" } },
+      { label: "a nested key named summary", detail: { nested: { summary: "the owner's word" } } },
+      { label: "many keys", detail: Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`k_${index}`, "v"])) },
+      { label: "a long array", detail: { tags: Array.from({ length: 33 }, (_, index) => `tag_${index}`) } },
+      { label: "a long string", detail: { note: "a".repeat(501) } },
+      { label: "deep nesting", detail: { a: { b: { c: { d: 1 } } } } },
+      { label: "many bytes", detail: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`field_${index}`, "x".repeat(450)])) },
     ];
+    for (const [index, candidate] of owners.entries()) {
+      assert.deepEqual(write(candidate.detail, index).entry.detail, candidate.detail, `local write keeps ${candidate.label}`);
+      assert.doesNotThrow(() => validate(candidate.detail), `sync validation keeps ${candidate.label}`);
+    }
 
-    for (const [index, candidate] of invalidDetails.entries()) {
-      assert.throws(
-        () => data.attention.commands.create({
-          project_id: PROJECT,
-          owner_plugin_uuid: FEED_OWNER,
-          subject_type: "feed_item",
-          subject_id: `bad-${index}`,
-          reason: "manual",
-          detail: candidate.detail,
-        }),
-        { code: "attention.invalid_reference" },
-        `local write must reject: ${candidate.label}`,
-      );
-      const mutatedEntries = baseEntries.map((row) => ({ ...row, detail_json: JSON.stringify(candidate.detail) }));
-      assert.throws(
-        () => definition.validate({ attention_entries: mutatedEntries, attention_events: baseEvents, attention_dispositions: [] }, PROJECT),
-        { code: "attention.invalid_reference" },
-        `sync validation must reject: ${candidate.label}`,
-      );
+    // What cannot be read as a plain JSON object is refused the same way on both roads.
+    const unreadable: Array<{ label: string; detail: Record<string, unknown> }> = [
+      { label: "a prototype key", detail: JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown> },
+      { label: "a nested constructor key", detail: JSON.parse('{"a":{"constructor":1}}') as Record<string, unknown> },
+    ];
+    for (const [index, candidate] of unreadable.entries()) {
+      assert.throws(() => write(candidate.detail, 100 + index), { code: "attention.invalid_reference" }, `local write must reject: ${candidate.label}`);
+      assert.throws(() => validate(candidate.detail), { code: "attention.invalid_reference" }, `sync validation must reject: ${candidate.label}`);
     }
 
     assert.throws(
@@ -574,16 +572,22 @@ test("S-attention-handling an entry the owner deleted and created again under th
   assert.deepEqual((await f.listed({ waiting: true })).items.map(row => [row.entry_id, row.status]), [[entry.entry_id, "open"]], "it waits again");
 });
 
-test("RAC-807 (a)(e) an owner's own library: without attention:write, switched off or removed it shows nothing, and removing it forgets the person's handling", async t => {
+test("RAC-807 (a)(e) an owner's own library: refused attention:write by the person, switched off or removed it shows nothing, and removing it forgets the person's handling", async t => {
   const f = await ownLibraryOwner(t);
   const { entry } = await f.run(f.owner.raise, { subject_id: "review-1" });
   await f.run(f.owner.settle, { owner_plugin_uuid: f.owner.id, entry_id: entry.entry_id, status: "dismissed", seen_revision: 1 });
   assert.deepEqual(await partitionAttention(f), { entries: [[entry.entry_id, "dismissed"]], handled: [[entry.entry_id, "dismissed"]] });
 
-  const { platform, install } = await grantPartitionFixture(f.host, f.space, f.owner.id, f.owner.permissions.filter(grant => grant !== PLUGIN_ATTENTION_WRITE_PERMISSION));
-  assert.deepEqual((await partitionAttention(f)).entries, [], "(a) an owner without attention:write is read nowhere");
-  await grantPartitionFixture(f.host, f.space, f.owner.id, f.owner.permissions);
-  assert.deepEqual((await partitionAttention(f)).entries, [[entry.entry_id, "dismissed"]], "granted again, its entries and the handling read again");
+  // Whether it may be read is the Home's one permission service: the person's explicit deny hides it, removing the deny shows it again.
+  const service = f.host.permissions?.service;
+  assert.ok(service, "a Host with a Home has its permission service");
+  const personCaller = { principal: { kind: "human", entry: "workbench" }, project_id: f.space.project_id } as const;
+  const { grantId } = await service.recordGrant(personCaller, { scope: { kind: "partition", partitionId: f.space.project_id },
+    subjectKey: pluginSubjectKey(f.owner.id), capability: PLUGIN_ATTENTION_WRITE_PERMISSION, origin: "explicit_grant", effect: "deny" });
+  assert.deepEqual((await partitionAttention(f)).entries, [], "(a) an owner the person refused attention:write is read nowhere");
+  await service.revoke(personCaller, grantId);
+  assert.deepEqual((await partitionAttention(f)).entries, [[entry.entry_id, "dismissed"]], "the refusal taken back, its entries and the handling read again");
+  const { platform, install } = await grantPartitionFixture(f.host, f.space, f.owner.id);
 
   await platform.runtime.stop(install.install_id);
   assert.equal(platform.runtime.get(install.install_id).state, "disabled");

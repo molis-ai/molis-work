@@ -7,6 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionErrors, type AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, sharedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
 } from "@molis-ai/molis-work-module-attention-resumption";
@@ -14,14 +15,14 @@ import { checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
-import { partitionPluginReachNow } from "./home-side.js";
+import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile } from "./partition-platform-services.js";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 
 /**
- * The partition's Attention, read from each owner (batch 113 item 20): every installation that declares `attention.subjects` and holds
- * `attention:write`, its entries read from where its own rows are, each row checked again against what it declared, with the person's
+ * The partition's Attention, read from each owner (batch 113 item 20): every installation that declares `attention.subjects` and that the
+ * Home's permission service lets write `attention:write` here now, its entries read from where its own rows are, each row checked again against what it declared, with the person's
  * handling (`attention_dispositions`) laid over it by revision. The one reader the plugins' `services.attention`, the Inbox and the
  * overview's "waiting on you" all go through; nothing is copied into a platform table.
  */
@@ -49,16 +50,42 @@ const HIDDEN_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disa
  */
 export function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string): AttentionOwnerSource[] {
   const reach = home === undefined ? undefined : partitionPluginReachNow(home, projectId);
+  const permitted = home === undefined ? undefined : attentionPermitNow(home, projectId);
   const owners = new Map<string, AttentionOwnerSource>();
   for (const record of pluginInstallRecords(connection).list()) {
-    if (HIDDEN_STATES.has(record.state) || !record.grants.includes(PLUGIN_ATTENTION_WRITE_PERMISSION) || reach?.(record.plugin_id) === false) continue;
+    if (HIDDEN_STATES.has(record.state) || reach?.(record.plugin_id) === false) continue;
     const manifest = trustedManifestOf(connection, record);
     const declaration = manifest?.attention;
-    if (!manifest || !declaration?.subjects.length || owners.has(manifest.plugin_uuid)) continue;
+    if (!manifest || !declaration?.subjects.length || owners.has(manifest.plugin_uuid) || permitted?.(manifest.plugin_uuid) === false) continue;
     const library = libraryOf(home, projectId, manifest.plugin_uuid, record.install_id, manifest.databases);
     if (library) owners.set(manifest.plugin_uuid, { owner_plugin_uuid: manifest.plugin_uuid, declaration, library });
   }
   return [...owners.values()].sort((left, right) => compare(left.owner_plugin_uuid, right.owner_plugin_uuid));
+}
+
+/**
+ * Whether the person has refused the owner `attention:write` here, as the Home's one permission service holds it (an explicit deny on
+ * `plugin:<uuid>`; C-09). Who is an owner is its Manifest's `attention` block, and the installation's own grant list is not asked a second
+ * time. Switched off, held or removed comes from the installation's state above (`HIDDEN_STATES`), not from the service's "enabled":
+ * that answers whether a supervisor runs the plugin in this process, and reading entries never starts one. Undefined where no Host
+ * serves the Home in this process: every declaring installation is then an owner, as with the catalog's reach.
+ */
+function attentionPermitNow(home: string, projectId: string): ((owner: string) => boolean) | undefined {
+  const service = homePermissionServiceNow(home);
+  if (!service) return undefined;
+  return owner => {
+    const principal: CallPrincipal = { kind: "plugin", plugin_uuid: owner };
+    try {
+      const decision = service.check({
+        scope: { kind: "partition", partitionId: projectId }, subject: { kind: "plugin", pluginUuid: owner },
+        caller: { principal, project_id: projectId }, capability: PLUGIN_ATTENTION_WRITE_PERMISSION, effect: "local_write",
+      });
+      return decision.verdict !== "deny" || decision.floorId !== "explicit_deny";
+    } catch {
+      reportOnce("owner_permission_unanswered", owner, undefined);
+      return false;
+    }
+  };
 }
 
 /** The Manifest the installation was started with; one whose archived build cannot be read declares nothing here, and the other owners are still read. */
@@ -107,10 +134,13 @@ function withOwnerRows<T>(source: AttentionOwnerSource, projectId: string, main:
 }
 
 /** Reported once per owner, entry and problem while the process runs: the owner's row is left out of every read, and never its content. */
+/** What has been reported, so a row read again is not reported again; forgotten in one go once it is large (a memory bound, not a quiet drop: the next read reports again). */
 const reported = new Set<string>();
+const REPORTED_REMEMBERED = 4096;
 function reportOnce(event: string, owner: string, entryId: unknown, fields: Record<string, unknown> = {}): void {
   const key = JSON.stringify([event, owner, entryId, fields]);
   if (reported.has(key)) return;
+  if (reported.size >= REPORTED_REMEMBERED) reported.clear();
   reported.add(key);
   hostLog.warn("attention", event, undefined, { owner_plugin_uuid: owner, ...fields });
 }

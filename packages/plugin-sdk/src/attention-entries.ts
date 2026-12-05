@@ -8,19 +8,10 @@ import {
   type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-const DETAIL_MAX_BYTES = 4096;
 const STATUSES: readonly AttentionStatus[] = ["open", "in_progress", "done", "dismissed"];
-const DETAIL_MAX_KEYS = 32;
-const DETAIL_MAX_ARRAY_LENGTH = 32;
-const DETAIL_MAX_STRING_LENGTH = 500;
-const DETAIL_MAX_DEPTH = 3;
-const DETAIL_MAX_NODES = 128;
-const DETAIL_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/u;
-const DANGEROUS_DETAIL_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-/** An entry is a reference and a reason, never a copy of the object: detail keys that would carry its content are refused. */
-const FORBIDDEN_DETAIL_TOKENS = ["title", "summary", "body", "message", "content", "credential", "cursor"] as const;
+/** Refused as in `strict-json`: a parsed `__proto__` or `constructor` key would reach whatever merges the detail into an object. */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const COLUMNS = ATTENTION_ENTRY_COLUMNS;
-const utf8 = new TextEncoder();
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -28,30 +19,20 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function detailValueProblem(value: unknown, depth: number, budget: { nodes: number }): string | null {
-  budget.nodes += 1;
-  if (budget.nodes > DETAIL_MAX_NODES) return "detail 结构过大";
-  if (value === null || typeof value === "boolean") return null;
+function detailValueProblem(value: unknown): string | null {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return null;
   if (typeof value === "number") return Number.isFinite(value) ? null : "detail 数值无效";
-  if (typeof value === "string") return value.length > DETAIL_MAX_STRING_LENGTH ? "detail 字段过长" : null;
   if (Array.isArray(value)) {
-    if (depth >= DETAIL_MAX_DEPTH) return "detail 嵌套过深";
-    if (value.length > DETAIL_MAX_ARRAY_LENGTH) return "detail 数组过长";
     for (const item of value) {
-      const problem = detailValueProblem(item, depth + 1, budget);
+      const problem = detailValueProblem(item);
       if (problem) return problem;
     }
     return null;
   }
   if (isPlainRecord(value)) {
-    if (depth >= DETAIL_MAX_DEPTH) return "detail 嵌套过深";
-    const keys = Object.keys(value);
-    if (keys.length > DETAIL_MAX_KEYS) return "detail 字段过多";
-    for (const key of keys) {
-      if (DANGEROUS_DETAIL_KEYS.has(key) || !DETAIL_KEY_PATTERN.test(key)) return `detail 键名无效: ${key}`;
-      const lowered = key.toLowerCase();
-      if (FORBIDDEN_DETAIL_TOKENS.some(token => lowered.includes(token))) return `detail 不能复制 ${key}`;
-      const problem = detailValueProblem(value[key], depth + 1, budget);
+    for (const key of Object.keys(value)) {
+      if (PROTOTYPE_KEYS.has(key)) return "detail 键名无效";
+      const problem = detailValueProblem(value[key]);
       if (problem) return problem;
     }
     return null;
@@ -59,14 +40,13 @@ function detailValueProblem(value: unknown, depth: number, budget: { nodes: numb
   return "detail 包含不支持的值类型";
 }
 
-/** What is wrong with an entry's detail, or null: a small structured value that refers, never the object's content. */
+/**
+ * What is wrong with an entry's detail, or null: a JSON object. How large it is and what it names are the owner's (decision 70: no platform
+ * business limits, no guessing intent from key names); keep it a small reference, never a copy of the object (`skills/molis-plugin-dev`).
+ */
 function attentionDetailProblem(detail: unknown): string | null {
   if (!isPlainRecord(detail)) return "detail 必须是结构化对象";
-  const problem = detailValueProblem(detail, 0, { nodes: 0 });
-  if (problem) return problem;
-  let serialized: string;
-  try { serialized = JSON.stringify(detail); } catch { return "detail 无法序列化"; }
-  return utf8.encode(serialized).byteLength > DETAIL_MAX_BYTES ? "detail 超过大小上限" : null;
+  return detailValueProblem(detail);
 }
 
 function assertAttentionDetail(detail: unknown): asserts detail is Record<string, unknown> {
@@ -99,7 +79,7 @@ const instant = (value: unknown): value is string => typeof value === "string" &
 /**
  * The one check of an owner's entry (batch 113 item 20): the SDK runs it on what the owner writes and on what a sync brings in, and the
  * platform runs it again on every row it reads from an owner's library, so a row written past the SDK, of a kind or reason the owner did
- * not declare, or one copying the object's content, is left out rather than shown.
+ * not declare, or one that is not readable, is left out with a diagnostic (the reader's `entry_dropped`) rather than shown.
  */
 export function checkAttentionEntry(row: unknown, declaration: PluginAttentionDeclaration | undefined): AttentionEntryCheck {
   const fields: Readonly<Record<string, unknown>> = typeof row === "object" && row !== null ? { ...row } : {};
@@ -117,7 +97,7 @@ export function checkAttentionEntry(row: unknown, declaration: PluginAttentionDe
   // A row read from a table carries `detail_json`; an entry in hand carries `detail`, checked as it is (a NaN would read back as null).
   let detail: unknown = fields.detail;
   if (!Object.hasOwn(fields, "detail")) {
-    if (typeof fields.detail_json !== "string" || utf8.encode(fields.detail_json).byteLength > DETAIL_MAX_BYTES) return { problem: "detail 超过大小上限" };
+    if (typeof fields.detail_json !== "string") return { problem: "detail 不是 JSON" };
     try { detail = JSON.parse(fields.detail_json); } catch { return { problem: "detail 不是 JSON" }; }
   }
   const detailProblem = attentionDetailProblem(detail);

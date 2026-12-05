@@ -2,6 +2,7 @@ import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeStoreRegistry, type HomeStore, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { homeStores } from "./home-stores.js";
@@ -60,6 +61,11 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
  */
 export function partitionPluginReachNow(home: string, partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
   return sides.get(path.resolve(home))?.host.currentProjectPluginReach(partitionId);
+}
+
+/** The Home's one permission service (`UnifiedPermissionService`), as its Host holds it now; undefined where no Host serves the Home in this process. */
+export function homePermissionServiceNow(home: string): UnifiedPermissionService | undefined {
+  return sides.get(path.resolve(home))?.host.permissions?.service;
 }
 
 /** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */

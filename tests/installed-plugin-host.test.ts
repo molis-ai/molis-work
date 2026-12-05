@@ -721,7 +721,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
 // takes it in every partition on disk whatever the installation's Manifest declares now: none of it is left for whatever installs under the UUID
 // next. Every partition is checked first: a `libraries/` that is a link refuses the whole clean-up, nothing is removed anywhere, the uninstall
 // stays unfinished, and the retry, once the link is gone, finishes it (S-91, S-partition-isolation).
-test('S-91 S-partition-isolation an uninstall that keeps nothing removes the UUID\'s library in every partition whatever the Manifest declares; a link in one partition refuses it all and the retry finishes', mac, async () => {
+test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUID's library in every partition whatever the Manifest declares; a link in one partition refuses it all and the retry finishes", mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-partition-libraries-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   // This version declares no partition library: what an earlier version left under its UUID is still its own.

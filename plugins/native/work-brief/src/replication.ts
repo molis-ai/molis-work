@@ -96,7 +96,7 @@ function portable(value: unknown, key: BriefKey, spaceId: string, fromLocal = fa
 }
 
 /** The briefs of one partition's library: a key naming another partition is refused before anything is read or written. */
-export const briefCollection = (partition: string): PluginSyncCollectionDefinition => ({ tracking, create(db, context) {
+export const briefCollection = (partition: string): PluginSyncCollectionDefinition => ({ statusScope: "library", tracking, create(db, context) {
   const decode = (key: string): BriefKey => {
     const selected = decodeKey(key);
     requireBriefSync(selected.projectId === partition);

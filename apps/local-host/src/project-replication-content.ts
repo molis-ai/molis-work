@@ -110,7 +110,7 @@ export function createProjectEvidenceContent(
     },
   });
   return {
-    encode: codec.encode,
+    ...codec,
     async decode(key, input, read) {
       const decoded = await codec.decode(key, input, read);
       authorize();

@@ -97,7 +97,7 @@ export const scheduleActions = {
     "查看提醒内容和当前安装后，明确将旧提醒交给当前安装并恢复原排期；过期时补提醒一次。预期安装 ID 和世代仅用于拒绝过期确认，不能授权任意安装", "local_write",
     object({ job_id: id, expected_installation_id: id, expected_generation: id }), object({ job }), write, { plugin: false }),
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
-    "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、不早于现在、在一年以内", "local_write",
+    "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
     object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, { plugin: false }),
   deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",

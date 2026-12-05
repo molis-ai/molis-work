@@ -1,15 +1,17 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionedReplica, syncNamespace, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
+import { syncNamespace, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-storage";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
-import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { forwardConflictPages, stableScopeConflictPages, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase } from "./project-database.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import type { SyncCatalogReader } from "./personal-runtime-sync-authority.js";
-import { projectSyncCatalog } from "./project-sync-catalog.js";
+import { projectSyncMap } from "./project-sync-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 type Selected = () => { revision: number; selections: readonly SyncSelection[] };
@@ -55,10 +57,12 @@ export function projectPlatformSyncRegistration(owner: {
   const denied = () => new ActionError("actions.forbidden", owner.denied);
   const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner.owner)!;
   const namespace = syncNamespace(selection);
+  const validateJournal = stableScopeConflictPages();
+  const borrow = syncOwnerConnection<LocalProjectDatabase>();
   const catalog = () => {
     check();
     if (!readCatalog) throw denied();
-    return readCatalog(source => new Map(projectSyncCatalog(source).map(project => [project.project_id, project])));
+    return readCatalog(projectSyncMap);
   };
   const keyProject = (key: string) => {
     let found: unknown;
@@ -85,9 +89,10 @@ export function projectPlatformSyncRegistration(owner: {
     withReplica(run) {
       check();
       const revision = selected().revision;
-      return run(partitionedReplica({
+      return run(pagedPartitionedReplica({
         home, namespace, authorize: check, partition: keyProject, projectPartition: id => id,
         projectPartitions: () => [...catalog().keys()], projectAbsent: id => !catalog().has(id),
+        partitionTitle: id => project(id).display_name,
         partitions: () => [...catalog()].filter(([, row]) => !row.recycled).map(([id]) => id),
         withPartition(id, operation, passive) {
           const before = project(id, passive);
@@ -97,13 +102,14 @@ export function projectPlatformSyncRegistration(owner: {
             if (project(id, passive).database_path !== before.database_path) throw denied();
           };
           authorize();
-          const store = new LocalProjectDatabase(before.database_path, { existingOnly: true });
+          const { db: store, release } = borrow(before.database_path, () => new LocalProjectDatabase(before.database_path, { existingOnly: true }), before.database_path);
           let mutated = false;
           let result: ReturnType<typeof operation>;
           try {
             if (readDatabaseSpace(store.db)?.spaceId !== spaceId) throw denied();
             const base = owner.replica(store.replicationDatabase, id, spaceId, authorize, before.display_name);
-            const tracked: SqliteReplica = owner.onMutated ? {
+            validateJournal(id, base);
+            const tracked: SqliteReplica = owner.onMutated ? forwardConflictPages(base, {
               ...base,
               receive(event, options) {
                 base.receive(event, options);
@@ -119,9 +125,9 @@ export function projectPlatformSyncRegistration(owner: {
                   mutated = true;
                 },
               } : {}),
-            } : base;
+            }) : base;
             result = operation(tracked);
-          } finally { store.close(); }
+          } finally { release(); }
           if (mutated) owner.onMutated?.(id);
           return result;
         },

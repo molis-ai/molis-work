@@ -7,6 +7,7 @@ export interface AggregateCopyContext extends AggregateReplicaContext {
 }
 
 export interface AggregateReplicaContext {
+    permissionRevision?(): string | null;
     spaceId: string;
     conflictState?: import('./sync-transport.js').SyncConflictState;
     authorize(): void;
@@ -56,6 +57,7 @@ export type BuiltinSyncBinding = ({
     }) => SyncContentCodec;
     readonly scope: 'home-document';
     readonly path: string;
+    readonly statusScope?: 'document';
     open(home: string, context: {
         spaceId: string;
         storage: SyncDocumentStorage;
@@ -231,6 +233,7 @@ export interface ReplicaDatabase {
 }
 
 export interface SyncDocumentStorage {
+    revision?(): string;
     readonly files?: {
         stat(path: string): {
             kind: 'file' | 'directory';

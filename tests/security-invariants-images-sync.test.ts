@@ -25,7 +25,7 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  const [x,y]=stores.map(store=>store.replica(context)),message=x!.next()!;assert.ok(message);await stores[1]!.prepare(message.key,message.value);y!.receive({...message,revision:1});assert.deepEqual(y!.conflicts(),[]);
  assert.deepEqual((await target.client(null).invoke(imagesActions.connections,{})).connections,[]);
  const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,saved.prompt);
- assert.deepEqual((await right.invoke(imagesActions.list,{})).jobs,[job]);
+ assert.deepEqual(await right.invoke(imagesActions.list,{}),{items:[job],next_cursor:null});
  const input={id:job.id,image_id:job.images[0]!.id};assert.equal((await right.invoke(imagesActions.image,input)).base64,IMAGE_PNG);
  assert.equal((await right.invoke(imagesActions.cancel,{id:job.id})).job.status,'succeeded','cancel on saved history must not require a service or restart execution');
  const reader=target.client('project',{audience:'mcp', principal: { kind: "mcp_client", client_id: "test-client" },permissions:['images:read']});assert.equal((await reader.invoke(imagesActions.get,{id:job.id})).job.id,job.id);

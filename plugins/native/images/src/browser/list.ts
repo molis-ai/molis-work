@@ -2,6 +2,7 @@ import { button, dateLabel, text } from "./dom.js";
 import type { ImageJob, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
+const rowContent = new WeakMap<HTMLElement, string>();
 
 /** The URL of one generated image, or its download form. */
 export const imageUrl = (page: ImagesPage, job: ImageJob, imageId: string, download = false): string =>
@@ -40,13 +41,29 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
 
 export function paintList(page: ImagesPage): void {
   const { s } = page;
-  const signature = JSON.stringify([s.jobs, s.jobId]);
-  if (signature === s.listSignature) return;
-  s.listSignature = signature;
-  const list = page.field("rows").closest<HTMLElement>("[data-images=directory]");
+  page.field("older").hidden = !s.olderPage;
+  const rows = page.field("rows");
+  const list = rows.closest<HTMLElement>("[data-images=directory]");
   const top = list?.scrollTop ?? 0;
-  page.field("history-empty").hidden = s.jobs.length > 0;
-  page.field("rows").replaceChildren(...s.jobs.map((job) => historyRow(page, job)));
+  page.field("history-empty").hidden = s.jobs.length > 0 || !!s.olderPage;
+  const existing = new Map(Array.from(rows.querySelectorAll<HTMLButtonElement>("[data-images-job]"), node => [node.dataset.imagesJob, node] as const));
+  for (const [index, job] of s.jobs.entries()) {
+    const signature = JSON.stringify([job.prompt, job.status, job.created_at, job.images[0]?.id]);
+    let node = existing.get(job.id);
+    existing.delete(job.id);
+    if (!node || rowContent.get(node) !== signature) {
+      const replacement = historyRow(page, job);
+      node?.replaceWith(replacement);
+      node = replacement;
+      rowContent.set(node, signature);
+    }
+    const selected = job.id === s.jobId;
+    node.classList.toggle("is-selected", selected);
+    node.setAttribute("aria-pressed", String(selected));
+    const at = rows.children.item(index);
+    if (at !== node) rows.insertBefore(node, at);
+  }
+  for (const unused of existing.values()) unused.remove();
   if (list) list.scrollTop = top;
 }
 
@@ -54,6 +71,7 @@ export function paintList(page: ImagesPage): void {
 export function showCompose(page: ImagesPage, focus = false): void {
   const { s, el } = page;
   s.jobId = "";
+  s.selectedJob = null;
   s.resultSignature = "";
   el.result.hidden = true;
   el.compose.hidden = false;

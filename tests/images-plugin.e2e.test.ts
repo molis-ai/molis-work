@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { httpsImageProvider, pickImageAccountOnCard } from "./fixtures/https-image-provider.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openImagesDatabase } from "./fixtures/plugin-home-stores.js";
 import { BODY_LEAST, STEADY_MS } from "./fixtures/steady-press.js";
 
 // The compose form is open over the whole Images page (36A-3: the history is the page behind it), so the services are
@@ -16,6 +18,52 @@ function imageAccount(homeDirectory: string): string {
 }
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+test("S11/S12 Images opens an older job directly, pages the history and removes only the job deleted from outside the frame", async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["images"] });
+  if (!browser) return;
+  const { homeDirectory, projectId, origin, command, sessionId, navigate } = browser;
+  assert.ok(projectId);
+  const ids = Array.from({ length: 34 }, (_, i) => `history-${i}`);
+  const db = openImagesDatabase(homeDirectory, projectId);
+  try {
+    const insert = db.prepare(`INSERT INTO jobs
+      (id, request_id, input_hash, connection_id, connection_name, api_format, model, prompt, size, aspect_ratio, status, images_json, error, created_at, finished_at)
+      VALUES (?, ?, 'hash', '', '', 'openai-images', 'saved', ?, '', '', 'failed', '[]', 'fixture', ?, ?)`);
+    for (const [i, id] of ids.entries()) {
+      const at = new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString();
+      insert.run(id, id, `Drawing ${id}`, at, at);
+    }
+  } finally { db.close(); }
+  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "images");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await waitFor("document.querySelector('[data-images-older]')?.hidden === false");
+  assert.equal(await evaluate("!!document.querySelector('[data-images-job=history-0]')"), false);
+  await evaluate(`document.querySelector('[data-images=workbench]').dispatchEvent(new CustomEvent('molis-work:select-item', { bubbles: true, cancelable: true, detail: { itemId: 'history-0' } }))`);
+  await waitFor("document.querySelector('.images-result-prompt')?.textContent === 'Drawing history-0'");
+  await click("[data-images-back]");
+  await click("[data-images-older]");
+  await waitFor("document.querySelector('[data-images-older]').hidden && document.querySelector('[data-images-job=history-0]')");
+  const rows = "[...document.querySelectorAll('[data-images-job]')].map(row => row.dataset.imagesJob)";
+  assert.deepEqual(await evaluate(rows), [...ids].reverse());
+  await evaluate(`(() => {
+    window.retainedImageRow = document.querySelector('[data-images-job=history-0]');
+    const request = window.molisWorkRequest;
+    window.imageReads = [];
+    window.molisWorkRequest = (path, options) => {
+      if (options.method === "GET") window.imageReads.push(path);
+      return request(path, options);
+    };
+  })()`);
+  // A different client submits the command, so the frame receives the real invalidation.
+  const path = `/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs/history-1`;
+  assert.deepEqual(await browser.web.delete(path), { deleted: true });
+  await waitFor("window.imageReads.some(path => path.endsWith('/jobs/history-1'))");
+  await waitFor("!document.querySelector('[data-images-job=history-1]')");
+  assert.deepEqual(await evaluate(rows), ids.filter(id => id !== "history-1").reverse());
+  assert.equal(await evaluate("window.retainedImageRow === document.querySelector('[data-images-job=history-0]')"), true);
+});
 
 test("图片完整HTTPS链路：配置、本地生成、刷新、下载、失败后复用、窄屏", {timeout: 90_000}, async (t) => {
   let calls = 0;
@@ -356,8 +404,9 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(trace.accepted[0]!.status, 202, "the real asynchronous job route accepted the request before its reply was replaced");
   assert.ok(trace.accepted[0]!.id);
   assert.deepEqual(trace.accepted[1], trace.accepted[0], "both real POST responses identify the same persisted job");
-  const jobs = await evaluate<Array<{ id: string }>>(`fetch('/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs').then(response => response.json()).then(payload => payload.jobs)`);
-  assert.deepEqual(jobs.map(job => job.id), [trace.accepted[0]!.id], "the server retains exactly one job");
+  const history = await evaluate<Page<{ id: string }>>(`fetch('/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs').then(response => response.json())`);
+  assert.deepEqual(history.items.map(job => job.id), [trace.accepted[0]!.id], "the server retains exactly one job");
+  assert.equal(history.next_cursor, null);
   assert.equal(calls, 1, "the provider was called exactly once");
   assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem(${draftKey})).pending`), null, "confirmed success clears the pending request");
 });

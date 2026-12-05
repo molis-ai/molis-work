@@ -1,6 +1,6 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
-import { loadJobs, ensureContext, rememberJob, schedulePoll } from "./jobs.js";
+import { loadJobs, ensureContext, rememberJob } from "./jobs.js";
 import { askAccount } from "./connections.js";
 import { checkLimits } from "./limits.js";
 import type { ImageConnection, ImageJob, ImagesPage } from "./types.js";
@@ -47,13 +47,14 @@ async function submit(page: ImagesPage): Promise<void> {
   page.say("");
   try {
     const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
-    if (currentContext !== page.projectId()) return;
+    if (!page.life.alive || currentContext !== page.projectId()) return;
     s.pending = null;
     s.jobId = payload.job.id;
     page.expand();
     rememberJob(page, payload.job);
     page.saveDraft();
-    schedulePoll(page);
+    // A fast generation may already have settled during the originating page's command.
+    void loadJobs(page).catch(() => undefined);
   } catch (error) {
     if (currentContext !== page.projectId()) return;
     // The key went away between reading the services and starting (another page removed it): asked for in place, as above.

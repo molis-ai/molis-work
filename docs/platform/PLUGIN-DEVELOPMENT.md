@@ -692,7 +692,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 插件不在 Manifest 里自报模型选择，平台也不替插件存模型选择（第 113 批 X-2a 删去了 `effects.modelSettings` 与 `services.model.configuration`）。要让人给插件选模型，把选择当作普通的个人设置，由插件自己的设置动作读写，调用时把它作为 `services.model` 的 `selection` 传入：所选模型不可用就拒绝，不替换；`availability(selection)` 先问能不能用。
 
-生图服务提供 connections/inspect/bind/unbind/generate，命名空间与权限来自 Manifest 的声明；只读发现不解密或 pin 目标。连接、凭据及派出归 Host/Connector/agent-host，插件保留任务调度、业务记录与字节验证。generate 返回当次结果和不透明 revision；调用方在后续文件/任务提交前按这一 revision 再检查，不能读取新 revision 来替代旧结果的版本。模型/连接/安装授权变化后，成功与失败业务记录均不写入。
+生图服务提供 connections/inspect/bind/unbind/generate，命名空间与权限来自 Manifest 的声明。只读发现只查看连接信息，解密凭据和固定目标地址由 Host 在对应的授权操作中完成。连接、凭据及派出归 Host/Connector/agent-host，插件负责任务调度、业务记录与字节验证。调用方从 `inspect` 取得 `revision` 作为派出前提，并记住当次绑定的 `authorization_id`。账号改名会改变修订号，已发出的任务仍可保存图片。后续写文件和提交任务前要经过 `beforeEffect()`，并同步核对原绑定仍可用且授权标识一致。取消、撤权、停用或解绑都会阻止后续业务写入，重新连接可用于新请求。
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 

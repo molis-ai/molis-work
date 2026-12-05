@@ -52,7 +52,7 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 ### 生图
 
-真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
+真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。发送时使用 `inspect` 的 `revision`，交付和落库时核对执行授权与原绑定的 `authorization_id`，这样改名后仍能保存已付费的图片。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
 
 ### 本机命令行工具
 

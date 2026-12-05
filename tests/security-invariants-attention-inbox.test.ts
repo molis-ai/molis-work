@@ -18,7 +18,7 @@ import { providerItemOf } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { createInboxPlugin, INBOX_ACTION_PERMISSIONS, inboxActions, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPortableConfig, homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installDatabaseFor, recordInstallation } from "./fixtures/plugin-installations.js";
@@ -60,6 +60,20 @@ const refOf = (entry: { owner_plugin_uuid: string; entry_id: string }) => ({ own
 const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_decision" ? "goal" : "source", reasons: [{ id: type }] });
 const manifestOf = (pluginId: string, attention: { subjects: readonly string[]; waiting?: readonly string[] }): PluginManifest =>
   ({ ...goalsManifest, plugin_uuid: pluginId, attention: { ...attention, subjects: attention.subjects.map(declaredSubject) } }) as PluginManifest;
+
+// An owner's own entries carry no owner or project: the platform knows both from where it reads them. A writer that names either in its input is
+// refused before anything is written (S-68 ATTN-OWNER-02), as the shared-library join refuses it.
+test("S-68 ATTN-OWNER-02 an owner's own writer refuses an input that names an owner or a project, and writes nothing", () => {
+  const writes: string[] = [];
+  const tx = { get: () => undefined, run: (sql: string) => { writes.push(sql); } };
+  const declaration = { subjects: [{ type: "review", object_kind: "review", reasons: [{ id: "needs_decision", attention: "needs_decision" as const }] }] };
+  const writer = attentionEntries(tx, declaration);
+  for (const forged of [{ owner_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, { owner_plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, { project_id: "another-project" }]) {
+    assert.throws(() => writer.create({ subject_type: "review", subject_id: "r-1", reason: "needs_decision", ...forged } as Parameters<typeof writer.create>[0]), { code: "actions.forbidden" });
+  }
+  assert.deepEqual(writes, [], "nothing was written");
+  assert.equal(writer.create({ subject_type: "review", subject_id: "r-1", reason: "needs_decision" }).created, true, "the same input without them is written");
+});
 
 test("RAC-807 (a)(b)(c) the merged read is each declaring, granted owner's own entries as it declared them; the Inbox is the kinds it declared waiting", () => {
   const data = fixture();

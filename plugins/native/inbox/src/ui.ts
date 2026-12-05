@@ -181,7 +181,7 @@ function todoButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {
 
 function resultActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   if (!isActiveInboxStatus(entry.status)) {
-    return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-action="open" data-inbox-entry-key="${p.escape(entry.entry_key)}">${uiText("inbox.ui.reopen")}</button>`;
+    return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-action="open" data-inbox-entry-key="${p.escape(entry.entry_key)}" data-inbox-revision="${entry.revision}">${uiText("inbox.ui.reopen")}</button>`;
   }
   // Recommendations do not remove the person's other valid choices.
   return defaultInboxNextOptionIds(true).map(id => writeButton(entry, id, entry.suggested_behavior_ids.includes(id), p)).join("");
@@ -205,11 +205,11 @@ function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string
 function writeButton(entry: InboxUiEntry, optionId: string, primary: boolean, p: InboxUiPrimitives): string {
   if (optionId === INBOX_DISMISS_OPTION_ID) {
     const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--ghost mw-action-subtle";
-    return `<button class="${cls}" type="button" data-inbox-action="dismissed" data-inbox-entry-key="${p.escape(entry.entry_key)}">${uiText("inbox.ui.ignore")}</button>`;
+    return `<button class="${cls}" type="button" data-inbox-action="dismissed" data-inbox-entry-key="${p.escape(entry.entry_key)}" data-inbox-revision="${entry.revision}">${uiText("inbox.ui.ignore")}</button>`;
   }
   if (optionId !== INBOX_DONE_OPTION_ID) return "";
   const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--secondary";
-  return `<button class="${cls}" type="button" data-inbox-action="done" data-inbox-entry-key="${p.escape(entry.entry_key)}">${p.icon("check")}${uiText("inbox.ui.mark-handled")}</button>`;
+  return `<button class="${cls}" type="button" data-inbox-action="done" data-inbox-entry-key="${p.escape(entry.entry_key)}" data-inbox-revision="${entry.revision}">${p.icon("check")}${uiText("inbox.ui.mark-handled")}</button>`;
 }
 
 function openButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {

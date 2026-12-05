@@ -103,7 +103,8 @@ function action<Input, Output>(id: string, version: number, title: string, descr
     ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.entry.status"].includes(id) ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 
-export interface InboxStatusInput { entry_key: string; status: AttentionStatus }
+/** `seen_revision`: the entry revision the person acted on (the page sends the one it showed); without it, the revision read when the call writes. */
+export interface InboxStatusInput { entry_key: string; status: AttentionStatus; seen_revision?: number }
 export interface InboxPagesInput { request_id: string; entry_keys: string[]; title: string; instructions: string }
 const stage = action<Record<string, never>, InboxStageData>("inbox.stage.read", 1, "读取 Inbox 舞台", "读取当前事项、主体简介和仍有效的下一步建议；缺失主体保留原事项", "query", empty,
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
@@ -120,7 +121,7 @@ export const inboxActions = {
   list: action<Record<string, never>, { entries: readonly InboxActionEntry[] }>("inbox.list", 1, "待处理事项", "读取当前项目的 Inbox 事项与当前版本", "query",
     empty, { type: "object", properties: { entries: { type: "array", items: entrySchema } }, required: ["entries"] }, ["inbox:read"]),
   setStatus: action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
-    type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] } },
+    type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] }, seen_revision: { type: "integer", minimum: 1 } },
     required: ["entry_key", "status"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"]),
   pagesResults: action<Record<string, never>, { results: readonly InboxPagesResult[] }>("inbox.pages.results", 1, "生成的文稿", "读取当前项目由 Inbox 材料生成的文稿和运行状态", "query",
@@ -157,7 +158,7 @@ export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:rea
 export interface InboxActionPorts {
   listEntries(): readonly InboxActionEntry[];
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryKey: string, status: AttentionStatus, caller: ActionExecutionContext): InboxActionEntry | Promise<InboxActionEntry>;
+  setStatus(entryKey: string, status: AttentionStatus, caller: ActionExecutionContext, seenRevision?: number): InboxActionEntry | Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
@@ -202,7 +203,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { offers };
     }),
     bind(inboxActions.list, () => ({ entries: ports.listEntries() })),
-    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_key, input.status, caller) })),
+    bind(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_key, input.status, caller, input.seen_revision) })),
     bind(inboxActions.pagesResults, async (_input, caller) => ({ results: await ports.pagesResults!(caller) }), !!ports.pagesResults),
     bind(inboxActions.generatePages, (input, caller) => ports.generatePages!(input, caller), !!ports.generatePages),
     bind(inboxActions.readJudgment, (_input, caller) => ports.readJudgment!(caller), !!ports.readJudgment),

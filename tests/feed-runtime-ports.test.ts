@@ -162,10 +162,12 @@ test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's
   assert.throws(() => w.app.getInboxEntry(PROJECT, "entry-goals"), { code: "feed.entry_not_found" });
 });
 
-test("RAC-506 the Inbox port acts for this project only; the entries it names are Feed's, as it names no owner", () => {
+test("RAC-506 the Inbox port acts for this project and for Feed's own entries only: an input naming another owner is refused, and the reads and deletes name no owner", () => {
   const w = world(), attention = w.ports.attention({} as never);
   const create = (input: object) => attention.commands.create({ project_id: PROJECT, subject_type: "feed_item", subject_id: "item", reason: "manual", ...input });
   assert.throws(() => create({ project_id: "another-project" }), { code: "actions.forbidden" });
+  assert.throws(() => create({ owner_plugin_uuid: GOALS }), { code: "actions.forbidden" });
+  assert.throws(() => create({ owner_plugin_id: GOALS }), { code: "actions.forbidden" });
   assert.throws(() => attention.query.list("another-project"), { code: "actions.forbidden" });
   assert.throws(() => attention.query.get("another-project", "entry"), { code: "actions.forbidden" });
   assert.throws(() => attention.query.findForSubject("another-project", "feed_item", "item"), { code: "actions.forbidden" });

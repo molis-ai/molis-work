@@ -81,6 +81,17 @@ function attentionDeclares(declaration: PluginAttentionDeclaration | undefined, 
 }
 
 /** One entry read back from an owner's table, checked against the format and the owner's declaration: the entry, or what is wrong with it. */
+/**
+ * Who owns an entry and which project it is in come from where it is written (the owner's own library, or the installation the platform
+ * joins), never from what the writer passes: an input that names an owner or a project is refused before anything is written (S-68,
+ * ATTN-OWNER-02), so a writer that tries to write as another owner learns it at once instead of finding the entry under its own name.
+ */
+export function assertAttentionEntryInput(input: object): void {
+  for (const field of ["owner_plugin_uuid", "owner_plugin_id", "project_id"]) {
+    if (Object.hasOwn(input, field)) throw new ActionError("actions.forbidden", "条目的主人和所在项目由写入的位置决定，不能写在输入里");
+  }
+}
+
 export type AttentionEntryCheck = { readonly entry: AttentionOwnedEntry } | { readonly problem: string };
 
 const instant = (value: unknown): value is string => typeof value === "string" && value.length > 0 && Number.isFinite(Date.parse(value));
@@ -146,6 +157,7 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
   };
   return Object.freeze<PluginAttentionEntriesWriter>({
     create(input: PluginAttentionEntryInput) {
+      assertAttentionEntryInput(input);
       if (!isAttentionName(input.subject_type) || !isAttentionId(input.subject_id)) throw attentionErrors.invalid_reference("Inbox Entry 必须引用一个有效对象");
       if (!attentionDeclares(declaration, input.subject_type)) throw new ActionError("actions.forbidden", "插件没有在 Manifest 里声明这种对象");
       if (!attentionDeclares(declaration, input.subject_type, input.reason)) throw new ActionError("actions.forbidden", "插件没有为这种对象声明这个原因");

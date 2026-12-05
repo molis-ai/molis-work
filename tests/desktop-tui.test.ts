@@ -1756,8 +1756,9 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
       body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completed.status, 200);
-    const completedBody = await completed.json() as { entry: { status: string; revision: number } };
+    const completedBody = await completed.json() as { entry: { status: string; revision: number; handling: { status: string; at: string; by: string } | null } };
     assert.equal(completedBody.entry.status, "done");
+    assert.equal(completedBody.entry.handling?.status, "done", "the person's handling is recorded");
     // The person's handling is kept apart from the owner's row (S3): the entry keeps the owner's revision.
     assert.equal(completedBody.entry.revision, 1);
 
@@ -1767,8 +1768,9 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
       body: JSON.stringify({ status: "done" }),
     });
     assert.equal(completedAgain.status, 200);
-    const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number } };
-    assert.equal(completedAgainBody.entry.revision, 1, "repeating the same Inbox result stays idempotent");
+    const completedAgainBody = await completedAgain.json() as { entry: { status: string; revision: number; handling: { status: string; at: string; by: string } | null } };
+    assert.equal(completedAgainBody.entry.revision, 1);
+    assert.deepEqual(completedAgainBody.entry.handling, completedBody.entry.handling, "repeating the same Inbox result records nothing new: the handling, its time and its author, is the first one");
 
     const reopened = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryKey}/status`, {
       method: "POST",

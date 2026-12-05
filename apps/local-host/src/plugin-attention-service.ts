@@ -12,6 +12,7 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvoc
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginNamespace } from "./plugin-namespace.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 import { attentionChanged } from "./attention-changes.js";
@@ -84,7 +85,8 @@ const actorOf = (scope: Scope, fallback: string) => scope ? scope.caller.audit_a
 /**
  * `services.attention` (batch 113 item 20). Reads need `attention:read` and go through the one merged reader (`attention-reader.ts`):
  * every owner's entries, read from where the owner keeps them, a page at a time. `setStatus` is the person's handling: it needs
- * `attention:write` in a writable concurrent call (after `beforeEffect`), writes only the platform's `attention_dispositions` with the
+ * `attention:write` in a writable concurrent call and waits for that call's `beforeEffect` (a scene callback's has already returned) before it
+ * writes, checking the call again right after; it writes only the platform's `attention_dispositions` with the
  * call's actor and the platform clock, and never touches the owner's row. `join` is the shared-library owner's write into the
  * platform's `attention_entries`; it goes with that table in the Goals-move PR.
  */
@@ -106,6 +108,8 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
     setStatus: async (entry, status, seenRevision) => {
       const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
       if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "处理所对应的修订号要是正整数");
+      // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
+      if ("definition" in scope) { await scope.caller.beforeEffect(); gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION); }
       const reader = attentionReader(main, home, projectId);
       const current = reader.get(entry);
       if (current.status === status) return current;
@@ -151,7 +155,7 @@ function sharedLibraryJoin(manifest: PluginManifest, database: PluginProjectData
     permit();
     return write(Object.freeze<PluginAttentionEntriesWriter<AttentionEntryRecord>>({
       create: input => {
-        permit(); declares(input.subject_type, input.reason);
+        permit(); assertAttentionEntryInput(input); declares(input.subject_type, input.reason);
         if (input.entry_id !== undefined) {
           const taken = attention.query.findForSubject(projectId, input.subject_type, input.subject_id, owner).find(entry => entry.reason === input.reason);
           if (!taken || taken.entry_id !== input.entry_id) assertEntryIdFree(attention, projectId, input.entry_id);

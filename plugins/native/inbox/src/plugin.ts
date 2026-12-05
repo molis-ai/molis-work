@@ -193,7 +193,7 @@ export function createInboxPlugin(): PluginDefinition {
           subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce())).context,
         });
       },
-      setStatus: async (entryKey, status, caller) => {
+      setStatus: async (entryKey, status, caller, seenRevision) => {
         const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if ((status === "open" || status === "in_progress") && entry.subject_type === "feed_item") {
@@ -202,11 +202,12 @@ export function createInboxPlugin(): PluginDefinition {
           if (!admission.admissible) throw inboxErrors.invalid("请先恢复这条已忽略的 Feed 消息");
         }
         await caller.beforeEffect();
-        // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on; on this machine the
-        // last action wins (spec slimming §5.8), and a later write of the owner's is a new state, shown again.
+        // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on: the one the page showed
+        // them when it says, else the one read now. On this machine the last action wins (spec slimming §5.8), and a later write of the owner's
+        // is a new state, shown again.
         const current = entryOf(entryKey);
         // An owner switched off since that read has its entries gone from the write too: the same not-found as a read.
-        return recordOf(await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status as AttentionStatus, current.revision)
+        return recordOf(await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status as AttentionStatus, seenRevision ?? current.revision)
           .catch((error: unknown) => { throw asInbox(error); }));
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];

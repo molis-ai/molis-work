@@ -277,22 +277,17 @@ test("S-68 ATTN-OWNER-01 equal kinds and bare ids belong independently to each p
 });
 
 // ATTN-OWNER-02, batch 113 item 20 (d)
-test("S-68 ATTN-OWNER-02 an owner a writer slips into its input has no effect: the entry is the writer's own and the named owner's entry is unchanged", async t => {
-  const { store, client, main, peer } = await platform(t);
+test("S-68 ATTN-OWNER-02 a writer that names another owner in its input is refused and its own transaction writes nothing; the named owner's entry is unchanged", async t => {
+  const { store, client, main, peer, noted } = await platform(t);
   await ownedWrite(client, main, { name: "create-victim" });
   const victim = createdOf(main).entry;
   const before = attentionState(store);
-  await ownedWrite(client, peer, { name: "forged-create", target_owner: main.id, target_id: "create-victim" });
-  const forged = createdOf(peer);
-  assert.equal(forged.created, true);
-  assert.equal(forged.entry.owner_plugin_uuid, peer.id, "the entry is stamped with the writing installation, never the owner it named");
-  assert.notEqual(forged.entry.entry_id, victim.entry_id);
-  const reading = peer.services().attention!;
-  assert.deepEqual(ownedPart(reading.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim, "the named owner's entry is as it was");
-  assert.deepEqual(reading.findForSubject(subjectOf(main, "create-victim")).map(entry => entry.entry_id), [victim.entry_id]);
-  const after = attentionState(store);
-  assert.deepEqual(after.entries.filter(row => (row as { entry_id: string }).entry_id !== forged.entry.entry_id), before.entries);
-  assert.deepEqual(after.dispositions, before.dispositions);
+  await assert.rejects(ownedWrite(client, peer, { name: "forged-create", target_owner: main.id, target_id: "create-victim" }), { code: "actions.forbidden" });
+  assert.ok(peer.gate.inner instanceof ActionError);
+  assert.equal(peer.gate.inner.code, "actions.forbidden", "create itself refused, before any later commit check");
+  assert.equal(noted(peer.short, "forged-create"), false, "the writer's own row rolls back with it");
+  assert.deepEqual(ownedPart(peer.services().attention!.get({ owner_plugin_uuid: main.id, entry_id: victim.entry_id })), victim, "the named owner's entry is as it was");
+  assert.deepEqual(attentionState(store), before);
 });
 
 // ATTN-OWNER-03, batch 113 item 20 (d)

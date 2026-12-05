@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  PLUGIN_ATTENTION_WRITE_PERMISSION,
+  PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey,
   type AttentionPage, type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginAttentionEntryReference,
   type PluginAttentionSubjectReference, type PluginInstanceRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -244,7 +244,7 @@ export function attentionOverviewNotificationRows(main: AttentionMainDatabase, h
     const page = reader.page({ cursor }, entry => entry.status === "open" || entry.status === "in_progress");
     if (page.unavailable?.length) return null;
     for (const entry of page.items) {
-      rows.push({ kind: "notification", row_id: `${entry.owner_plugin_uuid}:${entry.entry_id}`, title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
+      rows.push({ kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
         occurred_at: entry.updated_at, updated_at: entry.updated_at, open_surface: entry.owner_plugin_uuid, open_id: entry.subject_id });
     }
     if (page.next_cursor === null) return rows;

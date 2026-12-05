@@ -7,6 +7,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedAssemblyPorts } from "./application-assembly.js";
 import type { FeedArtifactProducer } from "./out-rules.js";
+import { assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { fromPluginReader, fromPluginTransaction, type FeedAttentionPort, type FeedLedgerPort, type FeedSql } from "./store/index.js";
 
@@ -95,7 +96,10 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     },
     commands: {
       create: input => {
-        inProject(input.project_id);
+        // Feed names the project, never an owner: the platform writes the entry as Feed's, and an input naming an owner is refused (ATTN-OWNER-02).
+        const { project_id: projectId, ...entry } = input;
+        inProject(projectId);
+        assertAttentionEntryInput(entry);
         return createEntry({ subject_type: input.subject_type, subject_id: input.subject_id, reason: input.reason,
           ...input.detail === undefined ? {} : { detail: input.detail }, ...input.entry_id === undefined ? {} : { entry_id: input.entry_id },
           ...input.at === undefined ? {} : { at: input.at } });

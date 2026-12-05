@@ -1,4 +1,5 @@
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
+import { PLUGIN_UUID_PATTERN, type PluginUuid } from "../platform/plugin-identity.js";
 import type { SkillRef } from "./agent-definitions.js";
 import type { SkillState } from "./skills.js";
 
@@ -70,27 +71,36 @@ export interface AutomationPreferenceInput {
 
 export const AUTOMATION_PROVIDER_ID = "system.automation-recommendations";
 const token = { type: "string", pattern: "^[0-9a-f-]{36}$" } as const;
+const pluginUuid = { type: "string", pattern: PLUGIN_UUID_PATTERN } as const;
 const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
   ({ type: "object", properties, required: Object.keys(properties) });
 
-function action<I, O>(name: string, version: number, title: string, operation: "query" | "command", input_schema: ActionSchema): ActionDefinition<I, O> {
+function action<I, O>(name: string, version: number, title: string, operation: "query" | "command", input_schema: ActionSchema, output_schema: ActionSchema = { type: "object" }): ActionDefinition<I, O> {
   return { capability_id: name, version, provider_id: AUTOMATION_PROVIDER_ID, operation,
     action: { title, description: title, scope: "project", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
-      scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [], input_schema, output_schema: { type: "object" } } };
+      scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [], input_schema, output_schema } };
 }
 /** Where a saved report went: the document the keeping plugin made, and where it opens (that plugin's own `open`). */
 export interface AutomationSavedReport {
   readonly document_id: string;
   readonly open: { readonly surface: string; readonly id: string; readonly title: string };
 }
+/** With several document plugins, the person chooses one and submits the same report token again. */
+export type AutomationReportSaveResult = AutomationSavedReport | {
+  readonly status: "selection_required";
+  readonly candidates: readonly { readonly plugin_uuid: PluginUuid; readonly name: string }[];
+};
 export const automationRecommendationActions = {
   scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan", 1,
     "查看项目自动化建议", "query", closed({})),
   preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set", 1,
     "保存项目建议偏好", "command", closed({ save_token: token, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } })),
-  save: action<{ save_token: string }, AutomationSavedReport>("automation.recommendations.report.save", 1,
-    "将项目建议保存为文稿", "command", closed({ save_token: token })),
+  save: action<{ save_token: string; plugin_uuid?: PluginUuid }, AutomationReportSaveResult>("automation.recommendations.report.save", 1,
+    "将项目建议保存为文稿", "command", { type: "object", properties: { save_token: token, plugin_uuid: pluginUuid }, required: ["save_token"] }, { anyOf: [
+      closed({ document_id: { type: "string" }, open: closed({ surface: { type: "string" }, id: { type: "string" }, title: { type: "string" } }) }),
+      closed({ status: { const: "selection_required" }, candidates: { type: "array", items: closed({ plugin_uuid: pluginUuid, name: { type: "string" } }) } }),
+    ] }),
   /**
    * Look at the project for the Assistant (§7): when it finds suggestions it has not said before, it puts a card listing the most worth
    * having in the project's conversation for them and lights the Dock; with nothing new, no folder, or the person's switch off, it says

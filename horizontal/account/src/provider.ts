@@ -4,7 +4,7 @@ import { accountErrors } from "./errors.js";
 export function accountProviderStartUrl(config: AccountEnvironmentConfig, method: string, input: unknown): string {
   const url = new URL(String(input));
   if (url.origin !== config.authOrigin || url.username || url.password || url.hash ||
-      url.pathname !== `/api/v2/auth/external/${method.toLowerCase()}/browser-start` ||
+      url.pathname !== `/api/v1/auth/external/${method.toLowerCase()}/browser-start` ||
       [...url.searchParams.keys()].join() !== "ticket" || !url.searchParams.get("ticket"))
     throw accountErrors.upstream_invalid("Invalid provider start URL");
   return url.href;

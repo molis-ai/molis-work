@@ -401,7 +401,7 @@ WORK-05 的资料更新与登录方式读取映射到 `system.account` 动作提
 
 WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台租户操作经现有账号入口和同一动作目录接入，中央负责权限与版本；不切换本地 Home。专项验证：`MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-tenants.test.mjs`（临时 Home/D1、Chrome，外部服务 mock）。
 
-WORK-07 的订阅、席位与平台变更专项联调：构建后以 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-billing.test.mjs` 运行（按机器 browser 时段包裹）。使用真实 Auth/Host、临时 Home/D1 和 Chrome，外部服务 mock。平台库存只读合同为 Auth 1.1.0，席位写操作仍由租户管理角色授权。
+订阅与席位由 Billing 管理。Work 只打开当前已校验的 Auth 来源下的 `/console`，不携带凭据、用户或租户参数。浏览器需要自己的登录会话。用 `scripts/account-tenants.test.mjs` 检查跳转，用 `tests/security-invariants-account-host.test.ts` 验证退役路径不再转发。
 
 冲突解决由 workspace Git owner 核定已审正文、工作文件和暂存索引。准备和刷新临时索引时都禁用配置中的内容过滤器，受审文件的转换单独核对。发布前只刷新 stat，用户可以解决后直接放弃合并。刷新略过子模块检查与额外 hook，暂存内容由已审 blob 决定。原 HEAD、索引、文件身份和锁在发布时复核，部分写入仍给出待核对结果。`tests/git-operations.test.ts` 的 QEA-40/162 执行真实 resolve→merge-abort，核对其他暂存项、工作区修改和缺失项，以及过滤器和 hook 次数。
 

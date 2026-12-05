@@ -44,7 +44,7 @@ function deferred<T>() {
 }
 function environment(origin: string) {
   return { environmentId: "unified-local", environmentKind: "LOCAL", authOrigin: "http://127.0.0.1:8787", productOrigin: origin,
-    clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app", policyProfile: "unified-account-v2",
+    clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app",
     redirectAllowlist: [origin + "/account/callback"], providerMode: "MOCK", deliveryMode: "MOCK" };
 }
 function identity(suffix = "first") {
@@ -61,10 +61,10 @@ type Identity = ReturnType<typeof identity>;
 function upstream(account: Identity, url: Parameters<typeof fetch>[0]): Response {
   const path = new URL(String(url)).pathname;
   let data: unknown;
-  if (path === "/api/v2/sessions/current" || path === "/api/v2/sessions/current/activity") data = account.session;
-  else if (path === "/api/v2/users/me") data = { user: account.user, session: account.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] };
-  else if (path === "/api/v2/sessions/current/logout") data = { revokedScope: "CURRENT_LOGIN", status: "REVOKED", loginSessionId: account.session.loginSessionId };
-  else if (path === "/api/v2/sessions/logout-all") data = { revokedScope: "ALL_MOLIS_PRODUCTS", status: "REVOKED" };
+  if (path === "/api/v1/sessions/current/activity") data = account.session;
+  else if (path === "/api/v1/users/me") data = { user: account.user, session: account.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] };
+  else if (path === "/api/v1/sessions/current/logout") data = { revokedScope: "CURRENT_LOGIN", status: "REVOKED", loginSessionId: account.session.loginSessionId };
+  else if (path === "/api/v1/sessions/logout-all") data = { revokedScope: "ALL_MOLIS_PRODUCTS", status: "REVOKED" };
   else assert.fail("Unexpected central account path: " + path);
   return Response.json({ requestId: "central-request", data });
 }
@@ -173,7 +173,7 @@ test("S-unified-account-host WUA-03/04: current credentials and safe view are is
   assert.equal(otherHome.body.data, undefined);
   await closeWeb(a.server); assert.equal(a.host.lifecycle(), "running");
   await a.open(); await read(a, first); await read(b, second);
-  assert.deepEqual(calls, [first.user.userId, first.user.userId, second.user.userId, second.user.userId, first.user.userId, first.user.userId, second.user.userId, second.user.userId]);
+  assert.deepEqual(calls, [first.user.userId, second.user.userId, first.user.userId, second.user.userId]);
 });
 
 test("S-unified-account-host WUA-03: bad central configuration affects account only, not the local health endpoint", { timeout: 60_000 }, async t => {
@@ -224,11 +224,11 @@ test("S-unified-account-host WUA-04: revoking the selected Home lease during ver
   t.after(() => finish.resolve());
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
     const path = new URL(String(url)).pathname;
-    if (init?.method === "PATCH" && path === "/api/v2/users/me/profile") {
+    if (init?.method === "PATCH" && path === "/api/v1/users/me/profile") {
       profileWrites++;
       return Response.json({ requestId: "central-request", data: { ...account.user, displayName: "Delayed update", version: 1 } });
     }
-    if (holdVerification && init?.method === "GET" && path === "/api/v2/users/me") {
+    if (holdVerification && init?.method === "GET" && path === "/api/v1/users/me") {
       entered.resolve();
       await finish.promise;
     }
@@ -268,7 +268,7 @@ test("S-unified-account-session WUA-06: default encrypted Home storage restores 
   await f.restart();
   assert.notEqual(f.host, oldHost); assert.equal(oldHost.lifecycle(), "closed");
   assertAuthenticated(await f.account(), account);
-  assert.ok(calls.every(path => ["/api/v2/users/me", "/api/v2/sessions/current"].includes(path)), "startup and polling must not count as active use");
+  assert.ok(calls.every(path => path === "/api/v1/users/me"), "startup and polling must not count as active use");
   offline = true;
   const cached = await f.account();
   assert.equal(cached.status, 200);
@@ -342,7 +342,7 @@ test("S-unified-account-session WUA-06: ordinary and global logout use distinct 
     assert.deepEqual((await f.account()).body.data, { state: "ANONYMOUS" }, "Host restart cannot restore a locally ended login");
     const retried = await post(f.origin, "/api/account/logout", { ...writeHeaders(f.headers), "idempotency-key": headers["idempotency-key"] }, { scope });
     assert.equal(retried.status, 200); assert.deepEqual(retried.body.data, receipt);
-    assert.deepEqual(writes, [{ path: scope === "CURRENT_LOGIN" ? "/api/v2/sessions/current/logout" : "/api/v2/sessions/logout-all", key: headers["idempotency-key"], body: {} }]);
+    assert.deepEqual(writes, [{ path: scope === "CURRENT_LOGIN" ? "/api/v1/sessions/current/logout" : "/api/v1/sessions/logout-all", key: headers["idempotency-key"], body: {} }]);
   }
 });
 
@@ -422,13 +422,13 @@ test("S-unified-account-provider-callback T01-CALLBACK-02: only live native prov
     contacted++;
     const path = new URL(String(url)).pathname;
     const requestId = randomBytes(16).toString("hex");
-    if (path === "/api/v2/auth/transactions") {
+    if (path === "/api/v1/auth/transactions") {
       transactionId = randomBytes(16).toString("hex");
       state = JSON.parse(String(init?.body)).state;
       return Response.json({ requestId, data: { transactionId, status: "PENDING", nextStep: "START_PROVIDER", expiresAt: new Date(Date.now() + 600_000).toISOString() } });
     }
-    assert.equal(path, `/api/v2/auth/transactions/${transactionId}/providers/google/start`);
-    const browserStartUrl = `${environment(origin).authOrigin}/api/v2/auth/external/google/browser-start?ticket=${randomBytes(32).toString("hex")}`;
+    assert.equal(path, `/api/v1/auth/transactions/${transactionId}/providers/google/start`);
+    const browserStartUrl = `${environment(origin).authOrigin}/api/v1/auth/external/google/browser-start?ticket=${randomBytes(32).toString("hex")}`;
     return Response.json({ requestId, data: { browserStartUrl } });
   } }), () => lease.signal.throwIfAborted(), req => req.headers.cookie === nativeAttachment);
 
@@ -497,7 +497,7 @@ test("S-unified-account-tenants WUA-20/22: tenant action routes refuse caller id
   const account = identity(), calls: string[] = [];
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async url => {
     const path = new URL(String(url)).pathname;
-    if (path === "/api/v2/tenants") { calls.push(path); return Response.json({ requestId: "tenant-list", data: { personalScope: { kind: "PERSONAL" }, items: [], nextCursor: null } }); }
+    if (path === "/api/v1/tenants") { calls.push(path); return Response.json({ requestId: "tenant-list", data: { items: [], nextCursor: null } }); }
     return upstream(account, url);
   } }));
   await adopt(f.host, account);
@@ -515,27 +515,20 @@ test("S-unified-account-tenants WUA-20/22: tenant action routes refuse caller id
   assert.equal(calls.length, count, "refused requests never reach the tenant owner");
 });
 
-test("S-unified-account-billing WUA-25: billing actions reject injected ownership, malformed quantities and untrusted requests before the central owner", { timeout: 60_000 }, async t => {
+test("S-unified-account-billing WUA-25: retired billing routes never reach Auth, even with injected ownership", { timeout: 60_000 }, async t => {
   const account = identity(), calls: string[] = [];
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async url => {
-    const path = new URL(String(url)).pathname;
-    if (path === "/api/v2/platform/subscriptions/s/seat-pools" || path === "/api/v2/users/me/subscriptions") { calls.push(path); return Response.json({ requestId: "inventory", data: { items: [], nextCursor: null } }); }
+    calls.push(new URL(String(url)).pathname);
     return upstream(account, url);
   } }));
   await adopt(f.host, account);
-  assert.equal((await request(f.origin, "/api/account/platform/subscriptions/s/seat-pools", f.headers)).status, 200);
-  assert.equal((await request(f.origin, "/api/account/subscriptions", f.headers)).status, 200);
   const count = calls.length;
-  for (const path of ["/subscriptions?userId=foreign", "/platform/subscriptions/s/seat-pools?limit=1&limit=2", "/tenants/t/seat-assignments?state=all"])
-    assert.equal((await request(f.origin, "/api/account" + path, f.headers)).status, 400);
-  assert.equal((await request(f.origin, "/api/account/subscriptions", f.headers, "{}")).status, 400);
-  const body = { subscriptionId: "s", seatTypeId: "standard", membershipId: "m", expectedVersion: 0 };
-  for (const extra of [{ actorId: "foreign" }, { userId: "foreign" }, { tenantId: "other" }, { upstreamUrl: "https://other.test" }])
-    assert.equal((await post(f.origin, "/api/account/tenants/t/seat-assignments", writeHeaders(f.headers), { ...body, ...extra })).status, 400);
-  for (const headers of [{ origin: f.origin }, { ...writeHeaders(f.headers), origin: "https://foreign.test" }])
-    assert.equal((await post(f.origin, "/api/account/tenants/t/seat-assignments", headers, body)).status, 403);
-  assert.equal((await post(f.origin, "/api/account/platform/subscriptions", writeHeaders(f.headers), { owner: { kind: "TENANT", id: "t" }, planId: "p", planVersion: 1, startsAt: new Date().toISOString(), endsAt: new Date(Date.now()+86400000).toISOString(), seatQuantities: { standard: -1 }, reason: "validation" })).status, 400);
-  assert.equal(calls.length, count, "refused inputs never reach billing routes");
+  for (const path of ["/subscriptions", "/platform/subscriptions/s/seat-pools", "/tenants/t/seat-assignments"])
+    assert.equal((await request(f.origin, "/api/account" + path, f.headers)).status, 404);
+  assert.equal((await request(f.origin, "/api/account/subscriptions?userId=foreign", f.headers)).status, 400);
+  for (const path of ["/tenants/t/seat-assignments", "/platform/subscriptions", "/entitlements/check"])
+    assert.equal((await post(f.origin, "/api/account" + path, writeHeaders(f.headers), { actorId: "foreign", userId: "other", quantity: -1 })).status, 404);
+  assert.equal(calls.length, count, "retired routes never reach upstream");
 });
 
 // WORK09-01 / S-unified-account-host/S-unified-account-session: prior personal-branch credentials are retained but never promoted.
@@ -575,7 +568,7 @@ test("S-unified-account-credentials: login verification IDs reject injected auth
   const centralId = randomBytes(16).toString("hex");
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
     calls++;
-    assert.ok(String(url).endsWith("/api/v2/auth/verification-codes"));
+    assert.ok(String(url).endsWith("/api/v1/auth/verification-codes"));
     const body = JSON.parse(String(init?.body));
     assert.equal(body.clientId, environment(origin).clientId);
     assert.equal(body.redirectUri, origin + "/account/callback");

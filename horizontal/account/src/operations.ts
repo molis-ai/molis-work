@@ -12,7 +12,7 @@ interface Declaration {
   readonly parameters: readonly Parameter[];
   readonly security: readonly Record<string, unknown>[];
   readonly requestBody?: Media;
-  readonly responses: Readonly<Record<string, Media>>;
+  readonly responses: Readonly<Record<string, Media | { readonly content?: never; readonly description: string }>>;
   readonly "x-session-required-purposes"?: readonly string[];
 }
 export interface AccountOperation {
@@ -23,7 +23,7 @@ export interface AccountOperation {
 }
 const paths: Readonly<Record<string, Readonly<Record<string, Declaration>>>> = openapi.paths;
 const operations: readonly AccountOperation[] = Object.entries(paths)
-  .filter(([path]) => path.startsWith("/api/v2/"))
+  .filter(([path]) => path.startsWith("/api/v1/"))
   .flatMap(([path, methods]) => Object.entries(methods).map(([method, declaration]) => ({ id: declaration.operationId, method: method.toUpperCase(), path, declaration })));
 
 export function accountOperation(id: string): AccountOperation {
@@ -69,7 +69,7 @@ export function prepareOperation(config: AccountEnvironmentConfig, operation: Ac
 
 export function validateOperationResponse(operation: AccountOperation, status: number, body: unknown): boolean {
   const media = operation.declaration.responses[String(status)];
-  return media !== undefined && validateNamed(schemaName(media), body);
+  return media?.content !== undefined && validateNamed(schemaName(media), body);
 }
 
 /** Noncredential product mappings are derived from the same frozen operation directory. */

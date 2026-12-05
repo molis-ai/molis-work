@@ -2643,6 +2643,8 @@ export interface InferenceTokenCount {
 
 export type InferenceUsageSource = "reported" | "estimated" | "unknown";
 
+export declare const PENDING_REVIEW_SESSIONS_PER_QUERY = 500;
+
 export type ProjectRuntimeResolution = {
     readonly runtime: AgentRuntimeDescriptor;
     readonly picked: boolean;

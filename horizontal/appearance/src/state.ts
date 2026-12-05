@@ -56,6 +56,16 @@ export function readAppearanceRow(home: string): AppearanceRow {
 }
 
 /**
+ * What the personal space's sync status keys its cached conflict pages on: the row exactly as stored, so it changes when the choice or its
+ * sync journal does and never otherwise. Throws only when the block cannot be read.
+ */
+export function appearanceSyncRevision(home: string): string {
+  const row = withHomeDatabase(home, APPEARANCE_HOME_TABLES, ({ reader }) =>
+    reader.prepare("SELECT selection_json, sync_json FROM appearance_selection WHERE id = 1").get() as Row | undefined);
+  return JSON.stringify(row ? [row.selection_json, row.sync_json] : null);
+}
+
+/**
  * Reads the row for a writer: a stored selection that is not one reads as none, so the next write replaces it instead of failing on it.
  * `sync` is returned as stored; its owner decides whether it is readable. Throws only when the block cannot be read.
  */

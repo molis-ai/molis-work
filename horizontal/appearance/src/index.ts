@@ -5,7 +5,7 @@ import { createLocaleMemory, type AppearanceLocaleOptions } from "./locale-memor
 import { createSelection } from "./selection.js";
 
 export { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH, type AppearanceLocaleOptions } from "./locale-memory.js";
-export { APPEARANCE_HOME_TABLES } from "./state.js";
+export { APPEARANCE_HOME_TABLES, appearanceSyncRevision } from "./state.js";
 
 /** The checked installation supplies the same definitions to the resource endpoint and to each Home. */
 export const installedAppearance = (selection: UiAppearanceSelection) => builtinAppearance().resolve(selection).appearance;

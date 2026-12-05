@@ -242,8 +242,8 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      const foreign = defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "summarize", version: 1, title: "别人的", purpose: "别人的指令", used_by: [], body: "别人的指令。" });
-      const unregistered = defineInstructionPrompt({ owner_id: plugin.id, prompt_id: "never-registered", version: 1, title: "没登记", purpose: "没登记的指令", used_by: [], body: "没登记。" });
+      const foreign = defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "summarize", version: 1, title: "别人的", purpose: "别人的指令", used_by: [{ literal: "摘要" }], body: "别人的指令。" });
+      const unregistered = defineInstructionPrompt({ owner_id: plugin.id, prompt_id: "never-registered", version: 1, title: "没登记", purpose: "没登记的指令", used_by: [{ literal: "摘要" }], body: "没登记。" });
       const attempts: Array<[string, Behavior, keyof typeof CODES]> = [
         ["a raw string", ({ model: client }) => client.complete("直接写的一句话" as never), "instruction_refused"],
         ["another owner's instruction", ({ model: client }) => client.complete(instructed(foreign, "材料")), "instruction_refused"],
@@ -522,7 +522,7 @@ test("instructions a definition carries are registered while it runs and only th
     // A definition cannot register instructions under another owner's name, nor for an owner the platform registers itself (PG-051 Q2).
     // What the supervisor shows of a start that failed is a generic line, so the check is that the plugin never started and nothing ran.
     const wrong = platformIn(directory), strange = probe({ name: "strange", instructions: () => [defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "x",
-      version: 1, title: "x", purpose: "x", used_by: [], body: "x" })] });
+      version: 1, title: "x", purpose: "x", used_by: [{ literal: "摘要" }], body: "x" })] });
     const duplicate = platformIn(directory), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
       const refused = await wrong.platform.start([{ definition: strange.definition, ...GRANTED }]);

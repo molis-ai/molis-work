@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
-import { installedHomePlugins, installedPluginsInProject, observedHomePlugins, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { installedHomePlugins, installedPluginsInProject, observedHomePlugins, personalSpacePluginRows, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
@@ -12,7 +12,7 @@ import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, registeredInstallationManifest, registeredInstallationText } from "./ui-text-provider.js";
-import { isInstalledPackage, isPersonalSkillPack } from "./installed-plugin-common.js";
+import { isPersonalSkillPack } from "./installed-plugin-common.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
@@ -21,6 +21,8 @@ import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
   scope: "home" | "project";
+  /** A partition member can be enabled in the kit while its runtime is asleep. */
+  kitEnabled: boolean;
   /** The captured installation still holds (its identity and state); throws `not_current` otherwise. */
   assertCurrent(): void;
   readLocalePacks(): PluginTextReader | null;
@@ -66,7 +68,8 @@ export async function scopeInstallations(source: ProjectPluginHost, caller: Acti
 export async function scopeInstallationsFor(source: ProjectPluginHost, projectId?: string | null): Promise<ScopeSnapshot> {
   const reference = projectId ? source.host.projects().find(project => project.project_id === projectId) : undefined;
   if (projectId && !reference) throw new ActionError("actions.scope_mismatch", "需要当前项目");
-  const home = source.homePlugins(), homeRows = await installedHomePlugins(home);
+  const home = source.homePlugins();
+  const homeRows = reference ? await installedHomePlugins(home) : await personalSpacePluginRows(home, source.options.homeDirectory);
   const projectRows = reference ? await installedPluginsInProject(source, reference.project_id) : [];
   return collectInstallations(source, homeRows, reference, projectRows);
 }
@@ -103,7 +106,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   }) : null;
   // A personal Skill pack runs in the partition as a member of every partition, and is the person's (user decision 2026-11-28): its scope is the Home's.
   const projectInstallations: ScopeInstallation[] = (project?.rows ?? []).map((row): ScopeInstallation => ({
-    ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project",
+    ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project", kitEnabled: row.record.state === "running",
     readLocalePacks: () => currentWords(row.record, project!.supervisors),
     assertCurrent: currentInstallation(row.record, () => livePartitionRecord(source, reference, row.record.install_id)),
   }));
@@ -111,10 +114,6 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   // Manifest from its kept package, so the person's own Skills are offered without a project too.
   const homeDir = source.options.homeDirectory;
   const packages = homeDir ? new PluginPackageStore(homeDir) : undefined;
-  const personal = (record: PluginInstanceRecord) => {
-    const manifest = packages?.installedManifest(record);
-    return isPersonalSkillPack(manifest) ? manifest : undefined;
-  };
   // At Home scope (no project), partition-run plugins (built-in and installed alike) belong to the personal space (`personal`): their durable
   // Home install row stays `installed` (batch 109-3), so we reflect their actual membership, switch-off (`disabled_at`), startup failure, and
   // live personal runtime state without waking a closed partition or special-casing any plugin.
@@ -130,42 +129,28 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
     ? await readPartitionPluginMembershipSet(homeDir, PERSONAL_SPACE_PROJECT_ID)
     : { state: "unknown" as const };
   const partitionHost = existingPartitionPluginHost(homeDir);
-  const partitionState = (record: PluginInstanceRecord, live: PluginInstanceRecord | null, disabled: boolean): PluginInstanceRecord => {
-    if (live && live.state !== "installed") return live;
-    if (record.state !== "installed") return record;
-    if (disabled) return { ...record, state: "disabled" };
-    if (!reference && partitionHost?.failure(record.plugin_id, PERSONAL_SPACE_PROJECT_ID)) return record;
-    return { ...record, state: "running" };
-  };
   const projectHomeRecord = (record: PluginInstanceRecord, live: PluginInstanceRecord | null, existingManifest?: PluginManifest): {
-    include: boolean; record: PluginInstanceRecord; manifest?: PluginManifest;
-  } => {
-    if (homeOwn.has(record.plugin_id)) return { include: true, record, manifest: existingManifest };
-    const personalSkill = personal(record);
+    record: PluginInstanceRecord; manifest?: PluginManifest; kitEnabled: boolean;
+  } | undefined => {
+    const manifest = existingManifest ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record);
+    const personalSkill = isPersonalSkillPack(manifest);
     if (reference) {
-      // A non-personal signed package belongs only to partitions that installed it; `projectInstallations` already carries `reference`'s own.
-      if (personalSkill) return { include: true, record: partitionState(record, live, false), manifest: existingManifest ?? personalSkill };
-      return { include: !isInstalledPackage(record), record, manifest: existingManifest };
+      if (!homeOwn.has(record.plugin_id) && !personalSkill) return undefined;
+      const offered = personalSkill && record.state === "installed" ? { ...record, state: "running" as const } : record;
+      return { record: offered, manifest, kitEnabled: offered.state === "running" };
     }
-    const status = personalSpaceMembershipOf(record, { homeOwn, membership: personalMembership, isPersonalSkill: Boolean(personalSkill) });
-    if (!status.included) return { include: false, record, manifest: existingManifest };
-    const manifest = existingManifest ?? personalSkill ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record);
-    const projected = personalMembership.state === "known" || personalSkill
-      ? partitionState(record, live, status.disabled)
-      : (live && live.state !== "installed" ? live : record);
-    return { include: true, record: projected, manifest };
+    const status = personalSpaceMembershipOf(record, { homeOwn, membership: personalMembership, isPersonalSkill: personalSkill });
+    if (!status) return undefined;
+    if (status.scope === "home") return { record, manifest, kitEnabled: record.state === "running" };
+    if (status.disabled) return { record: { ...record, state: "disabled" }, manifest, kitEnabled: false };
+    const state = record.state === "installed" && live ? live.state : record.state;
+    const kitEnabled = !partitionHost?.failure(record.plugin_id, PERSONAL_SPACE_PROJECT_ID)
+      && (state === "running" || (state === "installed" && (personalMembership.state === "known" || personalSkill)));
+    // Personal content skills are offered even with their partition closed. Other packages retain their Home lifecycle for skill reads.
+    const offered = personalSkill && record.state === "installed" && kitEnabled ? { ...record, state: "running" as const } : record;
+    return { record: offered, manifest, kitEnabled };
   };
-  // Include per-partition-library built-in records from the Home install table when resolving personal space membership at Home scope,
-  // so `databases.partition` and `databases.project` plugins follow the exact same rule.
-  const allHomeRows = new Map<string, InstalledPluginEntry>(homeRows.map(row => [row.record.install_id, row]));
-  if (!reference && personalMembership.state === "known" && homePlatform) {
-    for (const record of homePlatform.runtime.list()) {
-      if (record.state !== "uninstalled" && !allHomeRows.has(record.install_id)) {
-        allHomeRows.set(record.install_id, { record, manifest: home?.manifest(record.plugin_id) });
-      }
-    }
-  }
-  const readHomeRecord = (installId: string): PluginInstanceRecord | null => {
+  const readHomeRecord = (installId: string, manifest?: PluginManifest): PluginInstanceRecord | null => {
     const live = !reference ? livePartitionRecord(source, personalRef, installId) : null;
     const platform = home?.surfacePlatform();
     let now: PluginInstanceRecord | null = null;
@@ -175,21 +160,21 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       now = home?.installation(installId) ?? null;
     }
     if (!now || now.state === "uninstalled") return null;
-    const projected = projectHomeRecord(now, live);
-    return projected.include ? projected.record : null;
+    return projectHomeRecord(now, live, manifest)?.record ?? null;
   };
   const homeInstallations: Array<readonly [string, ScopeInstallation]> = [];
-  for (const row of allHomeRows.values()) {
+  for (const row of homeRows) {
     const liveRow = !reference ? personalLive?.rows.get(row.record.install_id) : undefined;
     const projected = projectHomeRecord(row.record, liveRow?.record ?? null, liveRow?.manifest ?? row.manifest);
-    if (!projected.include) continue;
+    if (!projected) continue;
     homeInstallations.push([row.record.install_id, {
       ...row,
       record: projected.record,
       manifest: projected.manifest,
+      kitEnabled: projected.kitEnabled,
       scope: "home" as const,
       readLocalePacks: () => currentWords(row.record, [homeSupervisor, ...(personalLive?.supervisors ?? [])]),
-      assertCurrent: currentInstallation(projected.record, () => readHomeRecord(row.record.install_id)),
+      assertCurrent: currentInstallation(projected.record, () => readHomeRecord(row.record.install_id, projected.manifest)),
     }]);
   }
   const installations = new Map<string, ScopeInstallation>([

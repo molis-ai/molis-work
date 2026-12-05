@@ -19,9 +19,10 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_INSTRUCTIONS, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, instructionRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
-import { agentDisplayModel, agentPromptPlaces, bindAgentDisplayWords, displayAgentPrompt } from "../apps/local-host/dist/agent-definitions/display-words.js";
+import { agentDisplayModel, bindAgentDisplayWords, displayAgentPrompt } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { registeredBuiltinText } from "../apps/local-host/dist/ui-text-provider.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
@@ -472,21 +473,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   }
 });
 
-test("Shelf instructions declare used_by as PromptPlaceText (key + ref arg + fallback, no dual field) and keep fallback when unbound", () => {
-  assert.ok(SHELF_INSTRUCTIONS.length >= 21);
-  for (const instruction of SHELF_INSTRUCTIONS) {
-    assert.equal("used_by_text" in instruction, false, `${instruction.prompt_id} must not carry a dual used_by_text field`);
-    assert.equal(instruction.used_by.length, 1, `${instruction.prompt_id} stores structured used_by directly`);
-    const place = instruction.used_by[0]!;
-    assert.ok("key" in place && place.key === "shelf.agent-prompt.used-by-recipe", `${instruction.prompt_id} uses whole-sentence template key`);
-    assert.ok(typeof place.fallback === "string" && place.fallback.trim().length > 0, `${instruction.prompt_id} provides a non-empty fallback`);
-    assert.equal(place.args?.length, 1);
-    const arg = place.args![0]!;
-    assert.equal(arg.name, "recipe");
-    assert.equal(arg.kind, "ref");
-    assert.ok("key" in arg.ref && arg.ref.key.startsWith("shelf.recipe.") && arg.ref.key.endsWith(".title"));
-  }
-
+test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", t => {
   const reader = registeredBuiltinText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
   const registration = bindAgentDisplayWords({
@@ -496,22 +483,32 @@ test("Shelf instructions declare used_by as PromptPlaceText (key + ref arg + fal
     roles: [],
   }, reader);
 
-  assert.deepEqual(agentPromptPlaces(registration, "zh")["shelf.summarize.short"], ["置物架 · 总结文件"]);
-  assert.deepEqual(agentPromptPlaces(registration, "en")["shelf.summarize.short"], ["Shelf · Summarize"]);
-  assert.deepEqual(agentPromptPlaces(registration, "ja")["shelf.summarize.short"], ["Shelf · ファイルを要約"]);
-  assert.deepEqual(agentPromptPlaces(registration, "zh")["shelf.shortcut"], ["置物架 · 快捷动作"]);
-  assert.deepEqual(agentPromptPlaces(registration, "en")["shelf.shortcut"], ["Shelf · Quick actions"]);
-  assert.deepEqual(agentPromptPlaces(registration, "ja")["shelf.shortcut"], ["Shelf · クイックアクション"]);
-
-  // Unbound / source-mismatched registrations (such as remembered SQLite declarations) keep fallback places instead of dropping the column to [].
-  const unbound = structuredClone(registration);
-  assert.deepEqual(agentPromptPlaces(unbound, "zh")["shelf.summarize.short"], ["总结文件"]);
-  assert.deepEqual(agentPromptPlaces(unbound, "zh")["shelf.shortcut"], ["快捷动作"]);
-
-  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const definitions = new AgentDefinitions(db);
   definitions.register(registration);
-  const raw = definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.summarize.short`);
-  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "zh")).used_by, ["置物架 · 总结文件"]);
-  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "en")).used_by, ["Shelf · Summarize"]);
-  assert.deepEqual(displayAgentPrompt(raw, agentDisplayModel([registration], "ja")).used_by, ["Shelf · ファイルを要約"]);
+  const recipes = [...SHELF_RECIPES.filter(recipe => recipe.requires_agent), SHELF_SHORTCUT_RECIPE];
+  for (const lang of ["zh", "en", "ja"]) {
+    const pack = reader.pack(lang);
+    assert.ok(pack);
+    const template = pack.messages["shelf.agent-prompt.used-by-recipe"];
+    assert.ok(typeof template === "string");
+    const display = agentDisplayModel([registration], lang);
+    for (const recipe of recipes) {
+      const slug = recipe.recipe.replaceAll("_", "-");
+      const label = pack.messages[`shelf.recipe.${slug}.title`];
+      assert.ok(typeof label === "string");
+      const expected = [template.replace("{recipe}", label)];
+      const ids = recipe.recipe === "shortcut" ? ["shelf.shortcut"] : recipe.choices.map(choice => `shelf.${slug}.${choice.id}`);
+      for (const id of ids) {
+        const key = `${SHELF_PLUGIN_ID}/${id}`;
+        assert.deepEqual(definitions.prompt(key, lang).used_by, expected, key);
+        assert.deepEqual(displayAgentPrompt(definitions.prompt(key), display).used_by, expected, key);
+      }
+    }
+  }
+  // Remembered declarations do not carry a live reader. Their authored fallback is still visible.
+  definitions.register(structuredClone(registration));
+  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["总结文件"]);
+  assert.deepEqual(definitions.prompt(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [SHELF_SHORTCUT_RECIPE.label]);
 });

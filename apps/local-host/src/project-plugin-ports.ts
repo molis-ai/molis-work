@@ -1,6 +1,7 @@
 import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
+import { registeredInstallationManifest } from "./ui-text-provider.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -358,25 +359,32 @@ export async function installedHomePlugins(homePlugins: HomePluginHost | undefin
 
 /**
  * 「个人空间里的插件」 on the Host settings door (`plugins.home.installed.list@1`): the Home's one install table lists every partition's
- * installations (batch 109), so this keeps only what belongs to the personal space: the Home's own registered surfaces (Shelf and the like),
- * the members of the `personal` partition (as its installed plugin host decides `isHere`), and personal Skill packs, which are members of every
- * partition (user decision 2026-11-28). A package installed only in another project is not listed here. `installedHomePlugins` stays whole:
- * the Skill catalog's scope reads it.
+ * installations. Its registered surfaces, personal partition members and personal Skill packs are selected by the same membership
+ * check the Home kit and Skill catalog use.
  */
 export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: string): Promise<InstalledPluginEntry[]> {
   const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
-  const rows = await installedHomePlugins(homePlugins, keptFor);
+  const rows = await personalSpacePluginRows(homePlugins, home, keptFor);
   if (!homePlugins || !rows.length) return rows;
   const homeOwn = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
   const membership = await readPartitionPluginMembershipSet(home, PERSONAL_SPACE_PROJECT_ID);
-  const packages = home ? new PluginPackageStore(home) : undefined;
-  return rows.filter(({ record }) => personalSpaceMembershipOf(record, {
-    homeOwn, membership, isPersonalSkill: isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record)),
-  }).included);
+  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, {
+    homeOwn, membership, isPersonalSkill: isPersonalSkillPack(manifest),
+  }));
 }
 
-export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {
-  return homePlugins.installations().filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
+/** A personal-space read includes installations with a library per partition. Their install record lives in the same Home table. */
+export async function personalSpacePluginRows(homePlugins: HomePluginHost | undefined, home?: string, keptFor?: string): Promise<InstalledPluginEntry[]> {
+  if (!homePlugins) return [];
+  const platform = await homePlugins.ready();
+  const packages = home ? new PluginPackageStore(home) : undefined;
+  return observedHomePlugins(homePlugins, keptFor, platform.runtime.list()).map(({ record, manifest }) => ({
+    record, manifest: manifest ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record),
+  }));
+}
+
+export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string, records = homePlugins.installations()): InstalledPluginEntry[] {
+  return records.filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
     .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
 }
 

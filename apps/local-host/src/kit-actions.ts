@@ -5,7 +5,6 @@ import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@m
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
@@ -15,10 +14,9 @@ import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { shippedPartByManifestId } from "./plugin-registry.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations } from "./scope-installations.js";
-import { registeredBuiltinText, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
+import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
 // The AI kit in the Host (specs/capability-pack/contract-design.md §4.6–§4.8): the one query, gathered by `horizontal/kit` through the
 // caller's own client, and the Host's own reporters that are not another owner's — the Agent tools and the plugin pack headers.
@@ -38,20 +36,10 @@ export function kitProvider(clientFor: (caller: ActionCallContext) => ActionClie
 function localizedProviderTitle(plugins: ProjectPluginHost | undefined, caller: ActionCallContext): (view: ActionView) => string {
   const runtime = caller.project_id ? plugins?.host.openRuntimes().find(item => item.project_id === caller.project_id) : undefined;
   const installed = runtime ? currentInstalledPluginHost(runtime.store, runtime.project_id) : undefined;
-  const homePlatform = plugins?.homePlugins()?.surfacePlatform();
-  const readers = new Map<string, PluginTextReader | null>();
-  const readerForOwner = (owner: string): PluginTextReader | null => {
-    if (readers.has(owner)) return readers.get(owner)!;
-    const manifest = shippedPartByManifestId(owner)?.manifest;
-    let reader: PluginTextReader | null = manifest ? registeredBuiltinText(manifest) : null;
-    if (!reader) reader = installed?.releaseFor(owner)?.packaged.localePacks ?? null;
-    if (!reader) {
-      const activation = homePlatform?.supervisor.activeInstance?.(owner)?.source?.()?.activation;
-      if (activation) reader = pluginTextReader(activation);
-    }
-    readers.set(owner, reader);
-    return reader;
-  };
+  const readerForOwner = actionProviderReaders(owner => {
+    const release = installed?.releaseFor(owner);
+    return release ? release.packaged.localePacks ?? null : undefined;
+  }, plugins?.homePlugins());
   return view => resolveActionProviderTitle(view.provider, { locale: caller.locale, readerForOwner });
 }
 
@@ -117,7 +105,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
     const upgraded = lastUpgrade(record);
     return { source: kitPluginSource(record, manifest, context, name), description: (summary ?? "").slice(0, 2000),
-      status: record.state === "running" ? "enabled" as const : "disabled" as const,
+      status: row.kitEnabled ? "enabled" as const : "disabled" as const,
       ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),
       ...(upgraded ? { upgraded } : {}) };
   });

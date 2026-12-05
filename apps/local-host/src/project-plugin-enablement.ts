@@ -54,19 +54,11 @@ export async function readPartitionPluginMembershipSet(
 ): Promise<PartitionMembershipRead<PartitionPluginMembershipSet>> {
   if (!home) return { state: "unknown" };
   return readPartitionMembership(home, catalog => {
-    const reachable = cachedProjectReachablePlugins(catalog, partitionId);
-    if (reachable === null) return null;
-    const members = new Set<string>(catalog.projectPluginMembership(partitionId).plugins);
-    for (const key of reachable) {
-      const builtin = builtinPluginByProjectKey(key);
-      if (builtin) members.add(builtin.manifest.plugin_uuid);
-    }
-    const disabled = new Set<string>();
-    for (const id of catalog.disabledPartitionPlugins(partitionId)) {
-      disabled.add(id);
-      const builtin = builtinPluginByProjectKey(id);
-      if (builtin) disabled.add(builtin.manifest.plugin_uuid);
-    }
+    if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
+    const membership = catalog.projectPluginMembership(partitionId);
+    const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
+    const members = new Set([...membership.plugins, ...projectMembershipReach(membership)].map(pluginId));
+    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
     return { members, disabled };
   }, everyWithoutCatalog);
 }
@@ -74,7 +66,7 @@ export async function readPartitionPluginMembershipSet(
 /**
  * The single judgment of whether a Home install record belongs to the personal space (`personal`), shared by
  * `personalSpacePlugins` (`plugins.home.installed.list@1`) and `scopeInstallations` (Home-scope AI kits and skills):
- * - Home's own registered surfaces (`homeOwn`, e.g. Shelf) always belong.
+ * - Home's own registered surfaces (`homeOwn`) always belong.
  * - Personal Skill packs (`isPersonalSkill`) belong to every partition (user decision 2026-11-28).
  * - Under `every` (disposable Host without a catalog) every record belongs; under `unknown` only `homeOwn` and
  *   personal Skill packs belong (C-09).
@@ -87,14 +79,12 @@ export function personalSpaceMembershipOf(
     readonly membership: PartitionMembershipRead<PartitionPluginMembershipSet>;
     readonly isPersonalSkill?: boolean;
   },
-): { readonly included: boolean; readonly disabled: boolean } {
-  if (context.homeOwn.has(record.plugin_id)) return { included: true, disabled: false };
-  const disabled = context.membership.state === "known" && context.membership.value.disabled.has(record.plugin_id);
-  if (context.isPersonalSkill) return { included: true, disabled };
-  if (context.membership.state === "every") return { included: true, disabled: false };
-  if (context.membership.state !== "known") return { included: false, disabled: false };
-  const included = context.membership.value.members.has(record.plugin_id);
-  return { included, disabled: included && disabled };
+): { readonly scope: "home" | "partition"; readonly disabled: boolean } | null {
+  if (context.homeOwn.has(record.plugin_id)) return { scope: "home", disabled: false };
+  const { membership } = context;
+  const member = membership.state === "every" || (membership.state === "known" && membership.value.members.has(record.plugin_id));
+  if (!member && !context.isPersonalSkill) return null;
+  return { scope: "partition", disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
 }
 
 /**

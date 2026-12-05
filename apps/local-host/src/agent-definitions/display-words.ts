@@ -70,42 +70,20 @@ function placeReader(reader: PluginTextReader, locale?: string) {
   return createTextReader({ locale: requested, packs: combined });
 }
 
-function fallbackPromptPlaces(places: readonly PromptPlaceText[]): string[] {
-  const result: string[] = [];
-  for (const place of places) {
-    if ("literal" in place) {
-      if (place.literal.trim()) result.push(place.literal);
-    } else if (place.fallback?.trim()) {
-      result.push(place.fallback);
-    }
-  }
-  return result;
-}
-
 function resolvePromptPlaces(source: DisplaySource | undefined, ownerSource: AgentDefinitionSource, places: readonly PromptPlaceText[], locale?: string): string[] {
-  const active = source && sameSource(source.source, ownerSource) ? source : undefined;
-  if (!active) return fallbackPromptPlaces(places);
-  const say = placeReader(active.reader, locale);
-  const resolveRef = (ref: TextRef): string | null => {
-    const bound = tryOwnedTextRef(ref, active.reader.textOwner);
-    return bound ? say.text(bound) : null;
+  const reader = source && sameSource(source.source, ownerSource) ? source.reader : undefined;
+  const say = reader && placeReader(reader, locale);
+  const resolveRef = (ref: TextRef): string => {
+    if ("literal" in ref) return ref.literal;
+    const bound = reader && tryOwnedTextRef(ref, reader.textOwner);
+    return bound && say ? say.text(bound) : ref.fallback ?? "";
   };
-  const result: string[] = [];
-  for (const place of places) {
-    if ("literal" in place) {
-      if (place.literal.trim()) result.push(place.literal);
-      continue;
-    }
-    const args: TextArg[] | undefined = place.args?.map((arg): TextArg => {
-      if (arg.kind !== "ref") return arg;
-      const text = resolveRef(arg.ref) ?? ("literal" in arg.ref ? arg.ref.literal : arg.ref.fallback ?? "");
-      return { name: arg.name, kind: "text", text };
-    });
-    const resolved = resolveRef({ key: place.key, ...(args ? { args } : {}), ...(place.fallback ? { fallback: place.fallback } : {}) });
-    if (resolved !== null) result.push(resolved);
-    else if (place.fallback?.trim()) result.push(place.fallback);
-  }
-  return result;
+  return places.map(place => {
+    if ("literal" in place) return place.literal;
+    const args = place.args?.map((arg): TextArg => arg.kind === "ref"
+      ? { name: arg.name, kind: "text", text: resolveRef(arg.ref) } : arg);
+    return resolveRef({ ...place, args });
+  }).filter(text => text.trim());
 }
 
 /** Only display fields, grouped by their actual current source; no prompt body or edited content leaves this projection. */
@@ -152,19 +130,6 @@ export function promptPlaces(owner: AgentDefinitionRegistration, prompt: AgentPr
     if (names.every((name): name is string => name !== undefined)) return names;
   }
   return resolvePromptPlaces(source, owner.source, prompt.used_by, locale);
-}
-
-/**
- * Where each of an owner's prompts is used, in the reader's language: the roles it makes up by their shown names,
- * else each declared `PromptPlaceText` entry in `used_by` resolved in the reader's language (falling back to `literal` / `fallback`).
- */
-export function agentPromptPlaces(owner: AgentDefinitionRegistration, locale?: string): Record<string, string[]> {
-  const shown = agentDisplayModel([owner], locale)[owner.owner_id], result: Record<string, string[]> = {};
-  for (const prompt of owner.prompts) {
-    result[prompt.prompt_id] = shown?.prompts[prompt.prompt_id]?.used_by
-      ?? resolvePromptPlaces(sources.get(prompt), owner.source, prompt.used_by, locale);
-  }
-  return result;
 }
 
 /** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */

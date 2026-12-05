@@ -137,10 +137,7 @@ test("an English reader sees where each prompt is used and each platform source'
     "system reporter title translates via provider.title_text in Japanese");
 });
 
-// Read at the Home (no project), partition-run plugins follow their actual personal-space membership and state (never stuck at `disabled`
-// from the Home install row's durable `installed` state, and never leaking plugins enabled only in other projects), generically for both
-// `databases.project` and `databases.partition` plugins without special-casing any plugin.
-test("CPK-03: at the Home, a pack that comes with the app is named by its declaration, and so are its prompts' source", { timeout: 120_000 }, async t => {
+test("CPK-03: the global kit shows the personal partition's enabled packs and names their prompts from the installation", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const named = packOf(await h.kit(), SCHEDULE).name;
   const home = { ...h.person, project_id: null };
@@ -148,8 +145,8 @@ test("CPK-03: at the Home, a pack that comes with the app is named by its declar
   const kit = await readHomeKit();
   const header = packOf(kit, SCHEDULE);
   assert.equal(header.name, named, "named as in the project, not by its UUID");
-  // Regression assertion (reverts red if scope-installations Home-scope partition state resolution is removed):
-  // personal space enables Schedule by default, so Global AI Kits must report it as active with available prompts, not disabled.
+  // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
+  assert.equal(h.f.host.homePlugins?.surfacePlatform()?.runtime.get(header.source!.install_id).state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
   const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
   const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
@@ -171,6 +168,10 @@ test("CPK-03: at the Home, a pack that comes with the app is named by its declar
   await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "todo", expected_revision: await revisionOf("personal") });
   const withTodo = await readHomeKit();
   assert.deepEqual(packOf(withTodo, TODO)?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const personal = await runWithLocale("zh", () => h.f.host.homeActionClient().invoke(home, pluginInstallActions.homeInstalled, {})) as { plugins: Array<{ plugin_id: string }> };
+  const members = personal.plugins.map(plugin => plugin.plugin_id);
+  assert.ok(members.includes(TODO) && members.includes(SCHEDULE), "the personal plugin list includes members of both storage types");
+  assert.ok(!members.includes(CODING) && !members.includes(CONTENT_PLUGIN_ID), "the personal plugin list excludes project-only members");
 
   await h.f.web.delete("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
   assert.equal(packOf(await readHomeKit(), SCHEDULE), undefined, "removing a plugin from personal space removes it from Home AI kits");
@@ -218,7 +219,7 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 });
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
-  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
+  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [{ literal: "简报编辑器" }], body: "写一份简报。", role_id: "ghost" };
   assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
     { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", plugin_version: "1.0.0", title: "Brief" } as never),
   (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");

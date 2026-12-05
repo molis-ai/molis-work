@@ -58,6 +58,9 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   assert.equal(countPlatformPluginNames("apps/local-host/src/b.ts", 'const b = "subgoals"; const c = ".x.goals-y"; const d = "io.molis.work.goalsx"; const e = "goalsx.read";', ids), 0);
   // P-08 (user 2026-11-24): a plugin's permission, type or action id, and a prefix test on it, name the plugin too.
   assert.equal(countPlatformPluginNames("apps/local-host/src/c.ts", 'const a = "goals:read"; const b = `methods:write`; const c = "goals.goal.v1"; const d = id.startsWith("goals.");', ids), 4);
+  // §5.9 item 109 (user 2026-12-05): a short id as the element name a page creates is an HTML tag, not a plugin; anywhere else it counts.
+  assert.equal(countPlatformPluginNames("apps/workbench/src/d.ts", 'document.createElement("goals"); doc.createElement( \'methods\' ); document.createElementNS(SVG_NS, "goals");', ids), 0);
+  assert.equal(countPlatformPluginNames("apps/workbench/src/e.ts", 'q("goals"); el.querySelector("goals"); createElement(kind, "goals"); const tag = "goals"; document.createElement(tag);', ids), 4);
 });
 
 // Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its Manifest, and naming it counts as its id did.

@@ -57,11 +57,12 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     for (const entry of [processItems, processItems.service, processItems.query, processItems.commands]) {
       assert.equal("repository" in entry, false);
     }
-    async function author(name: string, options: { read?: boolean; schema?: number; actor?: string } = {}) {
+    async function author(name: string, options: { read?: boolean; schema?: number; actor?: string; nameText?: PluginManifest["name_text"] } = {}) {
       let client!: PluginArtifactClient;
       let dispose = () => {};
       // A produced 成果 type is named and has a preview of its own (specs/artifact-positioning A1/A7).
       const { manifest, handler } = artifactAuthor(name, options.schema);
+      if (options.nameText) manifest.name_text = options.nameText;
       const definition: PluginDefinition = { manifest, async start(context) {
         const hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
           actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context) });
@@ -75,7 +76,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       return { get client() { return client; }, installId: installed.install.install_id };
     }
     const producer = await author("producer");
-    const consumer = await author("consumer");
+    const consumer = await author("consumer", { nameText: { literal: "Notes reader" } });
     const value = { ...pinnedArtifact("First", { kind: "note", id: "plugin-note" }), artifact_id: "plugin-note", version: 1, artifact_type_id: "example.note", schema_version: 1,
       content: { kind: "inline" as const, payload: { title: "First", custom: [1, "opaque", null] } },
       project_id: "forged-board", actor_id: "forged-user", scope: "team_project", team_share_authorized: true,
@@ -91,6 +92,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       plugin_install_id: consumer.installId, permissions: ["artifact:read", "artifact:write"] };
     const read = actions.registry.discover(caller).find(action => action.capability_id === `sdk.artifacts.${consumer.installId}.read`)!;
     assert.ok(read, "the SDK operation must exist in the same Kernel directory");
+    assert.deepEqual(read.provider.title_args?.plugin, { literal: "Notes reader" }, "the artifact provider keeps the plugin's declared display name");
     assert.deepEqual(await actions.client.invoke(caller, { ...read, provider_id: read.provider.provider_id }, { artifact_id: value.artifact_id, version: 1 }), first.artifact);
     assert.deepEqual(actions.registry.discover({ ...caller, audience: "mcp" }), [], "producer-bound SDK calls are not public MCP tools");
     // ARTACC-01/ARTACC-02: the real Kernel carries the declared forbidden kind through provider availability.

@@ -118,18 +118,14 @@ test("RES-10 RES-11 the Home's missed notice and 设置 › 运行", { timeout: 
   await waitFor(`!document.querySelector('[data-runtime-panel] [data-runtime-expired]')`);
   assert.deepEqual(await evaluate(`globalThis.__posted.at(-1).body`), { through: "2026-11-12T09:05:00.000Z" });
 
-  // ---- RES-11: 设置 › 运行 is the desktop's ----
-  await navigate(() => command("Page.navigate", { url: `${origin}/settings/running` }, sessionId));
-  const listed = `!!document.querySelector('[data-directory-panel=settings] [data-settings-section=running]')`;
-  const shown = (selector: string) => `!document.querySelector('[data-running-settings] ${selector}').closest('[hidden]')`;
-  await waitFor(`document.querySelector('[data-running-settings]')`);
-  assert.equal(await evaluate(shown("[data-running-elsewhere]")), true, "in a browser the page says where the switches are");
-  assert.equal(await evaluate(shown("[data-running-setting]")), false, "and has none");
-  assert.equal(await evaluate(listed), false, "nor is it listed");
-  await navigate(() => command("Page.navigate", { url: `${origin}/settings/running?desktop=1` }, sessionId));
+  // ---- RES-11: the 运行 section of 设置 › 运行与更新 is the desktop's ----
+  await navigate(() => command("Page.navigate", { url: `${origin}/settings/update` }, sessionId));
+  const shown = (selector: string) => `!document.querySelector('[data-update-settings] ${selector}').closest('[hidden]')`;
+  await waitFor(`document.querySelector('[data-update-settings]')`);
+  assert.equal(await evaluate(shown("[data-running-setting]")), false, "in a browser the page has no running switches");
+  await navigate(() => command("Page.navigate", { url: `${origin}/settings/update?desktop=1` }, sessionId));
   await waitFor(`document.querySelector('[data-running-setting=keep_running]')?.disabled === false`);
-  assert.equal(await evaluate(listed), true, "listed in the desktop");
-  assert.equal(await evaluate(shown("[data-running-elsewhere]")), false);
+  assert.equal(await evaluate(shown("[data-running-setting]")), true, "the desktop shows them");
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-running-setting]')].map(toggle => [toggle.dataset.runningSetting, toggle.checked])`),
     [["launch_at_login", false], ["keep_running", true]], "read from the desktop each time the page opens");
   await evaluate(`document.querySelector('[data-running-setting=launch_at_login]').click()`);

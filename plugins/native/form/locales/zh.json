@@ -8,6 +8,7 @@
     "form.action.reload": "重新读取",
     "form.agent-prompt.form-draft-questions.purpose": "按你的要求为问卷拟几道题；还不清楚给谁填、要多少题或用来做什么时，先问几个选择题",
     "form.agent-prompt.form-draft-questions.title": "生成题目",
+    "form.agent-prompt.form-draft-questions.used-by-1": "Form 生成题目",
     "form.ai.add-this": "按题目加题",
     "form.ai.cannot-draw": "这里画不出补充问题，请把要求写得更具体后重试",
     "form.ai.draft": "AI 生成题目",

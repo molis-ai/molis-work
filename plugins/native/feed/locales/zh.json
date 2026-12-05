@@ -19,6 +19,7 @@
     "feed.add-source.youtube": "YouTube",
     "feed.agent-prompt.feed-information-plan.purpose": "根据用户请求，为 Feed 来源起草筛选规则，或为 Inbox 条目填写写作要求；只提出一个待确认的动作",
     "feed.agent-prompt.feed-information-plan.title": "信息处理方案",
+    "feed.agent-prompt.feed-information-plan.used-by-1": "Feed 信息处理方案",
     "feed.artifacts.type-title": "捕获的消息",
     "feed.directory.summary": "订阅来源，读消息，留下值得留的。",
     "feed.factory.could-not-refresh-feed": "暂时无法更新 Feed 列表，已有内容都保留着",

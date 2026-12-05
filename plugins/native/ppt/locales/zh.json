@@ -12,6 +12,7 @@
     "ppt.actions.pages-unreadable": "读不到 Pages 文档",
     "ppt.agent-prompt.ppt-draft-outline.purpose": "把你给的一段文字整理成幻灯片大纲",
     "ppt.agent-prompt.ppt-draft-outline.title": "整理大纲",
+    "ppt.agent-prompt.ppt-draft-outline.used-by-1": "PPT 从文字生成大纲",
     "ppt.artifacts.type-title": "演示稿",
     "ppt.capability-library.ppt-create-v1.title": "新建演示稿",
     "ppt.capability-library.ppt-files-entries-v1.title": "演示稿",

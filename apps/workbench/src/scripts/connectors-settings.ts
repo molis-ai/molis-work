@@ -28,7 +28,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       parts?.mount(box);
       const click = (selector, handler) => box.querySelectorAll(selector).forEach(node => node.addEventListener('click', () => handler(node)));
       const search = box.querySelector('[data-connectors-search]');
-      const standalone = () => !page.own || location.pathname.startsWith('/settings/') || location.pathname === '/capabilities/connections';
+      const standalone = () => !page.own || location.pathname.startsWith('/settings/');
       const byData = (selector, key, value) => [...box.querySelectorAll(selector)].find(node => node.dataset[key] === value);
       const panelFor = id => byData('[data-connector-detail]', 'connectorDetail', id);
       const itemFor = id => byData('[data-connector-item]', 'connectorItem', id);
@@ -67,7 +67,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const api = (path, body, method = 'POST', timeout = 45000) => molisWorkRequest('/api/settings/connectors/' + path, {method, body, signal: AbortSignal.timeout(timeout), fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry")});
       const template = name => box.querySelector('[data-connector-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
       const pageUrl = id => {
-        const next = new URL('/capabilities/connections', location.origin);
+        const next = new URL('/settings/connections', location.origin);
         for (const key of ['desktop', 'project']) { const value = page.address().searchParams.get(key); if (value) next.searchParams.set(key, value); }
         if (id) next.searchParams.set('connector', id);
         if (box.dataset.setupId) next.searchParams.set('setup', box.dataset.setupId);

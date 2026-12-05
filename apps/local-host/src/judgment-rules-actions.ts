@@ -109,7 +109,9 @@ export class SystemFunctionsActions {
       },
     };
     const management = functionsActionProvider(this.ports);
+    const judgmentProviderTitle = { owner: "workbench", key: "workbench.provider.judgment-rules" } as const;
     this.removeManagement = registry.registerProvider({ ...management,
+      provider: { ...management.provider, title_text: judgmentProviderTitle },
       // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
       deleted: reference => {
         const key = ruleFunctionKey(reference);
@@ -184,7 +186,8 @@ export class SystemFunctionsActions {
       if (existing?.hash === hash) continue;
       existing?.dispose();
       this.registrations.delete(key);
-      const dispose = this.registry.registerProvider(ruleFunctionProvider(record, this.ports));
+      const ruleProvider = ruleFunctionProvider(record, this.ports);
+      const dispose = this.registry.registerProvider({ ...ruleProvider, provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
       this.registrations.set(key, { hash, dispose });
     }
   }

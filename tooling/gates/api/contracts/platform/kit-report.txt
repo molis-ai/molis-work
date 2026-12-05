@@ -255,4 +255,6 @@ export interface KitVersion {
 export declare function defineKitReportAction(capabilityId: string, version: number, title: string, permissions: string[], options?: {
     scope?: "project" | "home";
     audiences?: ActionAudience[];
+    title_text?: TextRef;
+    description_text?: TextRef;
 }): ActionDefinition<KitReportInput, KitReport>;

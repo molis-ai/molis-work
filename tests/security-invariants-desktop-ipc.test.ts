@@ -184,10 +184,10 @@ test("S-14 the Shelf box a page reports reaches the drop wheel only through its 
   for (const name of ["s14_a_reported_shelf_box_that_is_not_a_box_is_refused", "s14_the_wheel_takes_the_shelf_tab_only_where_it_is_on_screen"]) assert.match(pure, new RegExp(`fn ${name}\\(`), `${name}: the refusal is tested`);
 });
 
-test("RES-08 RES-11 S-14 the runtime commands: 设置 › 运行 alone changes the two switches", () => {
+test("RES-08 RES-11 S-14 the runtime commands: 设置 › 运行与更新 alone changes the two switches", () => {
   const byId = new Map(capabilities.map(capability => [capability.identifier, capability]));
   assert.deepEqual(byId.get("main-running")!.windows, ["main"]);
-  assert.deepEqual(byId.get("main-running")!.remote!.urls, ["http://127.0.0.1:{port}/settings/running*"]);
+  assert.deepEqual(byId.get("main-running")!.remote!.urls, ["http://127.0.0.1:{port}/settings/update*"]);
   for (const capability of capabilities) {
     if (capability.identifier !== "main-running") {
       for (const permission of capability.permissions as string[]) assert.doesNotMatch(permission, /^allow-runtime-/, `${capability.identifier} carries ${permission}`);

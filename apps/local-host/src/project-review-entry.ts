@@ -109,7 +109,7 @@ const projectRuleEntries = {
 };
 
 export const projectApprovalsProvider = () => webEntryProvider("system.project-approvals", "项目审批",
-  [...Object.values(projectReviewEntryActions), ...Object.values(projectRuleEntries)]);
+  [...Object.values(projectReviewEntryActions), ...Object.values(projectRuleEntries)], { owner: "workbench", key: "workbench.provider.project-approvals" });
 
 export function projectRulesFromSettings(input: {
   host: MolisWorkLocalHost; project: LocalHostProjectReference; request: IncomingMessage; assertCurrent(): void;

@@ -16,7 +16,7 @@ test("SUP-09 a session lists every pending review of its installation", t => {
   const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
   const ask = (id: string, session_id = "session") => queue.request({
     review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
-    run: { session_id, run_id: "run" }, kind: "text-edit", requested_at: new Date().toISOString(), expires_at: null,
+    run: { session_id, run_id: "run" }, kind: "text-edit", requested_at: new Date().toISOString(),
     document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "before", after_text: "after" },
   });
   for (const id of ids) ask(id);

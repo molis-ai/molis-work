@@ -787,6 +787,5 @@
     "tests/workspace-read-actions.test.ts": 5,
     "tests/workspace-read-one-id.test.ts": 9,
     "tests/write-checkers-settings.e2e.test.ts": 3
-  },
-  "total": 3444
+  }
 }

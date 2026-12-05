@@ -74,7 +74,7 @@ nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeo
   const queue = agents.agentHost.reviews;
   const owner = { kind: "agent-review" as const, project_id: project.project_id, plugin_id: definition.manifest.plugin_uuid, install_id: installIdentity(definition.manifest) };
   queue.request({ review_id: reviewId, reference: { owner, id: reviewId, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
-    kind: "text-edit", run: { session_id: sessionId, run_id: "edit-run" }, requested_at: at, expires_at: null,
+    kind: "text-edit", run: { session_id: sessionId, run_id: "edit-run" }, requested_at: at,
     document: { kind: "text-edit", target_path: target, exists: true, before_text: "old", after_text: "new" } });
   queue.registerDecisionHandler(reviewId, (_input, commit) => commit());
 

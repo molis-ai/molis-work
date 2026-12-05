@@ -16,7 +16,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { approvedHomePageActions, issueHomePageCaller } from "./plugin-callers.js";
 import { activeLocale } from "./web-locale.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession, withWebSessionRequest } from "./web-sessions.js";
 
 const HOME_PAGE_SESSION_LIMIT = 128;
 
@@ -29,7 +29,7 @@ interface HomePageSession {
   readonly declared: ReadonlySet<string>;
   readonly approved: ReadonlySet<string>;
   readonly requests: Set<AbortController>;
-  readonly sessionCurrent: () => void;
+  readonly owner: PageOwner;
   readonly withdraw: () => void;
   revoked: boolean;
 }
@@ -43,6 +43,48 @@ interface BoundHomePageRequest {
 const boundRequests = new WeakMap<IncomingMessage, BoundHomePageRequest>();
 
 const sessionInvalid = (message = "生成首页会话已失效或无权访问") => homeErrors.session_invalid(message);
+
+const pageForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+
+interface PageOwner {
+  assertCurrent(reader?: IncomingMessage): void;
+  assertCaller(): void;
+  detach(): void;
+}
+
+/** The issuing WebSession owns its records. A direct preview can instead follow its caller's cancellation signal. */
+export function capturePageOwner(onEnd: () => void, lifetime?: AbortSignal): PageOwner {
+  const current = captureWebSessionAuthority();
+  current();
+  let session = webSurfaceSession();
+  let signal = session ?? lifetime;
+  if (signal?.aborted) throw pageForbidden();
+  signal?.addEventListener("abort", onEnd, { once: true });
+  return {
+    assertCurrent(reader) {
+      if (signal?.aborted) throw pageForbidden();
+      if (!reader || (!session && !webPageToken(reader) && reader.headers[WEB_PAGE_SESSION_HEADER] === undefined)) {
+        current();
+        return;
+      }
+      current(reader);
+      // A navigation can mint a page before its document has a CSRF header. Its first proved reader has the same session.
+      if (!session) {
+        session = withWebSessionRequest(reader, webSurfaceSession);
+        if (session && signal !== session) {
+          signal?.removeEventListener("abort", onEnd);
+          signal = session;
+          signal.addEventListener("abort", onEnd, { once: true });
+        }
+      }
+    },
+    assertCaller() {
+      if (webSurfaceSession() !== session) throw pageForbidden();
+      this.assertCurrent();
+    },
+    detach() { signal?.removeEventListener("abort", onEnd); },
+  };
+}
 
 /**
  * Manages Host-issued opaque `page_session_id` records for live adopted generated home pages (`home-page`) and read-only
@@ -60,11 +102,10 @@ export class HomePageSessionRegistry {
     actorId: string,
     version: HomePageVersion,
     approvedActions: readonly ExactActionReference[],
+    lifetime?: AbortSignal,
   ): { page_session_id: string; subject: HomePageSubject } {
-    const sessionCurrent = captureWebSessionAuthority();
-    sessionCurrent();
     for (const [id, session] of this.sessions) {
-      try { session.sessionCurrent(); } catch { this.close(id); }
+      try { session.owner.assertCurrent(); } catch { this.close(id); }
     }
     if (this.sessions.size >= HOME_PAGE_SESSION_LIMIT) {
       throw new ActionError("actions.unavailable", "打开的生成首页会话过多，请关闭不用的标签页");
@@ -83,7 +124,7 @@ export class HomePageSessionRegistry {
       declared: new Set(version.actions.map(actionKey)),
       approved: new Set(approvedActions.map(actionKey)),
       requests: new Set(),
-      sessionCurrent,
+      owner: capturePageOwner(() => this.close(id, pageForbidden), lifetime),
       withdraw: () => {},
       revoked: false,
     };
@@ -92,7 +133,7 @@ export class HomePageSessionRegistry {
       if (record.revoked || this.sessions.get(record.id) !== record) {
         throw sessionInvalid("生成首页会话已失效");
       }
-      record.sessionCurrent();
+      record.owner.assertCurrent();
     }, approvedActions.filter(ref => record.declared.has(actionKey(ref))));
     return { page_session_id: id, subject };
   }
@@ -110,14 +151,16 @@ export class HomePageSessionRegistry {
     projectId: string,
     actorId: string,
     version: HomePageVersion,
+    lifetime?: AbortSignal,
   ): { page_session_id: string; subject: HomePageSubject } {
-    return this.openSession("home-page-preview", projectId, actorId, version, []);
+    return this.openSession("home-page-preview", projectId, actorId, version, [], lifetime);
   }
 
   close(id: string, reason: () => ActionError = () => sessionInvalid("生成首页会话已关闭")): void {
     const session = this.sessions.get(id);
     if (!session) return;
     session.revoked = true;
+    session.owner.detach();
     session.withdraw();
     this.sessions.delete(id);
     for (const controller of [...session.requests]) {
@@ -130,6 +173,7 @@ export class HomePageSessionRegistry {
   closeForProject(projectId: string, id: string): void {
     const session = this.sessions.get(id);
     if (!session || session.subject.project_id !== projectId) return;
+    session.owner.assertCaller();
     this.close(id);
   }
 
@@ -160,7 +204,7 @@ export class HomePageSessionRegistry {
     if (raw === undefined) return undefined;
     const id = typeof raw === "string" ? raw : undefined;
     const session = id ? this.sessions.get(id) : undefined;
-    if (!session || session.revoked) throw sessionInvalid();
+    if (!session || session.revoked) throw pageForbidden();
     const expectedPath = `/projects/${encodeURIComponent(session.subject.project_id)}/api/home-pages/actions`;
     if (request.method !== "POST" || url.pathname !== expectedPath) {
       throw sessionInvalid("生成首页只能经页面动作网关调用本项目已获准的动作");
@@ -171,7 +215,7 @@ export class HomePageSessionRegistry {
       if (session.revoked || this.sessions.get(session.id) !== session) {
         throw sessionInvalid("生成首页会话已失效");
       }
-      session.sessionCurrent();
+      session.owner.assertCurrent(request);
     };
     check();
     session.requests.add(controller);
@@ -199,7 +243,7 @@ export class HomePageSessionRegistry {
     signal?: AbortSignal;
   }): Promise<unknown> {
     const session = this.sessions.get(options.pageSessionId);
-    if (!session || session.revoked) throw sessionInvalid();
+    if (!session || session.revoked) throw pageForbidden();
     if (session.subject.project_id !== options.projectId) {
       throw sessionInvalid("生成首页会话不属于当前项目");
     }
@@ -214,7 +258,7 @@ export class HomePageSessionRegistry {
       if (session.revoked || this.sessions.get(session.id) !== session) {
         throw sessionInvalid("生成首页会话已失效");
       }
-      session.sessionCurrent();
+      session.owner.assertCurrent();
     };
     session.requests.add(controller);
     try {

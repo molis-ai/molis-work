@@ -118,6 +118,19 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
     request.headers = { host: "127.0.0.1", cookie: String(response.getHeader("set-cookie")).split(";")[0]!,
       "x-molis-work-page-session": sessions.pageToken(document), [HOME_PAGE_SESSION_HEADER]: live };
     sessions.bind(request, "workbench");
+    const other = new IncomingMessage(new Socket()), otherResponse = new ServerResponse(other);
+    other.method = "GET"; other.url = "/"; other.headers.host = "127.0.0.1";
+    sessions.bind(other, "workbench", otherResponse);
+    const foreign = new IncomingMessage(new Socket());
+    foreign.method = "POST"; foreign.url = url.pathname;
+    foreign.headers = { host: "127.0.0.1", cookie: String(otherResponse.getHeader("set-cookie")).split(";")[0]!,
+      "x-molis-work-page-session": sessions.pageToken(other) };
+    sessions.bind(foreign, "workbench");
+    for (const id of [live, preview]) {
+      foreign.headers[HOME_PAGE_SESSION_HEADER] = id;
+      assert.throws(() => pages.bind(foreign, url), { code: "actions.forbidden" }, "C-11: another live session cannot use the page");
+      assert.throws(() => withWebSessionRequest(foreign, () => pages.closeForProject(projectId, id)), { code: "actions.forbidden" });
+    }
     t.mock.timers.tick(45 * 60_000);
     const release = pages.bind(request, url);
     assert.deepEqual(await pages.invokeBoundRequest(request, projectId, body, actions, []), { available: true });
@@ -133,6 +146,16 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
     await assert.rejects(readPreview(), { code: "actions.forbidden" });
     release?.();
   }
+
+  const lifetimeOfPreview = new AbortController();
+  const direct = pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version, lifetimeOfPreview.signal);
+  const readDirect = () => pages.invokeBySessionId({ pageSessionId: direct.page_session_id, projectId, body, client: actions, permissions: [] });
+  assert.deepEqual(await readDirect(), { available: true });
+  const inFlight = readDirect();
+  lifetimeOfPreview.abort();
+  await assert.rejects(inFlight, { code: "actions.forbidden" });
+  await assert.rejects(readDirect(), { code: "actions.forbidden" });
+  assert.throws(() => pages.openPreview(projectId, LOCAL_PERSON_ACTOR_ID, version, lifetimeOfPreview.signal), { code: "actions.forbidden" });
 });
 
 test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, blueprint content adoption, diff, adopt, idempotency, restore, basic switch, design check, retention & project cleanup", { timeout: 120_000 }, async t => {

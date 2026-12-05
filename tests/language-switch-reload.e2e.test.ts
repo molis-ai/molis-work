@@ -137,7 +137,7 @@ test("FSS-35 while a language switch saves drafts the page refuses clicks and ty
   await waitFor("molisWorkAccountTransition.preparing && flushes === 1");
   // The owner becomes ready while the page is locked and clears its root's inert: the lock holds.
   await evaluate("ownerNode.inert = false");
-  assert.equal(await evaluate<boolean>("ownerNode.inert"), true, "the owner clearing inert does not unlock the page");
+  assert.equal(await evaluate<boolean>("new Promise(resolve => setTimeout(() => resolve(ownerNode.inert), 0))"), true, "the owner clearing inert does not unlock the page");
   assert.equal(await evaluate<boolean>("pageParts.length > 0 && pageParts.every(node => node.inert)"), true, "every part of the page is locked");
   await click(rects.button);
   await click(rects.field);

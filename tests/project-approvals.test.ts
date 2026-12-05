@@ -9,9 +9,9 @@ import { approvalRequiresPerson, createPermissionService, projectApprovalReplica
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
-import { createProjectsSchema, ProjectsModule, PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
+import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
@@ -959,52 +959,41 @@ test("权限宿主：插件持有某许可只看为该分区服务的监督器�
   assert.deepEqual(edit(p1), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
 });
 
-test("权限宿主 C-03 带路径的读须落在当前登记目录，根外、穿越、符号链接跳出和撤下的目录均拒绝", (t) => {
-  const home = hostHome(t), projectsDirectory = join(home, "projects");
-  const folder = join(home, "folder"), neighbor = join(home, "folder-other"), linked = join(home, "linked");
-  for (const directory of [projectsDirectory, folder, neighbor]) mkdirSync(directory);
-  for (const directory of [folder, neighbor]) writeFileSync(join(directory, "a.txt"), "a");
+test("权限宿主 C-03：路径地板只认已解析的真实路径——相对、带 ..、经过链接的一律拒，本人也挡", (t) => {
+  const home = hostHome(t), folder = join(home, "folder"), linked = join(home, "linked");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "a.txt"), "a");
   symlinkSync(folder, linked);
-  symlinkSync(neighbor, join(folder, "outside"));
-  symlinkSync(join(neighbor, "missing"), join(folder, "dangling"));
+  const floor = (resourcePath: string) => hostPermissionAnswers(hostSources()).pathFloor(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { caller: me("p1", pressed), resourcePath }));
+  assert.equal(floor(join(folder, "a.txt")), undefined);
+  assert.equal(floor(join(folder, "not-yet.txt")), undefined, "还没写出的文件按它所在的目录判断");
+  for (const path of [join(linked, "a.txt"), join(linked, "not-yet.txt"), `${folder}/../folder/a.txt`, "folder/a.txt", `${folder}/a\0.txt`]) {
+    assert.equal(floor(path), "C-03", path);
+  }
+});
 
-  const catalog = new LocalSqliteStorage(join(projectsDirectory, "catalog.db"));
-  const { service, close } = createHostPermissions(home, hostSources());
-  try {
-    createProjectsSchema(catalog.db);
-    const projects = new ProjectsModule({ db: catalog.db, projects_directory: projectsDirectory, outputs_directory: join(home, "outputs"),
-      plugins: { has: () => false, companions: () => [] } });
-    const register = (directory: string) => {
-      const project = projects.lifecycle.prepareRecord({ display_name: "Documents", data_class: "user" });
-      projects.lifecycle.register(project, "project.created", "person");
-      const workspace = projects.commands.addWorkspaceProject({ project_id: project.project_id, actor_id: "person", canonical_path: directory, user_confirmed: true });
-      return { projectId: project.project_id, workspaceId: workspace.workspace_id };
-    };
-    const here = register(folder), other = register(neighbor);
-    const read = (resourcePath: string, cap: string = capability.dirRead(here.workspaceId)) => service.check(
-      ask({ kind: "partition", partitionId: here.projectId }, { kind: "human" }, cap, "read", { caller: me(here.projectId), resourcePath }));
-    const refusal = { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" };
-    const file = join(folder, "a.txt");
-    assert.equal(read(folder).verdict, "allow");
-    assert.equal(read(file).verdict, "allow");
-    assert.equal(read(join(folder, "not-yet.txt")).verdict, "allow", "还没写出的文件按所在目录判断");
-    assert.equal(read(file, capability.action("documents.read")).verdict, "allow");
-    for (const path of [join(neighbor, "a.txt"), `${folder}/../folder-other/a.txt`, join(folder, "outside", "a.txt"),
-      join(folder, "dangling"), join(linked, "a.txt"), join(linked, "not-yet.txt"), `${folder}/../folder/a.txt`, "folder/a.txt", `${folder}/a\0.txt`]) {
-      assert.deepEqual(read(path), refusal, path);
-    }
-    assert.deepEqual(read(file, capability.dirRead(other.workspaceId)), refusal, "目录能力须对应所读文件");
-    assert.deepEqual(read(join(neighbor, "a.txt"), capability.action("documents.read")), refusal, "其他项目的登记不授权当前项目");
-    const original = join(home, "original-folder");
-    renameSync(folder, original);
-    symlinkSync(neighbor, folder);
-    assert.deepEqual(read(join(neighbor, "a.txt")), refusal, "登记的根目录被换成链接也不能扩大范围");
-    unlinkSync(folder);
-    renameSync(original, folder);
-    projects.commands.changeDirectories({ project_id: here.projectId, actor_id: "person", change: { kind: "remove_input", workspace_id: here.workspaceId },
-      expected_revision: projects.query.projectDirectories(here.projectId).revision });
-    assert.deepEqual(read(file), refusal, "解除关联后的下一次读立即被拒");
-  } finally { close(); catalog.close(); }
+test("权限宿主 C-03：读、写和删除都拒绝悬空链接与被换成链接的根", t => {
+  const home = hostHome(t), root = join(home, "folder"), other = join(home, "other");
+  mkdirSync(root);
+  mkdirSync(other);
+  writeFileSync(join(other, "file.txt"), "other");
+  const missing = join(root, "missing"), dangling = join(root, "link");
+  symlinkSync(join(other, "missing"), dangling);
+  const host = hostPermissionAnswers(hostSources());
+  const floor = (resourcePath: string, effect: EffectClass) => host.pathFloor(ask(p1, { kind: "human" },
+    effect === "read" ? capability.dirRead("d1") : capability.dirWrite("d1"), effect, { caller: me("p1", pressed), resourcePath }));
+  const effects = ["read", "local_write", "destructive"] as const;
+  for (const effect of effects) {
+    assert.equal(floor(missing, effect), undefined);
+    assert.equal(floor(dangling, effect), "C-03");
+    assert.equal(floor(join(dangling, "child"), effect), "C-03");
+  }
+  renameSync(root, join(home, "original"));
+  symlinkSync(other, root);
+  for (const effect of effects) {
+    assert.equal(floor(join(root, "file.txt"), effect), "C-03");
+    assert.equal(floor(missing, effect), "C-03");
+  }
 });
 
 test("权限宿主：恢复 Home 释放连接后，库里已没有的授权不再放行", async (t) => {

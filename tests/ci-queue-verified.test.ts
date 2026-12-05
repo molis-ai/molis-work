@@ -170,7 +170,7 @@ const contexts = (item: Case, buildResult = "success") => ({
   "github.event_name": item.event, "needs.queue-check.result": item.result, "needs.queue-check.outputs.verified": item.verified,
   "needs.build.result": buildResult,
   "needs.test-selection.result": "success", "needs.test-selection.outputs.security_mode": "some", "needs.test-selection.outputs.product_mode": "some",
-  "needs.test-selection.outputs.native_mode": "whole",
+  "needs.test-selection.outputs.macos_mode": "some", "needs.test-selection.outputs.native_mode": "whole",
   "needs.test-selection.outputs.documentation_mode": "code", "needs.test-selection.outputs.gate_rules_mode": "whole", "needs.test-selection.outputs.shell_mode": "whole",
   "needs.test-selection.outputs.account_login_mode": "whole",
 });
@@ -252,7 +252,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
   assert.equal(shown(""), `${BASE_STEP} none`, "outside the merge queue it names no base, which queue-check never takes for one");
 
   const script = stepScript(judge!);
-  const selectorSome = { TEST_SELECTION_RESULT: "success", SECURITY_MODE: "some", PRODUCT_MODE: "some" };
+  const selectorSome = { TEST_SELECTION_RESULT: "success", SECURITY_MODE: "some", MACOS_MODE: "some", PRODUCT_MODE: "some" };
   const judged = (event: string, result: string, verified: string, results: string) =>
     runStep(script, { GITHUB_EVENT_NAME: event, QUEUE_CHECK_RESULT: result, QUEUE_VERIFIED: verified, QUEUE_RUN_URL: "https://example/7", ...selectorSome, ...Object.fromEntries(RESULTS.map((name) => [`${name}_RESULT`, results])) });
   for (const item of CASES) {
@@ -298,7 +298,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
     const [result, security, product] = selection;
     return runStep(script, {
       GITHUB_EVENT_NAME: event, QUEUE_CHECK_RESULT: "skipped", QUEUE_VERIFIED: "",
-      TEST_SELECTION_RESULT: result, SECURITY_MODE: security, PRODUCT_MODE: product,
+      TEST_SELECTION_RESULT: result, SECURITY_MODE: security, MACOS_MODE: security, PRODUCT_MODE: product,
       ...Object.fromEntries(RESULTS.map(name => [`${name}_RESULT`, "success"])), ...overrides,
     });
   };
@@ -316,6 +316,12 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
     assert.equal(checkSelection("pull_request", selection, bothSkipped).status === 0, selection[3].length === TEST_RESULTS.length, `${label}: all test skips need both successful none modes`);
   }
   const noneSelection: [string, string, string, string[]] = ["success", "none", "none", TEST_RESULTS];
+  for (const [security, macos] of [["some", "none"], ["none", "some"]] as const) {
+    for (const [job, mode] of [["SECURITY_INVARIANTS", security], ["SECURITY_INVARIANTS_MACOS", macos]] as const) {
+      const verdict = checkSelection("pull_request", noneSelection, { SECURITY_MODE: security, MACOS_MODE: macos, [`${job}_RESULT`]: "skipped" });
+      assert.equal(verdict.status === 0, mode === "none", `${job} skip with Linux ${security}, macOS ${macos}`);
+    }
+  }
   for (const event of ["merge_group", "push", "schedule", "workflow_dispatch"]) {
     for (const name of TEST_RESULTS) {
       assert.notEqual(checkSelection(event, noneSelection, { [`${name}_RESULT`]: "skipped" }).status, 0, `${event}: a none selection cannot waive an actual run`);
@@ -331,7 +337,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
 
   assert.match(verify, /^    needs: \[build, account-login, gates, gates-built, gate-rules, secret-scan, native-checks, shell-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection\]$/m);
   assert.ok(verify.includes("          TEST_SELECTION_RESULT: ${{ needs.test-selection.result }}"), "Verify receives the selector result directly");
-  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"], ["GATE_RULES_MODE", "gate_rules_mode"]]) {
+  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["MACOS_MODE", "macos_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"], ["GATE_RULES_MODE", "gate_rules_mode"]]) {
     assert.ok(verify.includes(`          ${name}: \${{ needs.test-selection.outputs.${output} }}`), `${output} reaches its own Verify verdict`);
   }
 });

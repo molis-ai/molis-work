@@ -26,6 +26,8 @@
 
 - [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
 
+- [组件板收口与组装层设计语言](catalog-consolidation/spec.md)：2026-12-04 用户弹窗定范围与方向——组件板一章一页并补通用缺件；组装层设计语言「简约现代」写进 `DESIGN.md`、设计手册与组件板「组装」章，数据图改成平的单色。只写规范和组件板，真页面随各批次重拼。
+
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [第 108 批 B2 复核修复](b108-review-remediation/spec.md)。负责人 Codex。五插件迁移、真实提醒、总览授权和休眠同步。
 - [第 112 批复核修复](batch-112-review-fixes/spec.md)。Codex 负责素材、Jelly、平台模型合同与两片收尾记录。

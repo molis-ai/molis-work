@@ -35,7 +35,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // an `actions.provider_ambiguous` refusal is recorded as any refused call.
   // Jelly reads note dates for the month through jelly.note.days; the query and each undo use the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
-  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) are catalog actions: this same exit records them.
+  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
+  // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own
   // action or kept background job that makes them: releasing and reclaiming run only inside its own action (S-98), and the ledger keeps
   // references, never content.

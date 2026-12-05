@@ -62,7 +62,6 @@ import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
-import { disposeWorkTerminalsForOwner, hasLiveWorkTerminals, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runWithPluginText } from "./web-locale.js";
@@ -116,7 +115,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     try {
       terminal?.dispose();
       void vcs?.dispose();
-      if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
     } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
@@ -193,21 +191,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
-    if (options.home) {
-      registerWorkTerminalOwner({
-        home: options.home.directory, install_id: context.install_id, project_id: options.project_id,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        assertActive: () => {
-          assertActive();
-          if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-        },
-        requireGrant: permission => { assertActive(); context.requireGrant(permission); },
-      });
-    }
     return { context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
-      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live()
-        || (!!options.home && hasLiveWorkTerminals({ home: options.home.directory, install_id: context.install_id, project_id: projectId })),
+      hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
       revoke: () => {
         active = false;
@@ -216,7 +202,6 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         try {
           terminal?.dispose();
           void vcs?.dispose();
-          if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
         } finally {
           withdrawPages?.();
           directory?.dispose();

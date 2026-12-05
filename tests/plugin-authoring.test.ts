@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 
 function manifest() {
   return {
@@ -25,6 +26,37 @@ function manifest() {
 test("public Manifest parser preserves author declarations", () => {
   const input = manifest();
   assert.deepEqual(parsePluginManifest(input), input);
+});
+
+test("SLIM-20 K1 author checks and packing report the same notes and preserve the packaged manifest", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-author-notes-"));
+  try {
+    const file = join(directory, "manifest.json"), out = join(directory, "bundle.json");
+    const authored = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], actions: [{
+      capability_id: "notes.save", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project",
+        title: "Save", description: "Save a note", subject_kinds: [], audiences: ["user"], permissions: [], input_schema: { type: "object" },
+        invalidates: ["unlisted"] },
+    }] };
+    writeFileSync(file, JSON.stringify(authored));
+    const checked: ManifestAdvisory[] = [], packed: ManifestAdvisory[] = [];
+    assert.deepEqual((await validatePluginManifestFile(file, notes => checked.push(...notes))).actions?.[0]?.action.invalidates, []);
+    assert.deepEqual(checked.map(note => note.code), ["unknown-invalidate-topic"]);
+    writeFileSync(join(directory, "index.mjs"), "throw new Error('entry ran'); host.invalidate();");
+    checked.length = 0;
+    await validatePluginManifestFile(file, notes => checked.push(...notes));
+    await packPluginProject(directory, out, notes => packed.push(...notes));
+    assert.deepEqual(checked.map(note => [note.code, note.file]), [
+      ["unknown-invalidate-topic", "manifest.json"], ["invalidate-without-receiver", "index.mjs"],
+    ]);
+    assert.deepEqual(packed, checked);
+    const saved = JSON.parse(readFileSync(out, "utf8"));
+    assert.deepEqual(saved.payload.manifest, authored);
+    writeFileSync(file, JSON.stringify(manifest())); // This development manifest names entry.mjs.
+    writeFileSync(join(directory, "entry.mjs"), "export const changed = host => host.invalidate();");
+    checked.length = 0;
+    await validatePluginManifestFile(file, notes => checked.push(...notes));
+    assert.deepEqual(checked.map(note => note.file), ["entry.mjs"]);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("Manifest upgrade declarations use exact older source versions with one disposition each", () => {

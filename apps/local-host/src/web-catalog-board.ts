@@ -6,6 +6,7 @@ import {
   renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog, renderEnvironmentSection, renderEnvironmentSpecimen,
   type WorkbenchAppearancePorts,
 } from "@molis-ai/molis-work-app-workbench";
+import { isCatalogChapterId } from "@molis-ai/molis-work-design-system";
 import { drawAssistantReply } from "./assistant/assistant-view-html.js";
 import { questionErrors } from "./agent-question-card.js";
 import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, type WebLocale } from "./web-locale.js";
@@ -32,7 +33,11 @@ export function handleComponentBoardHttp(request: IncomingMessage, response: Ser
   const currentAppearance = appearance?.current();
   const lang = url.searchParams.get("lang");
   const resolved = isWebLocale(lang) ? lang : currentLocale();
-  const board = (locale: WebLocale) => runCatalogLocale(locale, () => renderMolisWorkPrimitiveCatalog(t, locale, environmentSection(locale), currentAppearance, t.text("workbench.composer.next-boundary")));
+  // The board opens on its overview; `?chapter=<id>` is one chapter's page, `?chapter=all` every chapter on one page, and
+  // `?section=<id>` the page of the chapter that section is in (a link or a check names the part, not where the board keeps it).
+  const section = url.searchParams.get("section"), chapter = url.searchParams.get("chapter");
+  const boardPage = section ? { section } : chapter === "all" || isCatalogChapterId(chapter) ? chapter : "overview";
+  const board = (locale: WebLocale) => runCatalogLocale(locale, () => renderMolisWorkPrimitiveCatalog(t, locale, environmentSection(locale), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage));
   const page = url.pathname === "/__ui/catalog"
     ? () => board(resolved)
     : url.pathname === "/__ui/catalog/bar"

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>组装层设计语言定样 · Molis Work 原型</title>
+  <link rel="stylesheet" href="../kit/kit.css">
+  <link rel="stylesheet" href="composition.css">
+  <script src="../kit/kit.js"></script>
+</head>
+<body class="cl-body">
+  <div id="icons" hidden></div>
+  <div class="cl-budget" id="budget" aria-label="这一屏的用量（原型读数，不是产品界面）"></div>
+  <div class="cl-proto" role="region" aria-label="原型控制（不是产品界面）">
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="页面" id="page">
+      <button type="button" class="mw-toggle" value="work">工作页</button>
+      <button type="button" class="mw-toggle" value="settings">设置</button>
+      <button type="button" class="mw-toggle" value="data">数据</button>
+    </span>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="拼法" id="mode">
+      <button type="button" class="mw-toggle" value="now">现在</button>
+      <button type="button" class="mw-toggle" value="new">素</button>
+      <button type="button" class="mw-toggle" value="rich">简约现代</button>
+    </span>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="深浅" id="theme">
+      <button type="button" class="mw-toggle" value="light">浅</button>
+      <button type="button" class="mw-toggle" value="dark">深</button>
+    </span>
+    <button type="button" class="mw-toggle" id="xray" aria-pressed="false">X 光</button>
+  </div>
+  <div class="cl-win" id="win">
+    <header class="cl-top" id="top"></header>
+    <main class="cl-sheet" id="sheet"></main>
+    <footer class="cl-foot" id="foot"></footer>
+  </div>
+  <script src="composition.js"></script>
+</body>
+</html>

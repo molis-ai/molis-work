@@ -1,14 +1,28 @@
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { assertPluginLocales, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocaleSetProblem } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packageFileReader, readLocaleFileOrNull } from "./package-files.js";
 
-/** Read data only. Validation must never import or execute a Plugin entrypoint. */
-export async function validatePluginManifestFile(filePath: string): Promise<PluginManifest> {
-  return parsePluginManifest(JSON.parse(await readFile(filePath, "utf8")) as unknown);
+/** Return the effective manifest. An authoring caller may also collect notes about the JSON as written and any readable code. */
+export async function validatePluginManifestFile(filePath: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginManifest> {
+  const authored: unknown = JSON.parse(await readFile(filePath, "utf8"));
+  const manifest = parsePluginManifest(authored);
+  if (report) {
+    const files = new Map<string, string>();
+    if (manifest.kind !== "content") {
+      const read = await packageFileReader(dirname(filePath)).catch(() => null);
+      const entries = manifest.entrypoints.map(({ entrypoint }) => entrypoint.replace(/^\.\//u, ""));
+      if (read) for (const path of new Set([...entries, PLUGIN_PACKAGE_FILES.client])) {
+        const bytes = await read(path).catch(() => null);
+        if (bytes) files.set(path, bytes.toString("utf8"));
+      }
+    }
+    report(manifestAdvisories(authored, files));
+  }
+  return manifest;
 }
 
 /** Validates every language file declared in `ui.locales.available` (e.g. en/zh/ja) beside a Manifest under packaging rules. Refuses blocking issues and returns non-blocking notes. */

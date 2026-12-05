@@ -203,8 +203,7 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
      work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
   html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .navigator-project-menu-popover, .plugin-market-project-popover,
-    .tree-filter, .tui-menu,
-    [data-plugin-picker-popover], .account-global-popover, ${CENTRED_DIALOG},
+    .tree-filter, [data-plugin-picker-popover], .account-global-popover, ${CENTRED_DIALOG},
     dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
@@ -225,22 +224,22 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   }
   /* Empty states draw one picture everywhere: the plugin's glyph on a sheet of paper lying across another,
      the Home card's papers in miniature. No plugin draws its own illustration. */
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark) {
+  ${PAGES} .mw-empty__mark {
     position: relative; isolation: isolate; display: grid; place-items: center; box-sizing: border-box; flex: none;
     width: 56px; height: 56px; margin: 0 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-soft);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::before,
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::after {
+  ${PAGES} .mw-empty__mark::before,
+  ${PAGES} .mw-empty__mark::after {
     content: ""; position: absolute; left: 9px; top: 4px; width: 36px; height: 46px; border-radius: 6px;
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::after {
+  ${PAGES} .mw-empty__mark::after {
     z-index: 0; background: var(--surface-soft); box-shadow: 0 0 0 1px var(--line); transform: translate(8px, 2px) rotate(9deg);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark)::before {
+  ${PAGES} .mw-empty__mark::before {
     z-index: 1; transform: rotate(-4deg); box-shadow: 0 0 0 1px var(--line), var(--lift-1);
     background: linear-gradient(var(--line) 0 0) 8px 30px / 18px 2px no-repeat, linear-gradient(var(--line) 0 0) 8px 36px / 12px 2px no-repeat, var(--popover);
   }
-  ${PAGES} :is(.mw-empty__mark, .tui-empty-mark) > svg {
+  ${PAGES} .mw-empty__mark > svg {
     position: relative; z-index: 2; width: 20px; height: 20px; stroke-width: 1.6; transform: translate(-1px, -8px) rotate(-4deg); color: var(--ink-soft);
   }
   /* A list that could not be read uses the same picture, marked in the error colour, and always offers Retry. */
@@ -304,7 +303,6 @@ export const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assis
   ${WORKBENCH} [data-kanban-card]:hover { border-color: var(--line-strong); }
   ${WORKBENCH} [data-kanban-card]:is(.is-selected, [aria-current="true"], [aria-selected="true"]) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 
-  ${WORKBENCH} .tui-empty { border-radius: var(--r-card); }
 
   /* ─── Arrival ─── */
   /* A surface rises a few pixels the first time it appears (is-arriving, once); shown again it only cross-fades. */

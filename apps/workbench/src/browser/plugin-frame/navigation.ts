@@ -178,7 +178,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     const mac = isMacPlatform();
     const chord = normalizeChildShortcut(key, mac);
     const target = key.target instanceof Element ? key.target : null;
-    const inTerminal = Boolean(target?.closest("[data-tui-pane],.xterm"));
+    const inTerminal = Boolean(target?.closest(".xterm"));
     const inEditable = inTerminal
       || Boolean(target instanceof HTMLElement && target.isContentEditable)
       || Boolean(target?.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'));

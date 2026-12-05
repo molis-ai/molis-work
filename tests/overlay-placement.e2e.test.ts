@@ -47,7 +47,7 @@ test("VUX-29: layers opened on the board, the project page and every plugin stay
     await waitFor("document.readyState === 'complete'", 20_000);
     await pause(1500);
   };
-  const surfaces: [string, string][] = [["组件板", "/__ui/catalog"], ["项目页", `/projects/${projectId}/`],
+  const surfaces: [string, string][] = [["组件板", "/__ui/catalog?chapter=all"], ["项目页", `/projects/${projectId}/`],
     ...PLUGINS.map((id): [string, string] => [id, `/projects/${projectId}/?openPlugin=${id}`])];
   const found: string[] = [];
   let opened = 0;

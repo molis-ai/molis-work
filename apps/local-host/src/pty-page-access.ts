@@ -9,25 +9,15 @@ export interface PageTerminalAccess {
   assertPanel(panelId: string): Promise<void>;
 }
 
-let explicitOwner: Owner | null = null;
-
-/** Synchronous owner scope for platform work-terminal spawns (`work-terminal-service.ts`), so only the owning plugin's page may attach. */
-export function withTerminalPageOwner<T>(owner: Owner, run: () => T): T {
-  const previous = explicitOwner;
-  explicitOwner = owner;
-  try { return run(); } finally { explicitOwner = previous; }
-}
-
-/** A server-side Runtime invocation or platform work-terminal spawn establishes ownership; browser messages can only attach to that established panel. */
+/** A server-side Runtime invocation establishes ownership; browser messages can only attach to that established panel. */
 export function pageTerminalOwnership(home?: string) {
   const owners = new Map<string, Owner>();
   return {
     record(panelId: string, attachOnly: boolean, alive: boolean) {
       const invocation = currentPluginInvocation();
-      const owner = invocation
-        ? (assertCapturedPluginActionCurrent(invocation, invocation), { install_id: invocation.install_id, project_id: invocation.caller.project_id, actor_id: invocation.caller.actor_id })
-        : explicitOwner;
-      if (!owner) return;
+      if (!invocation) return;
+      assertCapturedPluginActionCurrent(invocation, invocation);
+      const owner: Owner = { install_id: invocation.install_id, project_id: invocation.caller.project_id, actor_id: invocation.caller.actor_id };
       const existing = owners.get(panelId);
       if (!existing && (attachOnly || alive)) throw new ActionError("actions.forbidden", "不能接管其他入口创建的终端");
       if (existing && (existing.install_id !== owner.install_id || existing.project_id !== owner.project_id || existing.actor_id !== owner.actor_id))
@@ -43,7 +33,7 @@ export function pageTerminalOwnership(home?: string) {
         if (!owner || owner.install_id !== page.install_id || owner.actor_id !== page.actor_id)
           throw new ActionError("actions.forbidden", "终端不属于当前插件页面");
         if (owner.project_id === page.project_id) return;
-        // A Home-scoped plugin page (`page.project_id === null`) may attach to its own project work terminal
+        // A Home-scoped plugin page (`page.project_id === null`) may attach to a terminal it opened in a project
         // only while that plugin is proven enabled/visible in `owner.project_id`; no catalog or an undecided judge refuses (fails closed).
         if (page.project_id === null && owner.project_id !== null) {
           const catalog = pluginCatalogFor(home);

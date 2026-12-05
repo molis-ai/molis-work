@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3503,
+  "total": 3498,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -203,7 +203,6 @@
     "tests/declared-stages.test.ts": 7,
     "tests/default-output-first-use.test.ts": 1,
     "tests/demo-plugin-sample.test.ts": 2,
-    "tests/desktop-tui.test.ts": 1,
     "tests/dialog-submit-rules.e2e.test.ts": 2,
     "tests/document-pin-after-move.test.ts": 8,
     "tests/document-plugins-error-model.test.ts": 7,
@@ -325,7 +324,6 @@
     "tests/goals-refresh.e2e.test.ts": 4,
     "tests/goals-status-ui.test.ts": 2,
     "tests/goals-storage-plugin-legal-sql.test.ts": 7,
-    "tests/goals-terminal.test.ts": 3,
     "tests/goals-tree-actions.test.ts": 1,
     "tests/goals-tree-ui.test.ts": 4,
     "tests/goals-tree.e2e.test.ts": 2,
@@ -777,7 +775,6 @@
     "tests/work-placement-journeys.e2e.test.ts": 1,
     "tests/work-placement-plugins.e2e.test.ts": 1,
     "tests/work-placement-restart.test.ts": 9,
-    "tests/work-terminal-client.test.ts": 1,
     "tests/workbench-asset-cache.test.ts": 1,
     "tests/workbench-current-tabs.e2e.test.ts": 1,
     "tests/workbench-entry-exports.test.ts": 1,

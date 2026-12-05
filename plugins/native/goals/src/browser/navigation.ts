@@ -1,4 +1,3 @@
-import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { GoalListItem, SetWorkspaceMode } from "./types.js";
 
 export interface NavigationHost {
@@ -52,7 +51,6 @@ export function navigationClient(host: NavigationHost) {
       return;
     }
     syncWorkFrame();
-    document.dispatchEvent(new CustomEvent("molis-work:work-terminal-subject-ready", { detail: { pluginId: GOALS_PLUGIN_ID, subjectKind: "goal", subjectId: goalId } }));
     if (updateHistory) {
       history.pushState({ goalId }, "", goalPageUrl(goalId));
     }

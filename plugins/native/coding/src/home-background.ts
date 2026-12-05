@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { OVERVIEW_TEXT_LIMITS, type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingBackgroundSession, CodingSessionStore } from "./store.js";
 import { sessionTitleFor } from "./session-title.js";
 
@@ -69,15 +69,25 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
   });
 }
 
+/** Read all waiting sessions through the review owner's batched lookup. */
+export async function pendingReviewsBySession(waiting: readonly string[], read: (sessions: string[]) => Promise<{ session_id: string; ids: string[] }[]>) {
+  const reviews = new Map<string, string[]>();
+  for (let first = 0; first < waiting.length; first += PENDING_REVIEW_SESSIONS_PER_QUERY) {
+    const batch = await read(waiting.slice(first, first + PENDING_REVIEW_SESSIONS_PER_QUERY));
+    for (const { session_id, ids } of batch) reviews.set(session_id, ids);
+  }
+  return reviews;
+}
+
 export function codingBackgroundTasksHandler(context: PluginStartContext, sessions: CodingSessionStore, startedAt: string): ActionHandlerBinding {
   return bindOwnerPluginAction(context, codingBackgroundTasks, async (): Promise<BackgroundTaskCollection> => {
     const rows = sessions.backgroundSessions();
     const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
     const actions = context.services?.actions;
-    const reviews = waiting.length && actions
-      ? await actions.invoke(agentHostCapabilities.listPendingReviewIds, [waiting]).catch(() => [])
-      : [];
+    const reviews = actions
+      ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]).catch(() => []))
+      : new Map<string, string[]>();
     return { source: { surface: "coding", title: "Coding", icon: "code" },
-      tasks: codingBackgroundTasksOf(rows, startedAt, new Map(reviews.map(row => [row.session_id, row.ids]))) };
+      tasks: codingBackgroundTasksOf(rows, startedAt, reviews) };
   });
 }

@@ -357,7 +357,7 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   });
   const panel = taskConfigPanel(overlays, "source-a");
   assert.match(panel, /data-feed-out-rule-function-key/);
-  assert.match(panel, /请选择判断能力/);
+  assert.match(panel, /选一条判断规则/);
   assert.doesNotMatch(panel, /value="system_admit_inbox"/);
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);

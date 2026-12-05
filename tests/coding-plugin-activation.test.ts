@@ -1,6 +1,6 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,8 +10,10 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
-  createPluginPlatform,
+  createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope,
   seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 
@@ -23,10 +25,14 @@ import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/
  * holding every permission it declares (install means grant).
  */
 
-function project(directory: string) {
+/** A project's platform; given a plugin with a library in each partition (Coding), it starts that plugin as the per-partition assembly does. */
+function project(directory: string, partition?: PluginManifest) {
   const file = join(directory, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
+  const home = partition ? join(directory, "home") : null;
+  if (home) mkdirSync(home);
+  const installs = home ? openHomePluginStore(home) : null;
   const artifacts = new ArtifactsModule({
     db: store.db,
     appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId),
@@ -39,16 +45,19 @@ function project(directory: string) {
     artifacts,
     processItems,
     ui: new UiHost(),
-    home: null,
+    home: home ? { directory: home, completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+    ...(partition && home && installs ? { installDatabase: installs.db,
+      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
   });
-  return { store, platform };
+  return { store: { close: () => { store.close(); installs?.db.close(); } }, platform };
 }
 
 test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () => {
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
-    const { store, platform } = project(directory);
+    const { store, platform } = project(directory, codingManifest);
     const report = await platform.start([
       { definition: registerHostCode(createCodingPlugin()) },
     ]);
@@ -86,7 +95,7 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
 test("跑起来的贡献，恰好兑现 Manifest 声明的那两个视图", async () => {
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
-    const { store, platform } = project(directory);
+    const { store, platform } = project(directory, codingManifest);
     const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
     assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
 

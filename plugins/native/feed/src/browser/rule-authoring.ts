@@ -30,7 +30,7 @@ export function feedRules(page: FeedPage) {
     try {
       const result = await page.api<Catalog>("/out-rules/judgments"); check(); if (!select.isConnected || select.dataset.catalogRequest !== sequence) return;
       const selected = select.value || state(section).fields?.["data-feed-out-rule-function-key"] || "";
-      select.replaceChildren(new Option(uiText.text("feed.rule-authoring.choose-judgment"), ""));
+      select.replaceChildren(new Option(uiText.text("feed.ui.choose-a-rule"), ""));
       result.choices.forEach(choice => { const option = new Option(choice.title + (choice.available ? "" : " · " + (choice.text_key ? uiText.text(choice.text_key, choice.text_args) : choice.reason)), JSON.stringify(choice.reference)); option.disabled = !choice.available; select.append(option); });
       if (selected && ![...select.options].some(option => option.value === selected)) { const option = new Option(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again"), selected); option.disabled = true; select.append(option); } select.value = selected;
       const usable = result.choices.filter(choice => choice.available);

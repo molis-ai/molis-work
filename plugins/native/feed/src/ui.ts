@@ -561,7 +561,7 @@ function renderAdmissionSelect(_model: FeedUiModel, attr: string): string {
 }
 
 function renderCaptureJudgmentSelect(_model: FeedUiModel, attr: string): string {
-  return `<label><span>${uiText("feed.ui.judgment")}</span><select ${attr}><option value="">${uiText("feed.ui.choose-judgment")}</option></select></label>`;
+  return `<label><span>${uiText("feed.ui.judgment")}</span><select ${attr}><option value="">${uiText("feed.ui.choose-a-rule")}</option></select></label>`;
 }
 
 function renderSourceDetail(source: FeedUiSource, selected: boolean, model: FeedUiModel): string {

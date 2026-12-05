@@ -4,8 +4,7 @@ import type { AccountUi } from "./account-management.js";
 import { createTenantPanel, tenantRoleLabels } from "./account-tenant-panel.js";
 import { renderTenantMembers } from "./account-tenant-members.js";
 import { renderPlatformTenants } from "./account-tenant-platform.js";
-import { renderSubscriptions } from "./account-subscriptions.js";
-import { renderPlatformSubscriptions } from "./account-platform-subscriptions.js";
+import { renderAccountAudit } from "./account-audit.js";
 import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
@@ -26,8 +25,13 @@ export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, 
         panel.begin('workbench.account-tenants.create');const name=ui.field('workbench.account.tenant-name','name','text','organization');name.maxLength=120;
         panel.submit('workbench.account-tenants.create',()=>panel.change('/tenants',{name:name.value.trim()},'workbench.account-tenants.created'));button('common.control.back',()=>perform(load));
       });
-      button('workbench.account.personal-subscriptions', () => perform(() => renderSubscriptions(panel)));
-      if (account.capabilities.some(c => c.startsWith('SUBSCRIPTION_') || c === 'AUDIT_READ')) button('workbench.account.platform-subscriptions', () => perform(() => renderPlatformSubscriptions(panel, account.capabilities)));
+      // Authenticated AccountView.issuer has already been checked against the pinned Auth origin.
+      button('workbench.account.open-billing', () => {
+        const url = new URL('/console', account.user.issuer).href;
+        if (globalThis.molisWorkOpenExternalUrl) return perform(() => globalThis.molisWorkOpenExternalUrl!(url));
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+      if (account.capabilities.includes('AUDIT_READ')) button('workbench.account.platform-audit', () => perform(() => renderAccountAudit(panel)));
       button('workbench.account.refresh-tenants', () => perform(load)); button('workbench.account.back-account', finish);
       if (account.capabilities.some(c => c.startsWith('TENANT_'))) button('workbench.account.platform-tenants', () => perform(() => renderPlatformTenants(panel, account.capabilities)));
       const pending = invitations.filter(i => i.status === 'PENDING'), handoffs = transfers.filter(t => t.status === 'PENDING');

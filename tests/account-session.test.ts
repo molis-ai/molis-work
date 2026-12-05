@@ -7,7 +7,7 @@ import { createAccountAuthentication, createAccountSessionManager, parseAccountE
 
 const config = (): AccountEnvironmentConfig => parseAccountEnvironment({
   environmentId: "unified-local", environmentKind: "LOCAL", authOrigin: "http://127.0.0.1:8787", productOrigin: "http://127.0.0.1:4207",
-  clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app", policyProfile: "unified-account-v2",
+  clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app",
   redirectAllowlist: ["http://127.0.0.1:4207/account/callback"], providerMode: "MOCK", deliveryMode: "MOCK",
 });
 const control = (signal?: AbortSignal): AccountCallControl => ({ assertCurrent() {}, ...(signal ? { signal } : {}) });
@@ -48,17 +48,16 @@ function harness(store = new MemoryStore()) {
       body: init?.body ? JSON.parse(String(init.body)) : {}, signal: init?.signal };
     calls.push(call);
     const overridden = await hook(call); if (overridden) return overridden;
-    if (call.path === "/api/v2/auth/token") { tokens = tokensAt(now, tokens.session); return json(tokens); }
-    if (call.path === "/api/v2/users/me") return json({ user, session: tokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
-    if (call.path === "/api/v2/sessions/current") return json(tokens.session);
-    if (call.path === "/api/v2/sessions/current/activity") {
+    if (call.path === "/api/v1/auth/token") { tokens = tokensAt(now, tokens.session); return json(tokens); }
+    if (call.path === "/api/v1/users/me") return json({ user, session: tokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
+    if (call.path === "/api/v1/sessions/current/activity") {
       tokens = { ...tokens, session: { ...tokens.session, lastActiveAt: stamp(now), idleExpiresAt: stamp(Math.min(now + 30 * 86400000,
         Date.parse(tokens.session.absoluteExpiresAt))), sessionRevision: tokens.session.sessionRevision } };
       return json(tokens.session);
     }
-    if (call.path === "/api/v2/sessions/current/logout") return json({ revokedScope: "CURRENT_LOGIN", status: "REVOKED", loginSessionId: tokens.session.loginSessionId });
-    if (call.path === "/api/v2/sessions/logout-all") return json({ revokedScope: "ALL_MOLIS_PRODUCTS", status: "REVOKED" });
-    if (call.path === "/api/v2/users/me/profile") return json({ ...user, displayName: call.body.displayName, version: user.version + 1 });
+    if (call.path === "/api/v1/sessions/current/logout") return json({ revokedScope: "CURRENT_LOGIN", status: "REVOKED", loginSessionId: tokens.session.loginSessionId });
+    if (call.path === "/api/v1/sessions/logout-all") return json({ revokedScope: "ALL_MOLIS_PRODUCTS", status: "REVOKED" });
+    if (call.path === "/api/v1/users/me/profile") return json({ ...user, displayName: call.body.displayName, version: user.version + 1 });
     throw new Error("Unexpected mock path");
   };
   const create = () => createAccountSessionManager(config(), { storage: store, fetch: fetcher, now: () => now });
@@ -71,7 +70,7 @@ function harness(store = new MemoryStore()) {
     async login(target: AccountSessionManager = manager) { return target.completeLogin(target.beginLogin(control()), tokens, control()); },
   };
 }
-const refreshes = (calls: Call[]) => calls.filter(call => call.path === "/api/v2/auth/token");
+const refreshes = (calls: Call[]) => calls.filter(call => call.path === "/api/v1/auth/token");
 const logouts = (calls: Call[]) => calls.filter(call => call.path.endsWith("/logout") || call.path.endsWith("/logout-all"));
 const stateOf = (record: unknown) => record && typeof record === "object" && "state" in record ? record.state : undefined;
 
@@ -123,9 +122,9 @@ test("WORK-02/UAS-09/26: concurrent server-expired access responses cause only o
   const h = harness(); await h.login(); const oldAccess = h.tokens.accessToken;
   const oldReads = deferred<void>(), late401 = deferred<void>(); let reads = 0;
   h.setHook(async call => {
-    if (call.path.endsWith("/current") && call.headers.get("authorization") === `Bearer ${oldAccess}`) {
-      reads += 1; if (reads === 2) oldReads.resolve(); await oldReads.promise;
-      if (reads > 1 && call === h.calls.filter(item => item.path.endsWith("/current"))[1]) await late401.promise;
+    if (call.path.endsWith("/users/me") && call.headers.get("authorization") === `Bearer ${oldAccess}`) {
+      const ordinal = ++reads; if (ordinal === 2) oldReads.resolve(); await oldReads.promise;
+      if (ordinal === 2) await late401.promise;
       return unauthorized();
     }
     return undefined;
@@ -201,7 +200,7 @@ test("WORK-02/UAS-10/26: logout clears durable credentials before contacting Aut
 test("WORK-02/UAS-10/26: global logout uses an unused refresh proof without Bearer after access expiry", async () => {
   const h = harness(); await h.login(); const credentials = h.tokens; h.advance(901_000);
   const result = await h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()); assert.equal(result.remoteRevocation, "CONFIRMED");
-  const sent = logouts(h.calls)[0]; assert.equal(sent.path, "/api/v2/sessions/logout-all"); assert.equal(sent.headers.has("authorization"), false);
+  const sent = logouts(h.calls)[0]; assert.equal(sent.path, "/api/v1/sessions/logout-all"); assert.equal(sent.headers.has("authorization"), false);
   assert.deepEqual(sent.body, { refreshProof: { clientId: config().clientId, refreshToken: credentials.refreshToken } });
   assert.equal(refreshes(h.calls).length, 0); await h.manager.close();
 });
@@ -264,7 +263,7 @@ test("WORK-02/UAS-25/26: cached identity never authorizes management and a write
   for (const operation of ["exchangeToken", "logoutCurrent", "recordActivity", "createTransaction"])
     await assert.rejects(h.manager.invoke(operation, {}, control()), { code: "account.invalid_request" });
   assert.ok((await h.manager.invoke("getMe", {}, control())).data);
-  h.setHook(async call => { if (call.path.endsWith("/current")) throw new Error("offline"); return undefined; });
+  h.setHook(async call => { if (call.path.endsWith("/users/me")) throw new Error("offline"); return undefined; });
   assert.equal((await h.manager.readSession(control())).state, "OFFLINE_CACHED");
   await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), { code: "account.unavailable" });
   assert.equal(h.calls.filter(call => call.path.endsWith("/profile")).length, 0);
@@ -292,7 +291,7 @@ test("WUA-08 WUA-09: rejected late bootstrap revokes only its own issued login a
   const completion = h.manager.completeLogin(h.manager.beginLogin(control()), h.tokens, control());
   const rejected = assert.rejects(completion); await entered.promise;
   await h.manager.logout("CURRENT_LOGIN", key(), control()); release.resolve(); await rejected;
-  assert.equal(logouts(h.calls).length, 1); assert.equal(logouts(h.calls)[0].path, "/api/v2/sessions/current/logout");
+  assert.equal(logouts(h.calls).length, 1); assert.equal(logouts(h.calls)[0].path, "/api/v1/sessions/current/logout");
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.equal(stateOf(h.store.record), "EMPTY"); await h.manager.close();
 });
 
@@ -351,16 +350,16 @@ test("F-horiz-runtime-28: finished management transactions evict cleanly for new
   const auth = createAccountAuthentication(config(), h.manager, h.fetcher);
   let seq = 0;
   h.setHook(async call => {
-    if (call.path === "/api/v2/users/me/reauthentications") {
+    if (call.path === "/api/v1/users/me/reauthentications") {
       return json({ transactionId: `reauth-${String(++seq).padStart(8, "0")}`, status: "VERIFIED", nextStep: "COMPLETE", expiresAt: stamp(h.now + 600_000) });
     }
-    if (call.path.startsWith("/api/v2/auth/transactions/") && call.path.endsWith("/complete")) {
+    if (call.path.startsWith("/api/v1/auth/transactions/") && call.path.endsWith("/complete")) {
       return json({ kind: "OPERATION_PROOF", operationProof: `proof-${"a".repeat(32)}`, expiresAt: stamp(h.now + 600_000) });
     }
-    if (call.path === "/api/v2/users/me/password/change") {
+    if (call.path === "/api/v1/users/me/password/change") {
       return json({ passwordChanged: true, keptLoginSessionId: h.tokens.session.loginSessionId, session: h.tokens.session });
     }
-    if (call.path === "/api/v2/auth/transactions") {
+    if (call.path === "/api/v1/auth/transactions") {
       return json({ transactionId: `login-${String(++seq).padStart(8, "0")}`, status: "PENDING", nextStep: "REQUEST_CHALLENGE", expiresAt: stamp(h.now + 600_000) });
     }
     return undefined;
@@ -381,7 +380,7 @@ test("F-horiz-runtime-28: finished management transactions evict cleanly for new
   const auth2 = createAccountAuthentication(config(), h2.manager, h2.fetcher);
   let seq2 = 0;
   h2.setHook(async call => {
-    if (call.path === "/api/v2/users/me/reauthentications") {
+    if (call.path === "/api/v1/users/me/reauthentications") {
       return json({ transactionId: `open-${String(++seq2).padStart(8, "0")}`, status: "VERIFIED", nextStep: "COMPLETE", expiresAt: stamp(h2.now + 600_000) });
     }
     return undefined;
@@ -400,7 +399,7 @@ test("F-horiz-runtime-28: finished management transactions evict cleanly for new
   await assert.rejects(auth2.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control()), { code: "account.conflict" });
   assert.ok(leaked);
   assert.equal(leaked.signal.aborted, true, "capacity conflict must cancel the freshly begun login attempt");
-  assert.equal(h2.calls.filter(call => call.path === "/api/v2/auth/transactions").length, 0);
+  assert.equal(h2.calls.filter(call => call.path === "/api/v1/auth/transactions").length, 0);
   auth2.close();
   await h2.manager.close();
 });
@@ -453,7 +452,7 @@ test("F-horiz-runtime-28: authentication invoke racing with logout during rotati
   refreshRelease.resolve();
   await logoutPromise;
   await readRejected;
-  assert.equal(h.calls.filter(call => call.path === "/api/v2/users/me/reauthentications").length, 0);
+  assert.equal(h.calls.filter(call => call.path === "/api/v1/users/me/reauthentications").length, 0);
   await h.manager.close();
 });
 
@@ -477,7 +476,7 @@ test("BLIND-10 C-11: a login that ran out keeps its person on this computer, one
   // Auth answers every ended login with the same 401 SESSION_EXPIRED (revoked on another device, account disabled, signed out
   // everywhere, or simply out of time). Refused before the login's own end time, someone ended it: the person leaves this computer.
   const refused = harness(); await refused.login();
-  refused.setHook(async call => call.path === "/api/v2/auth/token" ? unauthorized() : undefined);
+  refused.setHook(async call => call.path === "/api/v1/auth/token" ? unauthorized() : undefined);
   refused.advance(900_001);
   assert.deepEqual(await refused.manager.readSession(control()), { state: "EXPIRED" });
   assert.equal(stateOf(refused.store.record), "EXPIRED"); assert.equal(userOf(refused.store.record), undefined);
@@ -485,7 +484,7 @@ test("BLIND-10 C-11: a login that ran out keeps its person on this computer, one
   assert.equal(refused.create().localOwner(), null, "not after a restart either");
   await refused.manager.close();
   const read = harness(); await read.login();
-  read.setHook(async call => call.path === "/api/v2/users/me" ? unauthorized() : undefined);
+  read.setHook(async call => call.path === "/api/v1/users/me" ? unauthorized() : undefined);
   assert.deepEqual(await read.manager.readSession(control()), { state: "EXPIRED" });
   assert.equal(read.manager.localOwner(), null, "a refused session read before the end: the same");
   await read.manager.close();
@@ -497,7 +496,7 @@ test("BLIND-10 C-11: a clock running behind Auth cannot tell an ended login from
   // sends for a revoked device). That cannot be told apart from someone ending it, so the person leaves, as for a revoked login.
   const h = harness(); await h.login();
   h.advance(30 * 86400000 - 60_000);
-  h.setHook(async call => call.path === "/api/v2/auth/token" || call.path === "/api/v2/users/me" ? unauthorized() : undefined);
+  h.setHook(async call => call.path === "/api/v1/auth/token" || call.path === "/api/v1/users/me" ? unauthorized() : undefined);
   assert.deepEqual(await h.manager.readSession(control()), { state: "EXPIRED" });
   assert.equal(h.manager.localOwner(), null, "refused before this computer's own end time: the person leaves");
   await h.manager.close();
@@ -512,7 +511,7 @@ test("BLIND-10 C-11: a clock running behind Auth cannot tell an ended login from
 test("BLIND-10: an Auth service that never answers reads as offline after the one account wait, with the login kept", async () => {
   const h = harness(); await h.login();
   let hung: AbortSignal | null | undefined;
-  h.setHook(call => call.path === "/api/v2/users/me" ? new Promise<Response>((_, reject) => {
+  h.setHook(call => call.path === "/api/v1/users/me" ? new Promise<Response>((_, reject) => {
     hung = call.signal; call.signal?.addEventListener("abort", () => reject(call.signal?.reason), { once: true });
   }) : Promise.resolve(undefined));
   assert.deepEqual(await h.manager.readSession(control()), { state: "OFFLINE_CACHED", user: h.user });
@@ -537,7 +536,7 @@ test("T3 cached access stays local until the inclusive 30-second rotation bounda
     const rotated = await Promise.all(Array.from({length: 8}, () => manager.accessToken(control())));
     assert.notEqual(h.tokens.accessToken, old);
     assert.deepEqual(rotated, Array(8).fill(h.tokens.accessToken));
-    assert.deepEqual(h.calls.map(call => call.path), ["/api/v2/auth/token"]);
+    assert.deepEqual(h.calls.map(call => call.path), ["/api/v1/auth/token"]);
     const restarted = h.create();
     try { assert.equal(await restarted.accessToken(control()), h.tokens.accessToken); }
     finally { await restarted.close(); }
@@ -554,6 +553,6 @@ test("T3 concurrent and delayed 401s rotate only the rejected credential", async
     const current = await h.manager.accessToken(control(), rejected);
     assert.notEqual(current, rejected);
     assert.deepEqual(tokens, Array(8).fill(current));
-    assert.deepEqual(h.calls.map(call => call.path), ["/api/v2/auth/token"]);
+    assert.deepEqual(h.calls.map(call => call.path), ["/api/v1/auth/token"]);
   } finally { await h.manager.close(); }
 });

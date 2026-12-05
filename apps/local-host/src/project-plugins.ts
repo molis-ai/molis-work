@@ -26,7 +26,6 @@ import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-
 import { assembledPerPartition, PARTITION_MAIN_GROUP, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionPeers, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { isPluginTableRefusal } from "./home-unavailable-owners.js";
 
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
@@ -355,12 +354,14 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     // quarantined, an old build) is the system's stop, kept in this instance's memory as in the main-library group (user decision 2026-11-28,
     // batch 109-3): the instance stays, its routes say why, and its restart, release-quarantine and upgrade routes recover it
     // (`plugin-route-operations.ts`). A start refused before any installation (an admission the Host denies), or a bare start, is no instance.
-    // Nor is a start its own tables refused (a structure that does not match, a store too new, an upgrade that failed): its stage draws the
-    // upgrade card, which has no restart; the person mends the file outside and the card's reload is the next request, which starts it again.
-    const held = failed ? heldInstallation(platform, failed.install_id) : false;
-    const lastError = held && failed?.install_id ? platform.runtime.get(failed.install_id).last_error_code : null;
-    const ownTablesRefused = !!failed && [failed.code, lastError].some(code => !!code && isPluginTableRefusal(code));
-    if (failed && options.keepFailedInstallation && held && !ownTablesRefused) return { platform, updateObservers: observers.update, stop: () => {
+    // Only a crash of the plugin's own code is kept (its Runtime lifecycle crashed or quarantined, with no cause but its entrypoint failing).
+    // A start the platform refused for the plugin's own declaration, tables or library (a declaration that is not valid, a structure that does
+    // not match, a store too new, an upgrade that failed) is no instance: nothing there to restart, and its stage draws the reason or the
+    // upgrade card; once the person mends it, the next request (the card's reload) starts it again.
+    const lifecycle = failed && heldInstallation(platform, failed.install_id) ? platform.runtime.get(failed.install_id!) : null;
+    const lastError = lifecycle?.last_error_code ?? null;
+    const crashed = !!lifecycle && (lifecycle.state === "crashed" || lifecycle.state === "quarantined") && (lastError === null || lastError === "plugin.executor_failed");
+    if (failed && options.keepFailedInstallation && crashed) return { platform, updateObservers: observers.update, stop: () => {
       observers.stop();
       return stopProjectPlugins(platform, ports.projectId);
     } };

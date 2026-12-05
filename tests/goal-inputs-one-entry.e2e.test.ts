@@ -20,7 +20,9 @@ test("「加输入…」 on a Goal takes a document either following the origina
     try { return [pages.create({ title: "访谈纪要", body: { type: "doc", content: [] } }), pages.create({ title: "竞品清单", body: { type: "doc", content: [] } })]; }
     finally { pages.close(); }
   })();
-  const goal = `/projects/${projectId}/?openPlugin=goals&openItem=V1&openGoalView=work`;
+  // A Goal's work view is reached by a link that names it (`openView=work`), as placement's and the Feed's links do: the Frame's
+  // 打开工作区 is gone with the Goal's terminal (decision 77; specs/slimming-and-unified-permissions §65).
+  const goal = `/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work`;
   const open = async () => {
     await navigate(() => command("Page.navigate", { url: origin + goal }, sessionId));
     await waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
@@ -75,7 +77,7 @@ test("a proposed input on a Goal reads 待确认 and is accepted or removed from
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = b;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const openInputs = async () => {
-    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=V1&openGoalView=work` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work` }, sessionId));
     await waitFor("Boolean(document.querySelector('[data-goal-view=\"V1\"] [data-goal-materials-entry]'))", 15_000);
     await click('[data-goal-view="V1"] [data-goal-materials-entry]');
   };

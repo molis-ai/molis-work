@@ -34,7 +34,7 @@ import { pluginMemoryLearning } from "./memory-learning-owner.js";
 import { learnFromQueuedWork } from "./memory-learning.js";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
 import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
-import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody } from "./memory-effect.js";
+import { controlledMemoryService, isMemoryPerson, memoryCallService, memoryCaller, memoryCommandBody, memoryPrincipal } from "./memory-effect.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memorySources } from "./memory-sources.js";
 import { hostLog } from "../host-log.js";
@@ -253,17 +253,15 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });
-  const forCall = (context: ActionExecutionContext, edit?: { capability_id: string }) => {
-    if (!edit || memoryCaller(context).person) return memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive);
-    const assertEdit = () => {
+  const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
+    id => {
+      const principal = memoryPrincipal(context);
+      if (context.actor_id !== LOCAL_PERSON || (principal.kind === "human" && !isMemoryPerson(context)))
+        throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
       const decision = ports.localHost.permissions?.service.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
-        subject: permissionSubjectOf(context.principal), caller: context, capability: capability.action(edit.capability_id), effect: "local_write" });
-      if (context.actor_id !== LOCAL_PERSON || decision?.verdict !== "allow") throw new ActionError("memory.forbidden", "当前调用方没有修改记忆的权限");
-    };
-    assertEdit();
-    return memoryCallService({ ...context, assert_authority_current: () => { assertEdit(); return context.assert_authority_current?.(); } },
-      { ...servicePorts, grantedEdit: true }, control => prologueMemoryBackend(store, control), businessAlive);
-  };
+        subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect: "local_write" });
+      if (decision?.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    });
   const caller = memoryCaller;
   const input = <T>(value: unknown) => (value ?? {}) as T;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
@@ -275,7 +273,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.page, handle: (context, value) => forCall(context).page(caller(context), input<MemoryPageRequest>(value)) },
     { ...memoryActions.list, handle: (context, value) => forCall(context).list(caller(context), input<MemoryListRequest>(value)) },
     { ...memoryActions.write, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).write(caller(context), input<MemoryWriteRequest>(value)); } },
-    { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context, memoryActions.change).change(caller(context), input<MemoryChangeRequest>(value)); } },
+    { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).change(caller(context), input<MemoryChangeRequest>(value)); } },
     { ...memoryActions.remove, handle: async (context, value) => { await context.beforeEffect();
       return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number }>(value), action: "remove" }); } },
     { ...memoryActions.history, handle: (context, value) => forCall(context).history(caller(context), String(input<{ memory_id: string }>(value).memory_id)) },
@@ -285,7 +283,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.discard, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);
       return forCall(context).discard(caller(context), request.candidate_id, request.expected_version); } },
     { ...memoryActions.changes, handle: async (context, value) => ({ changes: await forCall(context).changes(caller(context), input(value)) }) },
-    { ...memoryActions.undo, handle: async (context, value) => { await context.beforeEffect(); return forCall(context, memoryActions.undo).undo(caller(context), input<{ change_id: string }>(value).change_id); } },
+    { ...memoryActions.undo, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).undo(caller(context), input<{ change_id: string }>(value).change_id); } },
     { ...memoryActions.prefs, handle: (context, value) => forCall(context).prefs(caller(context), input<{ scope?: MemoryScope }>(value).scope) },
     { ...memoryActions.savePrefs, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryPrefsWriteRequest>(value);
       return forCall(context).savePrefs(caller(context), request.scope, request.preset ?? request.prefs); } },
@@ -294,7 +292,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.resolvePair, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ pair_id: string; keep: "a" | "b" | "both" }>(value);
       return forCall(context).resolvePair(caller(context), request.pair_id, request.keep); } },
     { ...memoryActions.upkeep, handle: async context => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); await context.beforeEffect(); return upkeepNow(forCall(context)); } },
-    { ...memoryActions.batch, handle: async (context, value) => { await context.beforeEffect(); return forCall(context, memoryActions.batch).changeBatch(caller(context), input(value)); } },
+    { ...memoryActions.batch, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).changeBatch(caller(context), input(value)); } },
     { ...memoryActions.sessionClear, handle: async context => { await context.beforeEffect(); return forCall(context).sessionClear.clear(caller(context)); } },
     { ...memoryActions.operations, handle: (context, value) => forCall(context).listOperations(caller(context), input(value)) },
     { ...memoryActions.clear, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).clearScope(caller(context), input<{ scope: MemoryScope }>(value).scope); } },

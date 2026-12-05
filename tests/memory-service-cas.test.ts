@@ -8,7 +8,8 @@ import { MemoryService, memoryErrors, characterOwner, type MemoryCaller } from "
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
@@ -716,17 +717,25 @@ for (const targetReceipt of [true, false])
     assert.equal(env.ledger.changesOf(target.memory_id).filter(change => change.kind === "moved").length, 0);
   });
 
+// These two cases exercise the Assistant's own single-entry forget tool under the actual runtime policy.
+async function assistantStateFixture(t: TestContext) {
+  const home = await memoryServiceHome(t, { projects: ["project-a"] }), service = await home.open();
+  const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, operation_id });
+  const assistant = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", operation_id });
+  return { service, raw: home.raw(), ledger: home.ledger(), close: home.close, person, assistant };
+}
+
 test("undo refuses a newer formal version instead of rebasing an old assistant decision", async t => {
-  const setup = await fixture(t), env = await setup.open();
+  const env = await assistantStateFixture(t);
   try {
-    const first = await env.service.write(caller("seed"), { scope: "personal", text: "Prefer compact headings", kind: "preference" });
-    const disabled = await env.service.change({ ...caller("disable"), person: false }, { action: "disable", memory_id: first.memory!.memory_id, expected_version: 1 });
-    assert.equal(disabled.change.undoable, true);
-    const held = (await env.raw.list("personal", "memory-owner"))[0]!;
-    await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: held.memory_id, expected_version: held.version,
+    const first = await env.service.write(env.person("seed"), { scope: "personal", text: "Prefer compact headings", kind: "preference" });
+    const disabled = await env.service.change(env.assistant("disable"), { action: "disable", memory_id: first.memory!.memory_id, expected_version: 1 });
+    assert.equal(disabled.change.undoable, true); assert.equal(disabled.change.by, "assistant");
+    const held = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
+    await env.raw.update({ scope: "personal", owner: LOCAL_PERSON_ACTOR_ID, memory_id: held.memory_id, expected_version: held.version,
       operation_id: "outside-editor", change: { text: "Newer heading instruction", meta: held.meta } });
-    await assert.rejects(env.service.undo(caller("undo"), disabled.change.change_id), /变化|版本|冲突/);
-    const latest = (await env.raw.list("personal", "memory-owner"))[0]!;
+    await assert.rejects(env.service.undo(env.person("undo"), disabled.change.change_id), /变化|版本|冲突/);
+    const latest = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     assert.equal(latest.version, held.version + 1); assert.ok(latest.disabled);
   } finally { await env.close(); }
 });
@@ -748,19 +757,19 @@ test("restore preserves the historical metadata snapshot and repairs ledger fail
 });
 
 test("state changes replay their same CAS after projection failure and a normal undo restores the approved version", async t => {
-  const setup = await fixture(t), env = await setup.open();
+  const env = await assistantStateFixture(t);
   try {
-    const saved = await env.service.write(caller("seed"), { scope: "personal", text: "Prefer concise examples", kind: "preference" });
-    const who = { ...caller("disable"), person: false }, request = { action: "disable" as const, memory_id: saved.memory!.memory_id, expected_version: 1 };
+    const saved = await env.service.write(env.person("seed"), { scope: "personal", text: "Prefer concise examples", kind: "preference" });
+    const who = env.assistant("disable"), request = { action: "disable" as const, memory_id: saved.memory!.memory_id, expected_version: 1 };
     const fail = t.mock.method(env.ledger, "saveChange", () => { throw new Error("change interrupted"); });
     await assert.rejects(env.service.change(who, request), /change interrupted/); fail.mock.restore();
     const result = await env.service.change(who, request);
     assert.equal(result.memory!.version, 2); assert.equal(result.memory!.state, "disabled");
-    await env.service.undo(caller("undo"), result.change.change_id);
-    const restored = (await env.raw.list("personal", "memory-owner"))[0]!;
+    await env.service.undo(env.person("undo"), result.change.change_id);
+    const restored = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     assert.equal(restored.version, 3); assert.equal(restored.disabled, undefined);
-    assert.equal((await env.service.undo(caller("undo"), result.change.change_id)).change.state, "undone");
-    assert.equal((await env.raw.list("personal", "memory-owner"))[0]!.version, 3);
+    assert.equal((await env.service.undo(env.person("undo"), result.change.change_id)).change.state, "undone");
+    assert.equal((await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!.version, 3);
   } finally { await env.close(); }
 });
 

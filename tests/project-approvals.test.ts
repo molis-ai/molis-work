@@ -409,6 +409,20 @@ test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同
   assert.deepEqual(service.check(send), { verdict: "allow", grantId, via: "persistent_grant" });
 });
 
+test("A2-M1 personal memory grants apply only to the selected asset and stop on revocation", async t => {
+  const library = permissionLibrary(t), service = library.open();
+  const first = capability.assetEdit("memory", "first"), second = capability.assetEdit("memory", "second");
+  const check = (id: string) => service.check(ask(p1, plugin, id, "local_write"));
+  library.hold(plugin, ["memory:write", "memory:configure", "functions:manage"]);
+  assert.equal(check(first).verdict, "deny");
+  assert.equal(service.check(ask(p1, { kind: "human" }, first, "local_write", { caller: me() })).verdict, "allow");
+  const grant = await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: first, origin: "explicit_grant", source: "approval_card" });
+  assert.deepEqual(check(first), { verdict: "allow", via: "persistent_grant", grantId: grant.grantId });
+  assert.equal(check(second).verdict, "deny");
+  await service.revoke(me(), grant.grantId);
+  assert.equal(check(first).verdict, "deny");
+});
+
 test("权限服务 C-05：本人与确认只认签名调用方，请求里自称本人、插件转交或场景代跑都不算", async (t) => {
   const { open, rows } = permissionLibrary(t), service = open();
   const purge = (caller: PermissionCaller) => ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive", { caller });

@@ -545,8 +545,8 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** Prompt bodies in composition order. */
-  prompts: AgentPromptText[];
+  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
+  prompts: Array<AgentPromptText & { position?: "after_character" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */

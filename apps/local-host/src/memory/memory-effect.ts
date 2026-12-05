@@ -1,9 +1,19 @@
 import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
+
+/** A nested action is performed by the delegating plugin named by the Host. */
+export function memoryPrincipal(context: ActionCallContext): ActionCallContext["principal"] {
+  return isPluginUuid(context.delegated_by) ? { kind: "plugin", plugin_uuid: context.delegated_by } : context.principal;
+}
+
+export function isMemoryPerson(context: ActionCallContext): boolean {
+  return context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && context.actor_kind !== "runtime" && isDirectHuman(context);
+}
 
 export function memoryCaller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller {
   const agent = context.actor_kind === "runtime" && context.audience !== "mcp", run = agent ? context.runtime_memory : undefined;
@@ -13,14 +23,17 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
     context.memory_context_selection.assert_current();
   }
   const consumer = agent ? "agent" : context.audience === "plugin" ? "plugin" : context.audience === "mcp" ? "mcp" : context.audience === "user" ? "ui" : "agent";
-  const person = context.audience === "user" && context.actor_id === LOCAL_PERSON_ACTOR_ID && context.actor_kind !== "runtime" && isDirectHuman(context);
+  const person = isMemoryPerson(context);
   const session = context.memory_session;
   if (session && !person)
     throw new ActionError("memory.forbidden", "会话管理绑定只属于本人的原业务入口");
   session?.assertCurrent();
   const pluginId = run?.plugin_id ?? context.host_plugin?.plugin_id ?? null;
   const declaredScene = context.host_plugin?.declaration.manifest.memory_scene;
-  return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: context.project_id, consumer, plugin_id: pluginId, work: work ?? null,
+  const principal = memoryPrincipal(context);
+  const by = principal.kind === "human" ? (person ? "person" : "unknown") : principal.kind === "system" ? "policy"
+    : principal.kind === "assistant" ? "assistant" : principal;
+  return { by, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: context.project_id, consumer, plugin_id: pluginId, work: work ?? null,
     ...(pluginId ? { current_scene: pluginMemoryScene(pluginId, declaredScene) } : {}),
     ...(session ? { session_id: session.session.session_id, memory_session: structuredClone({ session: session.session, current_scene: session.current_scene, target: session.target }),
       current_scene: session.current_scene, purpose: "management" as const } : {}),
@@ -66,8 +79,13 @@ function controlledMemoryLedger(ledger: MemoryLedgerPort, control: AgentMemoryEx
 }
 
 export function memoryCallService(context: ActionExecutionContext, ports: ConstructorParameters<typeof MemoryService>[0],
-  backend: (control: AgentMemoryExecutionControl) => MemoryBackendPort, alive: () => boolean): MemoryService {
-  return controlledMemoryService(ports, backend, memoryExecutionControl(context, alive));
+  backend: (control: AgentMemoryExecutionControl) => MemoryBackendPort, alive: () => boolean, assertEdit: (id: string) => void): MemoryService {
+  let targets: readonly string[] = [];
+  const checkTargets = () => { for (const id of targets) assertEdit(id); };
+  const bindEditTargets = (ids: readonly string[]) => { targets = ids; checkTargets(); };
+  const control = memoryExecutionControl(context, alive);
+  return controlledMemoryService({ ...ports, bindEditTargets }, backend, { beforeEffect: async () => { await control.beforeEffect(); checkTargets(); },
+    assert_current: () => { control.assert_current(); checkTargets(); } });
 }
 
 /** A trusted background invocation restores its own source checks, never an expired HTTP call's authority. */

@@ -47,6 +47,20 @@ test("an explicitly declared inference role runs and restores its original sessi
   await restarted.host.start("prologue", request, authority); assert.equal(f.starts.length, 2);
 });
 
+test("A2-ROLE Character instructions use the marked slot when reply and role prompts move", async () => {
+  const f = fixture();
+  const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
+  const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", version: 1, workspace: "none", execution: "read-only",
+    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "after_character" }, prompt("Base"),
+      { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
+  const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
+  await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
+  assert.equal(f.starts[0]!.character.instructions, ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
+  await f.adapter.start({ ...request, role });
+  assert.equal(f.starts[1]!.character.instructions, ["Reply", "Base", "Project", "Role"].join("\n\n"));
+});
+
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 /**
  * One of the person's originals at a fixed version, as Characters pins it (role-service-design §5). `remove` takes the version away:

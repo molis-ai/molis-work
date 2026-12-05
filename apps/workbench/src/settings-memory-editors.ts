@@ -3,7 +3,7 @@
  * The page script calls this factory once per bound page and keeps the list, paging, commands and batch work itself; values the
  * page changes while it runs (busy, the current reader, an in-flight removal, the scope) are read through getters.
  */
-export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, run, fail, api, mutation, day, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, run, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
   scope, busy, reader, removing }) => {
   function textEditor(text, save, done) {
     const form = el("form", "memory-editor");
@@ -141,7 +141,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
       body.revisions.slice().reverse().forEach((revision) => {
         const entry = el("li", "");
         entry.dataset.memoryHistoryVersion = revision.version;
-        entry.append(el("span", "memory-history-version", globalThis.t.text("workbench.settings-memory.version-number", { version: revision.version }) + " · " + day(revision.at)), el("span", "", revision.text),
+        entry.append(el("span", "memory-history-version", globalThis.t.text("workbench.settings-memory.version-number", { version: revision.version }) + " · " + day(revision.at) + " · " + actorText(revision.by)), el("span", "", revision.text),
           el("span", "settings-muted", globalThis.t.text(FORMAL_KIND[revision.kind] || revision.kind) + " · " + appliesText(revision.applies, item.scope, revision.classification)),
           el("span", "settings-muted", revision.classification ? classificationText(revision.classification) + " · " + globalThis.t.text("workbench.settings-memory.valid-until") + globalThis.t.text("common.punctuation.label-separator") + expiryText(revision.expires_at) : globalThis.t.text("workbench.settings-memory.historical-classification-expiry-unknown")),
           el("span", "settings-muted", globalThis.t.text(revision.snapshot_available ? "workbench.settings-memory.complete-historical-snapshot" : "workbench.settings-memory.incomplete-history-only-text-can-adopted")));

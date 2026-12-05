@@ -180,6 +180,8 @@
 
 明确订阅、定时器、连接、进程、后台任务和缓存的创建、持有、释放与恢复责任，验证重复启动、退出和重启。
 
+For personal memory and Character edits, verify the asset ID and declared effect sent to the permission service. For memory batches and undo, check the complete target set and compare the stored executors with the trusted callers.
+
 ## 8. 专项整理 AI 能力与 Prologue
 
 - Trace a Character edit through two rounds. The running round keeps the instructions and tools admitted at startup. The next round resolves the same ID against the current original and project member. At the last write boundary, cancellation or revocation must also leave dependent sync and project effects untouched.

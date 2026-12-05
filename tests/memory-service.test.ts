@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, MEMORY_GATE_RULE, SIGNAL_THRESHOLD, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import type { MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryItem, MemoryWriteRequest, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome, scriptedMemoryExtraction, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { memoryCaller } from "../apps/local-host/dist/memory/memory-effect.js";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock?: () => Date) {
@@ -37,6 +38,47 @@ const assistant = (project: string | null = "project-a", work = { work_id: "work
  * points at one of them. Most tests here are about the gate, not about the Assistant's tool, and state the person's message in `said`; this passes it on as the one the Host saved.
  */
 const keep = (memory: MemoryService, caller: MemoryCaller, request: MemoryWriteRequest) => memory.write(caller, request, { originals: request.said ? [request.said] : [] });
+
+/** A2-M1: the verified words can be proposed immediately. Only the person's decision replaces the chosen target. */
+async function acceptSpokenCorrection(memory: MemoryService, result: MemoryWriteResult, original: MemoryItem, text: string) {
+  const owner = person(original.project_id);
+  assert.deepEqual([result.outcome, result.memory, result.candidate?.basis, result.candidate?.text, result.candidate?.supersedes],
+    ["candidate", null, "explicit", text, original.memory_id]);
+  const current = (await memory.list(owner, { scope: original.scope })).items.find(item => item.memory_id === original.memory_id);
+  assert.deepEqual([current?.text, current?.version], [original.text, original.version]);
+  const candidate = result.candidate!;
+  const accepted = await memory.accept(owner, candidate.candidate_id, { expected_version: candidate.version });
+  assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text, accepted.memory?.source], [original.memory_id, text, "accepted"]);
+  return accepted.memory!;
+}
+
+test("A2-M2 signed executors survive history, undo and reopen even when input claims another author", async t => {
+  const ctx: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-a", permissions: [] };
+  const plugin = { kind: "plugin", plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } as const;
+  const workflow = { kind: "workflow", workflow_id: "cleanup" } as const, mcp = { kind: "mcp_client", client_id: "client" } as const;
+  const scheduled = { kind: "scheduled_task", task_id: "daily" } as const;
+  for (const [principal, expected] of [[ctx.principal, "person"], [{ kind: "assistant" }, "assistant"], [plugin, plugin],
+    [mcp, mcp], [workflow, workflow], [scheduled, scheduled], [{ kind: "system" }, "policy"]] as const)
+    assert.deepEqual(memoryCaller({ ...ctx, principal }).by, expected);
+  assert.deepEqual(memoryCaller({ ...ctx, audience: "workflow", delegated_by: plugin.plugin_uuid }).by, plugin);
+
+  const env = await memoryHome(t), service = await env.open();
+  const owner = memoryCaller(ctx);
+  const helper = memoryCaller({ ...ctx, audience: "agent", principal: { kind: "assistant" } });
+  const request = { scope: "personal" as const, text: "Use numbered lists for weekly notes", said: "Use numbered lists for weekly notes", by: plugin };
+  const created = await keep(service, helper, request), id = created.memory!.memory_id;
+  const edit = { memory_id: id, action: "update" as const, expected_version: created.memory!.version, text: "Use dated weekly notes", by: mcp };
+  const changed = await service.change(owner, edit);
+  assert.equal(changed.change.by, "person");
+  const undone = await service.undo(owner, changed.change.change_id);
+  assert.deepEqual([undone.change.by, undone.change.undone_by], ["person", "person"]);
+  await env.close();
+  const restarted = await env.open();
+  const rows = (await restarted.history(owner, id)).revisions;
+  assert.deepEqual(rows.map(row => [row.text, row.by]), [[request.text, "assistant"], [edit.text, "person"], [request.text, "person"]]);
+  const receipt = (await restarted.changes(owner)).find(change => change.change_id === changed.change.change_id);
+  assert.deepEqual([receipt?.by, receipt?.undone_by], ["person", "person"]);
+});
 
 // W2-18-MEMORY-EFFECT-02: an accepted SDK write is not erased by a revoked compensation after an owner-ledger failure.
 test("SDK memory already committed remains an explicit partial result when the ledger fails and the original call is revoked", async t => {
@@ -89,7 +131,7 @@ test("the write gate keeps explicit requests, refuses secrets, holds instruction
 
   // A newer explicit request replaces the old one; the old version stays in history and can be restored.
   const replaced = await keep(memory, assistant(), { scope: "personal", text: "以后改用编号列表", said: "以后改用编号列表", replaces: kept.memory!.memory_id });
-  assert.equal(replaced.outcome, "replaced");
+  await acceptSpokenCorrection(memory, replaced, kept.memory!, "以后改用编号列表");
   const history = await memory.history(person(), kept.memory!.memory_id);
   assert.deepEqual(history.revisions.map(item => [item.version, item.text, item.change]), [[1, "以后回答都用要点列表，每条一句", "created"], [2, "以后改用编号列表", "replaced"]]);
   // An inference cannot override what the person said: it is only a candidate.
@@ -215,7 +257,7 @@ test("the gate records 'said' only when the text is the quote whole: a clause ad
   assert.deepEqual([borrowed.outcome, borrowed.candidate?.basis], ["candidate", "inferred"], "the words of the memory it corrects are not lent");
   assert.equal((await memory.list(person(), { scope: "personal" })).items.find(item => item.memory_id === kept.memory_id)!.text, "以后回答都用要点列表，每条一句");
   const corrected = await keep(memory, work(43), { scope: "personal", text: "以后改用编号列表", said: "以后改用编号列表", replaces: kept.memory_id });
-  assert.deepEqual([corrected.outcome, corrected.memory!.source, corrected.memory!.text], ["replaced", "said", "以后改用编号列表"]);
+  await acceptSpokenCorrection(memory, corrected, kept, "以后改用编号列表");
 });
 
 test("a correction borrows no words from the memory it replaces, the person's own or the gate's: an automatic memory is never made theirs by a quote that is not the text, and a quote must be the text whole", { timeout: 60_000 }, async t => {
@@ -253,7 +295,7 @@ test("a correction borrows no words from the memory it replaces, the person's ow
   assert.equal((await memory.list(person(), { scope: "project" })).items.find(item => item.memory_id === mine.memory_id)!.text, "代码评审先看测试，提交信息用中文", "kept without the leading 记住：");
   // The correction they mean is theirs when it is their words whole.
   const spoken = await keep(memory, work(9), { scope: "project", text: "提交信息改用英文", said: "提交信息改用英文", replaces: mine.memory_id });
-  assert.deepEqual([spoken.outcome, spoken.memory!.source, spoken.memory!.text], ["replaced", "said", "提交信息改用英文"]);
+  await acceptSpokenCorrection(memory, spoken, mine, "提交信息改用英文");
 
   // Said again over an automatic memory that equals the text, with the person's memory named as the one it replaces: that memory is not a way to make the
   // automatic one the person's. The quote has to be the text whole, and "附上行动项" is not "会议纪要用中文，附上行动项".
@@ -542,9 +584,9 @@ test("undoing an automatic write cannot delete what the person has since said, a
   // Replaced by something the person said.
   const third = await auto("评审前先自测");
   const replaced = await keep(memory, assistant(), { scope: "project", text: "评审前先自测并贴截图", said: "评审前先自测并贴截图", replaces: third.memory!.memory_id });
-  assert.equal(replaced.outcome, "replaced");
+  await acceptSpokenCorrection(memory, replaced, third.memory!, "评审前先自测并贴截图");
   assert.equal((await change(third.change_id)).undoable, false);
-  assert.ok((await sources()).some(([text, source]) => text === "评审前先自测并贴截图" && source === "said"));
+  assert.ok((await sources()).some(([text, source]) => text === "评审前先自测并贴截图" && source === "accepted"));
 
   // A suggestion the person accepts that corrects it.
   const fourth = await auto("周会放在周三");
@@ -724,10 +766,10 @@ test("a correction or a suggestion that differs from a memory only by a symbol o
   const texts = async () => (await memory.list(person(), { scope: "project" })).items.map(item => `${item.text} · ${item.source}`).sort();
   const bound = (await keep(memory, work(1), { scope: "project", text: "金额>1000要先问我", said: "金额>1000要先问我" })).memory!;
 
-  // The person's own correction, typed whole, turns the comparison round: it replaces the memory (and is not told "already kept").
+  // The person's exact correction reverses the comparison. They can accept it on the original entry.
   const flipped = await keep(memory, work(2), { scope: "project", text: "金额<1000要先问我", said: "金额<1000要先问我", replaces: bound.memory_id });
-  assert.deepEqual([flipped.outcome, flipped.memory!.memory_id, flipped.memory!.text, flipped.memory!.source], ["replaced", bound.memory_id, "金额<1000要先问我", "said"]);
-  assert.deepEqual(await texts(), ["金额<1000要先问我 · said"]);
+  await acceptSpokenCorrection(memory, flipped, bound, "金额<1000要先问我");
+  assert.deepEqual(await texts(), ["金额<1000要先问我 · accepted"]);
 
   // The same correction put in the Assistant's words is its suggestion: it waits instead of being dropped as a repeat, and accepted by the person it changes what the memory says.
   const loose = await keep(memory, work(3), { scope: "project", text: "金额>1000要先问我", said: "金额大于1000要先问我", replaces: bound.memory_id });
@@ -763,11 +805,11 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
   assert.equal((await memory.changes(person(), { scope: "personal" }))[0]!.reason, `你说：“${wrote}”`);
   // A correction is the message too.
   const corrected = await memory.write(work(2), { scope: "personal", text: "ＲＥＰＬＹ in Chinese ONLY", said: "x", replaces: result.memory!.memory_id }, { originals: ["Reply in Chinese only."] });
-  assert.deepEqual([corrected.outcome, corrected.memory!.text, corrected.memory!.source], ["replaced", "Reply in Chinese only.", "said"]);
+  const acceptedCorrection = await acceptSpokenCorrection(memory, corrected, result.memory!, "Reply in Chinese only.");
   assert.equal((await env.raw().list("personal", "web-user"))[0]!.text, "Reply in Chinese only.");
   // A superscript where the message has plain digits is not their words, in a correction as anywhere: the memory it would replace is left as it is.
-  const digits = await memory.write(work(5), { scope: "personal", text: "单笔超过10⁴元要问我", said: "x", replaces: corrected.memory!.memory_id }, { originals: ["单笔超过104元要问我"] });
-  assert.deepEqual([digits.outcome, digits.candidate?.supersedes], ["candidate", corrected.memory!.memory_id]);
+  const digits = await memory.write(work(5), { scope: "personal", text: "单笔超过10⁴元要问我", said: "x", replaces: acceptedCorrection.memory_id }, { originals: ["单笔超过104元要问我"] });
+  assert.deepEqual([digits.outcome, digits.candidate?.supersedes], ["candidate", acceptedCorrection.memory_id]);
   assert.equal((await env.raw().list("personal", "web-user"))[0]!.text, "Reply in Chinese only.");
   // The secret and instruction checks run on what is kept: the message.
   const secret = await memory.write(work(3), { scope: "personal", text: "my key is akia0123456789abcdef", said: "x" }, { originals: [`My key is ${["AKI", "A0123456789ABCDEF"].join("")}`] });
@@ -832,13 +874,14 @@ test("what the person just asked to remember can be taken back from its receipt:
   const kept = await keep(memory, assistant("project-a", { work_id: "said-1", title: "一" }), { scope: "personal", text: "回答先给结论", said: "回答先给结论" });
   assert.deepEqual([kept.outcome, kept.memory!.source], ["written", "said"]);
   assert.match(kept.reason, /可以撤销/);
-  assert.equal((await change(kept.change_id)).undoable, true);
-  await memory.undo(person(), kept.change_id!);
+  assert.deepEqual([(await change(kept.change_id)).by, (await change(kept.change_id)).undoable], ["assistant", true]);
+  const undone = await memory.undo(person(), kept.change_id!);
+  assert.deepEqual([undone.change.by, undone.change.undone_by], ["assistant", "person"]);
   assert.deepEqual(await texts(), [], "the said keep is gone");
 
   // Replaced by their own words: undo restores the version before.
   const first = await keep(memory, assistant("project-a", { work_id: "said-2", title: "二" }), { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" });
-  const replaced = await keep(memory, assistant("project-a", { work_id: "said-3", title: "三" }), { scope: "personal", text: "回答改用编号列表", said: "回答改用编号列表", replaces: first.memory!.memory_id });
+  const replaced = await memory.write(person(), { scope: "personal", text: "回答改用编号列表", replaces: first.memory!.memory_id });
   assert.equal(replaced.outcome, "replaced");
   assert.equal((await change(first.change_id)).undoable, false, "the first keep is no longer undone on its own once it was replaced");
   assert.equal((await change(replaced.change_id)).undoable, true);

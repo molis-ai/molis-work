@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { ServerResponse } from "node:http";
 import test from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MemoryChangeResult, MemoryWriteResult, MemoryPrefsView } from "@molis-ai/molis-work-contracts/services/memory";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryChangeResult, type MemoryWriteResult, type MemoryPrefsView } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
@@ -139,3 +140,49 @@ for (const action of ["update", "remove"] as const) {
     assert.equal(recovered.changes.length, before.changes.length + 1);
   });
 }
+
+test("A2-M1 personal memory edits, restores, undo and batches refuse indirect callers and leave every selected entry unchanged", async t => {
+  const home = await openTestHome(t);
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+    user_action: { source: "web", conversation_ref: "web:memory", message_ref: "web:edit" }, permissions: [...MEMORY_PERMISSIONS] };
+  const client = home.host.homeActionClient(), own = bindActionClient(client, () => person);
+  const first = (await own.invoke(memoryActions.write, { scope: "personal", text: "First original" })).memory!;
+  const second = (await own.invoke(memoryActions.write, { scope: "personal", text: "Second original" })).memory!;
+  const edited = await own.invoke(memoryActions.change, { memory_id: second.memory_id, action: "update", expected_version: second.version, text: "My correction" });
+  assert.deepEqual([edited.memory?.text, edited.memory?.version, edited.change.by], ["My correction", second.version + 1, "person"]);
+  const target = { memory_id: second.memory_id, expected_version: edited.memory!.version };
+  const selection = { scope: "personal" as const, action: "disable" as const, items: [{ memory_id: first.memory_id, expected_version: first.version }, target] };
+  const operations = [[memoryActions.change, { ...target, action: "update", text: "Unauthorized" }],
+    [memoryActions.change, { ...target, action: "restore", version: second.version }], [memoryActions.change, { ...target, action: "enable" }],
+    [memoryActions.undo, { change_id: edited.change.change_id }], [memoryActions.batch, selection]] as const;
+  const snapshot = async () => ({
+    items: (await own.invoke(memoryActions.list, {})).items,
+    history: await Promise.all([first, second].map(item => own.invoke(memoryActions.history, { memory_id: item.memory_id }))),
+    changes: (await own.invoke(memoryActions.changes, {})).changes,
+    pending: await own.invoke(memoryActions.operations, {}),
+  });
+  const before = await snapshot();
+  const indirect: ActionCallContext[] = [
+    { ...person, audience: "plugin", principal: { kind: "plugin", plugin_uuid: randomUUID() } },
+    { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
+    { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
+    { ...person, audience: "agent", principal: { kind: "assistant" } },
+  ];
+  for (const caller of indirect) {
+    for (const [action, input] of operations) await assert.rejects(client.invoke(caller, { ...action, provider_id: MEMORY_PROVIDER_ID }, input), { code: "actions.forbidden" });
+    assert.deepEqual(await snapshot(), before, caller.audience);
+  }
+  // The person can reach the actions. Deny just the second asset: even the allowed first item of a batch stays untouched.
+  const permissions = home.host.permissions!.service;
+  const key = { scope: { kind: "home" } as const, subjectKey: "human", capability: capability.assetEdit("memory", second.memory_id), origin: "explicit_grant" as const };
+  const deny = await permissions.recordGrant(person, { ...key, effect: "deny" });
+  for (const [action, input] of operations) await assert.rejects(client.invoke(person, { ...action, provider_id: MEMORY_PROVIDER_ID }, input), { code: "memory.forbidden" });
+  assert.deepEqual(await snapshot(), before);
+  await permissions.revoke(person, deny.grantId);
+  const undone = await own.invoke(memoryActions.undo, { change_id: edited.change.change_id });
+  assert.deepEqual([undone.change.state, undone.change.by, undone.change.undone_by], ["undone", "person", "person"]);
+  const after = (await own.invoke(memoryActions.list, {})).items;
+  assert.deepEqual(after.find(item => item.memory_id === first.memory_id), first);
+  const restored = after.find(item => item.memory_id === second.memory_id)!;
+  assert.deepEqual([restored.text, restored.version], [second.text, edited.memory!.version + 1]);
+});

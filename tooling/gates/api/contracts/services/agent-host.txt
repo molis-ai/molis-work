@@ -533,7 +533,9 @@ export interface AgentFrozenRole {
     ending_review?: {
         prompt: AgentPromptText;
     };
-    prompts: AgentPromptText[];
+    prompts: Array<AgentPromptText & {
+        position?: "after_character";
+    }>;
     skills?: AgentRoundSkill[];
     reply_locale?: UiLanguageTag;
     instructions_trusted?: true;

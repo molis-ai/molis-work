@@ -76,12 +76,11 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
 function startInput(request: AgentStartRequest, role: FrozenRole, model: PrologueModelConfiguration, mode: "plan" | "build",
   materials: Pick<PrologueStartInput, "text_materials" | "image_materials">, provenance: PrologueStartInput["provenance"],
   execution: AgentStartExecution | undefined): PrologueStartInput {
-  const instructionBodies = role.prompts.map(prompt => prompt.body);
-  if (role.character_instructions) {
-    const nextLayer = role.prompts.findIndex((prompt, index) => prompt.layer === "project" || prompt.layer === "task"
-      || role.reply_locale !== undefined && index === role.prompts.length - 1);
-    instructionBodies.splice(nextLayer < 0 ? instructionBodies.length : nextLayer, 0, role.character_instructions);
-  }
+  const instructionBodies = role.character_instructions ? [
+    ...role.prompts.filter(prompt => !prompt.position).map(prompt => prompt.body),
+    role.character_instructions,
+    ...role.prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.body),
+  ] : role.prompts.map(prompt => prompt.body);
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,

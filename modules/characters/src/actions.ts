@@ -42,7 +42,7 @@ export const charactersActions = {
   actions: define<Record<string, never>, { actions: unknown[] }>("actions.catalog", 1, "角色可选能力", "读取已开放给内置 AI 的能力列表，用于设定角色的可用能力范围",
     "query", object({}), object({ actions: { type: "array" } }), ["artifact:read"]),
   create: define<CharacterCreateInput, { character: CharacterRecord }>("create", 1, "新建角色",
-    "按给出的名称、做事方式与工具范围新建我的一个角色，，保存后即可使用", "local_write",
+    "按给出的名称、做事方式与工具范围新建我的一个角色，保存后即可使用", "local_write",
     object({ title: text, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] }, action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] } },
       ["title", "instructions", "host_tools"]), object({ character }), []),
   update: define<CharacterUpdateInput, { character: CharacterRecord }>("update", 1, "保存角色", "保存标题、做事方式与工具范围，立即用于新任务",

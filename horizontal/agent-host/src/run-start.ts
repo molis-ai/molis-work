@@ -18,6 +18,7 @@ import type {
   AgentActionClient,
   AgentActionOffer,
   AgentFrozenCharacter,
+  AgentFrozenRole,
   AgentFrozenSubagentRole,
   AgentMcpLibrary,
   AgentRunHandle,
@@ -82,7 +83,7 @@ function declaredSidePrompt(authority: PromptAuthority, promptId: string | undef
 export function composeRolePrompts(
   role: AgentRoleDeclaration,
   authority: PromptAuthority,
-): AgentPromptText[] {
+): AgentFrozenRole["prompts"] {
   const available = authority.prompts ?? [];
   const named = role.prompts;
   const own = named === undefined
@@ -101,7 +102,11 @@ export function composeRolePrompts(
     layer: "project" as const,
   }));
   // Last, after the layers: whatever language the texts before it are written in, this is what the reply follows.
-  return [...orderPromptsByLayer([...own, ...project]), ...(authority.reply_language ? [{ ...authority.reply_language.prompt }] : [])];
+  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
+    ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
+  }));
+  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "after_character" });
+  return prompts;
 }
 
 /**

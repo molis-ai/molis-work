@@ -39,6 +39,22 @@ test("Character management is redeemed by the project Runtime and bound to the p
     assert.deepEqual(role, { kind: "personal", character_id: character.character_id });
     assert.equal((await bound.invoke(c.content, { role })).instructions, "先验证，再下结论。");
 
+    // A2-ROLE. Joining a project edits the original's membership; its asset grant decides even for the local owner ID.
+    const assistant = bindActionClient(client, () => ({ ...owner, audience: "agent", principal: { kind: "assistant" } }));
+    await assert.rejects(assistant.invoke(c.memberAdd, { character_id: character.character_id }), { code: "actions.forbidden" });
+    assert.deepEqual((await bound.invoke(c.rolesList, {})).members, []);
+    const joined = await bound.invoke(c.memberAdd, { character_id: character.character_id });
+    assert.equal((await bound.invoke(c.rolesList, {})).members.length, 1);
+    // A direct caller without a protected action can edit, but cannot redeem a destructive state change.
+    await assert.rejects(bound.invoke(c.state, { id: character.character_id, state: "tombstoned" }), { code: "actions.forbidden" });
+    assert.equal((await bound.invoke(c.content, { role })).instructions, edited.character.instructions);
+    const press = bindActionClient(client, () => ({ ...owner, user_action: { source: "web", conversation_ref: "roles", message_ref: "remove" } }));
+    const removal = { member_id: joined.role.current.member_id, state: "removed" as const };
+    await assert.rejects(bound.invoke(c.memberState, removal), { code: "actions.forbidden" });
+    assert.equal((await bound.invoke(c.rolesList, {})).members.length, 1);
+    assert.equal((await press.invoke(c.memberState, removal)).role, null);
+    assert.equal((await press.invoke(c.state, { id: character.character_id, state: "tombstoned" })).character.state, "tombstoned");
+
     // Another identity sees the directory rows but cannot use them: the drafts and publications are this person's.
     const agent: ActionCallContext = { ...owner, actor_id: "agent:runtime", audience: "agent" };
     const foreign = (await client.discover(agent)).filter(row => row.provider.provider_id === "system.characters");

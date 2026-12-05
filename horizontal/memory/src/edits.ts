@@ -5,7 +5,7 @@ import type { MemoryCaller } from "./service.js";
 import { MemoryOperations } from "./operations.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
 import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./classification.js";
-import { MAX_TEXT, changeView } from "./shapes.js";
+import { MAX_TEXT, changeView, memoryActor } from "./shapes.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { disableEarlierContentUndo } from "./places.js";
 import { looksLikeSecret } from "./text.js";
@@ -21,7 +21,7 @@ interface EditPorts {
 export class MemoryEdits {
   constructor(private readonly ports: EditPorts) {}
   async apply(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string, undoing: boolean | "classification"): Promise<MemoryChangeResult> {
-    const { scope, owner, project } = located, by = caller.person ? "person" as const : "policy" as const;
+    const { scope, owner, project } = located, by = memoryActor(caller);
     const editing = request.action === "update" || request.action === "restore";
     const original = editing ? this.ports.operations.find(caller, `change:${located.entry.memory_id}`) : undefined;
     if (editing && (!original || !Number.isSafeInteger(original.expected_version) || original.expected_version! < 1))
@@ -104,10 +104,10 @@ export class MemoryEdits {
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     const change = this.ports.ledger.transaction(() => {
       this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: "person", at });
+      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: "person", rule: null, reason: `续期至 ${expiry}`, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
+        text: entry.text, by: memoryActor(caller), rule: null, reason: `续期至 ${expiry}`, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }
@@ -172,10 +172,10 @@ export class MemoryEdits {
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     const change = this.ports.ledger.transaction(() => {
       this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
-      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: "person", at });
+      this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: "person", rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
+        text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }

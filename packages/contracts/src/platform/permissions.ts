@@ -210,7 +210,7 @@ export interface UnifiedPermissionService {
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
-   * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
+   * Who may change a personal asset (Skill, Character, memory or judgment rule) (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
    * `ASSET_MANAGE_PERMISSIONS` names, an enabled plugin that holds that kind's manage permission (`manage_permission`, user decision 103);
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
@@ -255,7 +255,7 @@ export function isReservedCapability(name: string): boolean {
 }
 
 /** The kinds of asset whose "who may change it" is a grant. */
-export const EDITABLE_ASSET_KINDS = ["skill", "character", "judgment-rule"] as const;
+export const EDITABLE_ASSET_KINDS = ["skill", "character", "judgment-rule", "memory"] as const;
 export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
 
 /**

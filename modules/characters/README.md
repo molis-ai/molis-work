@@ -15,7 +15,7 @@ An imported role retains the selected local source files. Native launches resolv
 - 不变量：
   - Saving replaces the current content under the same role ID. The next round reads that content and a running round keeps its admitted instructions and tools.
   - A member belongs to its owner and project. Its work style and capabilities each follow or override the original independently.
-  - A combined member and original edit checks both grants before committing either change.
+  - Adding an existing original to a project checks its Character edit grant. A combined member and original edit checks both grants before committing either change. Each check uses the declared action effect, including destructive removal.
 - 改动后必跑：`node scripts/run-tests.mjs tests/characters-module.test.ts tests/characters-roles-service.test.ts tests/security-invariants-character-role-scope.test.ts tests/characters-replication.test.ts`。
 - 界面改动加跑：`node scripts/run-tests.mjs tests/characters-window-drafts.e2e.test.ts`。
 - 相关手册：[Role scope](../../docs/system/security-invariants/S-character-role-scope.md), [Prologue AI](../../docs/platform/PROLOGUE-AI.md), [Decision 70](../../specs/slimming-and-unified-permissions/spec.md).

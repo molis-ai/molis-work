@@ -158,6 +158,8 @@ SDK 已提交而历史事务失败时，保留原操作，重试或重开后由 
 
 合同在 `@molis-ai/molis-work-contracts/services/memory`（`memory.*` 动作、旁表端口）。旁表由 `@molis-ai/molis-work-storage` 的 `openMemoryLedger` 实现；Host 装配（Prologue 后端、动作注册、`/api/memory/*`）在 [apps/local-host/src/memory/memory-host.ts](../../apps/local-host/src/memory/memory-host.ts)。
 
+The public edit, undo and batch actions are for the person. The Host checks each target with `asset:edit:memory:<id>`, including the original targets of an undo. A verified request to remember something can create an entry directly. If the Assistant names an existing entry to replace, its words become a proposal for the person to accept. Targeted corrections compare the exact words on the same entry, including comparison signs. Plugin saves may replace entries only in their own namespace. Revisions retain their executor, including a plugin UUID when applicable. Undo records its own executor alongside the original one.
+
 `MemoryServicePorts.bindChangeTarget` 将 `change` 已授权定位的 scope、owner、project 同步交给当前 Host 控制，发生在变更记账和正式提交前；不返回正文，也不另查目标。助理受控工厂必传此口，用同一调用的最终检查覆盖实际目标撤权后的 SDK 提交与 ledger 写入；普通管理装配继续使用其现有 Action 控制。
 
 ## 接入与边界

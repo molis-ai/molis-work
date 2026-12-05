@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type EffectClass, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharactersActionHandlers } from "./action-handlers.js";
 import { charactersActions } from "./actions.js";
 
@@ -25,7 +25,7 @@ const ownerAvailability = (actorId: string) => (caller: ActionCallContext): Acti
  * and hands them on (a handler that waits again checks again), and a launch keeps them up to the start of the native Agent.
  * `handlersFor` builds the handlers for one call, so what they write through (the 成果库) checks that call's caller too.
  */
-export function bindCharactersActions(actorId: string, handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard) => CharactersActionHandlers): ActionHandlerBinding[] {
+export function bindCharactersActions(actorId: string, handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard, effect: EffectClass) => CharactersActionHandlers): ActionHandlerBinding[] {
   const availability = ownerAvailability(actorId);
   const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard) => unknown): ActionHandlerBinding =>
     ({ ...definition, availability, async handle(caller, input) {
@@ -33,7 +33,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
       if (!owner.available) throw new ActionError(owner.code, owner.reason);
       const guard = characterCallGuard(caller);
       if (definition.operation !== "query") await guard.beforeWrite();
-      const handlers = handlersFor(caller, guard);
+      const handlers = handlersFor(caller, guard, definition.action.effect);
       try { return await handle(handlers, input as I, guard); } finally { handlers.dispose(); }
     } });
   const a = charactersActions;

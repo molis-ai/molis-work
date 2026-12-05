@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { localWebActionContext } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { invokePersonPageAction } from "./person-action-http.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import { homePageRequestBound } from "./home-page-authority.js";
 import { matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
@@ -16,7 +17,7 @@ interface CharacterRoute {
   readonly method: "GET" | "POST" | "PUT";
   /** The path under the prefix; `([^/]+)` is the draft's id. */
   readonly path: RegExp;
-  readonly action: { readonly capability_id: string; readonly version: number };
+  readonly action: ActionDefinition;
   input(body: () => Body, id: string): unknown;
 }
 
@@ -58,12 +59,11 @@ function matchRoute(method: string | undefined, path: string): { route: Characte
 }
 
 /** How the door calls an action: as the person, in one project, until `signal` ends. */
-export type CharactersInvoke = (signal: AbortSignal, reference: ActionReference, input: unknown) => Promise<unknown>;
+export type CharactersInvoke = (signal: AbortSignal, definition: ActionDefinition, input: unknown) => Promise<unknown>;
 
 /** The person's own call through the project's shared directory, where the Host's provider registered Characters. */
 export function hostCharactersInvoke(localHost: MolisWorkLocalHost, projectRef: LocalHostProjectReference): CharactersInvoke {
-  return async (signal, reference, input) => localHost.actionClient(projectRef)
-    .invoke(await localWebActionContext(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, signal), reference, input);
+  return (signal, definition, input) => invokePersonPageAction(localHost, projectRef, definition, input, signal);
 }
 
 /**
@@ -78,14 +78,14 @@ export async function handleCharactersHttp(request: IncomingMessage, response: S
   const stop = () => abort.abort(new ActionError("actions.cancelled", "这次调用已结束"));
   request.once("aborted", stop); response.once("close", stop);
   try {
+    if (pluginPageRequest(request) || homePageRequestBound(request)) throw new ActionError("actions.forbidden", "角色管理只对本人开放");
     const raw = matched.route.method === "GET" ? {} : await readNativePluginJsonBody(request, 256_000);
     const body = (): Body => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("actions.input_invalid", "角色请求格式无效");
       return raw;
     };
     const input = matched.route.input(body, decodeURIComponent(matched.id));
-    const { capability_id, version } = matched.route.action;
-    const result = await invoke(abort.signal, { capability_id, version, provider_id: CHARACTER_PLUGIN_ID }, input);
+    const result = await invoke(abort.signal, { ...matched.route.action, provider_id: CHARACTER_PLUGIN_ID }, input);
     writeNativePluginJsonResponse(response, { status: 200, body: result });
   } catch (error) {
     writeNativePluginJsonResponse(response, actionErrorResponse(error));

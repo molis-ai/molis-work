@@ -255,7 +255,7 @@ test("C1 same text kept personally and in the project is listed by its actual sc
   }
 });
 
-test("C1 Assistant remember replaces an explicit-only target whose id list-memories returned", { timeout: 40_000 }, async t => {
+test("A2-M1 C1 Assistant remember proposes replacing the explicit-only target returned by list-memories", { timeout: 40_000 }, async t => {
   const seen: Request[] = [], oldText = "答复采用旧格式", newText = "以后答复用短句";
   let modelTarget = "";
   const f = await codingProductHost(t, given => {
@@ -280,8 +280,12 @@ test("C1 Assistant remember replaces an explicit-only target whose id list-memor
   const view = await f.ended({ session_id: sent.work.session_id!, run_id: sent.run_id! });
   assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 3); assert.ok(modelTarget);
   const result = await manager.invoke(memoryActions.list, { scope: "personal" });
-  assert.equal(result.items.length, 1); assert.equal(result.items[0]!.memory_id, modelTarget); assert.equal(result.items[0]!.text, newText,
+  assert.equal(result.items.length, 1); assert.equal(result.items[0]!.memory_id, modelTarget); assert.equal(result.items[0]!.text, oldText,
     JSON.stringify(toolResults(seen[2]!)));
+  const proposal = (await manager.invoke(memoryActions.candidates, { scope: "personal" })).candidates.find(candidate => candidate.supersedes === modelTarget);
+  assert.equal(proposal?.text, newText);
+  const accepted = await manager.invoke(memoryActions.accept, { candidate_id: proposal!.candidate_id, expected_version: proposal!.version });
+  assert.deepEqual([accepted.memory?.memory_id, accepted.memory?.text], [modelTarget, newText]);
   assert.ok(!canonical(seen[2]!).some(entry => entry.text === oldText));
 });
 

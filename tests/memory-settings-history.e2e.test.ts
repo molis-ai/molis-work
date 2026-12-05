@@ -79,7 +79,7 @@ test("complete history discloses a short-to-long decision, cancels without writi
   const url = env.origin + `/projects/${project.project_id}/settings/memory`;
   await navigate(f.page, url); await history(f.page, saved.memory_id, saved.version);
   const selector = revision(saved.memory_id, saved.version), displayed = await f.page.evaluate<string>(`document.querySelector('${selector}').innerText`);
-  for (const text of [saved.text, "通用", "长期", "无固定期限", "完整历史记录"]) assert.ok(displayed.includes(text), text);
+  for (const text of [saved.text, "通用", "长期", "无固定期限", "完整历史记录", "本人"]) assert.ok(displayed.includes(text), text);
   const historyPanel = await f.page.evaluate<string>(`document.querySelector('${row(saved.memory_id)} .memory-history').innerText`);
   const localExpiry = await f.page.evaluate<string>(`globalThis.format.date(new Date(${JSON.stringify(expiry)}).toISOString(), "datetime")`);
   for (const text of [saved.text, changed.text, "Coding", "短期", "通用", "长期", "无固定期限", localExpiry]) assert.ok(historyPanel.includes(text), text);

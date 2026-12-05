@@ -438,6 +438,22 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       part("summary").textContent = parts.join(" · ");
     }
 
+    function actorText(by) {
+      if (!by) return readText("workbench.settings-memory.actor-unknown");
+      if (typeof by === "string") {
+        const keys = { person: "workbench.settings-memory.actor-person", assistant: "workbench.settings-memory.assistant",
+          agent: "workbench.settings-memory.actor-agent", policy: "workbench.settings-memory.actor-policy", maintenance: "workbench.settings-memory.actor-maintenance" };
+        return readText(keys[by] || "workbench.settings-memory.actor-unknown");
+      }
+      switch (by.kind) {
+        case "plugin": return readText("workbench.settings-memory.actor-plugin", { id: by.plugin_uuid });
+        case "mcp_client": return readText("workbench.settings-memory.actor-mcp", { id: by.client_id });
+        case "workflow": return readText("workbench.settings-memory.actor-workflow", { id: by.workflow_id });
+        case "scheduled_task": return readText("workbench.settings-memory.actor-schedule", { id: by.task_id });
+        default: return readText("workbench.settings-memory.actor-unknown");
+      }
+    }
+
     function paintChanges() {
       // What happened without the person's own hand here: automatic changes, and what works kept or forgot for them.
       const list = $("[data-memory-changes]"), changes = (data.changes || []).filter((change) => change.by !== "person" || change.work).slice(0, 6);
@@ -451,7 +467,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
             : readText(CHANGE[change.kind] || change.kind) + (change.moved_to ? " · " + readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : "workbench.settings-memory.moved-to-project")
               : change.memory_id && change.kind !== "removed" ? " · " + readText("workbench.settings-memory.since-deleted-its-text-not-kept") : "");
         copy.append(el("strong", "", head));
-        const meta = [day(change.at), change.rule, change.reason, change.work ? readText("workbench.settings-memory.work-named", { title: change.work.title }) : ""].filter(Boolean).join(" · ");
+        const meta = [day(change.at), actorText(change.by), change.undone_by ? readText("workbench.settings-memory.undone-by", { actor: actorText(change.undone_by) }) : "", change.rule, change.reason, change.work ? readText("workbench.settings-memory.work-named", { title: change.work.title }) : ""].filter(Boolean).join(" · ");
         if (meta) copy.append(el("span", "settings-muted", meta));
         row.append(copy);
         if (change.undoable && change.state === "active") {
@@ -500,7 +516,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     }
 
     const { textEditor, classificationText, expiryText, renewalEditor, itemEditor, historyPanel } = (${MEMORY_EDITORS_CLIENT_SCRIPT})({
-      L, el, button, paint, run, ask, fail, api, mutation, day, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+      L, el, button, paint, run, ask, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
       scope: () => scope, busy: () => busy, reader: () => reader, removing: () => removing });
 
     const BATCH_STATES = { completed: "workbench.settings-memory.done", "already-absent": "workbench.settings-memory.removed", conflict: "workbench.settings-memory.version-conflicts", "not-executed": "workbench.settings-memory.not-run-yet", unknown: "workbench.settings-memory.outcome-unknown" };

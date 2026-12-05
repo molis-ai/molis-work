@@ -56,6 +56,10 @@ export declare const MEMORY_SOURCES: readonly MemorySource[];
 
 export declare const MEMORY_WRITE_PERMISSION = "memory:write";
 
+export type MemoryActor = typeof memoryActorKinds[number] | Extract<CallPrincipal, {
+    kind: "plugin" | "mcp_client" | "workflow" | "scheduled_task";
+}>;
+
 export interface MemoryApplies {
     plugin_ids?: string[];
     object_kinds?: string[];
@@ -143,7 +147,8 @@ export interface MemoryChange {
     scope: MemoryScope;
     project_id: string | null;
     text: string;
-    by: "person" | "policy" | "maintenance" | "assistant";
+    by: MemoryActor;
+    undone_by?: MemoryActor;
     rule: string | null;
     policy?: {
         policy: string;
@@ -628,7 +633,7 @@ export interface MemoryRecalled {
 export interface MemoryRevision {
     version: number;
     change: "created" | "edited" | "replaced" | "restored" | "merged";
-    by: "person" | "policy" | "maintenance";
+    by: MemoryActor;
     at: string;
 }
 
@@ -769,6 +774,7 @@ export type MemoryUndoPlan = {
     reason?: MemoryDisabledReason;
 } | {
     action: "recreate";
+    memory_id: string;
     text: string;
     kind: MemoryFormalKind;
     source: MemorySource;
@@ -848,6 +854,8 @@ export interface MemoryWriteResult {
 }
 
 export declare function isCompleteMemoryPrefs(value: unknown): value is MemoryPrefs;
+
+export declare function isMemoryActor(value: unknown): value is MemoryActor;
 
 export declare function isMemoryClassRestrictions(value: unknown): value is MemoryClassRestriction[];
 
@@ -1036,3 +1044,5 @@ interface MemoryScopedPendingOperation {
     batch?: MemoryBatchRequest;
     action?: "disable" | "remove";
 }
+
+declare const memoryActorKinds: readonly ["person", "assistant", "agent", "policy", "maintenance", "unknown"];

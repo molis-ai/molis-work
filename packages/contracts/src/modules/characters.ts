@@ -160,16 +160,17 @@ export const CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA = inputSchemaFor<Character
 
 const READERS = ["user", "agent", "workflow", "mcp", "plugin"] as const;
 const WRITERS = ["user", "agent", "mcp"] as const;
-/** Each version's full text and the files it imported: the person's own, not offered to plugins (Coding reads roles through `list` and `resolve`). */
+/** The role's current text and the files it imported: the person's own, not offered to plugins (Coding reads roles through `list` and `resolve`). */
 const CONTENT_READERS = ["user", "agent", "workflow", "mcp"] as const;
 /**
  * A role action. Plugins reach only the ones that name them (`roles.list`, `roles.resolve`): the rest are `plugin: false`, so the
- * rule that lets plugins reach agent actions does not hand them a person's versions or a way to change their roles (S-15).
+ * rule that lets plugins reach agent actions does not hand them a person's role content or a way to change their roles (S-15).
  */
 function roleAction<I, O>(capabilityId: string, version: number, operation: "query" | "command", title: string, description: string,
-  audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema }): ActionDefinition<I, O> {
+  audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema },
+  commandEffect: "local_write" | "destructive" = "local_write"): ActionDefinition<I, O> {
   return { capability_id: capabilityId, version, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
-    effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
+    effect: operation === "query" ? "read" : commandEffect, scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
     input_schema: schemas.input, output_schema: schemas.output } };
 }
 
@@ -207,11 +208,11 @@ export const characterRoleActions: {
   content: roleAction("characters.content.read", 1, "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
   memberAdd: roleAction("characters.members.add", 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
   memberSave: roleAction("characters.members.save", 1, "command", "保存项目角色的修改",
-    "仅保存给出的节。提供已确认的原件草稿修订号时，同时修改原件并恢复这些节的跟随；否则只改本项目", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
+    "保存选中的部分。选择同时修改原件时，项目中的这些部分会恢复跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
   memberSection: roleAction("characters.members.section", 1, "command", "恢复跟随或保持本项目的",
-    "本项目改过的一节：恢复跟随原件（存成新的一版），或确认保持本项目的写法（不再提示原件的这次改动）", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
+    "选中的部分可以恢复跟随原件，也可以保留本项目的写法", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
   memberState: roleAction("characters.members.state", 1, "command", "启用、停用或移出本项目的角色",
-    "只改本项目里的这个角色；移出不删原件；已开始的任务照旧用原来的版本", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState),
+    "只改本项目里的这个角色。移出后保留原件，已开始的任务继续使用启动时的内容", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
   defaults: roleAction("characters.defaults.set", 1, "command", "设默认角色",
     "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };

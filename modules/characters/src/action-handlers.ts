@@ -144,7 +144,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     resolve: (input: CharacterRoleResolveInput) => roles.resolve(projectId, input.selection),
     content: (input: CharacterContentReadInput) => roles.content(projectId, input.role).content,
     rolesRead: (input: CharacterRoleReadInput) => ({ results: roles.read(projectId, input.queries) }),
-    memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) })),
+    memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) }), input.character_id),
     memberSave: (input: CharacterMemberSaveInput) => {
       const project = requireProject(projectId);
       const original = input.original ? roles.memberRole(project, input.member_id)?.current.original.character_id : undefined;

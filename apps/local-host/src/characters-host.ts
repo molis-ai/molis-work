@@ -40,9 +40,9 @@ export function charactersProvider(project: CharactersProject, actionPorts: Char
   return {
     provider: { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", kind: "system", project_id: project.project_id },
     definitions: CHARACTERS_ACTIONS,
-    handlers: bindCharactersActions(actionPorts.actorId, (caller, guard) => createCharactersActionHandlers({ ...actionPorts,
+    handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => createCharactersActionHandlers({ ...actionPorts,
       mayEdit: id => permissions?.check({ scope: caller.project_id ? { kind: "partition", partitionId: caller.project_id } : { kind: "home" },
-        subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("character", id), effect: "local_write" }).verdict === "allow" },
+        subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("character", id), effect }).verdict === "allow" },
       { projectId: project.project_id, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current)),
   };
 }

@@ -21,7 +21,7 @@ const finished = (outcome: string) => outcome === "completed" || outcome === "al
 /** Selected-version preview, original SDK operations and their ledger closure; no second mutation engine. */
 export class MemoryBatch {
   constructor(private readonly ports: { backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-    scopes: MemoryScopeCommands; forgetting: MemoryForgetting; newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; grantedEdit?: boolean;
+    scopes: MemoryScopeCommands; forgetting: MemoryForgetting; newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; bindEditTargets?(ids: readonly string[]): void;
     record(caller: MemoryCaller, item: { scope: MemoryScope; owner: string; memory_id: string; action: "disable" | "remove"; text: string; version?: number; undoable: boolean }): string | undefined }) {}
 
   private async prepare(caller: MemoryCaller, request: MemoryBatchRequest): Promise<Plan> {
@@ -90,10 +90,11 @@ export class MemoryBatch {
   }
 
   async change(caller: MemoryCaller, request: MemoryBatchRequest): Promise<MemoryBatchResult> {
-    if (request.action !== "disable" || !this.ports.grantedEdit) personOnly(caller, "当前调用方没有管理所选记忆的权限");
+    if (request.action !== "disable" || !this.ports.bindEditTargets) personOnly(caller, "当前调用方没有管理所选记忆的权限");
     const { signal, ...identity } = this.ports.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
     request = structuredClone(request);
+    this.ports.bindEditTargets?.(request.items.map(item => item.memory_id));
     const key = prefix + caller.operation_id;
     let marker = this.ports.ledger.marker(caller.actor_id, key);
     if (!marker) {

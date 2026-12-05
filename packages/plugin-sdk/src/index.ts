@@ -15,6 +15,7 @@ import { parsePluginManifest } from "./manifest.js";
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
+export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";

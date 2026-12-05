@@ -58,6 +58,8 @@ export interface SourceAccountScope {
   readonly service_id: string;
   readonly origins?: readonly string[];
   readonly install_id: string | undefined;
+  /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
+  live(): boolean;
   granted(permission: string): boolean;
 }
 
@@ -251,10 +253,10 @@ export class IntegrationRegistry {
     const service_id = entry.declaration.service_id, service = this.declaredService(service_id), driver = this.drivers.get(entry.plugin_id);
     if (!driver) return undefined;
     const instance = driver.instances && (partitionId !== undefined ? driver.instances.get(partitionId) : [...driver.instances.values()].find(item => item.live()));
-    const granted = (permission: string) => driver.builtin ? driver.builtin.granted(permission)
-      : instance !== undefined && this.drivers.get(entry.plugin_id) === driver && instance.live() && instance.granted(permission);
+    const live = () => this.drivers.get(entry.plugin_id) === driver && (driver.builtin !== undefined || (instance !== undefined && instance.live()));
+    const granted = (permission: string) => driver.builtin ? driver.builtin.granted(permission) : live() && instance!.granted(permission);
     const origins = service?.owner === entry.plugin_id ? service.declaration.origins : undefined;
-    return { service_id, ...(origins ? { origins: [...origins] } : {}), install_id: driver.declarer?.install_id ?? driver.builtin?.install_id, granted };
+    return { service_id, ...(origins ? { origins: [...origins] } : {}), install_id: driver.declarer?.install_id ?? driver.builtin?.install_id, live, granted };
   }
 
   private declaredService(serviceId: string): RegisteredConnectionService | undefined {

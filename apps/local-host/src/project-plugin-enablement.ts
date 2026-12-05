@@ -1,4 +1,4 @@
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { builtinPluginByManifestId, builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -34,6 +34,67 @@ export async function readPartitionMembership<T>(
   if (!catalog) return { state: everyWithoutCatalog || everyShippedPluginWithoutCatalog(home) ? "every" : "unknown" };
   const value = await catalog({ homeDirectory: home }, value => read(value));
   return value === null ? { state: "unknown" } : { state: "known", value };
+}
+
+/**
+ * One partition's member and disabled plugin UUIDs, normalized once from the project catalog so built-in plugins
+ * (stored in `partition_plugins` by `project_plugin_id`, plus any `embedded_plugins` reach) and installed packages
+ * (stored by `plugin_uuid`) are judged by the exact same `members.has(plugin_id)` / `disabled.has(plugin_id)` rule.
+ */
+export interface PartitionPluginMembershipSet {
+  readonly members: ReadonlySet<string>;
+  readonly disabled: ReadonlySet<string>;
+}
+
+/** Reads a partition's member and disabled plugin UUID sets from the project catalog. */
+export async function readPartitionPluginMembershipSet(
+  home: string | undefined,
+  partitionId: string,
+  everyWithoutCatalog = false,
+): Promise<PartitionMembershipRead<PartitionPluginMembershipSet>> {
+  if (!home) return { state: "unknown" };
+  return readPartitionMembership(home, catalog => {
+    const reachable = cachedProjectReachablePlugins(catalog, partitionId);
+    if (reachable === null) return null;
+    const members = new Set<string>(catalog.projectPluginMembership(partitionId).plugins);
+    for (const key of reachable) {
+      const builtin = builtinPluginByProjectKey(key);
+      if (builtin) members.add(builtin.manifest.plugin_uuid);
+    }
+    const disabled = new Set<string>();
+    for (const id of catalog.disabledPartitionPlugins(partitionId)) {
+      disabled.add(id);
+      const builtin = builtinPluginByProjectKey(id);
+      if (builtin) disabled.add(builtin.manifest.plugin_uuid);
+    }
+    return { members, disabled };
+  }, everyWithoutCatalog);
+}
+
+/**
+ * The single judgment of whether a Home install record belongs to the personal space (`personal`), shared by
+ * `personalSpacePlugins` (`plugins.home.installed.list@1`) and `scopeInstallations` (Home-scope AI kits and skills):
+ * - Home's own registered surfaces (`homeOwn`, e.g. Shelf) always belong.
+ * - Personal Skill packs (`isPersonalSkill`) belong to every partition (user decision 2026-11-28).
+ * - Under `every` (disposable Host without a catalog) every record belongs; under `unknown` only `homeOwn` and
+ *   personal Skill packs belong (C-09).
+ * - Under `known`, built-in and installed plugins go through the exact same `members.has(record.plugin_id)` check.
+ */
+export function personalSpaceMembershipOf(
+  record: Pick<PluginInstanceRecord, "plugin_id">,
+  context: {
+    readonly homeOwn: ReadonlySet<string>;
+    readonly membership: PartitionMembershipRead<PartitionPluginMembershipSet>;
+    readonly isPersonalSkill?: boolean;
+  },
+): { readonly included: boolean; readonly disabled: boolean } {
+  if (context.homeOwn.has(record.plugin_id)) return { included: true, disabled: false };
+  const disabled = context.membership.state === "known" && context.membership.value.disabled.has(record.plugin_id);
+  if (context.isPersonalSkill) return { included: true, disabled };
+  if (context.membership.state === "every") return { included: true, disabled: false };
+  if (context.membership.state !== "known") return { included: false, disabled: false };
+  const included = context.membership.value.members.has(record.plugin_id);
+  return { included, disabled: included && disabled };
 }
 
 /**

@@ -27,7 +27,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
-import { readPartitionMembership, type PartitionMembershipRead } from "./project-plugin-enablement.js";
+import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -367,12 +367,12 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
   const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
   const rows = await installedHomePlugins(homePlugins, keptFor);
   if (!homePlugins || !rows.length) return rows;
-  const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
-  const read = await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.();
-  const members = new Set(read?.state === "known" ? read.value.plugins : []);
+  const homeOwn = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
+  const membership = await readPartitionPluginMembershipSet(home, PERSONAL_SPACE_PROJECT_ID);
   const packages = home ? new PluginPackageStore(home) : undefined;
-  return rows.filter(({ record }) => own.has(record.plugin_id) || read?.state === "every" || members.has(record.plugin_id)
-    || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
+  return rows.filter(({ record }) => personalSpaceMembershipOf(record, {
+    homeOwn, membership, isPersonalSkill: isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record)),
+  }).included);
 }
 
 export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {

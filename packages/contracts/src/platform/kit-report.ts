@@ -271,7 +271,7 @@ export function defineKitReportAction(capabilityId: string, version: number, tit
   options: { scope?: "project" | "home"; audiences?: ActionAudience[]; title_text?: TextRef; description_text?: TextRef } = {}): ActionDefinition<KitReportInput, KitReport> {
   return { capability_id: capabilityId, version, operation: "query", action: { title,
     ...(options.title_text ? { title_text: options.title_text } : {}),
-    description: "列出本插件在这个范围里拥有的技能、提示词、角色、工具或 MCP 条目；只读，不连接服务器、不调用工具、不刷新凭据。",
+    description: "列出这个范围里的技能、提示词、角色、工具或 MCP 条目；只读，不会连接外部服务或执行工具。",
     description_text: options.description_text ?? { key: "common.kit-report.description" },
     kind: "query", scope: options.scope ?? "home", effect: "read", scheduling: "concurrent", permissions, audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])], subject_kinds: [],
     input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE, input_schema: KIT_REPORT_INPUT_SCHEMA, output_schema: KIT_REPORT_OUTPUT_SCHEMA } };

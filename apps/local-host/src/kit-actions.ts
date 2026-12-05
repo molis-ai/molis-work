@@ -5,41 +5,54 @@ import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@m
 import { KIT_AGENT_TOOLS_PROVIDER_ID, KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { agentDefinitionsActionProvider } from "./agent-definitions/kit-report.js";
 import { systemSkillPackWords } from "./agent-definitions/skill-catalog-host.js";
 import { systemPackInstallId, systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
+import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { agentMcpKitProvider, mcpAccessKitProvider } from "./kit-mcp-reports.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
+import { shippedPartByManifestId } from "./plugin-registry.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { keptUninstalled, kitPluginSource, kitPluginWords, scopeInstallations } from "./scope-installations.js";
-import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
+import { registeredBuiltinText, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 
 // The AI kit in the Host (specs/capability-pack/contract-design.md §4.6–§4.8): the one query, gathered by `horizontal/kit` through the
 // caller's own client, and the Host's own reporters that are not another owner's — the Agent tools and the plugin pack headers.
 
 /** The kit's query and the Host's own reporters, registered once with the Host's platform providers (the connectors' rides on its own provider). */
 export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => ActionClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string }): ActionProviderRegistration[] {
-  return [kitProvider(ports.clientFor), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
+  return [kitProvider(ports.clientFor, ports.plugins), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
     ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins), mcpAccessKitProvider(ports.home)] : [])];
 }
 
 /** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */
-export function kitProvider(clientFor: (caller: ActionCallContext) => ActionClient): ActionProviderRegistration {
+export function kitProvider(clientFor: (caller: ActionCallContext) => ActionClient, plugins?: ProjectPluginHost): ActionProviderRegistration {
   return { provider: { provider_id: KIT_PROVIDER_ID, title: "能力包", title_text: { owner: "workbench", key: "workbench.provider.kit" }, kind: "system" }, definitions: [kitCatalogActions.list],
-    handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(caller.locale)))] };
+    handlers: [bindActionHandler(kitCatalogActions.list, (_input, caller) => gatherKit(caller, clientFor(caller), systemPackWords(caller.locale), localizedProviderTitle(plugins, caller)))] };
 }
 
-function localizedProviderTitle(locale?: string): (view: ActionView) => string {
-  const { owner } = workbenchPlatformText, reader = workbenchDisplayReader(locale);
-  return view => {
-    const ref = view.provider.title_text;
-    if (!ref) return view.provider.title;
-    if ("literal" in ref) return ref.literal;
-    return ref.owner === owner ? reader.text({ ...ref, fallback: ref.fallback ?? view.provider.title }) : view.provider.title;
+function localizedProviderTitle(plugins: ProjectPluginHost | undefined, caller: ActionCallContext): (view: ActionView) => string {
+  const runtime = caller.project_id ? plugins?.host.openRuntimes().find(item => item.project_id === caller.project_id) : undefined;
+  const installed = runtime ? currentInstalledPluginHost(runtime.store, runtime.project_id) : undefined;
+  const homePlatform = plugins?.homePlugins()?.surfacePlatform();
+  const readers = new Map<string, PluginTextReader | null>();
+  const readerForOwner = (owner: string): PluginTextReader | null => {
+    if (readers.has(owner)) return readers.get(owner)!;
+    const manifest = shippedPartByManifestId(owner)?.manifest;
+    let reader: PluginTextReader | null = manifest ? registeredBuiltinText(manifest) : null;
+    if (!reader) reader = installed?.releaseFor(owner)?.packaged.localePacks ?? null;
+    if (!reader) {
+      const activation = homePlatform?.supervisor.activeInstance?.(owner)?.source?.()?.activation;
+      if (activation) reader = pluginTextReader(activation);
+    }
+    readers.set(owner, reader);
+    return reader;
   };
+  return view => resolveActionProviderTitle(view.provider, { locale: caller.locale, readerForOwner });
 }
 
 function systemPackWords(locale?: string) {
@@ -73,7 +86,7 @@ export function agentToolsKitProvider(): ActionProviderRegistration {
 }
 
 /** The plugin install service's pack headers: only it says which installations there are and what state each is in (§4.6). */
-export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "插件包头", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
+export const pluginsKitReport = defineKitReportAction("plugins.kit.report", 1, "插件的能力包条目", [PLUGIN_INSTALL_READ], { title_text: { key: "workbench.kit-report.plugins.title" } });
 
 /**
  * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data

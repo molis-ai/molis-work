@@ -13,7 +13,7 @@ import { packageManifest } from "./fixtures/code-package.js";
 // format in X-2a; the register's own behaviour stands here.)
 const SIGNATURE = "ed25519:sha256:fixture-publisher";
 const PLUGIN = "b1";
-const instructions = (version: number, body: string) => [defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "summary", version, title: "要点提炼", purpose: "p", used_by: ["笔记助手"], body })];
+const instructions = (version: number, body: string) => [defineInstructionPrompt({ owner_id: PLUGIN, prompt_id: "summary", version, title: "要点提炼", purpose: "p", used_by: [{ literal: "笔记助手" }], body })];
 function definitionOf(version: number, body: string, pluginVersion: string): PluginDefinition {
   const manifest = packageManifest(SIGNATURE, { pluginId: PLUGIN, name: "笔记助手", version: pluginVersion });
   return { manifest, execution: "sandbox", instructions: instructions(version, body), start() { throw new Error("these definitions are registered, never started"); } };

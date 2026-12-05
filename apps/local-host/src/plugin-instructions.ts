@@ -9,6 +9,7 @@ import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
+import { installedLocalePacks } from "./installed-plugin-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
 
 /** An installId identifies a plugin and publisher. Even a version declaring nothing can become the newest one still running. */
@@ -146,7 +147,9 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
   const registration: AgentDefinitionRegistration = { owner_id: owner, source, prompts: [...declared.prompts, ...instructions.map(instructionRegistration)], roles: declared.roles,
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);
-  const reader = definition.execution !== "sandbox" && registeredBuiltinText(definitionOrigin(definition).manifest);
+  const reader = definition.execution === "sandbox"
+    ? installedLocalePacks(definition)
+    : registeredBuiltinText(definitionOrigin(definition).manifest);
   return reader ? bindAgentDisplayWords(registration, reader) : registration;
 }
 

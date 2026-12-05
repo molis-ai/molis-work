@@ -15,9 +15,7 @@ import { directoryWordResolver, registeredInstallationManifest, registeredInstal
 import { isInstalledPackage, isPersonalSkillPack } from "./installed-plugin-common.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
-import { cachedProjectReachablePlugins, pluginReachable } from "./project-action-availability.js";
-import { readPartitionMembership } from "./project-plugin-enablement.js";
+import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
@@ -128,15 +126,9 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       supervisors: platforms.map(platform => platform.supervisor),
     };
   }) : null;
-  const personalMembership = !reference && homeDir ? await readPartitionMembership(homeDir, catalog => {
-    const reachable = cachedProjectReachablePlugins(catalog, PERSONAL_SPACE_PROJECT_ID);
-    if (reachable === null) return null;
-    return {
-      reachable,
-      plugins: new Set(catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins),
-      disabled: new Set(catalog.disabledPartitionPlugins(PERSONAL_SPACE_PROJECT_ID)),
-    };
-  }) : undefined;
+  const personalMembership = !reference
+    ? await readPartitionPluginMembershipSet(homeDir, PERSONAL_SPACE_PROJECT_ID)
+    : { state: "unknown" as const };
   const partitionHost = existingPartitionPluginHost(homeDir);
   const partitionState = (record: PluginInstanceRecord, live: PluginInstanceRecord | null, disabled: boolean): PluginInstanceRecord => {
     if (live && live.state !== "installed") return live;
@@ -150,33 +142,23 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   } => {
     if (homeOwn.has(record.plugin_id)) return { include: true, record, manifest: existingManifest };
     const personalSkill = personal(record);
-    if (personalSkill) {
-      const disabled = personalMembership?.state === "known" && personalMembership.disabled.has(record.plugin_id);
-      return { include: true, record: partitionState(record, live, disabled), manifest: existingManifest ?? personalSkill };
-    }
     if (reference) {
       // A non-personal signed package belongs only to partitions that installed it; `projectInstallations` already carries `reference`'s own.
+      if (personalSkill) return { include: true, record: partitionState(record, live, false), manifest: existingManifest ?? personalSkill };
       return { include: !isInstalledPackage(record), record, manifest: existingManifest };
     }
-    if (personalMembership?.state !== "known") {
-      return { include: true, record: live && live.state !== "installed" ? live : record, manifest: existingManifest };
-    }
-    const builtin = builtinPluginByManifestId(record.plugin_id);
-    if (builtin) {
-      if (!pluginReachable(builtin, personalMembership.reachable)) return { include: false, record, manifest: existingManifest };
-      const disabled = personalMembership.disabled.has(record.plugin_id) || personalMembership.disabled.has(builtin.project_plugin_id);
-      return { include: true, record: partitionState(record, live, disabled), manifest: existingManifest ?? registeredInstallationManifest(record) };
-    }
-    if (isInstalledPackage(record)) {
-      if (!personalMembership.plugins.has(record.plugin_id)) return { include: false, record, manifest: existingManifest };
-      return { include: true, record: partitionState(record, live, personalMembership.disabled.has(record.plugin_id)), manifest: existingManifest ?? packages?.installedManifest(record) };
-    }
-    return { include: true, record: live && live.state !== "installed" ? live : record, manifest: existingManifest };
+    const status = personalSpaceMembershipOf(record, { homeOwn, membership: personalMembership, isPersonalSkill: Boolean(personalSkill) });
+    if (!status.included) return { include: false, record, manifest: existingManifest };
+    const manifest = existingManifest ?? personalSkill ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record);
+    const projected = personalMembership.state === "known" || personalSkill
+      ? partitionState(record, live, status.disabled)
+      : (live && live.state !== "installed" ? live : record);
+    return { include: true, record: projected, manifest };
   };
   // Include per-partition-library built-in records from the Home install table when resolving personal space membership at Home scope,
   // so `databases.partition` and `databases.project` plugins follow the exact same rule.
   const allHomeRows = new Map<string, InstalledPluginEntry>(homeRows.map(row => [row.record.install_id, row]));
-  if (!reference && personalMembership?.state === "known" && homePlatform) {
+  if (!reference && personalMembership.state === "known" && homePlatform) {
     for (const record of homePlatform.runtime.list()) {
       if (record.state !== "uninstalled" && !allHomeRows.has(record.install_id)) {
         allHomeRows.set(record.install_id, { record, manifest: home?.manifest(record.plugin_id) });

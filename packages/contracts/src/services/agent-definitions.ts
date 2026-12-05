@@ -84,10 +84,8 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
   override_policy?: PromptOverridePolicy;
   title: string;
   purpose: string;
-  /** Which roles or features use it, as the person reads them. */
-  used_by: string[];
-  /** Optional localized usage places (key + args), resolved in the reader's language when shown. */
-  used_by_text?: readonly PromptPlaceText[];
+  /** Which roles or features use it, as key + args or literals resolved in the reader's language when shown. */
+  used_by: readonly PromptPlaceText[];
   /** An instruction's role (`InstructionPrompt.role_id`): one its owner declares, checked when the owner registers. Absent: the personal assistant's. */
   role_id?: string;
   body: string;
@@ -160,7 +158,6 @@ export interface AgentPromptView {
   title: string;
   purpose: string;
   used_by: string[];
-  used_by_text?: readonly PromptPlaceText[];
   default_ref?: SignedAgentReference;
   default_version: number;
   default_body: string;

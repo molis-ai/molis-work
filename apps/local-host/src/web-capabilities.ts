@@ -10,9 +10,9 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localeMessageArguments, providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { manifestWordResolver, registeredBuiltinText, workbenchPlatformText } from "./ui-text-provider.js";
+import { manifestWordResolver, registeredBuiltinText, resolveActionProviderTitle, workbenchPlatformText } from "./ui-text-provider.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
-import { shippedParts } from "./plugin-registry.js";
+import { shippedPartByManifestId, shippedParts } from "./plugin-registry.js";
 import { activeLocale, currentLocale } from "./web-locale.js";
 
 /** Collect locale readers for installed project packages so sandboxed/pinned actions render in the active language alongside built-ins. */
@@ -52,6 +52,14 @@ export function resolveActionLibraryWords(
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
+  const ownerReaders = new Map<string, PluginTextReader | null>();
+  const readerForOwner = (ownerId: string): PluginTextReader | null => {
+    if (ownerReaders.has(ownerId)) return ownerReaders.get(ownerId)!;
+    const manifest = shippedPartByManifestId(ownerId)?.manifest;
+    const found = manifest ? registeredBuiltinText(manifest) : options.projectReaders?.get(ownerId) ?? null;
+    ownerReaders.set(ownerId, found);
+    return found;
+  };
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);
@@ -88,9 +96,7 @@ export function resolveActionLibraryWords(
       descriptions.set(view, resolveManifestText(owner, view.action.description, view.action.description_text, resolve));
     }
     if (view.provider.title_text !== undefined) {
-      const ref = view.provider.title_text;
-      const name = "literal" in ref ? ref.literal : resolve?.(ref, view.provider.title) ?? view.provider.title;
-      providers.set(view, name);
+      providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
     }
   }
   return { titles, descriptions, providers };

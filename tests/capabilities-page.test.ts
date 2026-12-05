@@ -170,6 +170,32 @@ test("capabilities library renders localized action title_text, description_text
     definitions: [fallbackDef],
     handlers: [{ ...fallbackDef, handle: () => ({}) }],
   });
+  const pluginSdkDef: ActionDefinition = {
+    capability_id: "sample.plugin-sdk.read",
+    version: 1,
+    operation: "query",
+    action: {
+      title: "读取成果",
+      description: "测试插件成果提供方名称参数",
+      kind: "query", effect: "read",
+      scope: "home",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+    },
+  };
+  const stopPluginSdk = host.actionRegistry().registerProvider({
+    provider: {
+      provider_id: "sdk.artifacts.test-shelf",
+      title: "Shelf · 成果",
+      title_text: { owner: "workbench", key: "workbench.provider.artifacts-plugin-sdk" },
+      title_args: { plugin: { owner: "system.shelf", key: "shelf.directory.name", fallback: "Shelf" } },
+      kind: "system",
+    },
+    definitions: [pluginSdkDef],
+    handlers: [{ ...pluginSdkDef, handle: () => ({}) }],
+  });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -190,23 +216,42 @@ test("capabilities library renders localized action title_text, description_text
     assert.match(fallback, /回退能力说明/);
     assert.match(fallback, /回退提供方/);
 
-    // Real system provider & kit report actions render their localized title_text, description_text, and provider title_text in zh/en/ja.
+    // Real system provider & kit report actions resolve their title_text, description_text, and provider title_text from each locale's pack instead of showing Chinese raw text.
+    const readLocale = async (locale: "zh" | "en" | "ja") =>
+      (JSON.parse(await readFile(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const [zhWords, enWords, jaWords] = await Promise.all([readLocale("zh"), readLocale("en"), readLocale("ja")]);
+
     const kitReportEn = await (await fetch(`${base}/settings/library?action=agent-definitions.kit.report&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
-    assert.match(kitReportEn, /AI kit entries for prompts and roles/);
-    assert.match(kitReportEn, /Prompts and roles/);
-    assert.match(kitReportEn, /List skills, prompts, roles, tools, or MCP items owned in this scope/);
-    assert.doesNotMatch(kitReportEn, /提示词与角色/);
+    for (const key of ["workbench.kit-report.agent-definitions.title", "workbench.provider.agent-definitions", "common.kit-report.description"] as const) {
+      assert.ok(kitReportEn.includes(enWords[key]!), `expected en locale value for ${key}`);
+      assert.ok(!kitReportEn.includes(zhWords[key]!), `expected zh raw value for ${key} not to leak into en`);
+    }
 
     const kitReportJa = await (await fetch(`${base}/settings/library?action=agent-definitions.kit.report&version=1`, { headers: { cookie: "molis_work_locale=ja" } })).text();
-    assert.match(kitReportJa, /プロンプトとロールの AI キット項目/);
-    assert.match(kitReportJa, /プロンプトとロール/);
-    assert.doesNotMatch(kitReportJa, /提示词与角色/);
+    for (const key of ["workbench.kit-report.agent-definitions.title", "workbench.provider.agent-definitions", "common.kit-report.description"] as const) {
+      assert.ok(kitReportJa.includes(jaWords[key]!), `expected ja locale value for ${key}`);
+      assert.ok(!kitReportJa.includes(zhWords[key]!), `expected zh raw value for ${key} not to leak into ja`);
+    }
 
     const kitListEn = await (await fetch(`${base}/settings/library?action=kit.catalog.list&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
-    assert.match(kitListEn, /List AI kits/);
-    assert.match(kitListEn, /AI kits/);
-    assert.doesNotMatch(kitListEn, /列出能力包/);
+    for (const key of ["workbench.kit-catalog.list.title", "workbench.provider.kit"] as const) {
+      assert.ok(kitListEn.includes(enWords[key]!), `expected en locale value for ${key}`);
+      assert.ok(!kitListEn.includes(zhWords[key]!), `expected zh raw value for ${key} not to leak into en`);
+    }
+
+    // Per-plugin system providers (such as `sdk.artifacts.*`) resolve `{plugin}` from the plugin's own `name_text` in each language.
+    const readShelfLocale = async (locale: "zh" | "en") =>
+      (JSON.parse(await readFile(new URL(`../modules/shelf/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const [shelfZh, shelfEn] = await Promise.all([readShelfLocale("zh"), readShelfLocale("en")]);
+    const sdkZh = await (await fetch(`${base}/settings/library?action=sample.plugin-sdk.read&version=1`, { headers: { cookie: "molis_work_locale=zh" } })).text();
+    const expectedSdkZh = zhWords["workbench.provider.artifacts-plugin-sdk"]!.replace("{plugin}", shelfZh["shelf.directory.name"]!);
+    assert.ok(sdkZh.includes(expectedSdkZh), `expected zh plugin name arg in provider title: ${expectedSdkZh}`);
+    const sdkEn = await (await fetch(`${base}/settings/library?action=sample.plugin-sdk.read&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    const expectedSdkEn = enWords["workbench.provider.artifacts-plugin-sdk"]!.replace("{plugin}", shelfEn["shelf.directory.name"]!);
+    assert.ok(sdkEn.includes(expectedSdkEn), `expected en plugin name arg in provider title: ${expectedSdkEn}`);
+    assert.ok(!sdkEn.includes(expectedSdkZh), "expected zh provider title not to leak into en");
   } finally {
+    stopPluginSdk();
     stopLocalized();
     stopFallback();
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

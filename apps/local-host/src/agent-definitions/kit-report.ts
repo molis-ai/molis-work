@@ -55,7 +55,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     const copy = display?.prompts[prompt.prompt_id];
     return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },
-      where: (places[prompt.prompt_id] ?? prompt.used_by).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
+      where: (places[prompt.prompt_id] ?? []).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
       prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
   });

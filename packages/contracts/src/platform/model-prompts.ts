@@ -1,7 +1,7 @@
 import type { TextArg, TextRef } from "./ui-text.js";
 
 /**
- * One argument to a prompt's localized usage place (`used_by_text`): either a raw `TextArg` value or a nested `TextRef`
+ * One argument to a prompt's localized usage place (`used_by`): either a raw `TextArg` value or a nested `TextRef`
  * resolved in the reader's language when shown, so a composite place never concatenates half-sentences in source code.
  */
 export type PromptPlaceArg = TextArg | { readonly name: string; readonly kind: "ref"; readonly ref: TextRef };
@@ -55,10 +55,8 @@ export interface InstructionPrompt extends LocalizedAgentBody {
   readonly version: number;
   readonly title: string;
   readonly purpose: string;
-  /** Which features use it, as the person reads them. */
-  readonly used_by: readonly string[];
-  /** Optional localized usage places (key + args), resolved in the reader's language when shown instead of concatenating strings. */
-  readonly used_by_text?: readonly PromptPlaceText[];
+  /** Which features use it, as key + args or literals resolved in the reader's language when shown. */
+  readonly used_by: readonly PromptPlaceText[];
   /**
    * The role these instructions work for: a role the same owner declares in `agent.roles` (the Host refuses the owner's registration
    * otherwise, `agent_definitions.instruction_role_unknown`). Absent, they belong to the personal assistant, which runs them by default
@@ -86,8 +84,7 @@ export function defineInstructionPrompt(prompt: InstructionPrompt): InstructionP
   };
   return Object.freeze({
     ...prompt,
-    used_by: Object.freeze([...prompt.used_by]),
-    ...(prompt.used_by_text ? { used_by_text: Object.freeze(prompt.used_by_text.map(freezePlace)) } : {}),
+    used_by: Object.freeze(prompt.used_by.map(freezePlace)),
   });
 }
 

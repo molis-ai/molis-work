@@ -4,7 +4,7 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { kitCatalogActions, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
@@ -176,6 +176,35 @@ test("CPK-03: at the Home, a pack that comes with the app is named by its declar
   assert.equal(packOf(await readHomeKit(), SCHEDULE), undefined, "removing a plugin from personal space removes it from Home AI kits");
   await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
   assert.deepEqual(packOf(await readHomeKit(), SCHEDULE)?.state, { kind: "active" }, "re-enabling it in personal space makes it active at Home again");
+});
+
+test("CPK-03: in project scope, project A does not see a package installed only in project B, while a personal Skill pack stays visible in both", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const otherRef = molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id });
+  const otherClient = h.f.host.actionClient(otherRef);
+  const otherPerson: ActionCallContext = { ...h.person, project_id: h.f.other.project_id };
+  const otherInvoke = <Output = unknown>(definition: { capability_id: string; version: number }, input: unknown) =>
+    runWithLocale("zh", () => otherClient.invoke(otherPerson, { capability_id: definition.capability_id, version: definition.version }, input)) as Promise<Output>;
+
+  // Install a project-scoped signed package only in project B (`h.f.other`).
+  const projectPreview = await otherInvoke<{ preview_id: string }>(pluginInstallActions.preview, { bundle: signedContentPackage(newPublisher()) });
+  await otherInvoke(pluginInstallActions.confirm, { preview_id: projectPreview.preview_id, consent: true });
+
+  const otherKit = await otherInvoke<KitCatalog>(kitCatalogActions.list, {});
+  assert.ok(packOf(otherKit, CONTENT_PLUGIN_ID), "project B sees the package installed in project B");
+  assert.ok(otherKit.entries.some(row => row.source.kind === "plugin" && row.source.plugin_id === CONTENT_PLUGIN_ID), "project B lists its entries");
+
+  const projectAKit = await h.kit();
+  assert.equal(packOf(projectAKit, CONTENT_PLUGIN_ID), undefined, "project A must not see a package installed only in project B");
+  assert.equal(projectAKit.entries.some(row => row.source.kind === "plugin" && row.source.plugin_id === CONTENT_PLUGIN_ID), false, "project A must not leak entries from project B's package");
+
+  // A personal Skill pack (`scope: "home"`) confirmed from project B stays visible in every project.
+  const PERSONAL_PACK_ID = "884fd18d-8ea6-41e0-a481-49b57b410149";
+  const personalPreview = await otherInvoke<{ preview_id: string }>(pluginInstallActions.preview, {
+    bundle: signedContentPackage(newPublisher(), { pluginId: PERSONAL_PACK_ID, scope: "home" }),
+  });
+  await otherInvoke(pluginInstallActions.confirm, { preview_id: personalPreview.preview_id, consent: true });
+  assert.ok(packOf(await h.kit(), PERSONAL_PACK_ID), "project A sees a personal Skill pack confirmed from project B");
 });
 
 test("CPK-04: prompts count their recent uses with the rows kept per key; tools are never counted; characters say their last run", { timeout: 120_000 }, async t => {

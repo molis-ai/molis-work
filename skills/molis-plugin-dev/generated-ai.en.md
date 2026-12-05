@@ -18,7 +18,8 @@ Declare model instructions with `defineInstructionPrompt` in `PluginDefinition.i
 import { ActionError, defineInstructionPrompt, instructed } from '@molis-ai/molis-work-plugin-sdk';
 
 export const summaryPrompt = defineInstructionPrompt({
-  owner_id: '<this plugin id>', prompt_id: 'summary', version: 1, used_by: ['<calling action id>'],
+  owner_id: '<this plugin id>', prompt_id: 'summary', version: 1,
+  used_by: [{ key: '<prefix>.prompt.summary.place', fallback: 'Note key points' }], // or [{ literal: 'Note key points' }] without a locale pack
   title: 'Extract key points', purpose: 'Turn a note into useful points for later review',
   body: 'Read the note. Extract its conclusions, decisions and tasks for later review. Keep the original terms and do not invent missing details. Return only the points, one per line.',
 });
@@ -31,7 +32,7 @@ await caller.beforeEffect();
 ```
 
 - Say whom the step serves, what good output looks like and what to exclude. Do not copy the example for an unrelated operation. Let the content determine length and count unless the product has a real limit (e.g. a card with room for three points). State that reason and verify the returned result in code; invalid output fails even if the prompt asked for compliance.
-- Declare every instruction in `PluginDefinition.instructions`: a unique `prompt_id` of lowercase letters, digits and hyphens, plus `title`, `purpose`, `used_by` and `body`. Pass only declared instructions to `instructed`.
+- Declare every instruction in `PluginDefinition.instructions`: a unique `prompt_id` of lowercase letters, digits and hyphens, plus `title`, `purpose`, `used_by` (`PromptPlaceText[]`: locale-key references `{ key, args?, fallback? }` resolved in the reader's language or `{ literal }` for plain text) and `body`. Pass only declared instructions to `instructed`.
 - Pass changing data such as user input or saved records as `instructed`'s data; do not concatenate it into instructions. Fence the person's files and pages with the contracts' `fencedMaterials`.
 - An installed call uses the ID and default body of that installation's release, then the person's Home override. A newer release in another project does not fill missing declarations. A live trial uses the current build's body, without applying installed defaults or edits, so an author can check the latest instructions. No project, installation or default body in business input can choose a release.
 

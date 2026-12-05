@@ -390,7 +390,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
         kind: "instruction",
         title: "摘要",
         purpose: "整理材料摘要",
-        used_by: ["Localized Plugin"],
+        used_by: [{ literal: "Localized Plugin" }],
         body: "用中文整理材料摘要。",
         body_by_locale: { en: "Summarize the materials in English.", "  ": "ignored", fr: "   " },
       },
@@ -472,13 +472,14 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   }
 });
 
-test("Shelf instructions declare used_by_text as key + ref arg (no Chinese concatenation) and translate across zh/en/ja at display time", () => {
+test("Shelf instructions declare used_by as PromptPlaceText (key + ref arg + fallback, no dual field) and keep fallback when unbound", () => {
   assert.ok(SHELF_INSTRUCTIONS.length >= 21);
   for (const instruction of SHELF_INSTRUCTIONS) {
-    assert.deepEqual(instruction.used_by, [], `${instruction.prompt_id} must not store hardcoded concatenated Chinese in used_by`);
-    assert.equal(instruction.used_by_text?.length, 1, `${instruction.prompt_id} stores structured used_by_text`);
-    const place = instruction.used_by_text![0]!;
+    assert.equal("used_by_text" in instruction, false, `${instruction.prompt_id} must not carry a dual used_by_text field`);
+    assert.equal(instruction.used_by.length, 1, `${instruction.prompt_id} stores structured used_by directly`);
+    const place = instruction.used_by[0]!;
     assert.ok("key" in place && place.key === "shelf.agent-prompt.used-by-recipe", `${instruction.prompt_id} uses whole-sentence template key`);
+    assert.ok(typeof place.fallback === "string" && place.fallback.trim().length > 0, `${instruction.prompt_id} provides a non-empty fallback`);
     assert.equal(place.args?.length, 1);
     const arg = place.args![0]!;
     assert.equal(arg.name, "recipe");
@@ -501,6 +502,11 @@ test("Shelf instructions declare used_by_text as key + ref arg (no Chinese conca
   assert.deepEqual(agentPromptPlaces(registration, "zh")["shelf.shortcut"], ["置物架 · 快捷动作"]);
   assert.deepEqual(agentPromptPlaces(registration, "en")["shelf.shortcut"], ["Shelf · Quick actions"]);
   assert.deepEqual(agentPromptPlaces(registration, "ja")["shelf.shortcut"], ["Shelf · クイックアクション"]);
+
+  // Unbound / source-mismatched registrations (such as remembered SQLite declarations) keep fallback places instead of dropping the column to [].
+  const unbound = structuredClone(registration);
+  assert.deepEqual(agentPromptPlaces(unbound, "zh")["shelf.summarize.short"], ["总结文件"]);
+  assert.deepEqual(agentPromptPlaces(unbound, "zh")["shelf.shortcut"], ["快捷动作"]);
 
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
   definitions.register(registration);

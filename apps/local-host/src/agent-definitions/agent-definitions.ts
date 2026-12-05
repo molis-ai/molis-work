@@ -13,7 +13,7 @@ import { agentBodyIn, type InstructionPrompt, type PromptOverridePolicy } from "
 import { hostLog } from "../host-log.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { activeLocale } from "../web-locale.js";
-import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, rememberComposedRoles } from "./display-words.js";
+import { agentDisplayModel, cloneAgentRegistration, displayAgentPrompt, promptPlaces, rememberComposedRoles } from "./display-words.js";
 import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
 import { promptConfigJournal } from './prompt-overrides-replica.js';
 import {
@@ -179,8 +179,7 @@ export class AgentDefinitions {
       key, owner_id: owner.owner_id, source: structuredClone(owner.source), prompt_id: prompt.prompt_id, kind: prompt.kind,
       ...(prompt.layer ? { layer: prompt.layer } : {}),
       ...(prompt.override_policy ? { override_policy: prompt.override_policy } : {}),
-      title: prompt.title, purpose: prompt.purpose, used_by: [...prompt.used_by],
-      ...(prompt.used_by_text ? { used_by_text: structuredClone(prompt.used_by_text) } : {}),
+      title: prompt.title, purpose: prompt.purpose, used_by: promptPlaces(owner, prompt, locale),
       ...(prompt.default_ref ? { default_ref: structuredClone(prompt.default_ref) } : {}),
       default_version: prompt.version, default_body: body,
       effective: edited ? "user" : "default", body: edited?.body ?? body,
@@ -417,8 +416,14 @@ class PromptUses {
 
 /** The prompts an Agent sends on the side of its rounds, never composed into a role: what the person reads them as. */
 const SIDE_PROMPTS = {
-  compaction: { title: "上下文整理", purpose: "长任务接近上下文上限时，整理较早的内容" },
-  ending_review: { title: "收尾核对", purpose: "可写的一轮什么也没改就要结束时，对照这一轮的事实核对它最后说的话" },
+  compaction: {
+    title: "上下文整理", purpose: "长任务接近上下文上限时，整理较早的内容",
+    used_by: { key: "common.agent-prompt.compaction", fallback: "上下文整理" },
+  },
+  ending_review: {
+    title: "收尾核对", purpose: "可写的一轮什么也没改就要结束时，对照这一轮的事实核对它最后说的话",
+    used_by: { key: "common.agent-prompt.ending-review", fallback: "收尾核对" },
+  },
 } as const;
 const EXECUTION_WORDS: Record<AgentRoleExecution, string> = { "read-only": "只读", "text-edit": "可改文字", "workspace-write": "可改文件、运行命令", operate: "可调用业务能力" };
 
@@ -458,7 +463,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
     const overridePolicy = declared.get(text.prompt_id)?.override_policy ?? text.override_policy;
     const prompt: AgentPromptRegistration = { prompt_id: text.prompt_id, version: text.version, kind: "agent", layer, title,
       purpose: purpose ?? (users.length ? `组成角色：${users.join("、")}` : "未被任何角色使用"),
-      used_by: side ? [side.title] : users,
+      used_by: side ? [side.used_by] : users.map(literal => ({ literal })),
       ...(overridePolicy ? { override_policy: overridePolicy } : {}),
       body: text.body, ...(text.body_by_locale ? { body_by_locale: text.body_by_locale } : {}) };
     if (purpose === undefined && composed.length) rememberComposedRoles(prompt, composed.map(role => role.role_id));
@@ -540,8 +545,7 @@ export function withInstructions(registrations: readonly AgentDefinitionRegistra
 /** One instruction as its owner registers it, with the role it works for when it names one. */
 export function instructionRegistration(instruction: InstructionPrompt): AgentPromptRegistration {
   return { prompt_id: instruction.prompt_id, version: instruction.version, kind: "instruction", title: instruction.title, purpose: instruction.purpose,
-    used_by: [...instruction.used_by],
-    ...(instruction.used_by_text ? { used_by_text: structuredClone(instruction.used_by_text) } : {}),
+    used_by: structuredClone(instruction.used_by),
     ...(instruction.role_id ? { role_id: instruction.role_id } : {}),
     ...(instruction.override_policy ? { override_policy: instruction.override_policy } : {}),
     body: instruction.body,

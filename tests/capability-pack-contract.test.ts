@@ -217,15 +217,16 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
 });
 
 test("CPK-13: an instruction prompt may name the role it works for; only the id's form is checked where it is defined", () => {
-  const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: ["笔记"], body: "请总结。" };
+  const base = { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize", version: 1, title: "总结", purpose: "总结笔记", used_by: [{ literal: "笔记" }], body: "请总结。" };
   assert.equal(defineInstructionPrompt(base).role_id, undefined);
   assert.equal(defineInstructionPrompt({ ...base, role_id: "writer" }).role_id, "writer");
   const withPlaceText = defineInstructionPrompt({
-    ...base, used_by: [],
-    used_by_text: [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }],
+    ...base,
+    used_by: [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }],
   });
-  assert.deepEqual(withPlaceText.used_by_text, [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }]);
-  assert.ok(Object.isFrozen(withPlaceText.used_by_text));
+  assert.deepEqual(withPlaceText.used_by, [{ key: "notes.prompt.used-by", args: [{ name: "kind", kind: "ref", ref: { key: "notes.kind.summary" } }] }]);
+  assert.ok(Object.isFrozen(withPlaceText.used_by));
+  assert.ok(Object.isFrozen(withPlaceText.used_by[0]));
   for (const role_id of ["", "Writer", "writer role", "-writer", "writer.v2"]) assert.throws(() => defineInstructionPrompt({ ...base, role_id }), /声明不完整/u, JSON.stringify(role_id));
 });
 

@@ -38,9 +38,9 @@ for (const width of [1440, 390]) {
     // The detail reloads and 「被谁引用」 names the Goal under Goals, as an input, opening it as a workbench item (RAC-2085).
     await waitFor("Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin=\"goals\"][data-workbench-item-id=\"V1\"]'))", 15_000);
     assert.match(await evaluate<string>("document.querySelector('[data-artifact-links] li').innerText"), /输入/);
-    const inputs = await evaluate<{ inputs: Array<{ reference: { artifact_id: string; version: number }; proposed: boolean }> }>(
+    const inputs = await evaluate<{ items: Array<{ reference: { artifact_id: string; version: number }; proposed: boolean }> }>(
       `fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)}).then(response => response.json())`);
-    assert.deepEqual(inputs.inputs.map(item => [item.reference.artifact_id, item.reference.version, item.proposed]), [["pages-brief", 1, false]]);
+    assert.deepEqual(inputs.items.map(item => [item.reference.artifact_id, item.reference.version, item.proposed]), [["pages-brief", 1, false]]);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   });
 }

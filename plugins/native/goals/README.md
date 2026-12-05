@@ -14,7 +14,9 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 
 ## 从哪里读代码
 
-`goals.stage.read@1` 的可选 `projection: "collection"` 只读集合和同窗呈现状态，`selected` 为 null；省略时仍按当前选择读取正文。工作台后台目录刷新通过原声明页面路径传递该投影，Host不再补读正文、关系/规则和成果装饰，Goals只渲染目录及创建选择。工作台分别确认目录与正文已应用的平台cursor，Goals自己的日志cursor仍只表示Goal事实；隐藏正文、Frame与分栏实际可见性不由焦点推断。QEA-112–115验收范围包括公开动作、真实HTTP、隐藏输入、失败恢复及Inbox实际调用，实际结果见审查spec。
+`goals.stage.read@1` 的 `projection: "collection"` 只读取目录和创建选项。Goals 页面经 `host.onRefresh` 接收刷新。目录失效时重读集合，指定 Goal 的交付物或成果输入发生变化时只重读显示该 Goal 的正文。完整刷新保留选中目标和未提交的表单，取消的读取会在更新画面前退出。舞台和导航在 Manifest 中声明可见时刷新及 4 秒间隔，首页、搜索和主线在可见时重读本插件提供的本地数据。
+
+`goals.relations.list`、`goals.trash.list`、`goals.inputs.list`、`goals.deliverables.list`、`goals.deliverables.candidates` 和 `goals.artifact_inputs.list` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。省略游标从第一页读起，返回 null 表示读完。关系和回收站还返回当前记录游标 `observed_event_cursor`。收尾表单分别读完交付物和可固定的资料，固定资料的来源按读取者当前权限还原。
 
 公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
 
@@ -44,6 +46,7 @@ Host 注入各 Module 的公开端口，Goals 用 `createGoalsApplication` 在�
 - MCP 可按授权调用 `goals.relations.list` 和 `goals.policy.resolve` 查询关系列表和生效规则。本人可用 `goals.relations.add` 和 `goals.relations.deactivate` 建立或解除关系，模型走结构提案。
 - 项目长期说明不归 Goals：第 44 批移到平台（`projects.guidance.*`，`modules/projects`），没装 Goals 的项目照常有。Goals 的终端动作以调用者身份读 `projects.guidance.read` 拿提示词前缀。
 - 工作记录与状态写入：`goals.events.configure`、`goals.events.report`、`goals.progress.record`、`goals.concerns.apply`、`goals.decisions.request`、`goals.decisions.cite`、`goals.agreement.set`、`goals.closure.submit`、`goals.work.resume`。
+- 同一台设备上，两个窗口先后登记事件类型或绑定要求，两次有效改动都按提交顺序保存。Goals 在写事务内分配配置版本，报告记录当时的配置版本。两台设备各自改动后再同步时，由个人空间同步处理副本冲突（C-12）。
 - 项目规划：`goals.planning.impact`、`goals.planning.graph.check`。只剩关系图检查与影响分析；规划方法是技能目录里的技能，不归 Goals（第 41 批）。
 - 完整资料（`goals.snapshot.read`、`goals.contract.read` 与下面的 `goals.collection.read` 的看板不带 `title`，S8）：`goals.snapshot.read` 返回项目快照（目标、关系与目标树提案），`goals.contract.read` 返回单个目标的约定、上级约定覆盖、关系、生效规则与目标树提案。CLI/typed 快照均调用共同动作；网页 Session 交接同时读取授权约定与当前状态，失败不创建交接包。
 - 完整集合：`goals.collection.read` 返回当前/归档/回收站集合、历史、覆盖和输入/规则绑定；整页、Board JSON、fragment 和复用页面资料的消费者等待同一动作，缓存命中仍重新校验权限。

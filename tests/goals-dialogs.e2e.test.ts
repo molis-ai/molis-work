@@ -50,8 +50,7 @@ test("QEA-167 refreshing create choices preserves the unsaved draft, selected re
   });
   assert.equal(response.status, 201, await response.text());
   const baseline = boardSnapshot(store, DEMO_PROJECT_ID);
-  // Use the application's visible-page refresh listener, not a private refresh function.
-  await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+  // The external write delivers the new option through the mounted Goals page.
   await waitFor("document.querySelector('[data-create-form] [name=parent_goal_id] option[value=NEW-CHOICE]')");
   assert.deepEqual(await evaluate(`(() => {
     const form = document.querySelector('[data-create-form]');
@@ -316,40 +315,40 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
 
   // Every phase holds the close's own board refresh behind an explicit barrier pair, installed before the dialog is
   // closed: the interceptor must see the request (arrival) before anything proceeds, and the phase's focus assertions
-  // run only after that held refresh is released. Every cursor request the phase issues stays held until the release,
-  // so a background poll cannot consume the hold, and a fresh page and interceptor per phase keep one phase's traffic
+  // run only after that held refresh is released. Every projection request the phase issues stays held until the release,
+  // so a background refresh cannot consume the hold, and a fresh page and interceptor per phase keep one phase's traffic
   // out of the next — a prior refresh can never be caught by a later interceptor.
   const shownSummary = `document.activeElement?.matches('.goal-more > summary') && document.activeElement.closest('[data-goal-view="INTERFACES"]') !== null && document.activeElement.getClientRects().length > 0`;
-  const holdBoardCursor = async () => {
-    await evaluate(`{ window.boardCursorArrived = false; window.boardCursorReleased = false; window.boardCursorConsumed = false;
-      window.boardCursorGate = new Promise(resolve => { window.releaseBoardCursor = resolve; });
+  const holdBoardRead = async () => {
+    await evaluate(`{ window.boardReadArrived = false; window.boardReadReleased = false; window.boardReadConsumed = false;
+      window.boardReadGate = new Promise(resolve => { window.releaseBoardRead = resolve; });
       const original = window.fetch;
       window.fetch = async (url, options) => {
-        if (String(url).includes("/api/board/cursor") && !window.boardCursorReleased) {
-          window.boardCursorArrived = true;
-          await window.boardCursorGate;
+        if (String(url).includes("/api/board/refresh") && !window.boardReadReleased) {
+          window.boardReadArrived = true;
+          await window.boardReadGate;
           const response = await original(url, options);
           await response.clone().text();
-          window.boardCursorConsumed = true;
+          window.boardReadConsumed = true;
           return response;
         }
         return original(url, options);
       }; }`);
   };
-  const releaseBoardCursor = () => evaluate("window.boardCursorReleased = true; window.releaseBoardCursor()");
+  const releaseBoardRead = () => evaluate("window.boardReadReleased = true; window.releaseBoardRead()");
   const freshPhase = async () => {
     await reloadPage();
     await waitFor(dom(rowTrigger("INTERFACES")));
-    await holdBoardCursor();
+    await holdBoardRead();
   };
 
   // Phase 1: Escaping the dialog closes it; with the close's own refresh held and then released, focus is back on the
   // visible menu summary the entry folded out of — never on the action button that closing the menu hides.
-  await holdBoardCursor();
+  await holdBoardRead();
   await openTrash();
   await pressEscape();
-  await waitFor("window.boardCursorArrived === true");
-  await releaseBoardCursor();
+  await waitFor("window.boardReadArrived === true");
+  await releaseBoardRead();
   await waitFor(shownSummary);
   await waitFor(dom("[data-goal-trash-dialog]") + ".open === false");
 
@@ -360,10 +359,10 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   await freshPhase();
   await openTrash();
   await pressEscape();
-  await waitFor("window.boardCursorArrived === true");
+  await waitFor("window.boardReadArrived === true");
   await evaluate("document.querySelector('.goal-more')?.remove()");
-  await releaseBoardCursor();
-  await waitFor("window.boardCursorConsumed === true");
+  await releaseBoardRead();
+  await waitFor("window.boardReadConsumed === true");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await waitFor(shownInfo);
 
@@ -371,14 +370,14 @@ test("D0209 the trash dialog settles focus after the board refresh: Escape retur
   // out of the reopened dialog nor consumes the return point its own open just bound. Release alone proves nothing —
   // the dialog is already open — so the released response is waited for consumed, then two animation frames bound the
   // settle's whole microtask chain, and only then may the reopened dialog be checked and closed. Its own close runs on
-  // a released cursor, so its settle brings the visible summary back.
+  // a released projection, so its settle brings the visible summary back.
   await freshPhase();
   await openTrash();
   await pressEscape();
-  await waitFor("window.boardCursorArrived === true");
+  await waitFor("window.boardReadArrived === true");
   await openTrash();
-  await releaseBoardCursor();
-  await waitFor("window.boardCursorConsumed === true");
+  await releaseBoardRead();
+  await waitFor("window.boardReadConsumed === true");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await waitFor(`${dom("[data-goal-trash-dialog]")}.open && ${dom("[data-goal-trash-dialog]")}.contains(document.activeElement)`);
   await click('[data-goal-trash-dialog] footer [data-close-goal-trash]');

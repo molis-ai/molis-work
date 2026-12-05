@@ -19,7 +19,7 @@ const acknowledge = action<GoalAcknowledgeActionInput, GoalEventMutationResult>(
 
 /** Only the AI sessions that read the Goal may say how they treat it: not a page, a workflow, or an installed plugin (nothing in Goals confirms a plugin's identity). */
 export const goalsAcknowledgeActions = {
-  acknowledge: { ...acknowledge, action: { ...acknowledge.action, audiences: ["agent", "mcp"], plugin: false } },
+  acknowledge: { ...acknowledge, action: { ...acknowledge.action, invalidates: ["self", "search"], audiences: ["agent", "mcp"], plugin: false } },
 } as const;
 
 const RUNTIME_PREFIX = "runtime:";

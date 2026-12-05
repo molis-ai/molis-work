@@ -2,6 +2,7 @@
  * What the workbench shell hands a page client (apps/workbench editing-graph `pageHost`, specs/page-client-lifecycle), as far
  * as Goals uses it, and the hooks Goals returns. The shell is plain page script, so these types describe it rather than import it.
  */
+import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SetWorkspaceMode, ShowToast } from "./types.js";
 
 /** A tab of the shell's tab workspace. */
@@ -28,19 +29,12 @@ export interface TabWorkspace {
 }
 
 /** The page's lifetime (packages/ui-host): reads tied to it stop when the page goes. */
-export interface PageLifetime {
-  readonly visible: boolean;
-  assertCurrent(signal?: AbortSignal): void;
-  poll(run: (signal: AbortSignal) => Promise<void>, everyMs: number): void;
-  listen(target: EventTarget, type: string, listener: (event: CustomEvent) => void): void;
-  own(cleanup: () => void): void;
-  readonly fetch: (input: string, init: object) => Promise<Response>;
-}
+export type PageLifetime = Pick<UiClientScope, "visible" | "assertCurrent" | "own" | "fetch">;
 
 /** A saved UI state the shell keeps for the page. */
 export type SavedUi = Record<string, unknown> & { readonly disclosures?: unknown };
 
-export interface PageHost {
+export interface PageHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly workspace: HTMLElement;
   readonly directoryPane: HTMLElement;
   readonly terminalPane: HTMLElement | null;
@@ -65,8 +59,6 @@ export interface PageHost {
   readonly applyUiState: (ui: SavedUi) => void;
   readonly restoreDisclosures: (root: Element | null, disclosures: unknown) => void;
   readonly searchBusy: () => boolean;
-  readonly searchQuietAt: () => number;
-  readonly pageChanged: () => void;
   readonly localPathname: () => string;
   readonly uiStorageKey: string;
   readonly navigationVersion: number;

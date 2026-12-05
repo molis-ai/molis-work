@@ -59,7 +59,6 @@ function configure(app: GoalProjectApplication, goalId: string, key: string, ext
     goal_id: goalId,
     actor_id: "runtime-1",
     actor_kind: "runtime",
-    expected_version: 0,
     idempotency_key: key,
     types: [delivery()],
   });
@@ -743,7 +742,6 @@ test("agreement CAS uses the version that changes; unrelated types keep a valid 
     });
     data.app.goalEvents.configure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: data.app.goalEvents.readState(BOARD, goalId).config.version,
       idempotency_key: "cfg-optional",
       types: [{
         type_id: "optional-observation",
@@ -1223,7 +1221,6 @@ test("stale agreement_change approval is rejected after the outcome it was shown
     });
     data.app.goalEvents.configure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: data.app.goalEvents.readState(BOARD, goalId).config.version,
       idempotency_key: "cfg-unrelated",
       types: [{ ...delivery(), version: 2, name: "结果记录的新显示名" }],
     });
@@ -1895,7 +1892,6 @@ test("under the project human-approval rule a requirement bound to an event type
     authorizeComplete(data.app, goalId, "allow-bound");
     data.app.goalEvents.configure({
       project_id: BOARD, goal_id: goalId, ...RUNTIME, idempotency_key: "bind-bound",
-      expected_version: data.app.goalEvents.readState(BOARD, goalId).config.version,
       requirement_bindings: [{ type_id: "delivery", requirement_id: "bound-req" }],
     });
     assertHeldForApproval(data.app, goalId, "close-bound-before", "requirement bound, earlier approval");

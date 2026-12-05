@@ -535,11 +535,11 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
       const bound = pluginPageRequest(request)!;
       return { request, signal: bound.signal, end: () => response.emit("close"), beforeEffect: bound.beforeEffect };
     };
-    const native = (socket: Socket, page?: string) => {
+    const native = (socket: Socket, page?: string, control = "workbench") => {
       const request = new IncomingMessage(socket);
       request.method = "POST"; request.url = page ? "/api/host/plugin-page-check" : "/api/host/plugin-pages";
-      request.headers = { host: "127.0.0.1", "x-molis-work-control-token": "workbench", ...(page ? { "x-molis-plugin-page": page } : {}) };
-      sessions.bind(request, "workbench");
+      request.headers = { host: "127.0.0.1", "x-molis-work-control-token": control, ...(page ? { "x-molis-plugin-page": page } : {}) };
+      sessions.bind(request, control);
       return request;
     };
     const issuerSocket = new Socket(), readerSocket = new Socket();
@@ -548,10 +548,16 @@ test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSessio
     const nativeRead = native(readerSocket, nativeId);
     await authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1"));
     const nativeBound = pluginPageRequest(nativeRead)!;
+    const otherCaller = native(readerSocket, nativeId, "other-control");
+    await assert.rejects(authority.bind(otherCaller, new URL(otherCaller.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    sessions.revokeScope("other-control");
     await nativeBound.beforeEffect();
     const closed = new Promise<void>(resolve => issuerSocket.once("close", () => resolve()));
     issuerSocket.destroy();
     await closed;
+    assert.equal(nativeBound.signal.aborted, false, "the issuing request's socket can close while its caller is still authorized");
+    // Ending the native caller's credential scope withdraws its pages and their pending effects.
+    sessions.revokeScope("workbench");
     assert.ok(nativeBound.signal.aborted, "C-09: the issuing native connection closed its pages and in-flight work");
     await assert.rejects(nativeBound.beforeEffect(), { code: "actions.forbidden" });
     await assert.rejects(authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1")), { code: "actions.forbidden" });

@@ -1,4 +1,4 @@
-import { webPageToken } from "./web-sessions.js";
+import { capturePageTransport, webPageToken } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -206,7 +206,15 @@ export class PluginPageAuthority {
   /** Cancel ordinary work, run at most one own action under the original authority, then revoke the page. */
   async finish(id: string, action: { reference: ActionReference; input: unknown } | undefined): Promise<void> {
     const page = this.pages.get(id);
-    if (!page) { if (action) throw refused(); return; }
+    if (!page) {
+      // An authenticated DELETE can be retried after close or withdrawal. There is no page left to run its cleanup.
+      if (action) {
+        const caller = capturePageTransport();
+        if (!caller) throw refused();
+        caller.assertCaller();
+      }
+      return;
+    }
     page.owner.assertCaller();
     if (!action || page.closing) { this.close(id, () => this.left(page)); return; }
     page.closing = true;

@@ -26,11 +26,17 @@ interface Session {
 export interface WebSessionConnection { once(event: "close", listener: () => void): unknown; readonly closed?: boolean; readonly readyState?: number }
 /** Already closed: a response that ended, or a WebSocket closing or closed (readyState 2 or 3). */
 export const connectionClosed = (connection: WebSessionConnection): boolean => connection.closed === true || (connection.readyState ?? 0) > 1;
-interface RequestSession { owner: WebSessions; session: Session | null; candidates: readonly Session[]; expected: string; statusRead: boolean }
+interface RequestSession {
+  owner: WebSessions;
+  session: Session | null;
+  candidates: readonly Session[];
+  expected: string;
+  statusRead: boolean;
+  nativeCaller?: AbortSignal;
+}
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
 const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
-const nativePageLifetimes = new WeakMap<IncomingMessage["socket"], AbortSignal>();
 export const pageSessionForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
 
 /** A public revision marker, never accepted as authorization. */
@@ -41,6 +47,7 @@ export function webPageScope(control: string): string {
 /** Transport sessions own no account or plugin facts. A separate account cookie still selects the identity. */
 export class WebSessions {
   private readonly sessions = new Map<string, Session>();
+  private readonly nativeCallers = new Map<string, AbortController>();
   private readonly suffix: string;
   constructor(home: string, private readonly now: () => number = Date.now, private readonly ttl = TTL) {
     this.suffix = createHash("sha256").update(home).digest("hex").slice(0, 16);
@@ -128,7 +135,14 @@ export class WebSessions {
         if (!known || !this.valid(known)) response.appendHeader("Set-Cookie", value.slice(0, value.indexOf("=")) + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
       }
     }
-    requestSessions.set(request, { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" });
+    const context: RequestSession = { owner: this, session, candidates, expected, statusRead: request.method === "GET" && url.pathname === "/api/personal/status" };
+    requestSessions.set(request, context);
+    if (!session && webRequestAuthenticated(request, expected)) {
+      // Capture the credential's current lifetime at admission, before an async handler can outlive its caller.
+      let caller = this.nativeCallers.get(scope);
+      if (!caller) this.nativeCallers.set(scope, caller = new AbortController());
+      context.nativeCaller = caller.signal;
+    }
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
       const cancel = () => { if (!response.writableEnded) response.destroy(); };
       const cleanup = () => session.abort.signal.removeEventListener("abort", cancel);
@@ -166,9 +180,16 @@ export class WebSessions {
   }
   revokeScope(control: string): void {
     const scope = webPageScope(control);
+    const caller = this.nativeCallers.get(scope);
+    this.nativeCallers.delete(scope);
+    caller?.abort();
     for (const session of this.sessions.values()) if (session.scope === scope) this.remove(session);
   }
-  close(): void { for (const session of this.sessions.values()) this.remove(session); }
+  close(): void {
+    for (const caller of this.nativeCallers.values()) caller.abort();
+    this.nativeCallers.clear();
+    for (const session of this.sessions.values()) this.remove(session);
+  }
 }
 
 /** A browser proof cannot stand alone, be used as a control credential, or borrow another cookie. */
@@ -292,15 +313,6 @@ function pageCaller(): IncomingMessage {
   return reader;
 }
 
-function nativePageSignal(socket: IncomingMessage["socket"]): AbortSignal {
-  const existing = nativePageLifetimes.get(socket);
-  if (existing) return existing;
-  const lifetime = new AbortController();
-  socket.once("close", () => lifetime.abort());
-  nativePageLifetimes.set(socket, lifetime.signal);
-  return lifetime.signal;
-}
-
 /** What a page keeps of the transport that opened it: the signal that ends with it and the two checks that it is still current. */
 export interface PageTransport {
   readonly signal: AbortSignal;
@@ -308,7 +320,7 @@ export interface PageTransport {
   assertCaller(): void;
 }
 
-/** A page follows its issuing WebSession or the authenticated native socket that opened it. */
+/** A page follows its issuing WebSession or the native caller authenticated by this host's control credential. */
 export function capturePageTransport(): PageTransport | undefined {
   const request = currentRequest.getStore();
   if (!request) return undefined;
@@ -331,16 +343,13 @@ export function capturePageTransport(): PageTransport | undefined {
       },
     };
   }
-  const socket = request.socket;
-  if (socket.destroyed || !webRequestAuthenticated(request, expected)) throw pageSessionForbidden();
-  const signal = nativePageSignal(socket);
+  const signal = context.nativeCaller;
+  if (!signal || request.socket.destroyed) throw pageSessionForbidden();
   const assertCurrent = (reader?: IncomingMessage) => {
-    if (socket.destroyed || signal.aborted) throw pageSessionForbidden();
-    if (!reader) return;
-    const caller = requestSessions.get(reader);
-    if (caller?.owner !== owner || caller.expected !== expected || caller.session || !webRequestAuthenticated(reader, expected)) {
+    if (signal.aborted || (reader && (requestSessions.get(reader)?.nativeCaller !== signal || !webRequestAuthenticated(reader, expected)))) {
       throw pageSessionForbidden();
     }
   };
+  assertCurrent(request);
   return { signal, assertCurrent, assertCaller: () => assertCurrent(pageCaller()) };
 }

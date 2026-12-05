@@ -41,7 +41,7 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   writeFileSync(file, JSON.stringify(authored));
   const checked: ManifestAdvisory[] = [], packed: ManifestAdvisory[] = [];
   await validatePluginManifestFile(file, notes => checked.push(...notes));
-  assert.deepEqual(checked, []);
+  assert.equal(checked.length, 0, "a manifest without unknown fields has no notes");
   writeFileSync(file, JSON.stringify({ ...authored, agent: { ...agent, roles: [{ ...role, grants: "all" }] } }));
   const parsed = await validatePluginManifestFile(file, notes => checked.push(...notes));
   await packPluginProject(directory, join(directory, "bundle.json"), notes => packed.push(...notes));

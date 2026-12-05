@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,8 +8,10 @@ import test from "node:test";
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
-import { homePagesPorts } from "../apps/local-host/dist/home-pages-actions.js";
+import {
+  HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, MolisWorkLocalHost, molisWorkHostProjectReference,
+  pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest,
+} from "@molis-ai/molis-work-app-local-host";
 import {
   ActionError,
   LOCAL_PERSON_ACTOR_ID,
@@ -167,18 +169,19 @@ test("S-home-page-authority S-web-sessions live and preview actions survive page
 });
 
 test("S-home-page-authority SPC-11 C-09 person previews through the registered action keep their caller until cancellation", async t => {
-  const home = mkdtempSync(join(tmpdir(), "home-page-person-preview-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "home-page-person-preview-")));
   const projectId = "person-preview";
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const project = molisWorkHostProjectReference({ projectId, databasePath: join(home, "project.sqlite") });
+  const homeActions = host.actionClient(project);
   const pages = pluginPagesFor(home).homePages;
-  t.after(() => {
+  t.after(async () => {
     pages.clearProject(projectId);
+    await host.close();
     releaseHeldHomeSqlite(home);
     rmSync(home, { recursive: true, force: true });
   });
   const actions = new ActionService();
-  const ports = homePagesPorts(home, async caller => actions.discover(caller));
-  actions.registerProvider({ provider: { provider_id: "system.home", kind: "system", title: "Home" },
-    definitions: Object.values(homePageActions), handlers: homePageActionHandlers(ports) });
   const lifetime = new AbortController();
   const cache = join(home, "query-cache");
   let cancelDuringRead = false;
@@ -190,10 +193,11 @@ test("S-home-page-authority SPC-11 C-09 person previews through the registered a
       writeFileSync(cache, cancelDuringRead ? "after cancellation" : "while open");
       return directories;
     })] });
-  const draft = ports.withStore(projectId, store => store.saveDirectDraft({ draft: sampleDraft("Person preview"), author: "person" }));
+  const draft = withHomeDatabase(home, HOME_PAGES_HOME_TABLES, ({ writer }) =>
+    new HomePagesStore(writer, projectId).saveDirectDraft({ draft: sampleDraft("Person preview"), author: "person" }));
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["home:write"] };
-  const open = (caller: ActionCallContext) => bindActionClient(actions, () => caller)
+  const open = (caller: ActionCallContext) => bindActionClient(homeActions, () => caller)
     .invoke(homePageActions.preview, { page_id: draft.page_id, version: draft.version });
   const query = (id: string) => pages.invokeBySessionId({ pageSessionId: id, projectId, body: { reference: QUERY_ACTION, input: {} }, client: actions, permissions: [] });
 
@@ -206,7 +210,11 @@ test("S-home-page-authority SPC-11 C-09 person previews through the registered a
   sessions.bind(request, "workbench");
   const native = await withWebSessionRequest(request, () => open(person));
   assert.deepEqual(await query(native.page_session_id), directories);
+  // The preview follows the caller's credential, not the one connection that asked for it (S-47, batch 113 P1).
   socket.destroy();
+  assert.deepEqual(await query(native.page_session_id), directories);
+  // Ending the credential's scope withdraws the preview (C-09).
+  sessions.revokeScope("workbench");
   await assert.rejects(query(native.page_session_id), { code: "actions.forbidden" });
 
   await assert.rejects(open(person), { code: "actions.forbidden" });

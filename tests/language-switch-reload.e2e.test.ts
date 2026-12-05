@@ -292,6 +292,7 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
   const pane = await pluginFrameBrowser(t, b, "issues", undefined, '[data-tab-pane].is-focused iframe[data-plugin-frame="issues"]');
   const shelf = await pluginFrameBrowser(t, b, "shelf", '[data-side-body="plugin:shelf/side"] iframe');
   await addProjectPlugin(b.web, b.projectId, "issues");
+  await b.setViewport(1440, 960);
   await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${b.projectId}/?desktop=1&openPlugin=issues`) }, sessionId));
   await waitFor("document.documentElement?.lang === 'zh-CN' && document.querySelector('[data-tab-pane]') && document.querySelector('[data-side-tabs]') && document.readyState === 'complete'", 25_000);
   await b.click("[data-layout-open]");

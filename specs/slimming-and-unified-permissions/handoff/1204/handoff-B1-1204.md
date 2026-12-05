@@ -1,0 +1,22 @@
+## 交接（B1 · 12-04）
+- 分支 `claude/b1-coding-library`，头 47c87906de（已推）。草稿 PR，见本 PR。依赖 #2614（删 store_name）合入后再 merge main、再评审。
+- 做完（已提交）：
+  - b0932b4b7c：Coding 搬进自己的分区库 `libraries/coding.db`（概览行在它自己库的 `molis_overview_rows`）。另有 #2605 复看带来的四条 carryover：`#put` 注释改准、`words` 也防 `t.text` 缺失、补三类 page-drafts 用例、`STALE` 基线也发一次必败 CAS。
+  - `plugin-sync-sections.ts`：不带分区列的表按库绑定的项目读，不再查主库的 `project_root`。Goals/Feed 语义不变。
+  - bbaca494fd：插件事件按分区投递（统筹选 A）。共享核心 `PluginEventBus.offer/observeAccepted`；`project-plugins.ts` 的 `joinPartitionEvents` 把同分区各实例的总线连起来。新增 PEV-X01..X04。文档、两份 Skill 与装配注释已同步。
+  - 47c87906de：merge origin/main。page-drafts 冲突取本分支（main 那份是 #2605 的旧版）。
+- 已验证（merge 后 build=0）：
+  - 事件：plugin-events 22/22、plugin-event-recovery 8/8、plugin-runtime-integration 13/13、plugin-platform-composition 4/4、security-invariants-host-events 18/18。
+  - coding-session-follow 9/9（断言没动）、security-invariants-partition-isolation 36/36、coding-background-tasks 9/9、plugin-sdk-page-drafts 23/23。
+  - 更早（merge 前）：coding-sync S-116 9/9、PLIB、report-persistence、message-wait、queued-round 等约 30 个 coding/sync 文件。
+- 没验证：完整测试（交 CI full-suite，由统筹加标签）；浏览器 e2e；health:check / boundary:check 在最终头上没跑。
+- 没做：
+  - Feed 行在规则被删后的「重新选规则」入口与更醒目的样式，加上截图（#2600 已合，可以开工）。
+  - 采纳 #2609 的 skills 说法，并结清 BL-idle-draft-view-still-kept（#2609 已合，下次 merge main 时看冲突）。
+  - #2614 合入后 merge main，再整轮评审。
+- 下一步：merge main → 做 Feed 行与截图 → health → 改成正式 PR → 报头给统筹。
+- PR 正文要单列（给评审）：
+  - 共享核心 events.ts：顺序；派出后至多一次、派出前失败可续接，和同实例一致；不跨分区（C-11）；停用、没在跑的实例不收（C-09）。重新启用后从自己的游标补读停用期间的事件，同实例本来就是这样；重装是新游标，不补。投递失败不回滚发布者。
+  - 测试改动：S-116 PCSYNC-06 的钩子；PLIB-04/02/14；AP-06 改用 Schedule；夹具 membersWithoutCatalog / projectPluginPlatform / runningPluginPlatform；report-persistence 的宿主带 homeDirectory；page-drafts 的 STALE CAS。
+  - 观测覆盖：没有新入口、动作或后台任务，不用登记。
+- 要统筹定：无新增。共享核心按安全档评审、整轮单独跑（统筹已说明）。

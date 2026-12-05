@@ -14,12 +14,14 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
     return record ? { installation_id: record.install_id, generation: record.installation_generation, title: record.name,
       version: record.version, publisher: record.publisher_id } : null;
   };
-  const operations = (pluginId: string): Map<string, ActionView> => {
-    const record = current(pluginId), before = observed.find(item => item.install_id === record?.install_id);
-    if (!record || !before || before.installation_generation !== record.installation_generation || before.version !== record.version) return new Map();
+  const operationsFor = (record: PluginInstallationView, refresh?: () => never): Map<string, ActionView> => {
+    const before = observed.find(item => item.install_id === record.install_id && item.plugin_id === record.plugin_id);
+    if (!before || before.installation_generation !== record.installation_generation || before.version !== record.version) {
+      return refresh ? refresh() : new Map();
+    }
     const groups = new Map<string, ActionView[]>();
     for (const view of views) {
-      if (view.provider.plugin_id !== pluginId || view.provider.plugin_install_id !== record.install_id || !view.availability.available) continue;
+      if (view.provider.plugin_id !== record.plugin_id || view.provider.plugin_install_id !== record.install_id || !view.availability.available) continue;
       const name = view.action.local_id ?? view.capability_id;
       const versions = groups.get(name) ?? []; versions.push(view); groups.set(name, versions);
     }
@@ -31,9 +33,15 @@ export function scheduleInstallations(installations: PluginInstallationClient, o
     }
     return selected;
   };
-  const operation = (pluginId: string): OperationRecoveryInstallation | null => {
-    const record = current(pluginId), available = operations(pluginId);
-    return record && available.size ? { installationId: record.install_id, generation: record.installation_generation,
+  const operations = (pluginId: string) => {
+    const record = current(pluginId);
+    return record ? operationsFor(record) : new Map<string, ActionView>();
+  };
+  const operation = (pluginId: string, refresh?: () => never): OperationRecoveryInstallation | null => {
+    const record = current(pluginId);
+    if (!record) return null;
+    const available = operationsFor(record, refresh);
+    return available.size ? { installationId: record.install_id, generation: record.installation_generation,
       title: record.name, version: record.version, publisher: record.publisher_id,
       operations: [...available].map(([id, view]) => ({ id, description: view.action.title })) } : null;
   };

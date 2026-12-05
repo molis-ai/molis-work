@@ -4,7 +4,8 @@ import type { PluginRouteResponse, PluginRouteStreamLine } from "@molis-ai/molis
 import { PLUGIN_ROUTE_STREAM_LIMITS } from "@molis-ai/molis-work-plugin-sdk";
 import { recordedCallIdField } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "./ui-error-words.js";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, withPluginRefusalWords } from "./ui-error-words.js";
 import { markMutationResponseFailed } from "./web-http.js";
 
 /**
@@ -12,9 +13,11 @@ import { markMutationResponseFailed } from "./web-http.js";
  * with the fields an event has (whatever else it carried is dropped), and ends with the one `result` or `error` line, which
  * nothing else writes. Progress past its bounds stops the call (`stop`) and ends the stream with `actions.output_invalid`.
  * Nothing is written once the response has closed. An `error` line names the call the way a JSON refusal does (`call_id`).
+ * `words` is the reader of the plugin whose route the Host called, when it is one: its refusal may name its own words (`withPluginRefusalWords`).
  */
 export async function answerPluginRouteStream(response: ServerResponse,
-  dispatch: (emit: (event: ActionProgressEvent) => void) => Promise<PluginRouteResponse | null>, stop: () => void): Promise<boolean> {
+  dispatch: (emit: (event: ActionProgressEvent) => void) => Promise<PluginRouteResponse | null>, stop: () => void,
+  words?: () => PluginTextReader | null | undefined): Promise<boolean> {
   let lines = 0, progressBytes = 0, overflow = false;
   const write = (line: PluginRouteStreamLine): string => {
     const text = JSON.stringify(line) + "\n";
@@ -47,7 +50,7 @@ export async function answerPluginRouteStream(response: ServerResponse,
       write({ type: "result", result: withPluginInteraction(result.body) });
     } else {
       markMutationResponseFailed(response);
-      write(refusalLine(result));
+      write(refusalLine({ status: result.status, body: withPluginRefusalWords(result.status, result.body, words?.()) }));
     }
   } catch (error) {
     markMutationResponseFailed(response);

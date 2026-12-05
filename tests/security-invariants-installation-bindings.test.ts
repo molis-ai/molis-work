@@ -316,14 +316,14 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
 
   // A reinstall whose cleanup cannot finish is refused: it never starts with the image slots bound for the earlier installation. The cleanup is
   // made to fail where it runs for this package: it declares no files, so it never owned a folder under `plugin-files/` and its cleanup never
-  // opens one (S-64); it does read the connection bindings, whose table is set aside from another connection so the Home's held one cannot.
-  const aside = (from: string, to: string) => {
-    const db = new DatabaseSync(join(w.home, "connectors", "connectors.db"));
-    try { db.exec(`ALTER TABLE ${from} RENAME TO ${to}`); } finally { db.close(); }
-  };
-  aside("connector_bindings", "connector_bindings_aside");
+  // opens one (S-64); it does read the connection bindings. Another connection writes to their store, so the Home's held one opens it again,
+  // and the file cannot be opened: the cleanup fails before it takes anything.
+  const store = join(w.home, "connectors", "connectors.db");
+  const other = new DatabaseSync(store);
+  try { other.exec("CREATE TABLE fixture_touch (x); DROP TABLE fixture_touch;"); } finally { other.close(); }
+  chmodSync(store, 0o000);
   try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
-  finally { aside("connector_bindings_aside", "connector_bindings"); }
+  finally { chmodSync(store, 0o600); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");
 

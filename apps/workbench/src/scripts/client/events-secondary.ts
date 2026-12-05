@@ -37,10 +37,6 @@ export const CLIENT_EVENTS_SECONDARY_SCRIPT = `      const surfaceLink = target.
         const handled = page.click?.(target, event);
         if (handled) { if (handled !== true) await handled; return; }
       }
-      if (target.closest("[data-tui-focus-return]")) {
-        setWorkspaceMode("focus");
-        return;
-      }
       if (target.closest("[data-directory-toggle]")) {
         if (immersiveNavigation) { immersiveNavigation.hideDirectory(); return; }
         setDirectoryCollapsed(!workspace.classList.contains("is-directory-collapsed"));

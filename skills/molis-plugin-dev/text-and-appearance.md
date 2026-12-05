@@ -221,7 +221,7 @@ plugin_state="$(mktemp -d)"
 开发预览只有在渲染时提供语言。正式运行的请求、动作和后台入口由宿主给上下文：页面随当前调用，后台工作开始时读同一 Home 最近用的语言。请求结束后的 promise 或定时器不能继续用原页面的语言。
 
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
-- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。
+- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>` 与 `common.scene-mismatch.<code>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
 
 测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，键不以主人名开头的那份词包会被直接拒绝，并说明要传 `owners: [pluginTextOwner(manifest)]`。
 

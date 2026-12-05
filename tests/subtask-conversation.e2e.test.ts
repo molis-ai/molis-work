@@ -10,7 +10,7 @@ const control = (name: string) => `${root}.querySelector('[data-subtask-${name}]
 test("B58-01..05: public child conversation, two owners, original receipts and read lifetimes", { timeout: 180_000 }, async t => {
   const bundled = await build({ entryPoints: ["tests/fixtures/subtask-probe.ts"], bundle: true, write: false, format: "iife", globalName: "SubtaskProbe", platform: "browser" });
   const b = await openBoardBrowser(t, "empty"); if (!b) return;
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=en` }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en` }, b.sessionId));
   await b.waitFor("globalThis.molisComposerProgram && window.molisFollow");
   await b.evaluate(bundled.outputFiles[0]!.text);
   await b.evaluate("globalThis.probe = SubtaskProbe.mountProbe()");

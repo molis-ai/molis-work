@@ -74,7 +74,7 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
    apply(input,value){check(input);db.exec('PRAGMA defer_foreign_keys=ON');
     if(value===null){[...sections].reverse().forEach((section,i)=>section.write(empty(definitions[definitions.length-1-i]!)));writeReplicaExtras(replica,key,undefined);return;}
     const received=validateProjectContentReplication(value,definitions,context);
-    const rows=definitions.map((d,i)=>sections[i]!.validate(sections[i]!.complete(received.facts[d.id]??{})));
+    const rows=definitions.map((d,i)=>sections[i]!.validate(sections[i]!.fillFrom(received.facts[d.id]??{})));
     sections.forEach((section,i)=>section.write(rows[i]!));
     if(db.prepare('PRAGMA foreign_key_check').get())invalid();
     writeReplicaExtras(replica,key,received.extras as Record<string,unknown>|undefined);

@@ -22,7 +22,12 @@ export function createSyncItemFixture(t:TestContext,withMutation?:SyncRegistrati
   if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},events.at(-1)?.revision??0);
   if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
   if(url.pathname==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
-  if(init?.method==='POST'){const {mutation}=JSON.parse(String(init.body)) as {mutation:SyncMutation};if(!events.some(e=>e.operationId===mutation.operationId))events.push({...mutation,revision:events.length+1});return Response.json({accepted:true,revision:events.find(e=>e.operationId===mutation.operationId)!.revision});}
+  if(init?.method==='POST'){
+   // One change is sent alone; two or more go together as {changes:[…]} and are answered with a receipt each, in order.
+   const payload=JSON.parse(String(init.body)) as {mutation?:SyncMutation;changes?:{mutation:SyncMutation}[]};
+   const take=(mutation:SyncMutation)=>{if(!events.some(e=>e.operationId===mutation.operationId))events.push({...mutation,revision:events.length+1});return {accepted:true,revision:events.find(e=>e.operationId===mutation.operationId)!.revision};};
+   return Response.json(payload.changes?{receipts:payload.changes.map(change=>take(change.mutation))}:take(payload.mutation!));
+  }
   return Response.json({events:events.filter(e=>e.revision>Number(url.searchParams.get('after'))),more:false});
  }});
  let client=make();t.after(()=>client.close());

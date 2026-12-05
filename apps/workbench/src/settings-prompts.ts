@@ -147,11 +147,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
         return;
       }
       const payload = simplifiedActive && editorInfo && editorInfo.locked_format
-        ? { mode: "simplified", guidance: area.value, expected_revision: prompt.user ? prompt.user.revision : null }
-        : { body: area.value, expected_revision: prompt.user ? prompt.user.revision : null };
+        ? { mode: "simplified", guidance: area.value }
+        : { body: area.value };
       run(save, () => api("/prompt?key=" + encodeURIComponent(prompt.key), payload));
     });
-    reset.addEventListener("click", () => { if (!locked) run(reset, () => api("/prompt/reset?key=" + encodeURIComponent(prompt.key), { expected_revision: prompt.user ? prompt.user.revision : null })); });
+    reset.addEventListener("click", () => { if (!locked) run(reset, () => api("/prompt/reset?key=" + encodeURIComponent(prompt.key), {})); });
     cancel.addEventListener("click", () => { open = null; paint(); });
     actions.append(save, cancel, reset, count);
     const advSlot = el("div", "prompt-editor-advanced-slot");
@@ -227,7 +227,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
           error.hidden = false;
           return;
         }
-        run(saveFull, () => api("/prompt?key=" + encodeURIComponent(prompt.key), { mode: "full", body: fullArea.value, validate_format: true, expected_revision: prompt.user ? prompt.user.revision : null }));
+        run(saveFull, () => api("/prompt?key=" + encodeURIComponent(prompt.key), { mode: "full", body: fullArea.value, validate_format: true }));
       });
       advBody.append(fullArea, saveFull);
       adv.append(advBody);

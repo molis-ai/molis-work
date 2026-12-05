@@ -86,7 +86,7 @@ LocalSqliteStorage 打开连接并配置 WAL、FULL synchronous、外键和 busy
 
 ## 本地开发
 
-`receiveProjectReplicaRows` 按本版本读另一台设备的副本（决定 105）：在场的单元格检查类型、`_json`、非空唯一键与项目身份，本版本不认识的表与列作为 `extras` 返回，缺的表与列留给 section 的 `complete` 用本机值补齐（新行取列默认值）。`validateProjectReplicaRows` 是补齐后的严格检查：声明的表与列都要在。两者都不读取业务表或授予权限，owner 仍负责语义验证。section 的 `write` 按键原地比对：同事务捕获本机行交 `beforeClear`/`restore`，删副本里没有的行、更新变了的行、插入新行；全部表为空即删除这个 section。
+`receiveProjectReplicaRows` 按本版本读另一台设备的副本（决定 105）：在场的单元格检查类型、`_json`、非空唯一键与项目身份，本版本不认识的表与列作为 `extras` 返回，缺的表与列留给 section 的 `fillFrom` 用本机值补齐（新行取列默认值）。`validateProjectReplicaRows` 是补齐后的严格检查：声明的表与列都要在。两者都不读取业务表或授予权限，owner 仍负责语义验证。section 的 `write` 按键原地比对：同事务捕获本机行交 `beforeClear`/`restore`，删副本里没有的行、更新变了的行、插入新行；全部表为空即删除这个 section。
 
 `validateProjectReplicaJournal` 复用 Journal 的现行事件/回执字段、身份、业务家族与去重校验，在创建目标项目前可纯检查完整输入。它不访问数据库、不授予读取权限；实际 `createProjectReplicaJournal.validate/apply` 仍再次检查目标库已有稳定 ID 的归属，不能以纯检查替代目标事务。
 

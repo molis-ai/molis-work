@@ -16,7 +16,7 @@ test("VUX-39 the board's conditions section drives production parts through lang
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#conditions` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#conditions` }, sessionId));
   await evaluate("document.querySelector('#conditions').scrollIntoView()");
   const inFrame = <T>(body: string) => evaluate<T>(`(() => { const d = document.querySelector('[data-cond-frame]').contentDocument, w = d.defaultView; ${body} })()`);
   const ready = "(() => { const d = document.querySelector('[data-cond-frame]').contentDocument; return d?.readyState === 'complete' && !!d.querySelector('[data-cond-state][data-cond-state=done]'); })()";

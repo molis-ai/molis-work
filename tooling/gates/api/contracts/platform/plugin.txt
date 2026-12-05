@@ -762,7 +762,7 @@ export interface ActionSceneClient {
 
 export interface ActionSceneConfigureOptions {
     readonly provider_id: string;
-    readonly expected_revision: string | null;
+    readonly expected_revision?: string | null;
     readonly required_permissions?: readonly string[];
     readonly before_write?: () => void | Promise<void>;
 }
@@ -7236,7 +7236,7 @@ export declare const SURFACE_BROWSER_PERMISSION = "surface:browser";
 
 export type SceneConfigurationInput = {
     binding_id: string;
-    expected_revision: string | null;
+    expected_revision?: string | null;
     judgment: ActionReference & {
         provider_id: string;
     };

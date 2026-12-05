@@ -42,7 +42,6 @@ interface Ports {
 const SUBJECT = "molis.plugin.operation";
 /** Runtime policy rule letting a plugin's reviewed operations enter awaiting-approval (never auto-allowed). */
 export const PLUGIN_OPERATION_REVIEW_RULE: PolicyRule = { source: "runtime", effect: "ask", match: { what: "tool", name: SUBJECT } };
-const APPROVAL_TTL = 10 * 60 * 1000;
 const assertHolds = (authority: ReviewAuthority, intent: PluginOperationIntent) => {
   if (authority.kind !== intent.operation.kind || !authority.holds()) throw agentErrors.review_not_permitted(`插件 ${authority.plugin_id} 没有声明、没有获得或已不再持有 review:${intent.operation.kind}，这项操作不能发起，也不会执行`);
 };
@@ -55,7 +54,7 @@ function requestOf(effect: Effect, saved: StoredReview): AgentReviewRequest {
   const reviewId = `prologue-plugin:${effect.pending.ref.id}`;
   return { review_id: reviewId, reference: prologueReviewReference(saved, reviewId, effect, { workspace_id: saved.operation.workspace_id, operation_id: saved.operation.operation_id, kind: saved.operation.kind, proposal_fingerprint: saved.proposal_fingerprint }), run: null,
     operation: structuredClone(saved.operation), project_id: saved.project_id, plugin_id: saved.plugin_id, kind: saved.document.kind, document: saved.document,
-    requested_at: saved.requested_at, expires_at: new Date(Date.parse(saved.requested_at) + APPROVAL_TTL).toISOString() };
+    requested_at: saved.requested_at };
 }
 /** The stored review behind a plugin operation's effect; null for an effect that is not one, an error for one whose owner cannot be read. */
 async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | null> {
@@ -213,10 +212,25 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const saved: StoredReview = { ...intent, ...owner, kind: "molis-plugin-operation-review", requested_at: new Date(now.wallTimeMs).toISOString() };
         const reviewRef = await ports.publish(saved);
         const effect = await runtime.effects.prepare({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
-          summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef, approvalTtlMs: APPROVAL_TTL }, now, "ask");
+          summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, now, "ask");
         if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new Error("插件操作没有进入可批准状态，未执行"); }
-        const request = requestOf(effect, saved); live.add(effect.ref.id); queue.request(request, execution.authority);
+        const request = requestOf(effect, saved);
+        live.add(effect.ref.id);
         checking.set(request.review_id, { effect, restored: false });
+        const withdraw = () => {
+          live.delete(effect.ref.id);
+          restored.add(effect.ref.id);
+          // A failed storage write is reconciled by refresh or after restart, with no execution authority.
+          void track(runtime.effects.cancel(effect.ref)).then(() => checking.delete(request.review_id),
+            () => checking.set(request.review_id, { effect, restored: true }));
+        };
+        try { queue.request(request, execution.authority, withdraw); }
+        catch (error) {
+          live.delete(effect.ref.id); checking.delete(request.review_id);
+          await runtime.effects.cancel(effect.ref);
+          throw error;
+        }
+        if (queue.receipt(request.review_id)?.status === "cancelled") return request;
         bindRecovery(effect, request);
         const answerable = () => !closed && live.has(effect.ref.id) && runtime.effects.get(effect.ref)?.state === "awaiting-approval"
           && runtime.effects.pendings.get(effect.pending!.ref)?.state === "open";

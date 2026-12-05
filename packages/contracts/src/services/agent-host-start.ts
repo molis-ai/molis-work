@@ -1,5 +1,6 @@
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
+import { ActionError } from "../platform/action-errors.js";
 import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -131,19 +132,19 @@ export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
 export function agentTextMaterialContent(material: AgentTextMaterial): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
   if (!material || typeof material.title !== "string" || material.title.length > 2000 || !okStr(material.material_id, 240) || typeof material.text !== "string") {
-    throw new Error("固定材料的标题、来源或版本无效");
+    throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;
   if (sourced && (!okStr(material.source_artifact_id, 200) || typeof material.source_version !== "number" || !Number.isSafeInteger(material.source_version) || material.source_version < 1)) {
-    throw new Error("固定材料的标题、来源或版本无效");
+    throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
-    throw new Error("材料的来源引用或读取版本无效");
+    throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
   }
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
   const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error(`材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`);
+  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }
 
@@ -447,12 +448,12 @@ export interface AgentDelegation {
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
    */
-  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }): Promise<AgentDelegatedWork>;
+  start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
-  follow_up(workId: string, text: string): Promise<AgentDelegatedWork>;
-  stop(workId: string): Promise<AgentDelegatedWork>;
+  follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
 }
 
 /**
@@ -508,7 +509,7 @@ export interface AgentActionClient {
   /** Authorized memory tools for the person (see AgentMemoryTools). Absent: this round has no memory tools. */
   memory?: AgentMemoryTools;
   /** Record a proposal for the person; validated against the current capability. Absent: this caller takes none. */
-  offer?(offer: AgentActionOffer): Promise<{ offer_id: string }>;
+  offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */

@@ -8,7 +8,7 @@ import { assertSurfaceDescription, presentationCatalog, presentationFormFields, 
 import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
+import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -183,6 +183,26 @@ test("SCS-09 values declarations refuse metered, external and model-backed reads
   }
 });
 
+test("SCS-09 SSC-18 readers accept extra schema fields and annotations while keeping inputs callable and outputs readable", () => {
+  const locale = { type: "string" };
+  const valuesInput = { ...PRESENTATION_VALUES_INPUT_SCHEMA, required: ["fields", "subjects"],
+    properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties, locale } };
+  const valuesOutput = { ...PRESENTATION_VALUES_OUTPUT_SCHEMA, description: "Rendered values",
+    properties: { ...PRESENTATION_VALUES_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
+  const overviewInput = { type: "object", properties: { locale } };
+  const overviewOutput = { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, required: ["start", "subjects", "summary"],
+    properties: { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
+  const check = (valuesInputSchema: unknown, valuesOutputSchema: unknown, overviewInputSchema: unknown, overviewOutputSchema: unknown) =>
+    presenting(declaration, ownActions.map(action => action === ownValues
+      ? { ...ownValues, action: { ...ownValues.action, input_schema: valuesInputSchema, output_schema: valuesOutputSchema } }
+      : action === ownOverview ? { ...ownOverview, action: { ...ownOverview.action, input_schema: overviewInputSchema, output_schema: overviewOutputSchema } } : action));
+  assert.equal(check(valuesInput, valuesOutput, overviewInput, overviewOutput), "");
+  assert.match(check({ ...valuesInput, required: ["subjects", "fields", "locale"] }, valuesOutput, overviewInput, overviewOutput), /definePresentationValuesAction/);
+  assert.match(check(valuesInput, { ...valuesOutput, properties: { items: { type: "string" } } }, overviewInput, overviewOutput), /definePresentationValuesAction/);
+  assert.match(check(valuesInput, valuesOutput, { ...overviewInput, required: ["locale"] }, overviewOutput), /definePresentationOverviewAction/);
+  assert.match(check(valuesInput, valuesOutput, overviewInput, { ...overviewOutput, properties: { ...overviewOutput.properties, summary: { type: "array" } } }), /definePresentationOverviewAction/);
+});
+
 test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is told which item is wrong", () => {
   const at = "presentation.objects[0]";
   const fields = noteObject.fields;
@@ -215,11 +235,10 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
   assert.throws(() => parsePluginManifest(declarationManifest({ ui: DECLARATION_UI, actions: ownActions, presentation: withObject({ kind: "task" }) })), code("plugin.declaration_invalid"));
 });
 
-test("SSC-18 (install half): the overview names one of this Manifest's own actions with the platform's schemas, and offers only its own actions to start from", () => {
+test("SSC-18 an overview names an own reader with the fields the caller needs and offers only own starts", () => {
   const changed = { ...ownOverview, action: { ...ownOverview.action, output_schema: { ...ownOverview.action.output_schema, required: ["summary"] } } };
-  const fixedSchemas = (id: string) => `presentation.overview 指向的动作 ${id} 要用 definePresentationOverviewAction 定义：只读 query，不调用模型、不外发或计费，输入输出 schema 与平台定的一样`;
-  assert.equal(presenting(declaration, ownActions.map(action => action === ownOverview ? changed : action)), fixedSchemas("notes.presentation.overview"));
-  assert.equal(presenting(withOverview({ capability_id: "notes.publish" })), fixedSchemas("notes.publish"));
+  assert.match(presenting(declaration, ownActions.map(action => action === ownOverview ? changed : action)), /presentation\.overview.*definePresentationOverviewAction/);
+  assert.match(presenting(withOverview({ capability_id: "notes.publish" })), /presentation\.overview.*definePresentationOverviewAction/);
   assert.equal(presenting(withOverview({ capability_id: "goals.overview" })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）");
   assert.equal(presenting(withOverview({ version: 2 })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）");
   const notOwn = "presentation.overview.start[0] 要是本 Manifest 自己的一个动作（capability_id 和 version 都要对上）";
@@ -230,8 +249,7 @@ test("SSC-18 (install half): the overview names one of this Manifest's own actio
     "an own action with no starting point on its intake is not a start (contract-design §2.4)");
   assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })), "presentation.overview.start 要列 1 到 3 个入口");
   const changedValues = { ...ownValues, action: { ...ownValues.action, output_schema: { type: "object" } } };
-  assert.equal(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)),
-    "给值的动作 notes.presentation.values 要用 definePresentationValuesAction 定义：只读 query，不调用模型、不外发或计费，输入输出 schema 与平台定的一样");
+  assert.match(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)), /notes\.presentation\.values.*definePresentationValuesAction/);
 });
 
 test("the catalog answers present, absent or unknown: this Manifest's own actions at their versions, and the whole directory once S-1 passes it", () => {

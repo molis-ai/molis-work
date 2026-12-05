@@ -38,7 +38,6 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
       before_text: "old", after_text: "new",
     },
     requested_at: "2026-09-19T14:00:00Z",
-    expires_at: null,
   };
 }
 
@@ -383,7 +382,7 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
   queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID,
     run: { session_id: sessionId, run_id: "original-run" }, kind: "text-edit",
     document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" },
-    requested_at: new Date().toISOString(), expires_at: null });
+    requested_at: new Date().toISOString() });
   queue.registerDecisionHandler("original-review", async (_input, commit) => {
     entered.resolve(); await release.promise;
     const receipt = await commit(); effects++; return receipt;

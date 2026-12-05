@@ -181,7 +181,7 @@ function renderComments(r: Reader) {
 function stateOf(file: ChangeFile): readonly [string, string, string] {
   // A removal is listed only once it was confirmed: it reads as done, not as written.
   const tones: Readonly<Record<string, readonly [string, string, string]>> = { applied: ["done", uiText.text(file.kind === "deleted" ? "coding.change.applied-removal" : "coding.change.applied"), "done"], failed: ["failed", uiText.text("coding.change.apply-failed"), "failed"], unknown: ["attention", uiText.text("coding.change.unknown"), "verify"], "not-applied": ["idle", uiText.text("coding.change.not-applied"), "idle"] };
-  const decisions: Readonly<Record<string, readonly [string, string]>> = { rejected: [uiText.text("coding.change.rejected"), "cancelled"], cancelled: [uiText.text("coding.state.cancelled"), "cancelled"], expired: [uiText.text("coding.change.expired"), "stale"], pending: [uiText.text("coding.change.pending"), "approval"] };
+  const decisions: Readonly<Record<string, readonly [string, string]>> = { rejected: [uiText.text("coding.change.rejected"), "cancelled"], cancelled: [uiText.text("coding.state.cancelled"), "cancelled"], pending: [uiText.text("coding.change.pending"), "approval"] };
   const decided = file.review.decision !== "approved" ? decisions[file.review.decision] : undefined;
   if (decided) return ["idle", decided[0], decided[1]];
   return tones[file.review.execution] ?? tones.unknown!;

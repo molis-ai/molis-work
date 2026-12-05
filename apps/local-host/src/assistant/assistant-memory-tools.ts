@@ -31,13 +31,16 @@ type ToolControl = Parameters<NonNullable<AgentMemoryTools["remember"]>>[1];
 async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolControl, scope?: MemoryScope,
   selectSources?: (available: readonly AgentMemorySourceSnapshot[]) => readonly AgentMemorySourceSnapshot[], suggesting = false) {
   if (!call?.signal || !call.operation_id) throw memoryErrors.forbidden("记忆工具缺少本次执行控制");
-  const withdrawn = new AbortController(), signal = AbortSignal.any([call.signal, withdrawn.signal]);
+  const invocation = new AbortController(), signal = invocation.signal;
+  const stop = () => invocation.abort(call.signal.reason);
+  if (call.signal.aborted) stop(); else call.signal.addEventListener("abort", stop, { once: true });
   const sourceIds = new Set<string>(), withdrawals = new Set<string>();
   let bound = false, sources: readonly AgentMemorySourceSnapshot[] = [], originals: string[] = [];
-  const cancelSource = () => withdrawn.abort(memoryErrors.forbidden("原始输入正在撤回，停止记忆写入"));
-  const dispose = selectSources ? input.onSourceWithdrawal(eventId => {
+  const cancelSource = () => invocation.abort(memoryErrors.forbidden("原始输入正在撤回，停止记忆写入"));
+  const unbindSource = selectSources ? input.onSourceWithdrawal(eventId => {
     if (!bound) withdrawals.add(eventId); else if (sourceIds.has(eventId)) cancelSource();
   }) : () => {};
+  const dispose = () => { call.signal.removeEventListener("abort", stop); unbindSource(); };
   const work = input.work, projectId = input.projectId;
   let changeTarget: Parameters<NonNullable<MemoryServicePorts["bindChangeTarget"]>>[0] | undefined;
   const owner = scope === "personal" ? input.actorId : scope === "character" && input.caller.character && projectId

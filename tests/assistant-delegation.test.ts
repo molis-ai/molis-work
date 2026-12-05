@@ -14,7 +14,8 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
@@ -42,6 +43,80 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
 // The text a part is handed keeps the rule for every brought text: past one material's text it brings its beginning and its title says so.
 const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
+
+test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost();
+  const service = new AssistantService(store, { host: async () => host, pages: async () => [],
+    authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
+  t.after(() => { service.continuations.close(); db.close(); });
+  const base = { actor_id: "person", scope: { kind: "personal" as const }, origin: null };
+  const work = store.create({ ...base, title: "Parent" });
+  const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "board" });
+  const child = store.create({ ...base, title: "Child", delegated_by: { taskboard_id: "board", node_id: "child", title: "Parent", acceptance: "Draft" } });
+  const run = { session_id: "child-session", run_id: "child-round" };
+  store.update("person", child.work_id, null, { session_id: run.session_id });
+  for (const run_id of [run.run_id, "other-round"]) {
+    host.reviews.request({ review_id: run_id, project_id: "project", plugin_id: ASSISTANT_PLUGIN_ID, run: { ...run, run_id },
+      reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: run_id, version: "v1" },
+      kind: "text-edit", document: { kind: "text-edit", target_path: "draft", exists: false, before_text: "", after_text: "Draft" },
+      requested_at: new Date().toISOString() });
+  }
+  const parentRound = new AbortController();
+  let stopped = false;
+  t.mock.method(host, "adapter", () => ({
+    readSession: async () => ({ latest_run: { ref: run, phase: "awaiting-review" } }),
+    observe: () => () => {},
+    control: async (ref: AgentRunRef, control: AgentRunControl) => {
+      assert.deepEqual(ref, run); assert.equal(control.kind, "stop");
+      assert.equal(host.reviews.receipt(run.run_id)?.status, "pending");
+      stopped = true;
+    },
+    read: async () => {
+      if (stopped) parentRound.abort();
+      return { ref: run, phase: stopped ? "stopped" : "awaiting-review" };
+    },
+  }));
+  const delegate = service.delegation(parent)!;
+  await assert.rejects(delegate.stop(child.work_id, AbortSignal.abort()), { name: "AbortError" });
+  assert.equal(stopped, false);
+  assert.equal(host.reviews.receipt(run.run_id)?.status, "pending");
+  await assert.rejects(delegate.stop(child.work_id, parentRound.signal), { name: "AbortError" });
+  assert.equal(stopped, true);
+  assert.equal(host.reviews.receipt(run.run_id)?.status, "cancelled");
+  assert.equal(host.reviews.receipt("other-round")?.status, "pending");
+});
+
+test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-delegation-stop-"));
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost();
+  const adapter = await createPrologueNodeAdapter({ storageRoot: root, boardPermission: sameProjectBoards,
+    app: { appId: "molis.delegation.stop", appVersion: "1.0.0" },
+    modelConfiguration: async () => assert.fail("a child reached model selection"), resolveCredential: () => assert.fail("unexpected credential request") });
+  t.after(async () => { try { await adapter.close(); } finally { db.close(); await rm(root, { recursive: true, force: true }); } });
+  host.register(adapter);
+  const service = new AssistantService(store, { host: async () => host, pages: async () => [],
+    authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
+  const work = store.create({ actor_id: "person", scope: { kind: "personal" }, title: "Parent", origin: null });
+  const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "parent-board" });
+  const create = t.mock.method(store, "create"), start = t.mock.method(host, "start");
+  const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.mock.method(adapter.collaboration!.boards!, "read", async () => { reading.resolve(); await release.promise; return []; });
+  const round = new AbortController(), delegate = service.delegation(parent)!;
+  let ownerResult: Promise<AgentDelegatedWork> | undefined;
+  const gateway = prologueActionGateway({ operate: true, client: {
+    discover: async () => [], invoke: async () => assert.fail("unexpected capability call"),
+    delegate: { ...delegate, start: (...args) => { ownerResult = delegate.start(...args); return ownerResult; } },
+  } }, Number.MAX_SAFE_INTEGER, round.signal);
+  const result = gateway.executors["delegate-work"]!({ args: { title: "Child", brief: "Draft", acceptance: "One note" } } as never);
+  await reading.promise;
+  round.abort();
+  try { await assert.rejects(result, { code: "EFFECT_RECONCILE_REQUIRED", message: /Do not submit it again/ }); }
+  finally { release.resolve(); }
+  await assert.rejects(ownerResult!, { name: "AbortError" });
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(start.mock.callCount(), 0);
+  assert.deepEqual(store.delegatedBy("person", parent), []);
+});
 
 // PWA-127: explicitly handed-off work runs in the background as a work of its own, with nothing proactive switched on in this fixture.
 test("a work hands an independent part to a work of its own, waits for it, reads back what it did; one level deep and bounded", { timeout: 90_000 }, async t => {
@@ -943,7 +1018,7 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
     }, "actual SDK child binding");
     const reviewId = `sai-original-owner-${archived}`;
     f.queue.request({ review_id: reviewId, reference: { owner: { kind: "agent-review", project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: reviewId, version: "sai-original-v1" }, project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, run: child.child_run!, kind: "text-edit",
-      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: "", after_text: "one" }, requested_at: new Date().toISOString(), expires_at: null });
+      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: "", after_text: "one" }, requested_at: new Date().toISOString() });
     let accepted = 0;
     // A delayed original execution owner tests propagation; SDK pending/bridge behavior has separate original-owner tests.
     f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { deciding.resolve(); await releaseDecision.promise; const receipt = await commit(); accepted++; return receipt; });

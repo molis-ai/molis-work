@@ -28,7 +28,6 @@ export const shelfManifest: PluginManifest = {
     { permission: "shelf:write", reason: "添加和整理置物架副本", reason_text: { key: "shelf.permission.shelf-write.reason" } },
     { permission: "materials:read", reason: "解析已选择的材料", reason_text: { key: "shelf.permission.materials-read.reason" } },
     { permission: "materials:fetch", reason: "获取已选择的网页内容", reason_text: { key: "shelf.permission.materials-fetch.reason" } },
-    { permission: "materials:fetch_local", reason: "获取已选择的本机网页内容", reason_text: { key: "shelf.permission.materials-fetch-local.reason" } },
     { permission: "materials:original", reason: "处理前核对放进来的原文件有没有变", reason_text: { key: "shelf.permission.materials-original.reason" } },
     { permission: "model:invoke", reason: "按所选配方处理材料", reason_text: { key: "shelf.permission.model-invoke.reason" } },
     { permission: "artifacts:read", reason: "读取项目成果", reason_text: { key: "shelf.permission.artifacts-read.reason" } },

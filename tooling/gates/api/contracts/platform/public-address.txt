@@ -6,4 +6,6 @@ export interface PublicAddressOptions {
     readonly fakeIpProxy?: boolean;
 }
 
+export declare function isProxyPlaceholderAddress(address: string): boolean;
+
 export declare function isPublicAddress(address: string, options?: PublicAddressOptions): boolean;

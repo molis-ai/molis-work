@@ -103,6 +103,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
       const runtime = createSourcePullRuntime({
         db: options.db, secretStore, content: trackedContent, sourceCursor: "cursor" in request ? request.cursor : undefined,
         ...(options.fetch ? { fetch: options.fetch } : {}),
+        onProxyError: error => { refused ??= { error }; },
         assertCurrent: () => {
           try {
             run.current();
@@ -146,7 +147,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
         if (missingKey) {
           throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
         }
-        throw error;
+        throw refused?.error ?? error;
       } finally {
         await runtime.shutdown().catch(() => undefined);
       }

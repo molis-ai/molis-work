@@ -152,6 +152,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
+    network: { env: process.env },
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather

@@ -12,4 +12,6 @@ export declare function isLoopbackHttpOrigin(url: URL, options?: LoopbackOptions
 
 export declare function isLoopbackHttpUrl(url: URL, options?: LoopbackOptions): boolean;
 
+export declare function isPersonalNetworkAddress(address: string): boolean;
+
 export declare function loopbackHost(hostHeader: string | undefined | null): string | null;

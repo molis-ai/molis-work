@@ -2,8 +2,12 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
-import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { materialSourceErrors } from "./material-source-errors.js";
+import { isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
+import { isHostEndpointPort } from "./host-endpoints.js";
+import { pinnedHttpOptions } from "./pinned-http.js";
+import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
 import { readEncodedBody } from "./public-https.js";
 
@@ -11,61 +15,19 @@ import { readEncodedBody } from "./public-https.js";
 export function isMaterialPublicAddress(address: string): boolean {
   return isPublicAddress(address);
 }
-/**
- * The corporate fake-IP proxy's block, 198.18.0.0/15 exactly (user decision 2026-09-27: plugins and Coding treat it as a normal address; the
- * proxy is required, and a plugin still reaches only domains it was approved). Not public by S-10's table; only a read that carries an allowed
- * list, once the host name passed the list, takes a lookup answer in it.
- */
-function isFakeIpProxyAddress(address: string): boolean {
-  if (isIP(address) !== 4) return false;
-  const [a, b] = address.split(".").map(Number);
-  return a === 198 && (b === 18 || b === 19);
-}
 export interface MaterialPublicFetchOptions {
   maxBytes?: number; headers?: Record<string, string>; signal?: AbortSignal; beforeDispatch?(): void | Promise<void>;
   /** Exact host names (lowercase) the reader may contact: the first request and every redirect, before any lookup. Without it, every public host is allowed. */
   allowedHosts?: readonly string[];
+  /** Exact URL offered by the trusted Host entry, never a plugin option. */
+  pastedLink?: string;
 }
 export interface MaterialPublicResponse { data: Buffer; type: string; final_url: string; status: number }
-/**
- * The source reader's error codes, every one `material.source.<reason>`. The kind is the sort of failure; the Host's edges turn it into the
- * status (plugin SDK `actionHttpStatus`). A source that cannot be read answered 422 before, which has no kind, so it is a request that
- * cannot be done (400) unless the code says too large (413) or cancelled (499).
- */
-export const materialSourceErrors = defineErrorCodes("material.source", {
-  cancelled: "cancelled",
-  dns_unavailable: "invalid",
-  domain_not_allowed: "forbidden",
-  subtitles_missing: "invalid",
-  insufficient: "invalid",
-  interrupted: "invalid",
-  invalid_encoding: "invalid",
-  invalid_json: "invalid",
-  invalid_limit: "invalid",
-  invalid_media: "invalid",
-  invalid_url: "invalid",
-  note_mismatch: "invalid",
-  private_address: "invalid",
-  redirect_invalid: "invalid",
-  redirect_limit: "invalid",
-  redirect_mismatch: "invalid",
-  restricted: "invalid",
-  timeout: "invalid",
-  too_large: "too_large",
-  unavailable: "invalid",
-  unsupported: "invalid",
-  unsupported_encoding: "invalid",
-});
-/** Whether a failure is one of the source reader's (read by its code, not its class). */
-export function isMaterialSourceFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("material.source.");
-}
-export function validateMaterialPublicURL(value: string): URL {
+export function validateMaterialPublicURL(value: string, pasted = false): URL {
   let url: URL; try { url = new URL(value); } catch { throw materialSourceErrors.invalid_url("来源网址无效"); }
-  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!pasted && url.port && !["80", "443"].includes(url.port))) throw materialSourceErrors.invalid_url("只支持没有登录凭证的公开网页来源");
   const host = url.hostname.replace(/^\[|\]$/gu, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || (isIP(host) && !isMaterialPublicAddress(host))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
+  if (host.endsWith(".localhost") || (!pasted && (isLoopbackHostname(host) || host.endsWith(".local"))) || (isIP(host) && !isMaterialPublicAddress(host) && !(pasted && isPersonalNetworkAddress(host)))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
   return url;
 }
 /** Refuses a host outside the list the caller allowed, before anything is looked up or sent. */
@@ -82,48 +44,34 @@ export function materialRedirectTarget(from: URL, location: string | undefined, 
 interface Address { address: string; family: number }
 interface MaterialSourceResolverPorts {
   lookup?: (hostname: string) => Promise<Address[]>;
-  trustedDNS?: (hostname: string, signal?: AbortSignal) => Promise<Address[]>;
+  lookupRecords?: (hostname: string, signal?: AbortSignal) => Promise<Address[]>;
 }
-const dnsCache = new Map<string, { expires: number; addresses: Address[] }>();
-function proxySynthetic(address: string): boolean {
-  return (isIP(address) === 4 && /^198\.(?:18|19)\./u.test(address)) || (isIP(address) === 6 && address.toLowerCase().startsWith("fdfe:dcba:9876:"));
-}
-/** Fixed, TLS-authenticated resolver only; it never follows redirects or accepts a caller endpoint. */
-async function trustedPublicDNS(hostname: string, signal?: AbortSignal): Promise<Address[]> {
-  const cached = dnsCache.get(hostname); if (cached && cached.expires > Date.now()) return cached.addresses.map(value => ({ ...value }));
-  const endpoint = new URL("https://dns.google/resolve"); endpoint.searchParams.set("name", hostname); endpoint.searchParams.set("type", "A");
-  const addresses = await new Promise<Address[]>((resolve, reject) => {
-    const req = httpsRequest(endpoint, { headers: { accept: "application/dns-json", "accept-encoding": "identity" }, signal }, response => {
-      if (response.statusCode !== 200) { response.destroy(); reject(materialSourceErrors.dns_unavailable("可信 DNS 解析不可用")); return; }
-      let size = 0; const chunks: Buffer[] = [];
-      response.on("data", (chunk: Buffer) => { size += chunk.length; if (size > 65536) req.destroy(materialSourceErrors.dns_unavailable("可信 DNS 响应过大")); else chunks.push(chunk); });
-      response.on("end", () => {
-        try {
-          const value = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { Status?: number; Question?: { name?: string }[]; Answer?: { type?: number; data?: string }[] };
-          if (value.Status !== 0 || value.Question?.[0]?.name?.replace(/\.$/u, "").toLowerCase() !== hostname.replace(/\.$/u, "").toLowerCase() || !Array.isArray(value.Answer)) throw new Error("invalid DNS answer");
-          const results = value.Answer.filter(answer => answer.type === 1).map(answer => ({ address: answer.data ?? "", family: 4 }));
-          if (!results.length || results.some(result => isIP(result.address) !== 4 || !isMaterialPublicAddress(result.address))) throw materialSourceErrors.private_address("可信 DNS 未返回完全公开的来源地址");
-          resolve(results);
-        } catch (error) { reject(isMaterialSourceFailure(error) ? error : materialSourceErrors.dns_unavailable("可信 DNS 响应无效")); }
-      });
-      response.on("error", reject); response.on("aborted", () => reject(materialSourceErrors.dns_unavailable("可信 DNS 读取中断")));
-    });
-    const timer = setTimeout(() => req.destroy(materialSourceErrors.dns_unavailable("可信 DNS 解析超时")), 6000);
-    req.on("close", () => clearTimeout(timer)); req.on("error", error => reject(signal?.aborted ? materialSourceErrors.cancelled("来源读取已取消") : error)); req.end();
-  });
-  if (dnsCache.size >= 128) dnsCache.delete(dnsCache.keys().next().value!);
-  dnsCache.set(hostname, { expires: Date.now() + 60000, addresses }); return addresses.map(value => ({ ...value }));
+async function systemRecords(hostname: string): Promise<Address[]> {
+  try { return (await resolveSystemAddressRecords(hostname)).map(address => ({ address, family: isIP(address) })); }
+  catch { throw materialSourceErrors.dns_unavailable("系统 DNS 解析不可用"); }
 }
 /** Resolver seams are test-only; HTTP requests never bind them. Private answers cannot opt into fallback. */
-export async function resolveMaterialPublicAddresses(hostname: string, signal?: AbortSignal, ports: MaterialSourceResolverPorts = {}, beforeDispatch?: () => void | Promise<void>, fakeIpProxy = false): Promise<Address[]> {
+export async function resolveMaterialPublicAddresses(hostname: string, signal?: AbortSignal, ports: MaterialSourceResolverPorts = {}, beforeDispatch?: () => void | Promise<void>, fakeIpProxy = false, pasted = false): Promise<Address[]> {
   if (signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
   await beforeDispatch?.(); signal?.throwIfAborted();
-  const system = await (ports.lookup ?? (value => lookup(value, { all: true, verbatim: true })))(hostname);
+  const system = isIP(hostname) ? [{ address: hostname, family: isIP(hostname) }] : await (ports.lookup ?? (value => lookup(value, { all: true, verbatim: true })))(hostname);
   await beforeDispatch?.(); signal?.throwIfAborted();
   let addresses = system;
-  if (system.length && system.every(value => proxySynthetic(value.address)) && !(fakeIpProxy && system.every(value => isFakeIpProxyAddress(value.address)))) addresses = await (ports.trustedDNS ?? trustedPublicDNS)(hostname, signal);
+  let allowFake = fakeIpProxy;
+  if (!isIP(hostname) && system.length && system.every(value => isProxyPlaceholderAddress(value.address))
+    && !(fakeIpProxy && system.every(value => isPublicAddress(value.address, { fakeIpProxy })))) {
+    allowFake = false;
+    addresses = await (ports.lookupRecords ?? systemRecords)(hostname, signal);
+    if (signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
+    if (addresses.some(value => isProxyPlaceholderAddress(value.address))) throw materialSourceErrors.private_address("不能读取未经核实的代理占位地址");
+  }
   if (signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
-  if (!addresses.length || addresses.some(value => isIP(value.address) !== value.family || !(isMaterialPublicAddress(value.address) || (fakeIpProxy && isFakeIpProxyAddress(value.address))))) throw materialSourceErrors.private_address("不能读取本机或内网地址");
+  const loopbackHost = isLoopbackHostname(hostname);
+  if (!addresses.length || addresses.some(({ address, family }) => isIP(address) !== family
+    || isLoopbackHostname(address, { numeric: true }) !== loopbackHost
+    || !(isPublicAddress(address, { fakeIpProxy: allowFake }) || (pasted && isPersonalNetworkAddress(address))))) {
+    throw materialSourceErrors.private_address("不能读取本机或内网地址");
+  }
   return addresses;
 }
 /** Both wire bytes and decoded bytes are bounded, including servers ignoring identity encoding (one reader with the public https door). */
@@ -136,34 +84,48 @@ export function readMaterialPublicBody(source: Readable, encoding: string, maxBy
     read: error => error,
   });
 }
-export async function fetchMaterialPublicBytes(value: string, options: MaterialPublicFetchOptions = {}, depth = 0): Promise<MaterialPublicResponse> {
+export async function fetchMaterialPublicBytes(value: string, options: MaterialPublicFetchOptions = {}, depth = 0, explicitDocument = options.pastedLink === value): Promise<MaterialPublicResponse> {
   if (depth > 4) throw materialSourceErrors.redirect_limit("来源重定向过多");
   if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源读取已取消");
-  const url = validateMaterialPublicURL(value); const maxBytes = options.maxBytes ?? 4_000_000;
+  const pasted = options.pastedLink === value;
+  const url = validateMaterialPublicURL(value, pasted); const maxBytes = options.maxBytes ?? 4_000_000;
   assertMaterialHostAllowed(url, options.allowedHosts);
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > 25 * 1024 * 1024) throw materialSourceErrors.invalid_limit("来源读取上限无效");
-  const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined);
+  const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);
+  const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+  if (pasted && url.port && ![80, 443].includes(port) && !addresses.every(entry => isPersonalNetworkAddress(entry.address))) throw materialSourceErrors.invalid_url("公开来源不支持这个端口");
   const address = addresses[0]!;
   const headers: Record<string, string> = { accept: "text/html,text/plain,application/xhtml+xml,application/json", "accept-encoding": "identity", "user-agent": "MolisWork-Material/1.0" };
   // Site adapters can supply public representation headers, never credentials or cookies.
   for (const [key, value] of Object.entries(options.headers ?? {})) if (["accept", "accept-language", "user-agent", "referer"].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   await options.beforeDispatch?.(); options.signal?.throwIfAborted();
+  if (addresses.some(entry => isLoopbackHostname(entry.address, { numeric: true })) && isHostEndpointPort(port)) throw materialSourceErrors.private_address("不能读取 Molis Work 自己的服务端口");
   return new Promise((resolve, reject) => {
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const req = send(url, { headers, signal: options.signal, lookup: (_hostname, lookupOptions, callback) => { if (lookupOptions.all) callback(null, [address]); else callback(null, address.address, address.family); } }, response => {
-      if ([301, 302, 303, 307, 308].includes(response.statusCode ?? 0)) {
+    const req = send(url, { ...pinnedHttpOptions(url, address.address), headers: { ...headers, host: url.host }, signal: options.signal }, response => {
+      const status = response.statusCode;
+      if (status === undefined) { response.destroy(); reject(materialSourceErrors.unavailable("来源没有返回 HTTP 状态码")); return; }
+      if ([301, 302, 303, 307, 308].includes(status)) {
         response.destroy();
-        try { void fetchMaterialPublicBytes(materialRedirectTarget(url, response.headers.location, options.allowedHosts), options, depth + 1).then(resolve, reject); }
+        try {
+          const next = materialRedirectTarget(url, response.headers.location, options.allowedHosts);
+          const samePrivateOrigin = pasted && addresses.every(entry => isPersonalNetworkAddress(entry.address)) && new URL(next).origin === url.origin;
+          void fetchMaterialPublicBytes(next, { ...options, pastedLink: samePrivateOrigin ? next : undefined }, depth + 1, explicitDocument).then(resolve, reject);
+        }
         catch (error) { reject(error); } return;
       }
-      const status = response.statusCode ?? 0;
-      if (status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`)); return; }
+      if (explicitDocument ? status < 200 || status >= 300 : status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`, { status }, { key: "common.error.material-source-status", args: { status } })); return; }
       const declared = Number(response.headers["content-length"]);
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
       void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => resolve({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);
     });
     const timer = setTimeout(() => req.destroy(materialSourceErrors.timeout("读取来源超时，请稍后重试")), 20_000);
-    req.on("close", () => clearTimeout(timer)); req.on("error", error => reject(options.signal?.aborted ? materialSourceErrors.cancelled("来源读取已取消") : error)); req.end();
+    req.on("close", () => clearTimeout(timer)); req.on("error", (error: NodeJS.ErrnoException) => {
+      if (options.signal?.aborted) reject(materialSourceErrors.cancelled("来源读取已取消"));
+      else if (error.code === "ERR_PROXY_TUNNEL") reject(materialSourceErrors.unavailable("系统代理未能连接来源网站"));
+      else reject(error);
+    });
+    req.end();
   });
 }
 export function decodeMaterialHTMLEntities(source: string): string {

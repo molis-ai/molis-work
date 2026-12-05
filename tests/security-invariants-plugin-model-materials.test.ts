@@ -11,7 +11,7 @@ for (const format of ["openai-chat-completions", "anthropic-messages"] as const)
   test(`W5-01-SHM-01 Runtime ${format} preserves original image snapshots and the actual inference receipt`, { timeout: 60_000 }, async t => {
     const f = await modelRuntimeFixture(t, format);
     const key = `${f.probe.id}/${f.probe.instruction.prompt_id}`;
-    assert.equal((await f.request("/api/agent-definitions/prompt", { method: "POST", body: { key, body: "SHM_PERSON_OVERRIDE", expected_revision: null } })).status, 200);
+    assert.equal((await f.request("/api/agent-definitions/prompt", { method: "POST", body: { key, body: "SHM_PERSON_OVERRIDE" } })).status, 200);
     const bytes = new Uint8Array(png), selection = { ...f.selection };
     const images = [{ bytes, label: "../original.png" }, { bytes: new Uint8Array(gif), label: "second.gif" }, { bytes, label: "duplicate.png" }];
     let result!: PluginModelResult;

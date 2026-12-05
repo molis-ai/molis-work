@@ -10,7 +10,7 @@ export function createHostAccountStorage(home: string, config: AccountEnvironmen
   const binding = [realpathSync(home), config.environmentId, config.authOrigin, config.applicationId, config.clientId, config.productOrigin];
   const generation = localAccountGeneration();
   if (generation) binding.push(generation);
-  const reference = `molis.account.session.v1.${createHash("sha256").update(JSON.stringify(binding)).digest("hex")}`;
+  const reference = `molis.account.session.${createHash("sha256").update(JSON.stringify(binding)).digest("hex")}`;
   const secrets = createLazyFileSecretStore(home);
   return {
     read() {

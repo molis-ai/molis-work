@@ -9,7 +9,7 @@ function account() {
 }
 const forbidden = { code: 'actions.forbidden' };
 
-test('ASR-04 V2U-07 a delayed cancellation for an older preparation cannot cancel a newer real V2 login attempt', async t => {
+test('ASR-04 V2U-07 a delayed cancellation for an older preparation cannot cancel a newer real Auth v1 login attempt', async t => {
   const f=await accountRefreshFixture(t,accountProbeCore);
   try {
     await f.login('alice');

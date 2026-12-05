@@ -92,7 +92,7 @@ Coding 页面 → plugins/native/coding/src/routes.ts
   ← agent.run.wait@1 长轮询把运行视图推给页面；agent.run.control 暂停/继续/停止/追加指令
 ```
 
-普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。
+普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。SDK 挂载文本不限份数。宿主在记录发送前按 UTF-8 核对实际文本和来源头，每份至多 32 MiB，合计至多 128 MiB，仍须能装入模型窗口。容量不足时以当前界面语言提示分批、缩小选段或等候共用空间释放。
 
 **每一轮带一个调用编号**（W3-01 E；见 [调用链](../system/CALL-CHAINS.md) §1 第 5 条）：一轮（助理、Coding 等 Agent、定时任务到点跑的 Agent）开始时，宿主给它一个调用编号。启动权限的 `call_id`（`AgentStartAuthority`）经 `AgentHost.start` 交给适配器，适配器写进这一轮的冻结记录（`AgentRunView.frozen.call_id`，和角色、提示词版本、工具一起冻结，读回时原样）；这一轮每次工具调用的上下文也带同一个编号，所以按编号能从调用记录找到这一轮走过的每一步。编号只记在 Molis Work 自己的冻结记录里，不交给 Prologue（用户 2026-10-10 决定），Prologue 的运行元数据没有它。编号只由宿主给：适配器只读启动权限，不读 `agent.run.start` 的请求体，插件在里面写的 `call_id` 不会成为一轮的编号。有界推理（`hostTextGeneration`、`hostCompleteText`）没有运行记录可挂，不带编号，它所在的那个动作的调用记录行带着。`frozen.call_id` 与 `AgentToolActivity.call_id`（Prologue 给一次工具调用的 id）是两回事。
 
@@ -106,7 +106,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 
 **动作定义**：写明 `model:invoke` 权限；等模型的动作一律 `scheduling: "concurrent"`，否则它会占住整个项目的串行队列（门禁 `tests/action-model-scheduling.test.ts`）。
 
-提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。Agent 的工具入口可以设置更短的上限。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
+提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。固定工具及能力网关都遵守本次所选动作的声明，Work 默认不限时。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
 
 ```ts
 message: define("conversation.message", "继续灵光对话", "结合所选灵光和历史生成回复；需要文字模型，失败保留原会话且不生成占位回复", "command",
@@ -225,7 +225,7 @@ Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: Mate
 - **补充没有单独的处理说明工具**（第 113 批换包随上游 PS-14 / D-53 删去 `acknowledge-inputs`）：一轮中途进来的补充直接进上下文由模型处理，回执只写运行账上的事实（送达、读到、没读到、撤回、为它问的问题）；做没做看工具回执与步骤板。
 - **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（`read` / `local_write` / `exec` / `external_send` / `destructive`）决定是否要审查、是否对生成插件开放：后两类（`isIrreversible`）默认要问。
 - **审查与提问**。写操作经 `AgentReviewQueue` 等待决定，`ask-user` 等待用户回答。两种等待都没有倒计时。取消、撤权或停用后，执行方复核原授权，阻止迟到的写入。执行结果以回执为准。
-- **动作执行时限**。网关使用 Prologue 运行时的工具时限，逐项动作可通过 `execution.timeout_ms` 声明更短的执行时限。已派出的写操作若被中断，先核对原执行回执。
+- **动作执行时限**。固定工具和网关调用都遵守所选动作的 `execution.timeout_ms`。未声明时可以一直运行到结束或取消。停止后，读取立即退出，已派出的写入保留原调用以核对迟到回执，禁止自动重发。
 - **预算**：`AgentRunBudget`（`max_turns`、`max_output_tokens`、`max_total_tokens`、`max_duration_ms`），在 SDK 里真实执行（`tests/agent-budget-prologue.test.ts`）。
 - **用量**：来自 SDK 的 `usage-recorded` 回执；供应商没报就显示未知，不填 0，也不按请求推断模型名（`reportedModels` 可为空）。
 
@@ -325,7 +325,7 @@ UI 复查只使用隔离验收数据，不截整个工作台；只使用当前�
 Work 助理的 Agent 图文材料路径不设张数与合计上限（BLIND-20，用户 2026-12-03 定），只受 Work 给运行时配的单项上限与 Home 共用资源池（都在 `prologue-node-port.ts`）及模型本身的限制，运行时拒收时给 `agent.image_over_runtime_size` 或 `agent.images_over_runtime_total`；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
-助理修改已有对象前先读当前内容，再按动作声明的输入填写参数。Kernel 与助理在派出前共用 `assertActionInput` 检查输入，类型错误返回 `actions.input_invalid`。
+助理修改已有对象前先读当前内容，再按动作声明的输入填写参数。保存时若提示内容已变化，重新读取后再改，保留期间已有的改动。Kernel 与助理在派出前共用 `assertActionInput` 检查输入，类型错误返回 `actions.input_invalid`。
 
 ---
 

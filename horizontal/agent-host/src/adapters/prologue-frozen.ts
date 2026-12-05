@@ -121,11 +121,21 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   };
 }
 
+/** Byte budgets shared with the SDK's resource intake. Count UTF-8 including each serialized source header. */
+export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024 } as const;
+export function addMaterialBytes(total: number, text: string): number {
+  const size = Buffer.byteLength(text);
+  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large("单份材料太大，请选择较小的片段后再发送");
+  if (total + size > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large("本次材料合计太大，请分几次发送");
+  return total + size;
+}
+
 /** Validate the exact materials before any model or SDK run is started. */
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean) {
   const textMaterials = request.text_materials ?? [];
   if (new Set(textMaterials.map(item => item.material_id)).size !== textMaterials.length) throw new Error("文本材料选择重复");
-  textMaterials.forEach(agentTextMaterialContent);
+  let bytes = 0;
+  for (const item of textMaterials) bytes = addMaterialBytes(bytes, agentTextMaterialContent(item));
   const imageMaterials = request.image_materials ?? [];
   if (imageMaterials.length > 6 || new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
     || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new Error("图片过多、重复或格式无效");

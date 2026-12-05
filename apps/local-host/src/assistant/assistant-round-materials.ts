@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { signedRoleData, SIGNED_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-signed-materials.js";
@@ -64,7 +65,8 @@ export function assertSignedRoleMaterials(materials: readonly AssistantMaterial[
 function signedPart(material: AssistantMaterial): AgentTextMaterial {
   const part = { material_id: `signed-${material.material_id}`, title: material.title, text: material.text ?? "" };
   const header = JSON.stringify({ title: part.title, material_id: part.material_id });
-  if (!part.text || header.length + 2 + part.text.length > AGENT_TEXT_MATERIAL_CHARS) throw assistantErrors.invalid("签名资料正文超过单份材料预算，请减少内容后重发");
+  if (!part.text) throw assistantErrors.invalid(readWorkbenchText("workbench.brought-text.empty-role"));
+  if (header.length + 2 + part.text.length > AGENT_TEXT_MATERIAL_CHARS) throw assistantErrors.invalid(readWorkbenchText("common.error.agent-material-too-large"));
   return part;
 }
 

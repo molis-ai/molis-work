@@ -1,5 +1,6 @@
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
+import { ActionError } from "../platform/action-errors.js";
 import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -143,7 +144,7 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   }
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
   const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error(`材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`);
+  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }
 

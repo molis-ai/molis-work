@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { DEFAULT_TOOL_LIMITS, type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { isIrreversible, ActionError, exactBoundActionView, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertPinnedMaterialResult, capabilityInput, GATEWAY_TOOLS, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { runActionTool } from "./prologue-action-invocation.js";
 import { actionReads, scenarioDescription } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import { afterWriteTool } from "./prologue-after-write.js";
@@ -68,7 +69,7 @@ export function pinnedMaterialRevisions(materials: readonly AgentTextMaterial[] 
  */
 export function prologueActionTools(
   actions: AgentFrozenRole["actions"],
-  timeoutMs = DEFAULT_TOOL_LIMITS.maxTimeoutMs,
+  timeoutMs = Number.MAX_SAFE_INTEGER,
   runSignal?: AbortSignal,
   suggest = false,
   symbols = false,
@@ -92,28 +93,16 @@ export function prologueActionTools(
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
     const name = agentActionToolName(reference, scope);
     const wrapped = view.action.input_schema.type !== "object";
-    executors[name] = async call => {
-      const abort = new AbortController();
-      const stop = () => abort.abort(new ActionError("actions.cancelled", "Agent action cancelled"));
-      const unsubscribe = call.abort?.subscribe(stop);
-      call.signal?.addEventListener("abort", stop, { once: true });
-      runSignal?.addEventListener("abort", stop, { once: true });
-      if (runSignal?.aborted || call.signal?.aborted || call.abort?.requested()) stop();
-      try {
-        abort.signal.throwIfAborted();
-        const held = reviews && !actionReads(view)
-          ? reviews.forCall(call.callId, name, call.args) : undefined;
-        if (held) { await held.control.beforeEffect(); held.control.assertCurrent(); }
-        await currentAction(actions!, view);
-        abort.signal.throwIfAborted();
-        const rawInput = wrapped ? call.args.input : call.args;
-        const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
-        const result = await actions!.client.invoke(reference, preparedInput, abort.signal, undefined, held?.control);
-        abort.signal.throwIfAborted();
-        assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
-        return JSON.stringify(result) ?? "null";
-      } finally { reviews?.release(call.callId); unsubscribe?.(); call.signal?.removeEventListener("abort", stop); runSignal?.removeEventListener("abort", stop); }
-    };
+    executors[name] = call => runActionTool(call, runSignal, async execution => {
+      const held = reviews && !actionReads(view) ? reviews.forCall(call.callId, name, call.args) : undefined;
+      if (held) { await held.control.beforeEffect(); held.control.assertCurrent(); }
+      await currentAction(actions!, view);
+      const rawInput = wrapped ? call.args.input : call.args;
+      const preparedInput = withPinnedKnowledgeRevision(reference, rawInput, pinnedRevisions);
+      const result = await execution.invoke(actions!.client, view, preparedInput, held);
+      assertPinnedMaterialResult(reference, preparedInput, result, pinnedRevisions);
+      return JSON.stringify(result) ?? "null";
+    }).finally(() => reviews?.release(call.callId));
     // Provider and effect lead the description: the name is a hash, and deferred tools are found by searching this text.
     // Kept strictly locale-invariant so switching UI/reply language never mutates toolsFingerprint or invalidates KV-Cache (Decision 67 #5).
     const effect = view.action.effect;
@@ -185,8 +174,7 @@ export function packToDynamicTools(
 function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: ReadonlyMap<string, ActionView>, scope: string,
   executors: Record<string, ToolRunner>, runSignal?: AbortSignal) {
   const name = SUGGEST_TOOL_PREFIX + scope;
-  executors[name] = async call => {
-    if (runSignal?.aborted || call.signal?.aborted || call.abort?.requested()) throw new ActionError("actions.cancelled", "Agent action cancelled");
+  executors[name] = call => runActionTool(call, runSignal, async ({ signal }) => {
     const args = (call.args ?? {}) as Record<string, unknown>;
     const view = typeof args.action === "string" ? byName.get(args.action) : undefined;
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
@@ -195,13 +183,13 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const reference = { capability_id: current.capability_id, version: current.version, provider_id: current.provider.provider_id };
     const input = capabilityInput(current, args.input);
     await actions.client.check?.(reference, input);
-    if (runSignal?.aborted || call.signal?.aborted) throw new ActionError("actions.cancelled", "Agent action cancelled");
+    signal.throwIfAborted();
     const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args), reference, input, action_digest: actionDigest(current) };
     const result = JSON.stringify({ offered: offer.offer_id, offer, note: "Shown to the person as a button; nothing has run. Do not run the same action for this unless they ask you to." });
     // The record travels in this result (prologue-stream.ts reads it back): one the SDK would cut short is refused, never told "shown".
     if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", `The suggestion is over ${SUGGEST_RESULT_BYTES / 1024} KiB; nothing was suggested.`);
     return result;
-  };
+  });
   return { executor: name, registration: { name,
     description: "Offer the person one of this round's action tools as a button, with its prepared input, when you suggest something they may want done but have not asked you to do. Nothing runs until they click it.",
     parameters: { type: "object", required: ["action", "title", "summary", "input"], properties: {

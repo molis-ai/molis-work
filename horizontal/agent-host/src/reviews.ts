@@ -50,6 +50,8 @@ export interface ReviewAuthority {
   readonly install_id: string;
   /** The declared kind this authority was built for, from the installation's own Manifest (`reviews.kinds`). */
   readonly kind: string;
+  /** The original activation ends or loses a grant. A later activation receives a different signal. */
+  readonly signal?: AbortSignal;
   holds(): boolean;
 }
 
@@ -194,6 +196,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #recoverers = new Map<string, RecoveryHandler>();
   /** Only for a plugin's operation asked for in this process; a restored one has none, so it can never be approved. */
   readonly #authorities = new Map<string, ReviewAuthority>();
+  readonly #stopWatching = new Map<string, () => void>();
   readonly #now: () => Date;
   #closed = false;
 
@@ -331,15 +334,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
    * An adapter asks for permission. This never grants anything by itself. A plugin's Host operation names the installation
    * that started it, which must hold `review:<kind>` now and again when a person approves (PG-009).
    */
-  request(request: AgentReviewRequest, authority?: ReviewAuthority): AgentReviewRequest {
+  request(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
     const kind = pluginOperation(request);
     if (kind && (!authority || authority.plugin_id !== request.plugin_id || authority.kind !== kind || !authority.holds())) {
       throw agentErrors.review_not_permitted(`插件 ${request.plugin_id} 没有声明或没有获得 review:${kind}，不能发起这项需要人审查的操作`);
     }
-    return this.#admit(request, kind ? authority : undefined);
+    return this.#admit(request, kind ? authority : undefined, cancelPendingEffect);
   }
 
-  #admit(request: AgentReviewRequest, authority?: ReviewAuthority): AgentReviewRequest {
+  #admit(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
     if (this.#closed) throw agentErrors.capability_unavailable("审查队列已关闭");
     assertOwned(request);
     if (request.reference?.id !== request.review_id || request.reference.owner.kind !== "agent-review"
@@ -367,6 +370,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       },
     });
     if (authority) this.#authorities.set(stored.review_id, authority);
+    const signal = authority?.signal;
+    if (signal) {
+      const withdraw = () => {
+        this.cancel(stored.review_id, null);
+        cancelPendingEffect?.();
+      };
+      this.#stopWatching.set(stored.review_id, () => signal.removeEventListener("abort", withdraw));
+      signal.addEventListener("abort", withdraw, { once: true });
+      if (signal.aborted) withdraw();
+    }
     for (const listener of this.#listeners) listener(structuredClone(stored));
     return structuredClone(stored);
   }
@@ -505,7 +518,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** One stale pending must not withdraw unrelated operations in the same run. */
-  cancel(reviewId: string, reason: string): void {
+  cancel(reviewId: string, reason: string | null): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.status !== "pending") return;
     const claim = this.#claims.get(reviewId); if (claim) claim.cancelled = true;
@@ -738,6 +751,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   #release(reviewId: string, awaitingEffect = false): void {
+    this.#stopWatching.get(reviewId)?.();
+    this.#stopWatching.delete(reviewId);
     this.#deciders.delete(reviewId);
     if (!awaitingEffect) this.#authorities.delete(reviewId);
   }

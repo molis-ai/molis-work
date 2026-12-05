@@ -214,8 +214,23 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const effect = await runtime.effects.prepare({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
           summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, now, "ask");
         if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new Error("插件操作没有进入可批准状态，未执行"); }
-        const request = requestOf(effect, saved); live.add(effect.ref.id); queue.request(request, execution.authority);
+        const request = requestOf(effect, saved);
+        live.add(effect.ref.id);
         checking.set(request.review_id, { effect, restored: false });
+        const withdraw = () => {
+          live.delete(effect.ref.id);
+          restored.add(effect.ref.id);
+          // A failed storage write is reconciled by refresh or after restart, with no execution authority.
+          void track(runtime.effects.cancel(effect.ref)).then(() => checking.delete(request.review_id),
+            () => checking.set(request.review_id, { effect, restored: true }));
+        };
+        try { queue.request(request, execution.authority, withdraw); }
+        catch (error) {
+          live.delete(effect.ref.id); checking.delete(request.review_id);
+          await runtime.effects.cancel(effect.ref);
+          throw error;
+        }
+        if (queue.receipt(request.review_id)?.status === "cancelled") return request;
         bindRecovery(effect, request);
         const answerable = () => !closed && live.has(effect.ref.id) && runtime.effects.get(effect.ref)?.state === "awaiting-approval"
           && runtime.effects.pendings.get(effect.pending!.ref)?.state === "open";

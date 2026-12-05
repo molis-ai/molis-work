@@ -32,6 +32,7 @@ import { actionKey, assistantAuthority, assistantProjectPrompts } from "../apps/
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, prologueActionGateway, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { createRoundState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundGateway } from "../horizontal/agent-host/dist/adapters/prologue-round-gateway.js";
+import { prologueActionTools } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
@@ -1332,6 +1333,52 @@ test("a dispatched change still waits after a minute and reports an unknown outc
       && /may or may not have taken effect.*Do not submit it again/.test(error.message));
   assert.equal(ownerSignal.aborted, true, "the owner receives the runtime's cancellation");
   finish({ saved: true });
+});
+
+for (const mode of ["gateway", "fixed"] as const) {
+  for (const definition of [count, write]) test(`C-08/C-09 ${mode} stops waiting for an uncooperative ${definition.operation} and observes its late failure`, async () => {
+    const read = definition.operation === "query";
+    const view: ActionView = { ...definition, provider: { provider_id: "notes", kind: "plugin", title: "Notes" }, availability: { available: true } };
+    const called = Promise.withResolvers<AbortSignal>(), late = Promise.withResolvers<unknown>();
+    let attempts = 0;
+    const client = { discover: async () => [view], invoke: (_ref: unknown, _input: unknown, signal?: AbortSignal) => {
+      attempts++; called.resolve(signal!); return late.promise;
+    } };
+    const stop = new AbortController();
+    const input = read ? {} : { text: "once" };
+    const gatewayArgs = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, input };
+    const tools = mode === "gateway" ? prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER, stop.signal)
+      : prologueActionTools({ tools: [view], client }, Number.MAX_SAFE_INTEGER, stop.signal);
+    const name = mode === "gateway" ? (read ? "read-capability" : "change-capability") : Object.keys(tools.executors)[0]!;
+    const result = tools.executors[name]!({ args: mode === "gateway" ? gatewayArgs : input } as never);
+    const original = await called.promise;
+    stop.abort();
+    await assert.rejects(result, (error: Error & { code?: string }) => read ? error.code === "CANCELLED"
+      : error.code === "EFFECT_RECONCILE_REQUIRED" && /Do not submit it again/.test(error.message));
+    assert.equal(original.aborted, true);
+    // No receipt handler is installed. Node's test runner reports any unhandled rejection from this original promise.
+    late.reject(new Error("the owner failed after the round stopped"));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(attempts, 1);
+  });
+}
+
+test("the gateway applies only the selected provider's declared time limit", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const views = [12_000, 120_000].map((timeout_ms, i): ActionView => ({ ...count,
+    action: { ...count.action, execution: { timeout_ms } }, provider: { provider_id: `reader-${i}`, kind: "plugin", title: "Reader" }, availability: { available: true } }));
+  const sent = Promise.withResolvers<AbortSignal>(), late = Promise.withResolvers<unknown>();
+  const client = { discover: async () => views, invoke: (_ref: unknown, _input: unknown, signal?: AbortSignal) => { sent.resolve(signal!); return late.promise; } };
+  const gateway = prologueActionGateway({ client, operate: true }, Number.MAX_SAFE_INTEGER);
+  const selected = views[1]!;
+  const result = gateway.executors["read-capability"]!({ args: { capability_id: selected.capability_id, version: 1, provider_id: selected.provider.provider_id, input: {} } } as never);
+  const signal = await sent.promise;
+  t.mock.timers.tick(119_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  await assert.rejects(result, { code: "TOOL_TIMEOUT" });
+  assert.equal(signal.aborted, true);
+  late.resolve("too late");
 });
 
 test("plain text or JSON text for an object contract is passed on as written and refused with what arrived; only an input left out is {} (adoption §6.0g)", async () => {

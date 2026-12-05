@@ -85,7 +85,7 @@ Host `reviewAuthority` 用 `WeakRef<HostPluginCaller>` 核原 issued caller，�
 
 2026-11-13 同一 GPT-6.1 high 复审通过本节 BL-359 窄片，允许沿现行合同先实现；完整合同仍未通过。`deliveryFailed` 不证明未派发，不能据此释放结果来源；仅在 owner 确认取消／未派发后终结。最终 Host dispose 等 owner 正常结算及关闭后才关队列，初始化失败的可重试清理不能关闭共享队列。
 
-BL-360 的投影从同一服务判定返回 `approve/reject: { available, reason }`。适配器登记“当前是否可回答”的只读校验；GET refresh 与 POST 决定调用同一校验。撤权但仍有 live owner 能完成 deny 时可拒绝；无 handler、SDK 无 waiter 或请求已取消时均没有决定按钮。先禁用按钮不能代替 POST 再检查。真实重启 Git/Agent 测试验证恢复取消；另测有效 owner 的“只可拒绝”分支，不能用假 pending 证明恢复支持。
+BL-360 的投影从同一服务判定返回 `approve/reject: { available, reason }`。适配器登记“当前是否可回答”的只读校验；GET refresh 与 POST 决定调用同一校验。原插件发出停用、卸载或撤权通知时立即撤回待审卡。仍然待审且有 live owner 能完成 deny 时可拒绝；无 handler、SDK 无 waiter 或请求已取消时均没有决定按钮。先禁用按钮不能代替 POST 再检查。真实重启 Git/Agent 测试验证恢复取消；另测有效 owner 的“只可拒绝”分支，不能用假 pending 证明恢复支持。
 
 ### 4.2 智能呈现引用
 

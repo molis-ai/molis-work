@@ -14,7 +14,7 @@ import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
-import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { holdFolders } from "./folder-busy.js";
@@ -123,7 +123,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("审查要带 check 与 execute");
       const request = structuredClone(given);
       const declaration = kindOf(request?.kind);
-      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind);
+      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined));
       // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
       const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
       let preparing = true;

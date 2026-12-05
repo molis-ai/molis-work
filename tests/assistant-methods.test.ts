@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -15,6 +15,7 @@ import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/s
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
+import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -570,6 +571,25 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     await assert.rejects(service.send({ work_id: workF.work_id, text: "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1), request_id: "long-words" }, {}),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /附件/u.test(error.message), "long words are refused and pointed to an attachment");
     assert.equal(store.rounds(workF.work_id).length, 0, "nothing of the words was sent cut");
+
+    // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
+    const work = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "材料暂存", origin: null });
+    const send = { work_id: work.work_id, text: "读取材料", request_id: "refused-text-stage", materials: [
+      { material_id: "source", kind: "text" as const, title: "来源", text: "材料正文", explicit: true, object: { kind: "note", id: "source", title: "来源" } },
+    ] };
+    const refuse = t.mock.method(agentHost, "start", async (_runtime: string, _request: unknown, authority: AgentStartAuthority) => {
+      authority.handing?.();
+      throw markDispatchRefusal(new ActionError("agent.material_capacity_full", "Resource staging failed", { kind: "too_large" }));
+    });
+    await assert.rejects(service.send(send, {}), { code: "agent.material_capacity_full" });
+    assert.equal(store.get("web-user", work.work_id).draft, send.text);
+    assert.deepEqual(store.rounds(work.work_id), []);
+    const links = () => store.relations.forWork({ work_id: work.work_id, project_id: null }).filter(row => row.relation === "material");
+    assert.deepEqual(links(), []);
+    refuse.mock.restore();
+    await service.send(send, {});
+    assert.equal(store.rounds(work.work_id).length, 1, "a confirmed refusal frees the original request id for the person's next send");
+    assert.deepEqual(links().map(row => row.object.id), ["source"]);
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }

@@ -143,7 +143,7 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   assert.match(accessHtml, /data-help-topic="settings-mcp"/u, "capabilities/access maps to mcp help");
 
   // VUX-54 / VUX-55 / VUX-56: catalog specimens prove pre-action facts stay visible when closed, skipped tip persists across reload, failure recovers on retry, side-pane transfer renders lists+collapsible, and 390px has no overflow.
-  await navigate(() => command("Page.navigate", { url: origin + "/__ui/catalog#on-demand-help" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/__ui/catalog?chapter=all#on-demand-help" }, sessionId));
   await waitFor("!!document.querySelector('#on-demand-help [data-mw-help-tip]') && !!document.querySelector('#on-demand-help .mw-facts')");
   assert.equal(await evaluate<boolean>("document.querySelector('#on-demand-help .mw-facts').getBoundingClientRect().height > 0"), true, "pre-action facts stay visible while Help is closed");
   await click("#on-demand-help [data-mw-help-tip-skip]");

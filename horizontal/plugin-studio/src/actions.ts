@@ -1,5 +1,7 @@
 import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 
@@ -18,6 +20,11 @@ const draft = {
 } as const;
 const message = {
   type: "object", properties: { code: { type: "string" }, file: { type: "string" }, line: { type: "number" }, text: { type: "string" } }, required: ["code", "text"],
+} as const;
+const warning = {
+  anyOf: [message, {
+    type: "object", properties: { ...message.properties, path: { type: "string" }, message: OWNED_TEXT_REF_SCHEMA }, required: ["code", "file", "path", "message"],
+  }],
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
@@ -61,7 +68,7 @@ export const pluginStudioActions = {
     "用 esbuild 把草稿打包到草稿旁边的构建目录，返回产物与错误、提示；草稿里声明的脚本从不执行。",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
-      errors: { type: "array", items: message }, warnings: { type: "array", items: message },
+      errors: { type: "array", items: message }, warnings: { type: "array", items: warning },
     }, required: ["ok", "outputs", "errors", "warnings"] }),
 } as const;
 
@@ -79,9 +86,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       return drafts.remove(input.build_uuid);
     }),
-    defineAction(pluginStudioActions.build, (caller, input) => {
+    defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
-      return drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect });
+      const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect });
+      // Keep the reference in build-result.json; resolve it for the person reading this action's response.
+      return { ...result, warnings: result.warnings.map(item => {
+        if (!("message" in item)) return item;
+        try { return { ...item, text: say.text(item.message, { locale: caller.locale ?? null }) }; }
+        catch { return item; } // Headless authors can resolve the same reference with their own language pack.
+      }) };
     }),
   ];
   return {

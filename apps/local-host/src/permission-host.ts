@@ -10,7 +10,7 @@ import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, isHeldEffect, serviceEffectClass } from "./plugin-service-permissions.js";
-import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { enabledProjectPluginPlatforms } from "./project-plugins.js";
 import { spaceOf } from "./personal-space.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
@@ -52,7 +52,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
   return {
     partition: partitionId => {
       const runtime = sources.projects.openRuntimes().find(open => open.project_id === partitionId);
-      const supervisors = runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      const supervisors = runtime ? enabledProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
       return [...supervisors, ...sources.beside?.(partitionId) ?? []];
     },
     home: () => sources.homePlugins()?.surfacePlatform()?.supervisor,

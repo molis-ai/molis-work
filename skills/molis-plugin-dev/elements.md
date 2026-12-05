@@ -105,6 +105,10 @@ const refresh: PluginRefreshPolicy = {
 - Register `host.onRefresh(handler)` and keep the returned unsubscribe function. Each `RefreshEvent` includes a `trigger`, optional `target` and an `AbortSignal`. An invalidation rereads directly without calling the refresh action again. The originating page handles its own read and receives no echo. The shell delivers one handler at a time, merging later topics and subjects into one pending read. A whole-surface request wins, and a hidden surface receives its pending read once visible. Stop work on abort when the surface unmounts, its partition changes, or its authority ends.
 - The shell forwards the shared stream to matching surfaces. Non-iframe surfaces receive `molis-work:view-refresh` on their root element without bubbling. On a replay gap, only visible surfaces with an `onRefresh` handler receive an `invalidated` event without a target. Aggregates mark revisioned slices dirty for their next opening. A directory frame updates membership in place.
 
+**Build-time advisories.** Use `action.invalidates` on commands. Queries never send a refresh on success. An unrecognized topic is ignored individually. If every topic is ignored, the command has an explicit empty list and refreshes nothing. The checker points to each unrecognized entry in the authored manifest.
+
+The checker also points to an unsubscribed, non-host event in `refresh.triggers`, a `refresh.action` missing from this plugin’s `actions`, or an `interval_ms` below 1,000. One second is a suggestion. When package code is available, a direct `services.ui.invalidate()` or `host.invalidate()` call without a declared view or aggregate gets a note with the file name. All six notes are for authors. Building, trying and installing a plugin can proceed with them.
+
 ### 2. 平台 5 项去限额基础设施原语（取代业务硬顶与静默截断）
 
 1. **统一游标分页原语**：列表、总览、搜索、到期项、文件列表、SQLite 读取、主线与数据导出统一采用 `{ cursor: string | null, page_size?: number } -> { items, next_cursor, total? }`，无平台业务总数硬顶，页大小由插件或调用方自定。
@@ -136,7 +140,7 @@ const refresh: PluginRefreshPolicy = {
 | **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
 | **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
 | **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
-| **S18** | Terminals | Plugins use `services.terminals` with `terminal:run` (decision 77). | The assistant can invoke a plugin’s terminal-backed action. |
+| **S18** | Terminals and object context (decision 77) | No `work_terminals`. Object context goes through `ui.subject_context` (`S06`); plugins run terminals with `services.terminal` (`terminal:run`). | The assistant can invoke a plugin's terminal-backed action; plugin and assistant terminals share one underlying host. |
 | **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
 | **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
 | **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
@@ -192,12 +196,12 @@ export interface UnifiedPluginManifestSkeleton {
 }
 ```
 
-### 4. Plugin Studio `Advanced Settings` 中的可选 Manifest 场景适配
+### 4. Plugin Studio Advanced Settings
 
-在 **Plugin Studio（特化 Coding Agent）** 中，平台解耦与 Manifest 适配规范以结构化可配段 `platformIntegration` 暴露在 **Advanced Settings**（默认开启、允许用户逐项开关或改写、序列化注入 Builder System Prompt，纯软指引绝不阻断试装与安装）：
+The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
-- **`refreshDiscipline`** guides authors to declare command `invalidates` topics and use the shared refresh handler. Check that `refresh.triggers` refers to subscribed events or host event types. Timing, action references and invalidations with no receiving surface are authoring hints.
+- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
+- **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
 - **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
 
 ## UI

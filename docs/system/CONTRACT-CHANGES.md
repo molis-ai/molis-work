@@ -566,6 +566,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
   - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
+- **第 113 批 X-T：删除按对象开的工作终端这一层**（[决定 77](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-77)，`113-6`）
+  - **`platform/plugin`（Manifest）：** 删 `work_terminals` 字段与它的检查；残留的 `work_terminals` 按未知顶层键忽略，不多出动作、不改变检查结果。
+  - **`platform/actions`、`platform/work-terminal`：** 删 `work_terminals.open/list/close/prompt@1`（提供方 `system.work-terminal`）、`WORK_TERMINAL_PATH`、`defineWorkTerminalPromptAction`、`isWorkTerminalPromptAction` 与相关类型；`/projects/:id/api/work-terminals/…` 答 404。
+  - **`plugin-sdk`：** 删 `assembleWorkTerminalPrompt`、`workTerminalDeclarationFor`、`workTerminalDeclarationProblems`。
+  - **`platform/ui`、`platform/dom-events`：** 删 `StageTerminalPaneModel`、`StageTerminalChoice`、`StageTerminalReadOnlyGuard`、`renderTerminalPane`、`terminal_client`、`workspace_classes`，以及 `molis-work:work-terminal-subject-changed`、`molis-work:work-terminal-subject-ready`、`molis-work:record-panel-presence` 三个事件。
+  - **Goals：** 删 `goals.work_prompt` 与页面里的终端区；`goals.subject.read` 只给事实，不带推进口吻的话。
+  - **宿主焦点整条删：** 终端不再写 `MOLIS_WORK_FOCUS_ID`／`MOLIS_WORK_FOCUS_KIND`；删 `RuntimeSessionHostSignals.focus`、`MolisWorkRuntimeContextHost.focus` 与 MCP 上下文信封的 `focus`；`resume_summary` 动作输入改为空对象 `{}`（删 `focus`；收到旧的 `focus` 输入按未声明字段丢弃、不报错），输出的 `focus` 只是主人自己挑的那一项；MCP `context_resolve` 的接续项删 `source`（`host_focus`／`owner_order`）。
+  - **保留：** 插件自己开终端的 `services.terminal`（`terminal:run`，S-103）、`/pty` 只附着通道、页面终端零件与 `horizontal/runtime-host`。
+  - **对调用方：** 插件不再写 `work_terminals`；要给个人助理的工作终端（`117-10`）提供对象上下文，用 `ui.subject_context`。
+  - **快照：** `pnpm api:update` 重生成。
 - **第 113 批 W1-e：每次调用都带宿主签发的调用主体 `principal`，删掉宿主的捷径调用**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md) §4.1）：开发前阶段，原地改、不留兼容。
   - **`platform/actions`：** `ActionCallContext` 加必填 `principal: CallPrincipal`（七种：本人 `human{entry}`、`assistant`、`scheduled_task`、`workflow`、`plugin{plugin_uuid}`、`mcp_client{client_id}`、`system`）。宿主在每个构造点写明，不从输入读，也不按 `audience` 推。委托与场景里的嵌套调用原样带原调用者的主体，另由 `delegated_by` / `scene_binding` 说明；判断本人直接操作只用 `isDirectHuman`。
   - **`platform/permissions`：** `PermissionCaller` 改为 `Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">`，不再另外声明 `principal`。

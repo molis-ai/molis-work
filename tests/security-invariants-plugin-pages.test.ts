@@ -80,7 +80,7 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
   assert.equal(picked.status, 200, await picked.clone().text());
   assert.equal((await picked.json()).status, "picked");
   assert.deepEqual(picks, [chosen], "the folder is the one the person picked in the system chooser, and only that");
-  // S-plugin-page-person-routes: a plugin page cannot write another plugin's settings, the project's guidance, or drive work terminals as the person.
+  // S-plugin-page-person-routes: a plugin page cannot write another plugin's settings, the project's guidance, or start a terminal as the person.
   // Nor can it make the sample project: the person's press there is their agreement to the plugins it turns on (batch 113 P3, user 12-05
   // popup 「算作允许」), so a page's request makes no project and records no allow.
   const projectsBefore = await (await f.homeRequest("/api/settings/projects")).json();
@@ -88,7 +88,7 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     ["/api/settings/plugin-entries/write", { plugin_id: b.id, key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }],
     ["/api/settings/demo", { action: "create", user_confirmed: true }],
     ["/api/project-guidance", { kind: "context", content: "from a plugin page" }],
-    [`/api/work-terminals/${b.id}/item/one`, { runtime: "codex" }],
+    ["/api/platform/shelf/terminal", {}],
   ] as const) {
     const response = await (path.startsWith("/api/settings/") ? f.homeRequest : f.request)(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);

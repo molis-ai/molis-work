@@ -31,7 +31,8 @@ export async function exerciseReview(t: TestContext, served: Awaited<ReturnType<
   const page = await browser.page();
   await page.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
   await page.command("Page.navigate", { url: served.origin + "/" });
-  await page.wait('document.querySelector(".chooser")?.dataset.selected === ' + JSON.stringify(project.project_id));
+  // The chooser renders its selection before the assistant listens. Dispatch the handoff once the client has bound that project.
+  await page.wait("globalThis.__ARRIVAL_ASSISTANT__ && document.body.dataset.projectId === " + JSON.stringify(project.project_id));
   const object = { kind: "sandbox_card", id: "card-1", title: "Sandbox card" };
   const handoff = { message_id: "signed-notebook-card", purpose: "delegate", source: { surface: view.provider.plugin_id }, object };
   await page.evaluate('window.dispatchEvent(new CustomEvent("molis:assistant-message", {detail:' + JSON.stringify(handoff) + '}))');

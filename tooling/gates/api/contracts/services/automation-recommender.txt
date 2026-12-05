@@ -122,6 +122,14 @@ export interface AutomationReport {
     readonly save_token: string;
 }
 
+export type AutomationReportSaveResult = AutomationSavedReport | {
+    readonly status: "selection_required";
+    readonly candidates: readonly {
+        readonly plugin_uuid: PluginUuid;
+        readonly name: string;
+    }[];
+};
+
 export interface AutomationSavedReport {
     readonly document_id: string;
     readonly open: {
@@ -168,7 +176,8 @@ export declare const automationRecommendationActions: {
     preference: ActionDefinition<AutomationPreferenceInput, AutomationPreferences>;
     save: ActionDefinition<{
         save_token: string;
-    }, AutomationSavedReport>;
+        plugin_uuid?: PluginUuid;
+    }, AutomationReportSaveResult>;
     offer: ActionDefinition<Record<string, never>, AutomationOfferResult>;
     offers: ActionDefinition<Record<string, never>, AutomationOffersSetting>;
     setOffers: ActionDefinition<AutomationOffersSetting, AutomationOffersSetting>;

@@ -2,7 +2,9 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
+  PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
   type PluginReviewRecord, type PluginReviewRequest, type PluginReviewsClient, type PluginReviewTicket,
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -14,7 +16,7 @@ import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
-import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { holdFolders } from "./folder-busy.js";
@@ -123,7 +125,8 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("审查要带 check 与 execute");
       const request = structuredClone(given);
       const declaration = kindOf(request?.kind);
-      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind);
+      const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
+      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined, grant));
       // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
       const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
       let preparing = true;
@@ -411,7 +414,7 @@ function pluginDocumentOf(document: AgentPluginReviewDocument): PluginReviewDocu
 /** One review as the asking installation reads it back; the outcome follows the queue's receipt. */
 function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, receipt: AgentReviewReceipt | null): PluginReviewRecord {
   const outcome: PluginReviewOutcome = !receipt ? "unknown" : receipt.effect_uncertain ? "unknown" : receipt.status === "pending" ? "pending"
-    : receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled" : receipt.status === "expired" ? "expired"
+    : receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled"
     : receipt.effect_settled ? "succeeded" : receipt.effect_error ? "failed" : "running";
   return Object.freeze({
     review_id: row.review_id, kind: operation.kind, operation_id: operation.operation_id, workspace_id: operation.workspace_id,

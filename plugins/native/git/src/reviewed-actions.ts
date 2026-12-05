@@ -162,7 +162,7 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
     if (isResolve(record) || record.document.shape !== "file-changes" || ["pending", "running", "unknown"].includes(record.outcome)) continue;
     const key = "key" in record.document.action_text ? record.document.action_text.key : "";
     const action = key === "git.review.unstage.action" ? "unstage" : "stage";
-    const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : record.outcome === "expired" ? "expired" : "failed";
+    const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : "failed";
     // The key of Git's sentence for how it ended, which the page draws in the viewer's language (`indexResultKey`), never the sentence.
     const summary = indexResultKey(outcome, action, Boolean(record.reconciliation));
     results.push({ workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,

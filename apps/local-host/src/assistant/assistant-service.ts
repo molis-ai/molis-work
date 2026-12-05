@@ -1,3 +1,4 @@
+import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews } from "./assistant-work-view.js";
 import { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import { AssistantWorkSubtasks } from "./assistant-work-subtasks.js";
@@ -44,7 +45,7 @@ import { titleFrom, recoveryView, type CapabilityTitles } from "./assistant-pres
 import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
-import { AssistantRoundMaterials, assertSentMaterialsFit } from "./assistant-round-materials.js";
+import { AssistantRoundMaterials, assertSignedRoleMaterials } from "./assistant-round-materials.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { AssistantBudget } from "./assistant-budget.js";
 import { AssistantNotices } from "./assistant-notices.js";
@@ -128,7 +129,7 @@ export class AssistantService {
       host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
       send: (work, words, request_id, stillCurrent) => this.hostStarted(() => this.send({ work_id: work.work_id, text: say.text(words), request_id }, {}, "host", stillCurrent)) });
     this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
-      stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice) => this.chooseCharacter(work, choice),
+      stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
       lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text?.trim(),
       read: workId => this.read(workId),
       lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
@@ -286,14 +287,15 @@ export class AssistantService {
       if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
-      assertSentMaterialsFit(methods.chosen);
+      assertSignedRoleMaterials(methods.chosen);
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       assertInput();
-      linkSent(this.store.relations, work, methods.chosen, created ? context : null);
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
       const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, writtenBy ?? input.written_by, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, subtask: input.subtask, handed: () => { handed = true; }, target: input.target, delivery: input.delivery, byHost: Boolean(writtenBy ?? input.written_by) || input.reask !== undefined || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: () => { for (const item of methods.handoffs) item.assertCurrent(); }, accepted: () => { accepted = true; for (const item of methods.handoffs) item.accepted(); } });
+      assertInput();
+      linkSent(this.store.relations, work, methods.chosen, created ? context : null);
       if (inputHold) { inputHold.accept(); const current = this.store.get(this.actorId, work.work_id); result.work = this.reads.publicWork(current, await this.reads.stateSafely(current)); }
       if (input.submission_id !== undefined) result.submission_id = input.submission_id;
       this.store.requests.finishRequest(this.actorId, input.request_id, result);
@@ -302,7 +304,10 @@ export class AssistantService {
       inputHold?.release();
       // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
       // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
-      const uncertain = handed;
+      // Node may still be staging Host-owned text. Its marked refusal proves that this specific start never reached the SDK.
+      const materialsRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
+        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full"].includes(error.code);
+      const uncertain = handed && !materialsRefused;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).

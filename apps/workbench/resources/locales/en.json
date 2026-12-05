@@ -1014,7 +1014,6 @@
     "workbench.agent-review.executed": "Executed",
     "workbench.agent-review.execution-bounds": "Execution bounds",
     "workbench.agent-review.execution-scope": "Execution scope",
-    "workbench.agent-review.expired": "Expired",
     "workbench.agent-review.extra-scope": "Beyond this turn’s allowed scope; also requests:",
     "workbench.agent-review.extra-scope-once": "Requests the paths or network access shown above, beyond this turn’s default scope. Approval applies only to this operation.",
     "workbench.agent-review.feedback": "Feedback (optional)",
@@ -9911,6 +9910,8 @@
     "common.error.not-found": "Couldn’t find this item. It may have been deleted or moved.",
     "common.error.judgment-deleted": "This judgment rule was deleted, so this use does not run.",
     "common.error.conflict": "This item just changed. Refresh to check the latest state and try again.",
+    "common.error.agent-material-too-large": "One item is too large to send. Choose a smaller excerpt or remove the item and try again.",
+    "common.error.agent-materials-too-large": "These materials are too large to send together. Send them in separate messages or choose shorter excerpts.",
     "common.error.image-over-runtime-size": "One image is larger than the model can take in one piece, so nothing was sent. Try a smaller image.",
     "common.error.images-over-runtime-total": "Everything this personal space is handling at once, not just images, has filled the shared room, so this round wasn’t sent. Try again after the work in progress finishes, or bring fewer images.",
     "common.error.too-large": "This content is over the size limit. Trim it down and try again.",
@@ -10260,8 +10261,8 @@
     "workbench.blueprints.error.invalid-part-selection": "Check whether any selected items are duplicated or no longer in this draft.",
     "workbench.blueprints.error.change-target-mismatch": "You can only edit the proposed value for the same setting.",
     "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview.",
+    "workbench.brought-text.empty-role": "The selected role has no instructions. Add its instructions or remove the role and send again.",
     "workbench.brought-text.beginning-only": "{title} (beginning only)",
-    "workbench.brought-text.round-too-full": "This message brings more methods and materials than one round can carry. Please send them over a few messages.",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

@@ -116,7 +116,7 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     },
   });
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"), event);
   });
   const close = () => {
     stopAborts();

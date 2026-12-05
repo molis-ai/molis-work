@@ -9,8 +9,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-// QEA-22: real Git preparation, project membership stop/start and Host-owned rejection in an isolated Home.
-test("QEA-22 an earlier plugin activation cannot be approved after restart; the normal Git review lets the person reject it", { timeout: 120_000 }, async t => {
+// QEA-22: the original Git card follows its activation. Restarting lets the person review a fresh proposal for the same file.
+test("QEA-22 stopping Git withdraws its card; after restart the person can review a new proposal for the same file", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded"); if (!b) return;
   assert.ok(b.projectId);
   const child = await pluginFrameBrowser(t, b, "git"), prefix = `/projects/${b.projectId}`;
@@ -29,7 +29,8 @@ test("QEA-22 an earlier plugin activation cannot be approved after restart; the 
   await b.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");
   const reviewId = await b.evaluate<string>("document.querySelector('[data-host-review-slot] [data-agent-review-approve]').dataset.agentReviewApprove");
   type Row = { request: { review_id: string }; receipt: { status: string }; decisions: AgentReviewDecisions };
-  const review = async () => (await b.web.get<{ reviews: Row[] }>(prefix + "/api/agent/reviews")).reviews.find(row => row.request.review_id === reviewId)!;
+  const reviews = async () => (await b.web.get<{ reviews: Row[] }>(prefix + "/api/agent/reviews")).reviews;
+  const review = async () => (await reviews()).find(row => row.request.review_id === reviewId)!;
   assert.deepEqual((await review()).decisions, { approve: { available: true }, reject: { available: true } });
   const switchPlugin = async (method: "POST" | "DELETE", plugin_id = "git") => {
     const index = await b.web.get<{ projects: Array<{ project_id: string; revision: string }> }>("/api/settings/project-plugins");
@@ -42,20 +43,24 @@ test("QEA-22 an earlier plugin activation cannot be approved after restart; the 
   assert.deepEqual((await review()).decisions, { approve: { available: true }, reject: { available: true } },
     "hiding the standalone Git page does not stop Git while Coding still embeds it");
   await switchPlugin("DELETE", "coding");
-  assert.deepEqual((await review()).decisions, { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } }, reject: { available: true } });
+  const withdrawn = await review();
+  assert.equal(withdrawn.receipt.status, "cancelled");
+  for (const choice of [withdrawn.decisions.approve, withdrawn.decisions.reject]) {
+    assert.deepEqual(choice, { available: false, code: "agent.review_already_decided", reason: { owner: "workbench", key: "workbench.agent-review.cannot-decide" } });
+  }
   await switchPlugin("POST");
-  assert.deepEqual((await review()).decisions, { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } }, reject: { available: true } }, "a new activation cannot inherit the original approval authority");
+  assert.deepEqual((await review()).decisions, withdrawn.decisions, "a new activation cannot inherit the original approval authority");
   assert.equal(git("diff", "--cached", "--name-only"), "");
   const saveShots = shouldSaveReviewScreenshots();
   const output = reviewEvidenceUrl("quality-experience-audit/"); if (saveShots) await mkdir(output, { recursive: true });
-  for (const [locale, hint] of [["zh", "原授权已经失效"], ["en", "The original authority has ended"]] as const) {
+  for (const [locale, label] of [["zh", "已撤回"], ["en", "Withdrawn"], ["ja", "取り下げ済み"]] as const) {
     await go(`/locale?lang=${locale}&next=${encodeURIComponent(prefix + "/?openPlugin=git")}`); await b.surfaceReady("git");
     await child.click("[data-git-path]");
     await child.waitFor("document.querySelector('[data-git-results]')?.getAttribute('aria-busy') === 'false'");
     const selector = `[data-host-review-slot] [data-agent-review-item="${reviewId}"]`;
-    await b.waitFor(`document.querySelector(${JSON.stringify(selector + " [data-agent-review-reject]")})?.getClientRects().length`);
-    assert.equal(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector + " [data-agent-review-approve]")}))`), false);
-    assert.ok((await b.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).textContent`)).includes(hint));
+    await b.waitFor(`document.querySelector(${JSON.stringify(selector + '[data-agent-review-phase="cancelled"]')})?.getClientRects().length`);
+    assert.equal(await b.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)})?.querySelector("[data-agent-review-approve], [data-agent-review-reject]"))`), false);
+    assert.ok((await b.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).textContent`)).includes(label));
     for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {
       await b.setViewport(width, 900);
       await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
@@ -68,12 +73,14 @@ test("QEA-22 an earlier plugin activation cannot be approved after restart; the 
       }
     }
   }
+  const earlier = new Set((await reviews()).map(row => row.request.review_id));
+  await child.click("[data-git-index-action]");
   await b.click("[data-host-review-slot] [data-agent-review-reject]");
   await b.click("[data-page-dialog=confirm] [type=submit]");
   await b.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
-  assert.equal((await review()).receipt.status, "rejected");
-  assert.equal((await review()).decisions.approve.available, false);
-  assert.equal((await review()).decisions.reject.available, false);
+  assert.equal((await review()).receipt.status, "cancelled");
+  const fresh = (await reviews()).filter(row => !earlier.has(row.request.review_id));
+  assert.deepEqual(fresh.map(row => row.receipt.status), ["rejected"], "the new proposal can be rejected");
   assert.equal(git("diff", "--cached", "--name-only"), "", "rejection never stages the file");
   assert.equal(git("show", "HEAD:note.md"), "original\n");
 });

@@ -4,6 +4,9 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 export const agentErrors = defineErrorCodes("agent", {
   history_invalid: 'invalid', history_waiting: 'unavailable', history_scope: 'forbidden',
   /** The model's runtime would not take a picture of this round, for its own size or for all it already holds: its own words are in `details.reason`. */
+  material_too_large: "too_large",
+  material_batch_too_large: "too_large",
+  material_capacity_full: "too_large",
   image_over_runtime_size: "too_large",
   images_over_runtime_total: "too_large",
   answer_invalid: "invalid",
@@ -32,7 +35,6 @@ export const agentErrors = defineErrorCodes("agent", {
   plan_not_admitted: "invalid",
   pinned_revision_mismatch: "conflict",
   review_already_decided: "invalid",
-  review_expired: "invalid",
   review_not_approved: "invalid",
   review_not_permitted: "forbidden",
   review_unknown: "invalid",

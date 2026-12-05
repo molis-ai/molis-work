@@ -290,7 +290,6 @@
     "coding.change.copy-patch-title": "Copy this file’s change as a unified patch, which git apply can apply",
     "coding.change.created": "new",
     "coding.change.deleted": "deleted",
-    "coding.change.expired": "Expired",
     "coding.change.files": "Files changed this turn",
     "coding.change.fixed": "Fixed v{version}",
     "coding.change.fixed-at": "Fixed at {time}",

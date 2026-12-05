@@ -5,15 +5,15 @@ import { execFileSync } from "node:child_process";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-const request = (id: string, expires_at: string | null = null): AgentReviewRequest => ({
+const request = (id: string): AgentReviewRequest => ({
   review_id: id, reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "review-plugin", install_id: "install" }, id, version: "proposal-1" }, project_id: "project", plugin_id: "review-plugin", run: null,
   operation: { kind: "example-write", operation_id: id, workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
   document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
-  requested_at: new Date().toISOString(), expires_at,
+  requested_at: new Date().toISOString(),
 });
 
-function ask(queue: AgentReviewQueue, id: string, expires: string | null = null, holds = () => true) {
-  queue.request(request(id, expires), { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds });
+function ask(queue: AgentReviewQueue, id: string, holds = () => true) {
+  queue.request(request(id), { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds });
   let calls = 0;
   queue.registerDecisionHandler(id, async (input, commit) => { calls++; return await commit(); });
   return () => calls;
@@ -35,21 +35,23 @@ test("BL-359 APR-07: terminal reviews cannot dispatch their old handler, be regi
   } finally { queue.close(); }
 });
 
-test("BL-359: expiration happens without opening the review surface and remains an expired refusal", async t => {
+test("BL-359 APR-13: untouched reviews wait for a decision or cancellation across clock changes", async t => {
   const now = new Date("2026-11-13T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
   try {
-    const calls = ask(queue, "expires", new Date(now.getTime() + 100).toISOString());
-    ask(queue, "later", new Date(now.getTime() + 200).toISOString());
-    t.mock.timers.tick(100);
-    await assert.rejects(queue.respond({ review_id: "expires", version: "proposal-1", decision: "reject", actor_id: "person" }), { code: "agent.review_expired" });
-    assert.throws(() => queue.registerDecisionHandler("expires", async (input, commit) => await commit()), { code: "agent.review_expired" });
+    const calls = ask(queue, "decide");
+    const cancelledCalls = ask(queue, "cancel");
+    t.mock.timers.tick(2 * 86_400_000);
+    assert.equal(queue.receipt("decide")?.status, "pending");
     assert.equal(calls(), 0);
-    assert.equal(queue.receipt("expires")?.decided_by, null, "a deadline is not a person's decision");
-    assert.equal(queue.receipt("later")?.status, "pending");
-    t.mock.timers.tick(100);
-    assert.equal(queue.receipt("later")?.status, "expired");
+    const receipt = await queue.respond({ review_id: "decide", version: "proposal-1", decision: "reject", actor_id: "person" });
+    assert.equal(receipt.status, "rejected");
+    assert.equal(receipt.decided_by, "person");
+    assert.equal(calls(), 1);
+    queue.cancel("cancel", "Stopped");
+    assert.equal(queue.receipt("cancel")?.status, "cancelled");
+    assert.equal(cancelledCalls(), 0);
   } finally { queue.close(); }
 });
 
@@ -62,7 +64,7 @@ test("BL-359 S-50: unknown and delivery failure retain original settlement prove
   try {
     for (const ok of [true, false]) {
       const id = String(ok); let active = true;
-      ask(queue, id, null, () => active);
+      ask(queue, id, () => active);
       await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "person" });
       queue.consumeApproval(id);
       queue.deliveryFailed(id, "Answer receipt is uncertain");
@@ -84,7 +86,7 @@ test("BL-359 S-50: unknown and delivery failure retain original settlement prove
 
 test("BL-359: closing a queue withdraws pending decisions and refuses a new request", async () => {
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
-  ask(queue, "pending", new Date(Date.now() + 60_000).toISOString());
+  ask(queue, "pending");
   queue.close(); queue.close();
   assert.equal(queue.receipt("pending")?.status, "cancelled");
   await assert.rejects(queue.respond({ review_id: "pending", version: "proposal-1", decision: "approve", actor_id: "person" }), { code: "agent.review_already_decided" });

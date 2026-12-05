@@ -7,6 +7,9 @@ import { createRequire } from "node:module";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createProloguePluginOperations as createPrologueGitReviews, PLUGIN_OPERATION_REVIEW_RULE as GIT_REVIEW_RULE } from "../horizontal/agent-host/dist/adapters/prologue-plugin-operations.js";
+import { abortPluginActivationCalls, PluginRuntime, pluginCallSignal } from "@molis-ai/molis-work-plugin-runtime";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { callerPlugin } from "./fixtures/plugin-callers.js";
 
 // Batch 109-2: the Host's hard-coded Git review adapter became the generic plugin-operation adapter. Git's reviews are now its declared kinds
 // (`reviews.kinds`: git-index, git-operation, git-worktree, git-integration) in the platform's two document shapes; the guarantees below are the same.
@@ -146,7 +149,7 @@ test("R38-GIT-RECEIVER-03 production Git settlement propagates the original read
 const held = gitAuthority();
 const heldFor = (kind: string) => gitAuthority(kind);
 
-async function liveGitDecision(t: import("node:test").TestContext) {
+async function liveGitDecision(t: import("node:test").TestContext, authorityForReview = () => held) {
   const root = await mkdtemp(path.join(tmpdir(), "git-decision-lifecycle-"));
   const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.lifecycle", appVersion: "1.0.0" },
     host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
@@ -154,9 +157,62 @@ async function liveGitDecision(t: import("node:test").TestContext) {
   t.after(async () => { try { await reviews.close(); await sdk.shutdown(); } finally { ports.queue.close(); await rm(root, { recursive: true, force: true }); } });
   const prepare = (operation_id: string, execute: () => Promise<void> = async () => { assert.fail("unapproved operation ran"); }) =>
     reviews.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id, proposal_fingerprint: reviewProposalVersion({ workspace: "workspace", operation_id }) }),
-      { authority: held, check: async () => {}, execute });
+      { authority: authorityForReview(), check: async () => {}, execute });
   return { sdk, ports, reviews, prepare };
 }
+
+test("APR-13: the original plugin approval can dispatch once after two days", async t => {
+  const { sdk, ports, prepare } = await liveGitDecision(t);
+  let executions = 0;
+  const request = await prepare("long-review", async () => { executions++; });
+  const effect = (await sdk.effects.readRecovery()).effects.find(item => request.review_id === `prologue-plugin:${item.pending?.ref.id}`);
+  assert.ok(effect?.pending);
+  assert.equal(effect.pending.expiresAtMs, undefined);
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 2 * 86_400_000);
+  const decision = { review_id: request.review_id, version: request.reference.version, decision: "approve" as const, actor_id: "person" };
+  assert.equal((await ports.queue.respond(decision)).effect_settled, true);
+  await assert.rejects(ports.queue.respond(decision), { code: "agent.review_already_decided" });
+  assert.equal(executions, 1);
+});
+
+for (const reason of ["deactivation", "permission revocation"] as const) test(`S-50/C-09 plugin ${reason} releases its pending SDK effect and the folder without executing it`, async t => {
+  const grant = { scopeKey: "partition:board", capability: `review:${held.kind}` } as const;
+  const plugin = callerPlugin("review-lifecycle", "project", { [grant.capability]: true });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
+  const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: plugin.held });
+  await runtime.start(install.install_id);
+  t.after(async () => { await runtime.stop(install.install_id); });
+  const authorityForReview = () => {
+    const signal = pluginCallSignal(plugin.context(), undefined, grant);
+    assert.ok(signal);
+    return { ...gitAuthority(held.kind, install.install_id, () => true, plugin.id), signal };
+  };
+  const { sdk, ports, reviews, prepare } = await liveGitDecision(t, authorityForReview);
+  const originalAuthority = authorityForReview();
+  let oldWrites = 0, newWrites = 0;
+  const original = await reviews.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "withdrawn",
+    proposal_fingerprint: reviewProposalVersion("withdrawn") }), { authority: originalAuthority,
+    check: async () => {}, execute: async () => { oldWrites++; } });
+  const originalEffect = (await sdk.effects.readRecovery()).effects.find(item => original.review_id === `prologue-plugin:${item.pending?.ref.id}`);
+  assert.ok(originalEffect);
+  await assert.rejects(prepare("replacement"), /文件夹已有待审/);
+  if (reason === "deactivation") await runtime.stop(install.install_id);
+  else abortPluginActivationCalls(plugin.id, new Error("Permission revoked"), grant);
+  assert.equal(originalAuthority.signal.aborted, true);
+  assert.equal(ports.queue.receipt(original.review_id)?.status, "cancelled");
+  const choices = await ports.queue.decisions(original.review_id);
+  assert.equal(choices.approve.available, false); assert.equal(choices.reject.available, false);
+  const decision = { review_id: original.review_id, version: original.reference.version, actor_id: "person", decision: "approve" as const };
+  await assert.rejects(ports.queue.respond(decision), { code: "agent.review_already_decided" });
+  if (reason === "deactivation") await runtime.start(install.install_id);
+  const replacement = await prepare("replacement", async () => { newWrites++; });
+  assert.notEqual(replacement.review_id, original.review_id);
+  assert.equal((await ports.queue.respond({ ...decision, review_id: replacement.review_id, version: replacement.reference.version })).effect_settled, true);
+  await reviews.close();
+  assert.equal(sdk.effects.get(originalEffect.ref)?.state, "cancelled");
+  assert.deepEqual([oldWrites, newWrites], [0, 1]);
+});
 
 test("APR-07/12: Git source read-back closes an undelivered live SDK approval without dispatch", async t => {
   const f = await liveGitDecision(t); let executed = 0;

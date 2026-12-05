@@ -7,7 +7,7 @@ import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services
 const request = (id: string): AgentReviewRequest => ({ review_id: id, reference: { owner: { kind: "agent-review", project_id: "p", plugin_id: "plugin", install_id: "original" }, id, version: "proposal-1" }, run: null, project_id: "p", plugin_id: "plugin",
   operation: { kind: "example-write", operation_id: id, workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "plugin", key: "plugin.name" } }, kind: "operation",
   document: { kind: "operation", title_text: { owner: "plugin", key: "plugin.review.write" }, action_text: { owner: "plugin", key: "plugin.review.write.action" }, fields: [] },
-  requested_at: new Date().toISOString(), expires_at: null });
+  requested_at: new Date().toISOString() });
 
 // BL-360 / APR-07: the owner and original installation determine each offered decision, not just pending status.
 test("BL-360: a revoked live request allows rejection only, and respond checks the same authority", async () => {
@@ -93,17 +93,19 @@ test("BL-360: the trusted entry fence is checked after the bridge's final owner 
   } finally { release(); queue.close(); }
 });
 
-test("BL-360: expiry during an owner read keeps the stable expiry refusal", async () => {
+test("BL-360 APR-13: a clock change during an owner read preserves the pending approval", async () => {
   let now = new Date(), release!: () => void, enter!: () => void;
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
-    queue.request({ ...request("r"), expires_at: new Date(now.getTime() + 60_000).toISOString() }, { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
+    queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
     queue.registerDecisionHandler("r", async (_input, commit) => commit(), async () => { enter(); await waiting; return () => true; });
     const response = queue.respond({ review_id: "r", version: "proposal-1", decision: "approve", actor_id: "person" });
-    await entered; now = new Date(now.getTime() + 60_001); release();
-    await assert.rejects(response, { code: "agent.review_expired" });
-    assert.equal(queue.receipt("r")?.status, "expired");
+    await entered; now = new Date(now.getTime() + 2 * 86_400_000); release();
+    assert.equal((await response).status, "approved");
+    assert.equal(queue.receipt("r")?.decided_at, now.toISOString());
+    queue.consumeApproval("r");
+    assert.throws(() => queue.consumeApproval("r"), { code: "agent.review_not_approved" });
   } finally { release(); queue.close(); }
 });
 
@@ -189,8 +191,6 @@ for (const ended of ["closed", "no-waiter"] as const) test(`BL-360: a revoked la
   } finally { release.resolve(); queue.close(); }
 });
 
-// The SDK's pendings wait until answered unless the App gives a finite TTL: then no deadline arrives at all. Such a
-// pending is put in front of the person with no expiry, does not expire with time, and is approved through the bridge.
 test("APR-13 a pending without a deadline is shown with no expiry, stays open as time passes, and can be approved or rejected", async () => {
   for (const [decision, status] of [["approve", "approved"], ["reject", "rejected"]] as const) {
     let now = new Date("2026-12-02T00:00:00.000Z"), answers = 0;
@@ -204,7 +204,7 @@ test("APR-13 a pending without a deadline is shown with no expiry, stays open as
       canAnswer: () => true, answer: async () => { answers++; return { authorized: true }; } }, now: () => now });
     try {
       const review = bridge.mirror({ pending, owner: { project_id: "p", plugin_id: "plugin" }, run: { session_id: "s", run_id: "r" }, kind: "text-edit", document, reference, approval });
-      assert.equal(review.expires_at, null);
+      assert.equal(Object.hasOwn(review, "expires_at"), false);
       now = new Date("2027-12-02T00:00:00.000Z");
       assert.equal(queue.receipt(review.review_id)?.status, "pending", "a year later it still waits for the person");
       assert.equal((await queue.decisions(review.review_id))[decision].available, true);

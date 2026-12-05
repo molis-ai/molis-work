@@ -43,7 +43,6 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
         after_text: "new",
       },
       requested_at: "2026-09-19T14:00:00Z",
-      expires_at: null,
     },
     ...overrides,
   };
@@ -123,7 +122,7 @@ test("只有待决定的条目才给动作按钮：已决定的不能换个入�
   assert.equal(isDecidable(pending), true);
   assert.match(renderAgentReviewSurface({ rows: [pending], primitives: p }), /data-agent-review-approve="r1"/);
 
-  for (const status of ["approved", "rejected", "cancelled", "expired"] as const) {
+  for (const status of ["approved", "rejected", "cancelled"] as const) {
     const settled = row({ receipt: receipt({ status }) });
     assert.equal(isDecidable(settled), false, `${status} 不该还能决定`);
     const html = renderAgentReviewSurface({ rows: [settled], primitives: p });
@@ -331,7 +330,6 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
     [row({ receipt: receipt({ effect_uncertain: "回执不可读" }) }), "verify"],
     [row({ receipt: receipt({ status: "rejected" }) }), "cancelled"],
     [row({ receipt: receipt({ status: "cancelled" }) }), "cancelled"],
-    [row({ receipt: receipt({ status: "expired" }) }), "stale"],
   ];
   for (const [item, state] of cases) {
     const html = renderAgentReviewSurface({ rows: [item], primitives: p });

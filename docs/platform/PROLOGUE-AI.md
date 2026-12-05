@@ -1,7 +1,7 @@
 # Prologue AI 开发手册
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：模型供应商整合 `image-api`/`typesafe` 为统一 `ModelProviderRecord`（补 Ollama/LM Studio/Gemini 模板、显式透传企业代理/CA、对齐 `max_completion_tokens`/`budget_tokens` 与 HTTP 200 0 字节断流可重试，`BLIND-17`～`19`），`services.model` 窗口改由所选模型动态派生（取消硬顶 `5K/12K/8192`），`find-capabilities` 完整返回全部候选按 `plugin_uuid` 交 AI 消歧（`S12`），`horizontal/agent-host` 域内跨能力与子代理默认继承父权（`via: "scope_default"`，`XC-P01..P28`），Plugin Studio 放弃旧 `adapters/plugin-builder.ts` 与 `studio:replay` 并重塑为特化 Coding Agent。
+> 核心收口：模型供应商整合 `image-api`/`typesafe` 为统一 `ModelProviderRecord`（补 Ollama/LM Studio/Gemini 模板、显式透传企业代理/CA、对齐 `max_completion_tokens`/`budget_tokens` 与 HTTP 200 0 字节断流可重试，`BLIND-17`～`19`），`services.model` 窗口改由所选模型动态派生（取消硬顶 `5K/12K/8192`），`find-capabilities` 按游标返回匹配的能力，各提供方以 `provider_id` 区分（`S12`），`horizontal/agent-host` 域内跨能力与子代理默认继承父权（`via: "scope_default"`，`XC-P01..P28`），Plugin Studio 放弃旧 `adapters/plugin-builder.ts` 与 `studio:replay` 并重塑为特化 Coding Agent。
 > 本文中涉及 `tooling/versions.json`、旧 `plugin-builder` 适配器、`studio:replay`、独立 `typesafe`/`image-api` 与静态 `services.model` 硬顶的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码与 `113-7` 唯一一次 `vendor/prologue-sdk/` 换包同步更新。
 
 状态：2026-09-27 按 main（8b609527）之后的代码整理，此后随功能改动逐段更新（含 2026-10-10 的提示词登记 W3-04、2026-10-12 Runtime 插件 `services.model` 与时限表 W3-06 E、2026-10-16 第二部分「AI 行为设计与质量」[`specs/ai-development-handbook`](../../specs/ai-development-handbook/spec.md)，以及 2026-11-23/24 随第 44B 批 `#2294`［Shelf 纯平台化、旧 Alchemist 删除、`packages/system-skills`］与决定 67 `#2301`［四类 Prompt 统一治理、逐调用点 AST 门禁、`s1..sN` 全量技能句柄、`instruction_prompt_id` 解析与 `fencedMaterials` 迁移］的同步校准；其中第 13.6 节明确区分「已落地现役代码」与「待 `91-2`/`104-1`/`62-1` 换包落地的规划设计」）。除明确标注「规划/需求」的段落外，示例与文件位置均为实际代码。执行时的步骤清单在 Skill：[`skills/molis-prologue-ai/SKILL.md`](../../skills/molis-prologue-ai/SKILL.md)；本文解释架构、调用链和为什么。插件的通用写法仍以 [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) 为准。
@@ -92,7 +92,7 @@ Coding 页面 → plugins/native/coding/src/routes.ts
   ← agent.run.wait@1 长轮询把运行视图推给页面；agent.run.control 暂停/继续/停止/追加指令
 ```
 
-普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。
+普通文字材料只有 `material_id/title/text`，模型的数据头是 `{title, material_id}`。只有实际固定引用才成对提供 `source_artifact_id/source_version`，其数据头保持 `{title, artifact_id, version}`；固定引用可能来自成果或过程项，原 owner 不变。两种材料的正文都逐字进入 SDK data 资源，头与正文合计不超过 20,000 UTF-16 units；半份或非法来源在派发前拒绝。冻结记录仅保留实际提供的来源，Work、Session、Question 与实时 Page 标识不能充当固定引用。SDK 挂载文本不限份数。宿主在记录发送前按 UTF-8 核对实际文本和来源头，每份至多 32 MiB。计入 128 MiB 整批预算时，每份至少计 4 KiB，以覆盖独立资源文件及记录的开销，仍须能装入模型窗口。容量不足时以当前界面语言提示分批、缩小选段或等候共用空间释放。
 
 **每一轮带一个调用编号**（W3-01 E；见 [调用链](../system/CALL-CHAINS.md) §1 第 5 条）：一轮（助理、Coding 等 Agent、定时任务到点跑的 Agent）开始时，宿主给它一个调用编号。启动权限的 `call_id`（`AgentStartAuthority`）经 `AgentHost.start` 交给适配器，适配器写进这一轮的冻结记录（`AgentRunView.frozen.call_id`，和角色、提示词版本、工具一起冻结，读回时原样）；这一轮每次工具调用的上下文也带同一个编号，所以按编号能从调用记录找到这一轮走过的每一步。编号只记在 Molis Work 自己的冻结记录里，不交给 Prologue（用户 2026-10-10 决定），Prologue 的运行元数据没有它。编号只由宿主给：适配器只读启动权限，不读 `agent.run.start` 的请求体，插件在里面写的 `call_id` 不会成为一轮的编号。有界推理（`hostTextGeneration`、`hostCompleteText`）没有运行记录可挂，不带编号，它所在的那个动作的调用记录行带着。`frozen.call_id` 与 `AgentToolActivity.call_id`（Prologue 给一次工具调用的 id）是两回事。
 
@@ -106,7 +106,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 
 **动作定义**：写明 `model:invoke` 权限；等模型的动作一律 `scheduling: "concurrent"`，否则它会占住整个项目的串行队列（门禁 `tests/action-model-scheduling.test.ts`）。
 
-提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。Agent 的工具入口可以设置更短的上限。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
+提供方还应在 `action.execution` 声明实际时限、费用类别和必要调用频率；这些事实经同一目录到达插件、Agent、Workflow 与 MCP，Kernel 执行明确声明的限额。固定工具及能力网关都遵守本次所选动作的声明，Work 默认不限时。Native 的直接生成与 Coding/Images 的后台启动都由提供方声明 metered，表示可能消耗计量额度；读取历史、配置和取消不因此标为收费。后台启动的 Action 返回后，任务自己的预算、取消和恢复继续有效，不能把整个任务时长填成处理器时限。计费未知保持 unknown，Action 超时不等于外部请求未执行，也不授权自动重试。完整字段语义见 [插件开发手册](./PLUGIN-DEVELOPMENT.md)。
 
 ```ts
 message: define("conversation.message", "继续灵光对话", "结合所选灵光和历史生成回复；需要文字模型，失败保留原会话且不生成占位回复", "command",
@@ -224,7 +224,8 @@ Agent Host 的一轮只收图片引用（`image_materials` 的 `attachment: Mate
 - **用途与方法**：同一个插件里不同用途（如规划、执行、讨论）定义为不同的角色；原按角色声明的 `skills: { allowed, default }` 已于第 09 批移除（`AgentRoleDeclaration` 不再包含该字段），技能统一由共同技能目录（`agent.skills` / `methods`）与角色工具上限（`host_tools`）管理。
 - **补充没有单独的处理说明工具**（第 113 批换包随上游 PS-14 / D-53 删去 `acknowledge-inputs`）：一轮中途进来的补充直接进上下文由模型处理，回执只写运行账上的事实（送达、读到、没读到、撤回、为它问的问题）；做没做看工具回执与步骤板。
 - **动作工具**：`action_tools` 只接受精确引用（capability_id + version + provider_id），调用仍走统一动作服务与逐客户端授权；动作的 `effect`（`read` / `local_write` / `exec` / `external_send` / `destructive`）决定是否要审查、是否对生成插件开放：后两类（`isIrreversible`）默认要问。
-- **审查**：写文件、跑命令、调用写入动作都进 `AgentReviewQueue`，由人批准；批准不等于已发生，执行前再复查授权。
+- **审查与提问**。写操作经 `AgentReviewQueue` 等待决定，`ask-user` 等待用户回答。两种等待都没有倒计时。取消、撤权或停用后，执行方复核原授权，阻止迟到的写入。执行结果以回执为准。
+- **动作执行时限**。固定工具和网关调用都遵守所选动作的 `execution.timeout_ms`。未声明时可以一直运行到结束或取消。动作正常返回时解除计时。停止后读取立即退出，已发出的动作、委托、记忆、交付和建议卡写入须按原调用核对结果，禁止自动重发。
 - **预算**：`AgentRunBudget`（`max_turns`、`max_output_tokens`、`max_total_tokens`、`max_duration_ms`），在 SDK 里真实执行（`tests/agent-budget-prologue.test.ts`）。
 - **用量**：来自 SDK 的 `usage-recorded` 回执；供应商没报就显示未知，不填 0，也不按请求推断模型名（`reportedModels` 可为空）。
 
@@ -324,7 +325,7 @@ UI 复查只使用隔离验收数据，不截整个工作台；只使用当前�
 Work 助理的 Agent 图文材料路径不设张数与合计上限（BLIND-20，用户 2026-12-03 定），只受 Work 给运行时配的单项上限与 Home 共用资源池（都在 `prologue-node-port.ts`）及模型本身的限制，运行时拒收时给 `agent.image_over_runtime_size` 或 `agent.images_over_runtime_total`；直接 inference 的原图上限是 50 张。图片不静默截断，不支持视觉的模型拒绝这轮请求。
 
 
-AI通过共同动作服务修改已有对象时，schema声明了读取版本就带上读到的值；平台不再强制（D-29），schema写成可选的不带也能改，带了而对不上由事实主人按自己的规则拒绝。Kernel与助理preflight共用同一次schema校验（`assertActionInput`），错类型等schema错误为`actions.input_invalid`。
+助理修改已有对象前先读当前内容，再按动作声明的输入填写参数。保存时若提示内容已变化，重新读取后再改，保留期间已有的改动。Kernel 与助理在派出前共用 `assertActionInput` 检查输入，类型错误返回 `actions.input_invalid`。
 
 ---
 
@@ -431,7 +432,7 @@ prompt 和执行机制「好」，是看得见的：
 
 **改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改完用第 16 节的真实模型小评测。
 
-**改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。例外：子代理角色的版本与同名提示词绑定（`run-start.ts:456` 要求两者相等），工具集变化由展开它的父角色升版本体现，子代理自身不单独升（统筹 2026-12-04 裁定；如助理的 `assistant-delegated`）。
+**改了角色拿到的工具之后。** 核对该角色及其子角色在本轮实际拿到的 `host_tools`，并记录哪些工具新增或移除。冻结记录保留本轮工具集，可用来比较前后两轮。
 
 ### 13.2 Skill：可复用的方法与资料
 
@@ -462,11 +463,11 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 
 ### 13.3 上下文：足够、相关、可追溯、可恢复
 
-**组成。** 目标、最新输入、工作状态、相关对象、可用能力，以及每一项的来源。参考实现是助理的 `roundMaterials`（`apps/local-host/src/assistant/assistant-round-materials.ts`）：每一轮按冷到热顺序按需组成「本轮情况」（分钟级时间、时区、工作范围、发起页面；在 30 条上限下固定锚定防裁切）、「本会话未完成的服务接入」（连接 owner 的当前状态、意图修订，以及这轮是否撤回了旧等待；只在当前读取权限允许时提供）、「用户对建议的处理」「用户撤销的修改」「后台任务」「上一轮停止时仍在执行的修改」「这项工作的对象」「可用能力目录」「可用的方法」「当前对象（所有者提供）」「当前页面（发送时）」。每一节只在有内容时出现，标题说明它是什么。
+**组成。** 目标、最新输入、工作状态、相关对象、可用能力，以及每一项的来源。参考实现是助理的 `roundMaterials`（`apps/local-host/src/assistant/assistant-round-materials.ts`）：每一轮按冷到热顺序按需组成「本轮情况」（分钟级时间、时区、工作范围、发起页面，位置固定）、「本会话未完成的服务接入」（连接 owner 的当前状态、意图修订，以及这轮是否撤回了旧等待；只在当前读取权限允许时提供）、「用户对建议的处理」「用户撤销的修改」「后台任务」「上一轮停止时仍在执行的修改」「这项工作的对象」「可用能力目录」「可用的方法」「当前对象（所有者提供）」「当前页面（发送时）」。每一节只在有内容时出现，标题说明它是什么。
 
 **分清事实、推断、用户要求和外部材料。** 状态写在材料里：「对象有未保存的修改：选区来自草稿，不是已保存版本」「（已截断）」；提炼记忆时写明依据是用户明说的（`explicit`）还是推断的（`inferred`）（`MEMORY_EXTRACT`）；页面给的对象只是指针，背景从所有者重读（源码注释「The page's claim is only a pointer」）。
 
-**按需取用，不预载。** 能力目录只列名字和效果，参数格式由 `find-capabilities` 取；方法只列摘要，正文按需读。这样目录变大也不会挤掉任务本身。
+**按需取用，不预载。** 能力目录列出名字和效果，`find-capabilities` 返回匹配项及参数格式。需要更多结果时，用同一查询把上一页的 `next_cursor` 作为 `cursor` 传入，直到返回 `null`。可用 `page_size` 选择每页条数。方法目录列出摘要，正文按需读。这样目录变大也不会挤掉任务本身。
 
 **按相关、时效、权限和实际预算选，不按「前几个」。** 省略了要说出来，模型才能如实告诉用户：灵光把过长的一条截到开头并写「（以下省略）」，整场材料超过 18 万字符就拒绝并请用户减少所选（`plugins/native/lingguang/src/actions.ts` 的 `conversationPrompt`）；助理写明「没有带上的记忆」有几条、为什么。
 
@@ -503,7 +504,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 边界 | 谁执行 | prompt 里可以怎样说 |
 | --- | --- | --- |
 | 权限与执行等级 | 角色的 `execution`、动作授权、审查队列（第 6 节） | 「每一处写入都要经用户批准才会真的落盘」（`coding-writer`） |
-| 版本一致 | 动作 schema 的读取版本，带了对不上由事实主人拒绝（第 11 节末） | 「能力接受读取时的版本就带上读到的值」（助理） |
+| 修改已有对象 | 动作服务校验该能力声明的输入（第 11 节末） | 「修改前先读当前内容」（助理） |
 | 幂等 | `request_id`、输入键 `AGENT_INPUT_KEY_PATTERN`、委派的幂等键 | 不必写 |
 | 取消、撤权、停用 | `caller.signal`、`beforeEffect`、F2（第 8 节） | 不必写 |
 | 预算 | `AgentRunBudget`、委派与追加的上限 | 「追加次数有限」 |
@@ -553,7 +554,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 2. **非缓存高信任桥 · Zone 2（温动态指令区 · Two-Zone `system` Dynamic）**：放按轮条件挂载且仍须保持 `trust: "instruction"` 信任级的宿主规则（去 UUID 的确定性子代理角色名册、条件挂载的 `## 服务接入`、激活时的浏览器/桌面指引与 `surface.note`、任务板 `boardId`/节点态、人工回退记录、`UNMARKED_IMAGES_NOTE`、SDK 子代理 `heldStepNote`），**并将 `reply_language` 回复语言行统一置于 Zone 2 末尾**（切换界面语言仅变尾部、不击穿 Zone 1 静态前缀缓存，对齐 `specs/prompt-governance/spec.md` §3.3 与决定 79）。**绝不降级为 `trust: "data"`（守 `S-13`）**，且不打 Anthropic 缓存断点。
 3. **缓存域 B · 轮内多步工具循环命中区（支持 `Cache-Safe Fork` 复用）**：
    - **Zone 3（半静态开场数据区，`opening` 前部，`trust: "data"`）**：紧凑短句柄化全量技能目录（`s1..sN`，仅在轮级 Host/Gateway 边界还原 8 字段严格 `SkillRef` 守 `S-skill-catalog`）、能力目录与项目资料索引摘要；长开场可按预算设条件断点 #2。
-   - **Zone 4（热态实时上下文 & 追加式对话尾，`opening` 尾部 + `turns`）**：分钟级时间/时区 `situation`（排在半静态目录之后并锚定防 30 条裁切）、当前页面/选区/所有者重读对象、一次性增量事件卡、动态召回记忆（`memory-recaller`，严禁混入 Zone 1）、永久锚定于原始 `userTask` 的 `start.attachments`（修复首轮错挂与轮中跳动），以及阶梯分批微压缩（同步清理过期 `imageRef`）。Anthropic 滚动断点 #3/#4 仅在 `messages.length >= 2` 时启用，总断点数硬上限 **≤ 4** 且默认 `{ type: "ephemeral" }`（禁默认发 `ttl: "1h"`）；OpenAI 协议保持 `supportsPromptCache: false` 靠字节级前缀稳定与 opt-in `stream_options.include_usage` 回收缓存指标。
+   - **Zone 4（热态实时上下文 & 追加式对话尾，`opening` 尾部 + `turns`）**：分钟级时间/时区 `situation`（固定排在半静态目录之后）、当前页面/选区/所有者重读对象、一次性增量事件卡、动态召回记忆（`memory-recaller`，严禁混入 Zone 1）、永久锚定于原始 `userTask` 的 `start.attachments`（修复首轮错挂与轮中跳动），以及阶梯分批微压缩（同步清理过期 `imageRef`）。Anthropic 滚动断点 #3/#4 仅在 `messages.length >= 2` 时启用，总断点数硬上限 **≤ 4** 且默认 `{ type: "ephemeral" }`（禁默认发 `ttl: "1h"`）；OpenAI 协议保持 `supportsPromptCache: false` 靠字节级前缀稳定与 opt-in `stream_options.include_usage` 回收缓存指标。
 
 **有界单次调用双通道规范（规划待 `127-1` + `104-1` 落地，当前尚未合入现役代码）。** 单次推理计划统一拆成 `system`（`[optionalSystemInstruction, primaryInstruction, optionalReplyLanguage].filter(Boolean).join("\n\n")` 再经 `withUnmarkedImagesNote`）与 `user`（统一经 `fencedMaterials(data)` 封装；`data` 为空时提供安全非空占位）。指令由 `127-1` 显式声明 `reply_language`（`"follow"` 给用户可读正文 vs `"none"` 给结构化 JSON/枚举抽取器，取代原规划的 `reply_language_policy`，严禁向结构化抽取器盲灌回复语言）；有 Schema 的 JSON 指令优先使用 SDK `structured`（协议支持优先 `native`、否则显式 `local` + 领域校验），并按需启用 `prompt_cache: "best-effort"`；切换时同步更新 `S-13`/`S-66` 断言、`pnpm api:update` 与 `OBSERVATION_COVERAGE_PLAN`。
 
@@ -567,10 +568,10 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 | 放进去处的起草 | 结构化填表，只填有依据的字段 | `apps/local-host/src/drafting/draft-service.ts`，指令 `CONTEXTUAL_DRAFT`，材料先过 `screenModelMaterial` | 结果逐字段按目标动作的 schema 检查；失败退回不需要模型的部分，保留原话 | 只填文字与日期字段 | 确定性：`tests/contextual-draft.test.ts` |
 | Coding 角色与提示词 | 角色目的、执行等级、工具与提示词分层 | `plugins/native/coding/src/roles.ts` 的 `codingAgentManifest`、`codingPrompts` → `AgentHost.start` 冻结 | base 层放产品约束；能做什么由执行等级与工具声明决定，不靠措辞 | 执行角色可以登记等外面的结果（`board-wait` 的 `external`，第 8 节「等外面的结果」，P3c，2026-10-16 合入） | 确定性：`tests/agent-prompt-layers.test.ts` |
 | Coding 用的技能 | 用户选的做法，冻结版本内联 | 共同技能目录 → `AgentHost.start` 按 `SkillRef` 冻结 → `prologue-methods.ts` 的 `inlineMethods` | 名字加正文；引用对不上就拒绝、不换版本；工具以角色为上限 | 由用户选，不由模型发现 | 确定性：`tests/coding-product-http.test.ts`、`tests/agent-host-skill-reads.test.ts`；真实模型：需求书 §9.6 的 ADH-23 |
-| 助理每一轮的材料 | 会变的事实随轮次走，并标为数据 | `apps/local-host/src/assistant/assistant-round-materials.ts` 的 `roundMaterials`；角色正文 `assistant-agent.ts` | 有内容才出现的分节；只写事实，从事实推出的判断在角色里写一处；省略要说；对象从所有者重读；冷到热排序并锚定 `situation` 防 30 条上限裁切 | — | 确定性：`tests/assistant-material.test.ts` |
+| 助理每一轮的材料 | 会变的事实随轮次走，并标为数据 | `apps/local-host/src/assistant/assistant-round-materials.ts` 的 `roundMaterials`；角色正文 `assistant-agent.ts` | 有内容才出现的分节；只写事实，从事实推出的判断在角色里写一处；省略要说；对象从所有者重读；按冷到热顺序排列，固定 `situation` 的位置 | — | 确定性：`tests/assistant-material.test.ts` |
 | 助理的能力网关 | 一组工具覆盖全部业务动作 | `prologue-action-gateway.ts` 的 `GATEWAY_TOOLS`；目录文字在 `assistant-directory.ts` 的 `capabilityDirectory` | 参数格式按需取；回执说下一步；写入进审查 | 现在用不了的动作也在目录里，按提供方和原因列出（`agentActions`，最多 12 项，其余只计数），不作为工具交给这一轮，动作服务照样拒绝（13.4） | 确定性：`tests/assistant-business-gateway.test.ts`；真实模型：`specs/ai-development-handbook/spec.md` §9.5 的 A2（暂不可用的能力） |
 | 工具说明延后加载 | 工具很多时先给名册，需要时用 `find-tools` 取说明 | Prologue SDK 的 `deferToolSchemasBeyond: 32`；Coding 角色开放 `find-tools`（`specs/coding-plugin/spec.md`「工具面」） | 可以照着用 | 只列名字的照样调得动，`find-tools` 取过的之后照常声明（Prologue #28，2026-10-16 换包；13.4）；没点 `find-tools` 的角色延后时也有名册（Prologue #30）。之前是 SDK 设计缺陷，调不到 | 替身模型：`tests/prologue-tool-declaration.test.ts`（PA-12）；真实模型：`specs/prologue-adoption/spec.md` §6.0e 的评测记录，换包后的重跑见那里；描述被延后以后用法是否还对，见 `specs/ai-development-handbook/spec.md` §9.5 的 BL-145 |
-| 助理的技能 | 技能按需读取 | 「可用角色资料与方法」（`assistant-round-materials.ts`，`s1..sN` 短句柄全量目录）→ `skills.body.read@1`（技能）、`assistant.methods.read`（签名角色资料，`apps/local-host/src/assistant/assistant-rule-actions.ts`） | 名字和说明常驻、正文按需；已取消旧 20 条上限，仅在父会话 Host/Gateway 边界还原 `SkillRef`（§13.6） | 超过单份 20,000 UTF-16 单元预算时自动分块，受轮级 30 条材料上限约束（动态安全材料优先） | 确定性：`tests/assistant-methods.test.ts`；真实模型：需求书 §9.6 的 ADH-23 |
+| 助理的技能 | 技能按需读取 | 「可用角色资料与方法」（`assistant-round-materials.ts`，`s1..sN` 短句柄全量目录）→ `skills.body.read@1`（技能）、`assistant.methods.read`（签名角色资料，`apps/local-host/src/assistant/assistant-rule-actions.ts`） | 名字和说明常驻、正文按需；已取消旧 20 条上限，仅在父会话 Host/Gateway 边界还原 `SkillRef`（§13.6） | 目录、本轮情况、动态材料和完整签名角色依次发送。长文本分块，签名角色须能完整放入一份材料。运行时按 `resource.intake.maxItemsPerBatch` 检查实际挂载的文本材料 | 确定性：`tests/assistant-methods.test.ts`；真实模型：需求书 §9.6 的 ADH-23 |
 | 委派 | 把独立的部分交给子任务 | `assistant-delegation.ts`；工具 `delegate-work`、`check-delegated-work`、`follow-up-delegated-work`，子任务一侧 `report-delivery`（只在交办带了逐条要求时提供） | 任务说明、验收标准、逐条要求（挂在子任务自己的对象上，交回时平台逐条现算状态）、只给需要的材料；一层深，数量与追加有上限；回执可核对 | 子任务看不到父会话 | 确定性：`tests/assistant-delegation.test.ts`、`tests/assistant-delegation-acceptance.test.ts` |
 | 记忆 | 模型提议，写入门决定 | `assistant-memory-tools.ts`；指令 `MEMORY_EXTRACT` | 「他说的」由门对照保存的原话判断 | — | 确定性：`tests/assistant-memory.test.ts` |
 | 上下文整理 | 长会话保住约束 | `prologue-compaction.ts` 的 `createPrologueCompactor`、`compactionSelection`；提示词 `coding-compaction`、`assistant-compaction` | 模型选坐标、宿主拷原文；当前要求随附；格式纠正只带回事实（检查结果与上一次的输出，围栏里、固定声明之后），怎样改正写在登记的提示词里 | — | 真实 SDK：`tests/prologue-compaction.test.ts` |
@@ -761,4 +762,4 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 
 ### 签名包的角色资料与方法
 
-签名 app 包的文字声明与 Native AgentManifest 不同，见 [插件开发手册](PLUGIN-DEVELOPMENT.md#插件包格式与安装)。助理的 `assistant.methods.read@1` 只读签名角色资料，接收目录中的精确版本和安装引用；签名包的方法是技能，用 `skills.body.read@1` 按 `SkillRef` 读。签名正文、名字、用途都属于不可信 JSON 数据，不进入角色指令或 inlineMethods，也不扩展工具与目录授权。可编辑角色的来源引用与用户 revision 在原 AgentDefinitions 覆盖/history/uses 中保存；使用以有效 handoff 回执为界。取材后、每次新交付前复核来源与当前用户修订；有效历史不会因随后停用被改写。补充材料预算不足时明确拒绝整次发送，不能截坏正文或来源 JSON。
+签名 app 包的文字声明与 Native AgentManifest 不同，见 [插件开发手册](PLUGIN-DEVELOPMENT.md#插件包格式与安装)。助理的 `assistant.methods.read@1` 只读签名角色资料，接收目录中的精确版本和安装引用；签名包的方法是技能，用 `skills.body.read@1` 按 `SkillRef` 读。签名正文、名字、用途都属于不可信 JSON 数据，不进入角色指令或 inlineMethods，也不扩展工具与目录授权。可编辑角色的来源引用与用户 revision 在原 AgentDefinitions 覆盖/history/uses 中保存；使用以有效 handoff 回执为界。取材后、每次新交付前复核来源与当前用户修订；有效历史不会因随后停用被改写。签名角色正文与来源 JSON 应完整交给接收方。Prologue 按运行时的资源配置检查本轮挂载的文本。

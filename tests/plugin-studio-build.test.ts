@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
@@ -50,6 +52,40 @@ test("a draft's Agent prompt bodies go into the build as written, and a link amo
     assert.deepEqual(result.outputs.sort(), ["index.mjs", "locales/en.json", "manifest.json", "prompts/reviewer.en.md", "prompts/reviewer.md"]);
     assert.equal(readFileSync(join(d.out, "prompts/reviewer.md"), "utf8"), "逐条审阅。");
   } finally { d.done(); }
+});
+
+test("SLIM-20 K1 the Studio build action returns localized warnings and persists their locations and text references", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
+  const partition = () => join(realpathSync(home), "personal-space");
+  const packs: UiLocalePack[] = ["en", "ja"].map(lang => JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${lang}.json`, import.meta.url), "utf8")));
+  const restore = installTextForTest({ packs, locale: "en" });
+  try {
+    const drafts = new StudioDrafts(home, partition);
+    const { build_uuid } = await drafts.create("Notes");
+    const folders = drafts.folders(build_uuid);
+    const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), actions: [
+      { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
+    ] };
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
+    writeFileSync(join(folders.draft, "src/client.ts"), "export function changed(host: { invalidate(): void }) { host.invalidate(); }");
+    const service = new ActionService();
+    service.registerProvider(pluginStudioActionProvider(home, partition));
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "ja" };
+    const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 }, { build_uuid }) as StudioBuildResult;
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.errors, []);
+    const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
+    assert.deepEqual(saved.warnings.flatMap(item => "message" in item ? [[item.code, item.file, item.path]] : []), [
+      ["unknown-invalidate-topic", "manifest.json", "actions[0].action.invalidates[0]"],
+      ["invalidate-without-receiver", "client.mjs", "client.mjs"],
+    ]);
+    assert.deepEqual(result.warnings, saved.warnings.map(item => "message" in item ? { ...item, text: packs[1]!.messages[item.message.key] } : item));
+    for (const item of saved.warnings) if ("message" in item) assert.equal(Object.hasOwn(item, "text"), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(folders.build, "manifest.json"), "utf8")), manifest);
+    // An unfinished manifest still builds; a best-effort advisory read cannot turn into an install or build check.
+    writeFileSync(join(folders.draft, "manifest.json"), "{");
+    assert.equal((await drafts.build(build_uuid, {})).ok, true);
+  } finally { restore(); rmSync(home, { recursive: true, force: true }); }
 });
 
 test("C-10: scripts a draft declares are never run and never reach the built output; the build only points them out", async () => {

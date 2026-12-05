@@ -229,7 +229,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
   }
   .mw-catalog-shell > [data-primitive] { display: contents; }
   .mw-catalog .mw-card { width: min(280px, 100%); }
-  .mw-catalog .mw-table-wrap { width: min(520px, 100%); }
+  .mw-catalog .mw-table-wrap { position: relative; width: min(520px, 100%); }
   .mw-catalog-scroll {
     max-height: 140px; width: 240px; padding: 12px 12px;
     border: 1px solid var(--hairline, var(--line));

@@ -67,7 +67,7 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
   for (const lang of ["zh", "en", "ja"] as const) for (const theme of ["light", "dark"] as const) {
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
     // The address differs each round (the theme is the browser's; the parameter only makes the navigation a new document).
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}&theme=${theme}#install-sheet` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}&theme=${theme}#install-sheet` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#install-sheet [data-install-sheet-specimen]')", 20_000);
     const found = await evaluate<Array<{ stage: string; width: number; height: number; problems: string[]; scrolls: string; columns: number }>>(MEASURE);
     const at = `${lang} ${theme}`;

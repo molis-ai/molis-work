@@ -277,6 +277,13 @@ export declare const MATERIAL_EXTENSIONS: {
 
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
 
+export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly message: Extract<OwnedTextRef, {
+        key: string;
+    }>;
+}
+
 export type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 export type { MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 export type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
@@ -955,6 +962,8 @@ export declare function localizeManifestPermissions(permissions: readonly Plugin
     readonly reason: string;
     readonly key: string;
 }>>): PluginPermissionDeclaration[];
+
+export declare function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[];
 
 export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_uuid" | "ui">>, pathname: string, query: {
     get(name: string): string | null;

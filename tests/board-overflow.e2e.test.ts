@@ -24,7 +24,7 @@ test("VUX-39, DTC-01 (BL-1052): specimens fit at three widths and the English bo
   const viewports = [...WIDTHS.map(width => ({ width, lang: "zh" })), { width: 390, lang: "en" }];
   for (const { width, lang } of viewports) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && document.querySelectorAll('.mw-catalog__specimen').length > 50", 15_000);
     await evaluate("document.fonts.ready.then(() => true)");
     const page = await evaluate<{ lang: string; viewport: number; document: [number, number]; board: [number, number] }>(`(() => {
@@ -99,7 +99,7 @@ test("BQN-01, BQN-02: the narrow question gives its title room and keeps its con
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=zh#interaction` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=zh#interaction` }, sessionId));
   const card = 'document.querySelector("[data-ix-question=ix-q-open]")';
   await waitFor(`document.readyState === 'complete' && ${card}`, 15_000);
   await evaluate("document.fonts.ready.then(() => true)");

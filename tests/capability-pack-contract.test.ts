@@ -10,7 +10,7 @@ import {
   ActionError, defineWorkExecutorActions, WORK_EXECUTOR_ROLES, type ActionCallContext, type ActionDefinition, type WorkExecutorActionOptions, type WorkExecutorRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  defineKitReportAction, KIT_KINDS, KIT_LIMITS, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, KIT_TOOL_ORIGINS, type KitEntry, type KitReportedEntry,
+  defineKitReportAction, KIT_KINDS, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, KIT_TOOL_ORIGINS, type KitEntry, type KitReportedEntry,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentDefinitionErrors, type SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -108,15 +108,14 @@ test("CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each ki
     ["a protocol-relative manage link", { ...prompt, manage: { href: "//evil.example/settings", label: "去改" } }],
     ["a role ref with a Character's version", { ...(entries[3] as Json), ref: { kind: "personal", character_id: "c1", version: 2 } }],
     ["a tool origin outside the set", { ...(entries[5] as Json), tool: { origin: "shell", writes: true } }],
-    ["more places than the limit", { ...prompt, where: Array.from({ length: KIT_LIMITS.where + 1 }, (_, n) => `第 ${n} 处`) }],
     ["a kind outside the five", { ...prompt, kind: "workflow" }],
   ];
   for (const [what, entry] of refused) {
     answer = { entries: [entry] };
     await assert.rejects(service.invoke(person, reference(reporter), {}), code("actions.output_invalid"), `accepted ${what}`);
   }
-  answer = { entries: Array.from({ length: KIT_LIMITS.entriesPerReporter + 1 }, (_, n) => ({ ...prompt, entry_id: `p-${n}` })) };
-  await assert.rejects(service.invoke(person, reference(reporter), {}), code("actions.output_invalid"), "accepted more entries than one reporter may give");
+  answer = { entries: Array.from({ length: 2001 }, (_, n) => ({ ...prompt, entry_id: `p-${n}`, where: n ? [] : Array.from({ length: 21 }, (_, i) => String(i)) })) };
+  assert.deepEqual(await service.invoke(person, reference(reporter), {}), answer);
   answer = { entries: [], packs: [{ source: PACK_SOURCE, description: "", status: "paused" }] };
   await assert.rejects(service.invoke(person, reference(reporter), {}), code("actions.output_invalid"), "accepted a pack status nobody defined");
 });
@@ -163,7 +162,6 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
     ["an unknown state that names no issue", { ...pack, state: { kind: "unknown", issues: [] } }],
     ["an attention state that names no entry", { ...pack, state: { kind: "attention", items: [] } }],
     ["a user's own pack", { ...pack, pack_id: "user:my-research" }],
-    ["more roles than a pack may list", { ...pack, roles: Array.from({ length: KIT_LIMITS.rolesPerPack + 1 }, (_, n) => ({ role: `r/${n}`, prompts: [] })) }],
   ];
   for (const [what, bad] of refused) {
     answer = { packs: [bad], entries: [gathered], issues: [] };

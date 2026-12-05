@@ -7,7 +7,6 @@ import { decodeMaterialText, isMaterialFailure, materialErrors, materialFailure 
 const MIB = 1024 * 1024;
 const MAX_EXPANDED_BYTES = 20 * MIB;
 const MAX_ENTRY_BYTES = 5 * MIB;
-const MAX_DOCUMENTS = 100;
 const MAX_ENTRIES = 1000;
 const MAX_COMPRESSION_RATIO = 200;
 const FORMATS: Record<string, MaterialDocument["format"]> = {
@@ -182,7 +181,6 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
       result.warnings.push(ext === "zip" ? `已跳过嵌套压缩包 ${name}，请解压后单独导入。` : `已跳过不支持的文件或附件 ${name}。`);
       return;
     }
-    if (result.documents.length >= MAX_DOCUMENTS) invalid(`一次最多导入 ${MAX_DOCUMENTS} 篇文档，请分批导入`);
     try {
       let content: string, documentFormat: MaterialDocument["format"];
       const warnings: string[] = [];

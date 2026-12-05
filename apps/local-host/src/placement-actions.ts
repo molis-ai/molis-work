@@ -95,7 +95,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       set: (kind, id, title) => {
         assertOpen();
         db.prepare("INSERT INTO placement_titles (kind, id, title, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET title = excluded.title, seen_at = excluded.seen_at")
-          .run(kind, id, title.slice(0, 200), new Date().toISOString());
+          .run(kind, id, title, new Date().toISOString());
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),

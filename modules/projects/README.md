@@ -50,6 +50,8 @@ Host 通过 `ProjectsModuleOptions` 注入数据库与目录：`projects_directo
 
 由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
 
+The recent-material service keeps the complete per-caller history. Read `materials.recent` with `page_size` and pass back `next_cursor` to continue in descending use order. Each page reads origins under the caller’s current authority. Reusing a reference moves it to the front.
+
 ## 本地开发
 
 以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。

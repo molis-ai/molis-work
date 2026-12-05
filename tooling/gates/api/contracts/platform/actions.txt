@@ -3209,7 +3209,6 @@ export declare const PLACEMENT_COPY_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["subject", "to_project_id", "request_id"];
@@ -3260,7 +3259,6 @@ export declare const PLACEMENT_EXPORT_SCHEMA: {
         revision: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         record: {
             readonly type: "object";
@@ -3306,7 +3304,6 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
         readonly kind: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly record: {
             readonly type: "object";
@@ -3314,12 +3311,10 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly target_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["kind", "record", "request_id"];
@@ -3373,7 +3368,6 @@ export declare const PLACEMENT_REMOVE_INPUT_SCHEMA: {
         readonly revision: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["subject", "revision"];
@@ -3409,7 +3403,6 @@ export declare const PLACEMENT_RESULT_SCHEMA: {
         revision: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
     };
     required: string[];

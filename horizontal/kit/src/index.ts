@@ -221,7 +221,6 @@ function assemble(systemWords: SystemPackWords, headers: ReadonlyMap<string, Kit
   for (const tool of tools) tool.in_packs = [...packs.values()].filter(pack => pack.tools.includes(tool.key)).map(pack => pack.pack_id);
   for (const pack of packs.values()) {
     pack.state = stateOf(pack, kept, answers);
-    pack.roles = pack.roles.slice(0, 64);
   }
   return { packs: [...packs.values()].sort(byAttention), entries: kept, ...(scenes !== undefined ? { scenes } : {}), issues };
 }

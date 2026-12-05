@@ -216,13 +216,13 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
     return list as MaterialRef[];
   };
   return [
-    { ...materialRecentActions.read, handle: async caller => {
-      const kept = recent.list(recentCaller(caller));
+    bindActionHandler(materialRecentActions.read, async (request, caller) => {
+      const { items: kept, next_cursor } = recent.page(recentCaller(caller), request);
       const answers = await origins(caller, materialRecentActions.read, kept.map(ref => ({ ref })), true);
       const items: RecentMaterial[] = kept.map((ref, index) => ({ ref, origin: answers[index]!.origin }));
       // To a plugin, only what it can read now: what it cannot is not named and not counted (SSC-12).
-      return { items: caller.audience === "plugin" ? items.filter(item => readable(item.origin)) : items };
-    } },
+      return { items: caller.audience === "plugin" ? items.filter(item => readable(item.origin)) : items, next_cursor };
+    }),
     { ...materialRecentActions.record, handle: async (caller, input) => {
       const given = refs(input), who = recentCaller(caller);
       // Read without comparing: what the caller cannot read now is dropped without saying so, so a call here cannot probe for an object.

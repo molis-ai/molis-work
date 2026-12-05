@@ -720,3 +720,5 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider.
 
 Keep the caller and its authority on every continuation. When a complete collection is required, use the SDK’s `collectPages`. For an assembled Home preview, use `readPresentationOverview` from `platform/presentation` to keep the first page’s header and collect the subjects in the order the owner published.
+
+A material reference can carry the owner’s complete identifier, revision and anchor. Use `materials.recent` with `PageRequest` for history and follow `next_cursor`. A call to `materials.origins` or `materials.pinned` accepts the set of references the caller selects. Document imports may include more than 100 documents. Archive expansion guards still apply.

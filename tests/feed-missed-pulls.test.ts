@@ -40,7 +40,7 @@ function harness(t: TestContext) {
     next(sourceId: string) { const schedule = current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId).schedule; return schedule.mode === "interval" ? schedule.next_pull_at : null; },
     tick: () => current.scheduler.tick(clock.now),
     /** Every row nobody decided on, expired or not, as Feed keeps it. */
-    missed: () => current.service.feed.sources.missed.list(500, "1970-01-01T00:00:00.000Z"),
+    missed: () => current.service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"),
     decide: (run_id: string, decision: "run_now" | "skip") => decideMissedPull(current.service.feed, DEMO_PROJECT_ID, { run_id, decision }, clock.now),
     overview: (expiredAfter: string | null = null) => feedRunsOverview(current.service.feed, DEMO_PROJECT_ID,
       { now: clock.now.toISOString(), upcoming_until: new Date(clock.now.getTime() + 2 * 86_400_000).toISOString(), expired_after: expiredAfter }),

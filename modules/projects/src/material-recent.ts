@@ -1,4 +1,6 @@
-import { MATERIAL_RECENT_KEEP, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 
 import type { ProjectsSqliteDatabase, Row } from "./sqlite.js";
 
@@ -28,13 +30,23 @@ export interface MaterialRecentCaller { kind: "user" | "plugin"; id: string }
 export class MaterialRecentUses {
   constructor(private readonly db: ProjectsSqliteDatabase) {}
 
-  /** Newest first, at most `MATERIAL_RECENT_KEEP`. */
-  list(caller: MaterialRecentCaller): MaterialRef[] {
-    return (this.db.prepare(`SELECT ref_json FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ? ORDER BY sequence DESC LIMIT ?`)
-      .all(caller.kind, caller.id, MATERIAL_RECENT_KEEP) as Row[]).map(row => JSON.parse(String(row.ref_json)) as MaterialRef);
+  /** Read the caller's usage history in reverse sequence order. Later uses do not shift this cursor. */
+  page(caller: MaterialRecentCaller, request: PageRequest = {}): Page<MaterialRef> {
+    const size = request.page_size ?? 50;
+    const before = request.cursor == null ? null : Number(request.cursor);
+    if (!Number.isSafeInteger(size) || size < 1 || (before !== null && (!Number.isSafeInteger(before) || before < 1 || String(before) !== request.cursor))) {
+      throw new ActionError("actions.input_invalid", "materials.recent");
+    }
+    const limit = size === Number.MAX_SAFE_INTEGER ? size : size + 1;
+    const rows = this.db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
+      WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
+      .all(caller.kind, caller.id, before, before, limit) as Row[];
+    const visible = rows.slice(0, size);
+    return { items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
+      next_cursor: rows.length > size ? String(visible[visible.length - 1]!.sequence) : null };
   }
 
-  /** Puts the references in front in the order given (the last one ends up newest), and drops what falls past the twentieth, in one transaction. */
+  /** Record the references atomically, moving each reused reference to the front. */
   record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void {
     this.db.transaction(() => {
       let sequence = Number((this.db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
@@ -43,9 +55,6 @@ export class MaterialRecentUses {
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);
       for (const ref of refs) write.run(caller.kind, caller.id, ref.subject.kind, ref.subject.id, JSON.stringify(ref), ++sequence, at);
-      this.db.prepare(`DELETE FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ? AND sequence NOT IN (
-        SELECT sequence FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ? ORDER BY sequence DESC LIMIT ?)`)
-        .run(caller.kind, caller.id, caller.kind, caller.id, MATERIAL_RECENT_KEEP);
     }).immediate();
   }
 }

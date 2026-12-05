@@ -186,7 +186,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
     { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
   ]);
 
-  // Own keys require ui.locales; common.* keys and bounded single-line literals are allowed without ui.locales.
+  // Own keys require ui.locales; common.* keys and single-line literals are allowed without ui.locales.
   const rawPermission = { permission: "items:read", reason: "读取条目" };
   assert.match(manifestProblems(declarationManifest({ permissions: [permission] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [query] })), /ui\.locales/u);
@@ -197,15 +197,15 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
     read_groups: [{ ...readGroup, title_text: { literal: "Items" }, description_text: { literal: "Project items" } }],
   })), "");
 
-  // Reject args, fallback, owner, multiline, foreign prefix, and char-limit overflows.
+  // Reject args, fallback, owner, multiline, and foreign prefix.
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "declaration-rules.p", args: [] } }] })), /不接收参数/u);
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { key: "other.p" } }] })), /本插件的键/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a".repeat(201) } }] })), /200/u);
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a".repeat(201) } }] })), "");
   assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [{ ...permission, reason_text: { literal: "a\nb" } }] })), /一行/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: { literal: "t".repeat(81) } } }] })), /80/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, description_text: { literal: "d".repeat(401) } } }] })), /400/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, title_text: { literal: "g".repeat(81) } }] })), /80/u);
-  assert.match(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, description_text: { literal: "g".repeat(201) } }] })), /200/u);
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: { literal: "t".repeat(81) } } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, description_text: { literal: "d".repeat(401) } } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, title_text: { literal: "g".repeat(81) } }] })), "");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, { permissions: [rawPermission], actions: [query], read_groups: [{ ...readGroup, description_text: { literal: "g".repeat(201) } }] })), "");
 
   // Standalone inspectActionDeclarations also refuses malformed action title_text / description_text.
   assert.ok(inspectActionDeclarations([{ ...query, action: { ...query.action, title_text: { literal: "a\nb" } } }], undefined).some(line => line.includes("title_text")));

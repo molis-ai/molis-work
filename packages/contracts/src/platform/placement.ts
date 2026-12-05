@@ -28,9 +28,9 @@ const projectId = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-
 export const PLACEMENT_MOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId },
   required: ["subject", "to_project_id"] } as const;
 export const PLACEMENT_COPY_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, to_project_id: projectId,
-  request_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "to_project_id", "request_id"] } as const;
+  request_id: { type: "string", minLength: 1 } }, required: ["subject", "to_project_id", "request_id"] } as const;
 export const PLACEMENT_RESULT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, project_id: projectId,
-  revision: { type: "string", minLength: 1, maxLength: 200 } }, required: ["subject", "project_id", "revision"] };
+  revision: { type: "string", minLength: 1 } }, required: ["subject", "project_id", "revision"] };
 
 /** Moving or copying changes who can read an object; only the person decides it, never an agent or a workflow. */
 const metadata = (kinds: readonly string[], title: string, permissions: readonly string[], scope: "project" | "home" = "project") => ({
@@ -82,13 +82,13 @@ export interface PlacementPutInput { kind: string; record: PlacementRecord; requ
 export interface PlacementRemoveInput { subject: ActionSubject; revision: string }
 export interface PlacementRemoved { subject: ActionSubject; removed: boolean }
 
-const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
+const revision = { type: "string", minLength: 1 } as const;
 const record = { type: "object" } as const;
 export const PLACEMENT_EXPORT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const PLACEMENT_EXPORT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision, record },
   required: ["subject", "revision", "record"] };
-export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, record,
-  request_id: { type: "string", minLength: 1, maxLength: 200 }, target_id: { type: "string", minLength: 1, maxLength: 200 } },
+export const PLACEMENT_PUT_INPUT_SCHEMA = { type: "object", properties: { kind: { type: "string", minLength: 1 }, record,
+  request_id: { type: "string", minLength: 1 }, target_id: { type: "string", minLength: 1 } },
 required: ["kind", "record", "request_id"] } as const;
 export const PLACEMENT_REMOVE_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision }, required: ["subject", "revision"] } as const;
 export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, removed: { type: "boolean" } },
@@ -209,15 +209,15 @@ type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? 
  * in every page bundle that imports this module, used or not.
  */
 function relationMaterialRefSchema(): object {
-  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
+  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
   return { type: "object", properties: {
-    subject: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 16_584 } }, required: ["kind", "id"] },
+    subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] },
     pin: { oneOf: [
-      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["mode", "read_revision"] },
+      { type: "object", properties: { mode: { const: "current" }, read_revision: { type: "string", minLength: 1 } }, required: ["mode", "read_revision"] },
       { type: "object", properties: { mode: { const: "fixed" }, version }, required: ["mode", "version"] },
       { type: "object", properties: { mode: { const: "snapshot" }, version }, required: ["mode", "version"] },
     ] },
-    range: { type: "object", properties: { anchor: { type: "string", minLength: 1, maxLength: 200 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
+    range: { type: "object", properties: { anchor: { type: "string", minLength: 1 }, line: { type: "integer", minimum: 1 }, length: { type: "integer", minimum: 1 }, page: { type: "integer", minimum: 1 } }, minProperties: 1 },
   }, required: ["subject", "pin"] };
 }
 

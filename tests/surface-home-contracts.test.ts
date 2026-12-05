@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService, compileActionSchema, sampleRetainedActionDirectory, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { definePresentationOverviewAction, readPresentationOverview, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -47,7 +47,8 @@ test("SSC-18 overview declarations require the common free read protocol and an 
     assert.equal(isPresentationOverviewReader(bad), false);
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [bad, formAction] }).join("\n"), /definePresentationOverviewAction/);
   }
-  for (const route of [{ ...open, view_id: "another-owner" }, { ...open, panel: "x".repeat(101) }, { ...open, url: "/external" }]) {
+  assert.deepEqual(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith({ ...open, panel: "x".repeat(101) })] }), []);
+  for (const route of [{ ...open, view_id: "another-owner" }, { ...open, panel: "" }, { ...open, url: "/external" }]) {
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith(route)] }).join("\n"),
       /presentation\.overview\.start\[0\] 的 intake\.start\.open/);
   }
@@ -158,12 +159,14 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["a rewritten count", [written, { ...outline, outline: [{ ...outline.outline[0], progress: { done: 2, total: 2 } }, outline.outline[1]] }]],
     ["a rewritten sentence", [{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "一切正常。" }] } } }, outline]],
   ] as const) assert.throws(() => assertSurfaceDescription(picked([...groups]), candidate), { code: "actions.output_invalid" }, what);
+  const subjects = Array.from({ length: 13 }, (_, index) => String(index));
+  const whole = description([{ ...outline, items: subjects.map(row), outline: subjects.map(id => ({ subject: goal(id), depth: 0 as const })) }]);
+  assert.deepEqual(assertSurfaceDescription(whole, whole), { description: whole, dropped: [] });
   const wrong: ReadonlyArray<readonly [string, unknown]> = [
     ["a tree that starts with a child", { ...outline, outline: [{ subject: goal("a"), depth: 1 }] }],
     ["more done than there is", { ...outline, outline: [{ subject: goal("a"), depth: 0, progress: { done: 3, total: 2 } }] }],
     ["the same object twice", { ...outline, outline: [outline.outline[0], outline.outline[0]] }],
     ["a third level", { ...outline, outline: [outline.outline[0], { subject: goal("b"), depth: 2 }] }],
-    ["outline nodes missing from the candidate rows", { ...outline, outline: Array.from({ length: 13 }, (_, index) => ({ subject: goal("n" + index), depth: 0 })) }],
     ["no title", { ...outline, title: undefined }],
     ["a tree on a plugin group", { ...group, outline: outline.outline }],
     ["an outline group without its tree", { ...outline, outline: undefined }],
@@ -204,8 +207,8 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
         corrections: { read: () => ({ revision: "0", corrections: form ? [{ correction: "form", form, position: null }] : [] }),
           correct: async () => { throw new Error("unexpected correction"); } },
         home: {
-          overview: (view, signal, assertCurrent) => readers.invoke({ ...overview, provider_id: view.provider.provider_id }, {},
-            { ...context, signal, assert_authority_current: assertCurrent }),
+          overview: (view, signal, assertCurrent) => readPresentationOverview(page => readers.invoke({ ...overview, provider_id: view.provider.provider_id }, page,
+            { ...context, signal, assert_authority_current: assertCurrent })),
           acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
           retainCatalog: () => () => undefined, hiddenAboveLabel: () => { throw new Error("unexpected count"); },
         },

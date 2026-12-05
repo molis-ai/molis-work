@@ -6,12 +6,6 @@ export declare const HOME_PAGE_CONTENT_TYPE = "molis.home-page.v1";
 
 export declare const HOME_PAGE_DRAFT_SCHEMA: JsonSchema;
 
-export declare const HOME_PAGE_LIMITS: {
-    readonly files: 64;
-    readonly fileBytes: number;
-    readonly totalBytes: number;
-};
-
 export declare const HOME_PAGE_RETENTION: {
     readonly maxPagesPerProject: 20;
     readonly maxVersionsPerPage: 20;

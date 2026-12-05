@@ -3575,8 +3575,6 @@ export declare const PERSON_SETTING_KEY_PATTERN: RegExp;
 export declare const PERSON_SETTING_KINDS: readonly ["preference", "secret_ref", "connection_ref", "local_path"];
 
 export declare const PERSON_SETTING_LIMITS: Readonly<{
-    keys: 64;
-    key: 64;
     value_bytes: number;
 }>;
 
@@ -3606,7 +3604,6 @@ export declare const PLACEMENT_COPY_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["subject", "to_project_id", "request_id"];
@@ -3657,7 +3654,6 @@ export declare const PLACEMENT_EXPORT_SCHEMA: {
         revision: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         record: {
             readonly type: "object";
@@ -3703,7 +3699,6 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
         readonly kind: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly record: {
             readonly type: "object";
@@ -3711,12 +3706,10 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly target_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["kind", "record", "request_id"];
@@ -3770,7 +3763,6 @@ export declare const PLACEMENT_REMOVE_INPUT_SCHEMA: {
         readonly revision: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
     };
     readonly required: readonly ["subject", "revision"];
@@ -3806,7 +3798,6 @@ export declare const PLACEMENT_RESULT_SCHEMA: {
         revision: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
     };
     required: string[];
@@ -3831,8 +3822,6 @@ export declare const PLUGIN_DATA_EXPORT_PERMISSION = "plugin-data:export";
 export declare const PLUGIN_DATA_EXPORT_VERSION = 1;
 
 export declare const PLUGIN_DATA_PROVIDER_ID = "system.plugin-data";
-
-export declare const PLUGIN_DEPENDENCY_LIMIT = 16;
 
 export declare const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16384;
 
@@ -3936,12 +3925,6 @@ export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
 }>;
 
 export declare const PLUGIN_PROJECTS_EXIST_PERMISSION = "projects:exist";
-
-export declare const PLUGIN_PUSH_LIMITS: Readonly<{
-    kinds: 16;
-    local_refs: 32;
-    children: 16;
-}>;
 
 export declare const PLUGIN_SCENES_PERMISSION = "scenes:use";
 

@@ -1,8 +1,9 @@
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema } from "../platform/actions.js";
 import {
-  MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_ORIGINS_MAX, MATERIAL_RECENT_KEEP, MATERIAL_RECENT_RECORD_MAX, MATERIAL_REF_SCHEMA,
+  MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA,
   type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial,
 } from "../platform/project-materials.js";
 
@@ -585,11 +586,11 @@ export const materialRecentActions = {
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
     action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
-      output_schema: { type: "object", properties: { items: { type: "array", maxItems: MATERIAL_RECENT_KEEP, items: { type: "object",
-        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items"] },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: PAGE_REQUEST_PROPERTIES },
+      output_schema: { type: "object", properties: { next_cursor: NEXT_CURSOR_SCHEMA, items: { type: "array", items: { type: "object",
+        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items", "next_cursor"] },
       output_type: "materials.recent" },
-  } as ActionDefinition<Record<string, never>, { items: RecentMaterial[] }>,
+  } as ActionDefinition<PageRequest, Page<RecentMaterial>>,
   /** Answers nothing about what it kept: a reference the caller cannot read is dropped silently, so a call here cannot probe for one. */
   record: {
     capability_id: "materials.recent.record",
@@ -597,7 +598,7 @@ export const materialRecentActions = {
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
     action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1, maxItems: MATERIAL_RECENT_RECORD_MAX } }, required: ["refs"] },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1 } }, required: ["refs"] },
       output_schema: { type: "object", properties: {} } },
   } as ActionDefinition<{ refs: MaterialRef[] }, Record<string, never>>,
 };
@@ -610,8 +611,8 @@ export const materialOriginActions = {
     operation: "query",
     action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
-      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
+      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1 } }, required: ["items"] },
+      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA } }, required: ["items"] },
       output_type: "materials.origins" },
   } as ActionDefinition<{ items: MaterialOriginQuery[] }, { items: MaterialOriginAnswer[] }>,
 };

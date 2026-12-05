@@ -199,15 +199,10 @@ test("SPC-C06: SDK inspects relative file paths, HTML entry, media types and exa
   assert.equal(inspectHomePageDraft({ ...draft, actions: [action, action] })[0]?.path, "$.actions");
 });
 
-test("SPC-C06: draft budgets count actual UTF-8 bytes and the number of files", () => {
-  const max = "😀".repeat(262_144);
-  const oneMiB = { ...html, text: max };
-  assert.deepEqual(inspectHomePageDraft({ ...draft, files: [oneMiB] }), []);
-  assert.equal(inspectHomePageDraft({ ...draft, files: [{ ...oneMiB, text: max + "界" }] })[0]?.path, "$.files[0].text");
-  const atTotal = [oneMiB, ...Array.from({ length: 3 }, (_, index) => ({ ...js, path: `script-${index}.js`, text: max }))];
-  assert.deepEqual(inspectHomePageDraft({ ...draft, files: atTotal }), []);
-  assert.equal(inspectHomePageDraft({ ...draft, files: [...atTotal, { ...js, text: "é" }] })[0]?.path, "$.files");
-  const atCount = [html, ...Array.from({ length: 63 }, (_, index) => ({ ...js, path: `script-${index}.js` }))];
-  assert.deepEqual(inspectHomePageDraft({ ...draft, files: atCount }), []);
-  assert.equal(inspectHomePageDraft({ ...draft, files: [...atCount, js] })[0]?.path, "$.files");
+test("SLIM-20-L1 SPC-C06: retain every draft file and its UTF-8 text", () => {
+  const longText = "😀".repeat(262_145);
+  const files = [{ ...html, text: longText }, ...Array.from({ length: 65 }, (_, index) => ({
+    ...js, path: `script-${index}.js`, text: index < 4 ? longText : js.text,
+  }))];
+  assert.deepEqual(inspectHomePageDraft({ ...draft, files }), []);
 });

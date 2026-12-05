@@ -164,12 +164,11 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   catch (error) { invalid(error instanceof Error ? error.message : "同步声明不合法"); }
 }
 
-const SUMMARY_LIMIT = 120;
 
-/** What the market and the page heading show (W5-02 B2): `summary` is non-empty and at most 120 characters once trimmed. */
+/** What the market and the page heading show (W5-02 B2): `summary` is non-empty once trimmed. */
 function inspectPresentation(manifest: Record<string, unknown>): void {
   const summary = typeof manifest.summary === "string" ? manifest.summary.trim() : null;
-  if (manifest.summary !== undefined && (!summary || [...summary].length > SUMMARY_LIMIT)) invalid(`summary 必须是不超过 ${SUMMARY_LIMIT} 字的非空文字`);
+  if (manifest.summary !== undefined && !summary) invalid(`summary 必须是非空文字`);
   if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
 }
 

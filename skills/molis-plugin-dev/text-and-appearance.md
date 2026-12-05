@@ -112,7 +112,7 @@
 ```
 
 - 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。[打包与分发](authoring.md#打包与签名)
-- 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
+- 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
 - 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
 - 键的第一段是 `ui.locales.text_prefix`（上例是 `greeting`；第 113 批 W1-c 起插件身份是 `plugin_uuid`，取不出短名，所以前缀单独写）。它要以小写字母或数字开头、只含小写字母、数字和连字符，不是 `common`；也别用 `workbench` 或别的插件已用的前缀，同时装着时开发路径会报 `ui.text_owner_conflict`。不写 `text_prefix` 时键以 `plugin_uuid` 本身开头（创作台生成的插件就是这样）。
@@ -168,7 +168,7 @@
 中文和日语都不区分英文式单复数，日语复数词条写 `forms: { "other": "…" }` 并保留 `{count}`；`level` 的参数顺序可以和英文不同，但参数名必须完全一致。
 
 - `owner` 是完整的 `plugin_uuid`，`locale` 和文件名相同。语言文件不写 `text_prefix`：前缀只在 Manifest 的 `ui.locales` 写一处，平台按 Manifest 读出它，再随语言包交给页面和沙箱（第 113 批 W1-c2）；语言文件里写了 `text_prefix` 会被当作多余字段拒绝。
-- 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段，最长 120 个字符。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
+- 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
 - 参数写 `{name}`，各语言用同一组参数名。跟着数变的句子写 `{ "plural_arg": "count", "forms": { … } }`，每种形式写整句，并且写出 `{count}`；旧的 `{count|a|b}` 不收。
 - **文字里不许有 `<`、`>`、`&`、`"`、`'`。** 这样 `t` 的结果才能直接拼进 HTML。换成 `’`、`“ ”`、`and`、`›`；真要带这些字符的（人名、标题），写成参数。
 
@@ -250,7 +250,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
+**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`）、读取分组（`read_groups[].title_text` / `description_text`）与能力目录动作展示（`actions[].action.title_text` / `description_text`）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
 
 ## 给模型的内容
 

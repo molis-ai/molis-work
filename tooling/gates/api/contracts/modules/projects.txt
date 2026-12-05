@@ -283,9 +283,7 @@ export declare const materialOriginActions: {
 };
 
 export declare const materialRecentActions: {
-    read: ActionDefinition<Record<string, never>, {
-        items: RecentMaterial[];
-    }>;
+    read: ActionDefinition<PageRequest, Page<RecentMaterial>>;
     record: ActionDefinition<{
         refs: MaterialRef[];
     }, Record<string, never>>;

@@ -2,11 +2,10 @@ import type { MaterialDocumentBatch, MaterialDocumentOptions, MaterialDocumentRe
 import { materialErrors } from "./material-text.js";
 import { runMaterialWorker } from "./material-worker.js";
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024, MAX_DOCUMENTS = 100;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 function invalid(message: string): never { throw materialErrors.invalid_document(message); }
 function checkCount(sources: readonly unknown[]): void {
   if (!Array.isArray(sources) || !sources.length) invalid("请选择需要导入的文件");
-  if (sources.length > MAX_DOCUMENTS) invalid(`一次最多选择 ${MAX_DOCUMENTS} 个文件`);
 }
 function checkName(name: string): void {
   if (typeof name !== "string" || !name.trim() || name.length > 1024 || /[\u0000-\u001f]/.test(name)) invalid("导入文件信息无效");

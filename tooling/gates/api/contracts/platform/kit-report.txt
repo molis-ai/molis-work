@@ -6,16 +6,6 @@ export declare const KIT_ENTRY_SCHEMA: ActionSchema;
 
 export declare const KIT_KINDS: readonly ["skill", "prompt", "role", "tool", "mcp"];
 
-export declare const KIT_LIMITS: {
-    readonly nameChars: 200;
-    readonly descriptionChars: 2000;
-    readonly where: 20;
-    readonly whereChars: 200;
-    readonly declared: 64;
-    readonly entriesPerReporter: 2000;
-    readonly rolesPerPack: 64;
-};
-
 export declare const KIT_MANAGE_LINK_SCHEMA: ActionSchema;
 
 export declare const KIT_PACK_ID_SCHEMA: ActionSchema;

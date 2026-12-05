@@ -74,7 +74,7 @@ test("W1-c2: whose file it is comes from the caller: another owner's file, and a
   }
 });
 
-test("FSS-43: a pack's keys start with its owner's name; common is the platform's; a last segment of common or one too long is refused clearly", () => {
+test("FSS-43: a pack's keys start with its owner's name; common is the platform's; common reserves its namespace and long keys are supported", () => {
   assert.ok(parseLocalePack(file({ owner: "workbench" }, { "common.save": "Save", "workbench.a": "A" }), { owner: WORKBENCH_TEXT_OWNER }).ok);
   refused(parseLocalePack(file({}, { "todo.a": "x" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { "common.save": "Save" })), "ui.locale_key_owner");

@@ -347,7 +347,7 @@ export async function readItemTasks(caller: ActionCallContext, client: ActionCli
 /** The source's next step, first ahead of now; it opens where the source object opens on the line, when it is there. */
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
   const subject = scope.item.source!, step = scope.next!.step, on = events.find(event => sameSubject(event.subject, subject));
-  return { event_id: `next:${subject.kind}:${subject.id}`.slice(0, 1000), subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
+  return { event_id: `next:${subject.kind}:${subject.id}`, subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
     placement: "today", occurred_at: window.now, needs_attention: false, open: on?.open ?? null, id: JSON.stringify([scope.next!.source.provider_id, scope.next!.source.capability_id, subject.kind, subject.id]),
     source: scope.next!.source, origin: on?.origin ?? { surface: "mainline", title: subject.kind, icon: "next" }, wing: "next", rank: 0, waiting: false,
     tasks: { running: 0, waiting: 0, refs: [] }, suggestion: step };
@@ -380,7 +380,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         const waiting = mapping?.attention === "needs_decision" || mapping?.attention === "needs_acceptance";
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
-        return [{ event_id: `held:${entry.subject.id}`.slice(0, 1000), subject: entry.subject, title: (text(roles.title) ?? entry.subject.id).slice(0, 1000), summary: "", content: "", facts: [],
+        return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: (text(roles.title) ?? entry.subject.id).slice(0, 1000), summary: "", content: "", facts: [],
           category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];

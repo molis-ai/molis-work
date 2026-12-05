@@ -340,7 +340,7 @@ function overviewProblems(value: unknown, actions: readonly Record<string, unkno
 }
 
 /**
- * Where the person may start from: at most 3, each one of this Manifest's own actions with an `intake.start`, listed once (SSC-18, install
+ * Where the person may start from: each one of this Manifest's own actions with an `intake.start`, listed once (SSC-18, install
  * half; contract-design §2.4). A form to open is the intake's `start.open`, checked here against this Manifest's stage views.
  */
 function startProblems(value: unknown, at: string, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
@@ -367,7 +367,7 @@ function startFormProblems(value: unknown, at: string, ui: unknown): string[] {
   const named = (id: unknown) => typeof id === "string" && id.trim().length > 0;
   if (!isRecord(value) || extraKeys(value, ["view_id", "panel"], at).length
     || !named(value.view_id) || !named(value.panel)) {
-    return [`${at} 只接受有界的 view_id 和 panel`];
+    return [`${at} 只接受非空的 view_id 和 panel`];
   }
   const views = isRecord(ui) && Array.isArray(ui.views) ? ui.views : [];
   return views.some(view => isRecord(view) && view.slot === "stage" && view.view_id === value.view_id) ? [] : [`${at}.view_id 要指向本 Manifest 的 stage 视图`];

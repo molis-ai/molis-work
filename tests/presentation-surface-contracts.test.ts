@@ -234,7 +234,8 @@ test("SSC-18 (install half): the overview names one of this Manifest's own actio
   assert.equal(presenting(withOverview({ start: [ownStart, ownStart] })), "presentation.overview.start[1] 重复");
   assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish", version: 1 }] })), "presentation.overview.start[0] 指向的动作要有创建入口的起点（intake.start）",
     "an own action with no starting point on its intake is not a start (contract-design §2.4)");
-  assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })), "presentation.overview.start 要列 1 到 3 个入口");
+  assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })),
+    [1, 2, 3].map(index => `presentation.overview.start[${index}] 重复`).join("；"));
   const changedValues = { ...ownValues, action: { ...ownValues.action, output_schema: { type: "object" } } };
   assert.equal(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)),
     "给值的动作 notes.presentation.values 要用 definePresentationValuesAction 定义：只读 query，不调用模型、不外发或计费，输入输出 schema 与平台定的一样");

@@ -13,7 +13,6 @@ export declare const PLACED_OBJECT_SCHEMA: {
         id: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
         project_id: {
             anyOf: Record<string, unknown>[];

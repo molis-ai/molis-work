@@ -73,6 +73,8 @@ test("QEA-22 stopping Git withdraws its card; after restart the person can revie
       }
     }
   }
+  // The layout pass above leaves a phone-width viewport; the rest of the walk is the desktop flow.
+  await b.setViewport(1440, 900);
   const earlier = new Set((await reviews()).map(row => row.request.review_id));
   await child.click("[data-git-index-action]");
   await b.click("[data-host-review-slot] [data-agent-review-reject]");

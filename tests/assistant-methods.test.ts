@@ -607,6 +607,20 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(store.rounds(work.work_id), []);
     const links = () => store.relations.forWork({ work_id: work.work_id, project_id: null }).filter(row => row.relation === "material");
     assert.deepEqual(links(), []);
+
+    // AC-T21 / QRF-06: the work already exists, but the refused round has received none of its materials.
+    const source = send.materials[0]!;
+    for (const [name, origin] of [["delegated", source.object.id], ["page", "page-id"], ["attachment", null]] as const) {
+      const text = "保留草稿 " + name;
+      await assert.rejects(service.send({ text, request_id: "new-draft-" + name, materials: [source],
+        ...(name === "delegated" ? { origin_material_id: source.material_id } : {}),
+        ...(name === "page" ? { context: { source: { surface: "notes" }, object: { kind: "note", id: "page-id" }, captured_at: new Date().toISOString() } } : {}) }, {}), { code: "agent.material_capacity_full" });
+      const draft = store.list("web-user").find(row => row.draft === text);
+      assert.ok(draft);
+      assert.deepEqual(store.rounds(draft.work_id), []);
+      assert.deepEqual(store.relations.forWork({ work_id: draft.work_id, project_id: null }).map(row => [row.relation, row.object.id]),
+        origin ? [["origin", origin]] : []);
+    }
     refuse.mock.restore();
     await service.send(send, {});
     assert.equal(store.rounds(work.work_id).length, 1, "a confirmed refusal frees the original request id for the person's next send");

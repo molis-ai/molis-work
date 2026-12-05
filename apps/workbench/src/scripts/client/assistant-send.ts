@@ -54,8 +54,8 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
   }
   const recoveredWork = work => { if (!works.some(one => one.work_id === work.work_id)) retainSent(work); };
   const ownsReceipt = (res, intent) => res.submission_id === intent.body.submission_id;
-  const contentOf = ({ request_id, submission_id, draft_revision, context, materials, ...content }) => JSON.stringify({ ...content,
-    context: context && { ...context, captured_at: undefined }, materials: materials.map(({ material_id, ...material }) => material) });
+  const contentOf = ({ request_id, submission_id, draft_revision, context, materials, origin_material_id, ...content }) => JSON.stringify({ ...content,
+    context: context && { ...context, captured_at: undefined }, materials: materials.map(({ material_id, ...material }) => material_id === origin_material_id ? { ...material, origin: true } : material) });
   async function checkSent(intent, consumed) {
     const route = intent.route.replace(/\/send$/, "/requests/" + encodeURIComponent(intent.body.request_id));
     const result = await api("", "GET", undefined, route);
@@ -113,6 +113,8 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       body.scope = nextScope === "project" && project ? { kind: "project", project_id: project.id } : { kind: "personal" };
       if (body.scope.kind === "project" && activeWorkItem()) body.work_item_id = activeWorkItem().id;
     }
+    const delegated = !body.work_id && body.materials.find(material => delegatedMaterials.has(material));
+    if (delegated) body.origin_material_id = delegated.material_id;
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).
     if (!extra.projectOnce && !curId && curEvent && project) { body.scope = { kind: "project", project_id: project.id }; body.for_event = eventOf().subject; }
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));

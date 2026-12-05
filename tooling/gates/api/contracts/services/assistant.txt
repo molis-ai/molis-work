@@ -697,6 +697,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
     text: string;
     context?: AssistantContextSnapshot;
     materials?: AssistantMaterial[];
+    origin_material_id?: string;
     written_by?: "page";
     target?: "answer" | "steer";
     delivery?: AgentSteerMode;

@@ -67,7 +67,8 @@ test("W2-18-FUNCTION-LATE-01: sample save captures A and its input before waitin
   assert.deepEqual((await get(browser, a.id)).samples.map(sample => sample.input), ["A's original sample input"]);
   assert.deepEqual((await get(browser, b.id)).samples, [], "A's sample was never posted to B");
   const sent = await browser.evaluate<Array<{ path: string; body: string }>>("window.__auditRequests.filter(row=>row.method==='POST'&&row.path.endsWith('/samples'))");
-  assert.deepEqual(sent.map(row => [row.path, JSON.parse(row.body).input]), [["/api/functions/" + a.id + "/samples", "A's original sample input"]]);
+  assert.deepEqual(sent.map(row => [row.path, JSON.parse(row.body).input]), [["/projects/" + browser.projectId + "/api/functions/" + a.id + "/samples", "A's original sample input"]],
+    "opened from a project, the sample goes through that project's api");
 });
 
 for (const operation of ["sample-delete", "rule-delete"] as const) {

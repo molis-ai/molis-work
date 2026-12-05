@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createFunctionsService, createTypeSafeProvider, functionsActionProvider,
-  functionsActions, publishedFunctionProvider } from "@molis-ai/molis-work-module-judgment-rules";
+  functionsActions, ruleFunctionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 
 test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or persist a successful judgment", async () => {
@@ -25,7 +25,7 @@ test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or 
     assert.deepEqual(service.listJudgments(), []);
     assert.equal(calls, 1, "a refused raw answer is not retried");
     choice = "yes"; await service.preview(draft.id, "valid");
-    const record = service.get(draft.id), exact = publishedFunctionProvider(record, {
+    const record = service.get(draft.id), exact = ruleFunctionProvider(record, {
       credentialAvailable: () => true, run: op => op(service),
     });
     const general = functionsActionProvider({ credentialAvailable: () => true, read: op => op(service), run: op => op(service), mayEdit: () => true });

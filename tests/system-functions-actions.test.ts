@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { functionsActions, publishedFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, JudgmentRulePrimitive, JudgmentRuleCriteria, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -43,14 +43,14 @@ test("saved rules are system actions without a project, preserve uncertainty and
       const record = await withFunctionsServiceAsync(home, async service => {
         const draft = service.create({ primitive, function_key: `test_${primitive}` });
         // D-16: a rule takes effect once saved with what it decides; there is no publication, and no trial is required first.
-        const offered = async () => (await client.discover(caller)).some(action => action.capability_id === `functions.published.${draft.function_key}`);
+        const offered = async () => (await client.discover(caller)).some(action => action.capability_id === `functions.rule.${draft.function_key}`);
         assert.equal(await offered(), false, "a rule that does not yet say what it decides is kept but not offered");
         const saved = service.update(draft.id, { instructions: "根据用户文本判断", criteria: criteria[primitive] });
         assert.equal(await offered(), true);
         return saved;
       }, options);
       records.push(record);
-      const definition = publishedFunctionAction(record);
+      const definition = ruleFunctionAction(record);
       const discovered = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
       assert.equal(discovered.version, definition.version);
       assert.equal(discovered.provider.kind, "system");
@@ -60,7 +60,7 @@ test("saved rules are system actions without a project, preserve uncertainty and
       assert.deepEqual(result.data, primitive === "choice" ? { choice: "yes" } : primitive === "noul" ? { noul: 0.8 } : { score: 1, legend: ["低", "高"] });
     }
     assert.deepEqual(host.status().projects, [], "system operations must not create a dummy project");
-    const definition = publishedFunctionAction(records[0]!);
+    const definition = ruleFunctionAction(records[0]!);
     const uncertain = await client.invoke(caller, definition, { content: "uncertain" }) as { status: string; data: unknown };
     assert.equal(uncertain.status, "needs_review");
     assert.deepEqual(uncertain.data, { choice: null });
@@ -123,7 +123,7 @@ test("global invocation of a saved rule by the Host action client and by MCP use
       const draft = service.createChoice({ function_key: "account_a_only" });
       return service.update(draft.id, { instructions: "判断输入", criteria: criteria.choice });
     }, options);
-    const definition = publishedFunctionAction(record);
+    const definition = ruleFunctionAction(record);
     assert.ok(!(await other.homeActionClient().discover(caller)).some(action => action.capability_id === definition.capability_id));
     await assert.rejects(other.homeActionClient().invoke(caller, definition, { content: "another account" }), { code: "actions.missing" });
     const { origin } = served;
@@ -194,7 +194,7 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
       const draft = service.createChoice({ function_key: "selected_account" });
       return service.update(draft.id, { instructions: "选择是或否", criteria: criteria.choice });
     }, options);
-    const action = publishedFunctionAction(record), client = host.homeActionClient();
+    const action = ruleFunctionAction(record), client = host.homeActionClient();
     await client.invoke(caller, action, { content: "account a" });
     bindTypeSafeConnection(home, second!.connection_id);
     expected = "fixture-account-b";

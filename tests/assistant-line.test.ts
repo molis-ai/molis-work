@@ -66,7 +66,7 @@ function harness() {
     const handler = registration.handlers.find(one => one.capability_id === capability)!;
     return handler.handle({ ...caller, beforeEffect: async () => { effects++; } } as Parameters<typeof handler.handle>[0], input) as Promise<T>;
   };
-  return { registration, invoke, placed, stopped, asked, decided, tables, effects: () => effects };
+  return { registration, invoke, works, placed, stopped, asked, decided, tables, effects: () => effects };
 }
 const subject = (id: string) => ({ kind: ASSISTANT_WORK_KIND, id });
 installHostUiText();
@@ -183,6 +183,27 @@ test("WLN-10, PWA-135: a work that waits on a confirmation lists each held effec
   await assert.rejects(invoke("assistant.background.decide", { work_id: "thread", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   await assert.rejects(invoke("assistant.background.decide", { work_id: "nope", review_id: "r1", version: "v-r1", decision: "approve" }), missing);
   assert.deepEqual(decided, [{ work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { work_id: "tracked", review_id: "r2", version: "v-r2", decision: "reject", note: "别动这个文件" }]);
+});
+
+test("SUP-09 the Assistant lists the last held decision and outstanding acceptance together", async () => {
+  const { works, invoke } = harness();
+  const tracked = works.find(row => row.work.work_id === "tracked")!;
+  const sample = tracked.reviews![0]!, summary = "The complete proposal. ".repeat(100);
+  const fields = Array.from({ length: 22 }, (_, i) => ({ label: "Change " + i, value: summary }));
+  tracked.reviews = Array.from({ length: 12 }, (_, i) => ({ ...sample, review_id: "pending-" + i, summary: i + summary, fields }));
+  const target = { owner: { kind: "system", scope: "project", project_id: "p1", provider_id: "system.assistant" },
+    subject: subject(tracked.work.work_id), version: "v1" } as const;
+  const requirements = fields.map(field => ({ id: field.label, statement: field.value, target, version: "v1", requires_person: true, evidence: [] }));
+  tracked.acceptance = { reference: { owner: { kind: "trusted-decision", project_id: "p1", scope: "project", provider_id: "system.acceptance" }, id: "accept", version: "v1" },
+    target, summary, requirements, approver: { kind: "person" }, choices: [{ id: "accept_all", label: { owner: "test", key: "test.accept" },
+      availability: { available: true }, accepts: requirements.map(req => req.id), returns: [] }], expires_at: null };
+  const { tasks } = await invoke<BackgroundTaskCollection>("assistant.background.tasks", {});
+  const decisions = tasks.find(row => row.subject.id === "tracked")!.decisions;
+  assert.deepEqual(decisions.map(row => row.id), [...tracked.reviews.map(row => row.review_id), "acceptance:tracked:v1"]);
+  assert.equal(decisions.at(-2)!.ask, "11" + summary);
+  assert.deepEqual(decisions.at(-2)!.changes, fields);
+  assert.equal(decisions.at(-1)!.why, summary);
+  assert.deepEqual(decisions.at(-1)!.changes, fields);
 });
 
 test("S-49 WLN-39: the Assistant's own round reads its project's task table as a copy with no command and no answer in it; another Agent, a call a plugin handed on, a workflow, an MCP client, the page and a personal round are refused and the table is not read", async () => {

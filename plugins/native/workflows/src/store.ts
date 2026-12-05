@@ -9,7 +9,9 @@ import {
   type WorkflowStep,
   advanceInstance,
   holdInstance,
+  carryUndoMarks,
   nextUpdatedAt,
+  onlyUndoMarksMoved,
   startInstanceSteps,
   stoppedOf,
 } from "./model.js";
@@ -178,16 +180,33 @@ export class WorkflowsStore {
    * Writes only when the stored instance is still the one the change was computed from. `updated_at` is that
    * comparison, so every write leaves a later one than it started from (`nextUpdatedAt`), and what comes back is what a
    * reload gives: the stop reason is read from the held step, not taken from `next.stopped`.
+   * Undoing a step (`undo_sent_at`, `undo_error`, `undone_at`) is the one write that does not move the run: a write that started before it is made
+   * again over the stored run, keeping the undo marks it did not change itself, so a step running meanwhile keeps what it brought back.
    */
   saveInstance(previous: WorkflowInstance, next: WorkflowInstance): WorkflowInstance {
     this.assertExecutableInstance(previous.instance_id);
-    const updatedAt = nextUpdatedAt(previous.updated_at, next.updated_at);
-    const result = this.db.run("UPDATE instances SET title = ?, status = ?, current = ?, chain_json = ?, steps_json = ?, updated_at = ? WHERE instance_id = ? AND updated_at = ?",
-      [next.title, next.status, next.current, JSON.stringify(next.chain), JSON.stringify(next.steps), updatedAt, next.instance_id, previous.updated_at]);
-    if (Number(result.changes) !== 1) throw workflowsErrors.conflict("这一次刚被推进过，请刷新后再看");
+    let base = previous;
+    let updatedAt = this.#writeInstance(base, next);
+    if (!updatedAt) {
+      const latest = this.instance(previous.instance_id);
+      if (latest.updated_at !== previous.updated_at && onlyUndoMarksMoved(previous, latest)) {
+        next = carryUndoMarks(previous, next, latest);
+        base = latest;
+        updatedAt = this.#writeInstance(base, next);
+      }
+    }
+    if (!updatedAt) throw workflowsErrors.conflict("这一次刚被推进过，请刷新后再看");
     const { stopped: _derived, ...saved } = next;
     const stopped = stoppedOf(next.status, next.steps);
     return { ...saved, updated_at: updatedAt, ...(stopped ? { stopped } : {}) };
+  }
+
+  /** The compare-and-set itself: the token it left, or null when the stored run is no longer `previous`. */
+  #writeInstance(previous: WorkflowInstance, next: WorkflowInstance): string | null {
+    const updatedAt = nextUpdatedAt(previous.updated_at, next.updated_at);
+    const result = this.db.run("UPDATE instances SET title = ?, status = ?, current = ?, chain_json = ?, steps_json = ?, updated_at = ? WHERE instance_id = ? AND updated_at = ?",
+      [next.title, next.status, next.current, JSON.stringify(next.chain), JSON.stringify(next.steps), updatedAt, next.instance_id, previous.updated_at]);
+    return Number(result.changes) === 1 ? updatedAt : null;
   }
 
   stopInstance(instanceId: string): WorkflowInstance {

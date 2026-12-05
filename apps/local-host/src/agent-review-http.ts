@@ -8,7 +8,6 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { isReviewDocumentReadable, reviewSourceSummary };
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -166,7 +165,7 @@ export const agentReviewProvider = () => webEntryProvider("system.agent-reviews"
 export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldReview | null {
   if (!isDecidable(row)) return null;
   const { request, decisions } = row;
-  const summary = cutHead(reviewSourceSummary(row).title.trim(), 1000);
+  const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
     ...(!decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
     changes: [], review_html: renderAgentReviewDocument(request.document, { escape: value => escapeHtml(String(value)), icon }),

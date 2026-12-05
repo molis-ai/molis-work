@@ -208,23 +208,29 @@ test('review rechecks installation and operation history, rolls back failed reco
   h.repository.save(installation('second'));
   await h.schedule.tick();
   assert.equal(h.get(id).state, 'needs_confirmation'); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
-  let target = { ...descriptor('second'), publisher: 'test' }, calls = 0;
+  const replacement = { ...descriptor('third'), installationId: 'replacement', publisher: 'test' };
+  let target: typeof replacement | null = { ...descriptor('second'), publisher: 'test' }, calls = 0;
   const manage = createScheduledOperationManagement({ db: h.store.db, schedule: h.schedule, currentInstallation: () => target, now: () => h.clock.now });
-  const confirmation = () => { const v = manage.list()[0]!; return { operation_id: v.id, decision: 'resume' as const,
-    expected_installation_id: target.installationId, expected_generation: target.generation }; };
-  // A confirmation made against the installation before the reinstall is refused: the person confirms what is installed now.
-  assert.throws(() => manage.recover({ ...confirmation(), expected_generation: 'first' }), /安装已变更/);
-  const input = confirmation();
+  const input = { operation_id: manage.list()[0]!.id, decision: 'resume' as const };
+  const row = () => h.store.db.prepare('SELECT * FROM schedule_operations WHERE id = ?').get(id);
+  const held = row(), paused = h.schedule.get(job.job_id); assert.ok(held);
+  target = null;
+  assert.throws(() => manage.recover(input), /安装并启用/);
+  assert.deepEqual(row(), held);
+  assert.deepEqual(h.schedule.get(job.job_id), paused);
+  h.repository.save({ ...installation('second'), state: 'uninstalled' });
+  h.repository.save({ ...installation('third'), install_id: replacement.installationId });
+  target = replacement;
   const broken = createScheduledOperationManagement({ db: h.store.db, currentInstallation: () => target,
     schedule: { ...h.schedule, register(value) { h.schedule.register(value); throw new Error('recovery-write-failed'); } } });
   assert.throws(() => broken.recover(input), /recovery-write-failed/);
   assert.equal(h.get(id).state, 'needs_confirmation'); assert.equal(h.schedule.get(job.job_id)?.enabled, false);
   manage.recover(input);
-  assert.equal(h.get(id).installationGeneration, target.generation); assert.equal(h.get(id).link, '/original-plugin');
+  assert.deepEqual([h.get(id).installationId, h.get(id).installationGeneration], [replacement.installationId, replacement.generation]); assert.equal(h.get(id).link, '/original-plugin');
   assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
   assert.equal(manage.recover(input).state, 'enabled', 'a duplicate submission changes nothing');
   assert.equal(h.schedule.get(job.job_id)?.next_due_at, at);
-  t.after(h.bind({ describe: () => target, async call() { calls++; return { state: 'succeeded', value: 'restored' }; } }));
+  t.after(h.bind({ describe: () => replacement, async call() { calls++; return { state: 'succeeded', value: 'restored' }; } }));
   await h.schedule.tick(); assert.equal(calls, 1);
   const receipt = h.schedule.get(job.job_id)?.last_wakeup;
   setScheduledOperationEnabled(h.store.db, h.schedule, job.job_id, false);
@@ -240,8 +246,7 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   } }));
   await h.schedule.tick();
   const manage = h.manage();
-  const v = manage.list()[0]!, input = { operation_id: id, decision,
-    expected_installation_id: v.installation!.installationId, expected_generation: v.installation!.generation };
+  const input = { operation_id: id, decision };
   assert.throws(() => manage.recover({ ...input, decision: 'resume' }), /明确选择/);
   // Another project's operations are in its own partition's file (batch 109-1); in this one an id it does not hold is refused.
   assert.throws(() => manage.recover({ ...input, operation_id: 'another-board-operation' }), /不存在/);
@@ -263,7 +268,10 @@ test('skipping an unknown interval keeps its original anchor and advances beyond
   t.after(h.bind({ describe: () => descriptor(), async call() { calls++; return { state: 'unknown', value: 'external result lost' }; } }));
   await h.schedule.tick(); h.clock.now = new Date(Date.parse(at) + 3 * DAY + 1000);
   const manage = h.manage();
-  manage.recover({ operation_id: id, decision: 'skip', expected_installation_id: identity.installationId, expected_generation: 'first' });
+  const input = { operation_id: manage.list()[0]!.id, decision: 'skip' as const };
+  h.repository.save(installation('second'));
+  manage.recover(input);
+  assert.equal(h.get(id).installationGeneration, 'second');
   assert.equal(h.schedule.get(h.get(id).jobId)?.next_due_at, '2026-10-02T00:00:00.000Z');
   await h.schedule.tick(); assert.equal(calls, 1);
 });

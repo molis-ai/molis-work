@@ -1,7 +1,9 @@
-import { platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
 
@@ -509,18 +511,65 @@ function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
 
 /** A route response body carries no trusted owner, so it can name only shared refusal words. */
 export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
-  const key = body.text_key;
-  return typeof key === "string" && pluginMayNameTextKey(key) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
+  return pluginRefusalWords(body, null, localeOverride);
 }
 
-/** Resolve an optional structured `text_key` (+ `text_args`) carried by an `ActionError` (or cross-realm error shape). */
+/**
+ * The one reading of the words a plugin's refusal names by `text_key` (batch 113 B2, coordinator 12-04 option A and 12-05), at the route exit
+ * and the action exit alike. `reader` is the language files of the running activation whose route or action the Host itself called — the
+ * route's installation (`runningPluginText`), or the activation the Runtime's door recorded for the action (`refusingActivation`) — never an
+ * owner the body or failure names. Which keys it may name is the contract's one rule (`pluginMayNameTextKey`): a shared refusal word reads
+ * from the workbench's words, a key under the reader's own prefix from that reader's file for the current language. Anything else, or a
+ * language its files lack, answers null, and the caller falls back as before (the kind's shared words, never another language). Arguments
+ * are plain strings and numbers, set in as text.
+ */
+export function pluginRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, reader: PluginTextReader | null | undefined,
+  localeOverride?: string | null): string | null {
+  const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
+  if (!key || !pluginMayNameTextKey(key, reader?.textOwner.prefix)) return null;
+  const args = actionErrorTextArgs(body.text_args);
+  if (isSharedRefusalTextKey(key)) return workbenchHasKey(key) ? readWorkbenchText(key, localeOverride, args) : null;
+  if (!reader) return null;
+  const requested = (localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE).trim();
+  const tag = [requested, requested.toLowerCase(), requested.toLowerCase().split("-")[0]!].find(candidate => candidate && reader.pack(candidate));
+  const pack = tag ? reader.pack(tag) : null;
+  if (!tag || !pack || !Object.hasOwn(pack.messages, key)) return null;
+  return createTextReader({ locale: tag, packs: [pack], intlLocale: (value) => webLanguage(value)?.intl })
+    .text({ owner: reader.owner, key, ...(args?.length ? { args } : {}) });
+}
+
+/** A refusal body (status 400 and up) of the plugin `reader` reads for, with its own words when it names them (`pluginRefusalWords`). */
+export function withPluginRefusalWords(status: number, body: unknown, reader: PluginTextReader | null | undefined, localeOverride?: string | null): unknown {
+  if (status < 400 || !reader || typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  const words = pluginRefusalWords(body as { text_key?: unknown; text_args?: unknown }, reader, localeOverride);
+  return words === null ? body : { ...(body as Record<string, unknown>), error: words };
+}
+
+/**
+ * Resolve an optional structured `text_key` (+ `text_args`) carried by an `ActionError` (or cross-realm error shape). A plugin action's
+ * refusal in its own words reads them from the activation that refused (`pluginRefusalWords`); any other is the Host's own, read from the
+ * workbench's words.
+ */
 export function resolveActionErrorText(error: unknown, localeOverride?: string | null): string | null {
   if (typeof error !== "object" || error === null) return null;
   const candidate = error as { text_key?: unknown; text_args?: unknown };
   if (typeof candidate.text_key !== "string" || !candidate.text_key.trim()) return null;
+  const activation = refusingActivation(error);
+  if (activation) return pluginRefusalWords(candidate, pluginTextReader(activation), localeOverride);
   const key = candidate.text_key.trim();
   if (!workbenchHasKey(key)) return null;
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
+}
+
+/**
+ * A machine gateway's answer to a failure (`action-gateway-http.ts`, `mcp-context-gateway.ts`). A plugin's refusal in its own words reads
+ * them the way the pages do (`resolveActionErrorText`, from the activation the Runtime's door recorded), in `locale` (user 12-05: MCP gets
+ * the plugin's own sentence too); every other failure keeps its body as before. `sendLocalGatewayJson` still scrubs paths and stacks after.
+ */
+export function gatewayActionErrorResponse(error: unknown, locale: string | null): { status: number; body: ActionErrorBody } {
+  const response = actionErrorResponse(error);
+  const words = refusingActivation(error) ? resolveActionErrorText(error, locale) : null;
+  return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
 }
 
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */

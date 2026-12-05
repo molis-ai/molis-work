@@ -283,7 +283,7 @@ test("BL-missed-runs-never-expire 恢复 hands a skipped reminder over without c
   skip(older, 1); skip(newer, 2);
   const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => add(`还会响的 ${index}`));
 
-  const view = h.management.recover({ job_id: getScheduleReminder(h.db, handed)!.jobId, expected_installation_id: identity.installationId, expected_generation: "second" });
+  const view = h.management.recover({ job_id: getScheduleReminder(h.db, handed)!.jobId });
   assert.deepEqual([view.enabled, view.reminder?.skipped, view.reminder?.needs_confirmation], [false, true, false], "handed over, it stays skipped");
   assert.equal(getScheduleReminder(h.db, handed)?.installationGeneration, "second");
   assert.equal(getScheduleReminder(h.db, older), null, "the installation's own oldest skipped one made room");

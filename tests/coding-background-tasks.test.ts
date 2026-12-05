@@ -2,11 +2,12 @@ import type { BackgroundTasksReadResult, HomeBackgroundTaskRow, HomeBackgroundTa
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
 import * as codingPackage from "@molis-ai/molis-work-plugin-coding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { checkOverviewRow, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,10 +25,63 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
 
-test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workbench gets the original review from the Host", { timeout: 60_000 }, async t => {
+async function openCodingReviewProject(t: TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Coding reviews", ["coding"]);
   await startProjectPlugins(home.host, project.reference);
+  const { project_id } = project;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id, permissions: ["artifact:read"] };
+  const client: ActionClient = home.host.actionClient(project.reference);
+  const view = (await client.discover(caller)).find(action => action.capability_id === "coding.background.tasks");
+  assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
+  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
+  await agents.ready;
+  const queue: AgentReviewQueue = agents.agentHost.reviews;
+  const owner = { kind: "agent-review" as const, project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
+  function queueEdit(id: string, session_id: string, install_id = owner.install_id) {
+    queue.request({ review_id: id, reference: { owner: { ...owner, install_id }, id, version: "proposal-1" }, project_id, plugin_id: owner.plugin_id,
+      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: new Date().toISOString(),
+      document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "Before", after_text: "New quote" } });
+    queue.registerDecisionHandler(id, async (_input, commit) => await commit());
+  }
+  return { home, project, queueEdit, readTasks: () => client.invoke(caller, action, {}) as Promise<BackgroundTaskCollection> };
+}
+
+test("SUP-09 Coding includes held reviews from both ends of a project with more than one batch of waiting sessions", { timeout: 60_000 }, async t => {
+  const { project, queueEdit, readTasks } = await openCodingReviewProject(t);
+  const { project_id, database_path } = project;
+  // Coding reads newest first. Distinct update times put the first and last sessions in different batches.
+  const start = Date.now();
+  const waiting = Array.from({ length: PENDING_REVIEW_SESSIONS_PER_QUERY + 1 }, (_, index) => ({
+    id: `coding-${index}`, runtimeId: `runtime-${index}`, at: new Date(start + index).toISOString(),
+  }));
+  const store = new LocalProjectDatabase(database_path);
+  try {
+    const sessions = codingSessions(store);
+    for (const { id, runtimeId, at } of waiting) {
+      await sessions.create(noEffect, { project_id, session_id: id, title: id, runtime_id: "prologue", at });
+      await sessions.setRuntimeSession(noEffect, project_id, id, runtimeId, at);
+      await sessions.setState(noEffect, project_id, id, "waiting-approval", at);
+    }
+  } finally { store.close(); }
+
+  const first = waiting[0]!, last = waiting.at(-1)!;
+  const expected = new Map([
+    [first.id, { session_id: first.runtimeId, ids: ["edit-introduction"] }],
+    [last.id, { session_id: last.runtimeId, ids: ["approve-release", "review-notes"] }],
+  ]);
+  for (const { session_id, ids } of expected.values()) {
+    for (const id of ids) queueEdit(id, session_id);
+  }
+  const { tasks } = await readTasks();
+  assert.equal(tasks.length, waiting.length);
+  const held = new Map(tasks.filter(task => task.held_reviews).map(task => [task.subject.id, task.held_reviews]));
+  assert.deepEqual(held, expected);
+});
+
+test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workbench gets the original review from the Host", { timeout: 60_000 }, async t => {
+  const { home, project, queueEdit, readTasks } = await openCodingReviewProject(t);
   const { project_id, database_path } = project, sessionId = "coding-session", runtimeSessionId = "runtime-session";
   const store = new LocalProjectDatabase(database_path), sessions = codingSessions(store, { home: home.home, project_id }), at = new Date().toISOString();
   try {
@@ -35,21 +89,10 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
     await sessions.setRuntimeSession(noEffect, project_id, sessionId, runtimeSessionId, at);
     await sessions.setState(noEffect, project_id, sessionId, "waiting-approval", at);
   } finally { store.close(); }
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id, permissions: ["artifact:read"] };
-  const client: ActionClient = home.host.actionClient(project.reference);
-  const view = (await client.discover(caller)).find(action => action.capability_id === "coding.background.tasks");
-  assert.ok(view?.provider.plugin_id && view.provider.plugin_install_id);
-  const agents = home.host.ensureAgentService(home.home, () => { throw new Error("The served Home owns the Agent service"); });
-  await agents.ready;
-  const queue: AgentReviewQueue = agents.agentHost.reviews;
-  const owner = { kind: "agent-review" as const, project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
-  for (const [id, session_id, install_id] of [["edit-quote", runtimeSessionId, owner.install_id], ["edit-other", "other-session", owner.install_id], ["edit-old", runtimeSessionId, "other-install"]]) {
-    queue.request({ review_id: id, reference: { owner: { ...owner, install_id }, id, version: "proposal-1" }, project_id, plugin_id: owner.plugin_id,
-      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: at,
-      document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "Before", after_text: "New quote" } });
-    queue.registerDecisionHandler(id, async (_input, commit) => await commit());
-  }
-  const raw = await client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {}) as BackgroundTaskCollection;
+  queueEdit("edit-quote", runtimeSessionId);
+  queueEdit("edit-other", "other-session");
+  queueEdit("edit-old", runtimeSessionId, "other-install");
+  const raw = await readTasks();
   const task = raw.tasks.find(one => one.subject.id === sessionId);
   assert.deepEqual(task?.held_reviews, { session_id: runtimeSessionId, ids: ["edit-quote"] });
   assert.deepEqual(task?.decisions, []);

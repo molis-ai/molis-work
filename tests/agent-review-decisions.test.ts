@@ -9,6 +9,23 @@ const request = (id: string): AgentReviewRequest => ({ review_id: id, reference:
   document: { kind: "operation", title_text: { owner: "plugin", key: "plugin.review.write" }, action_text: { owner: "plugin", key: "plugin.review.write.action" }, fields: [] },
   requested_at: new Date().toISOString() });
 
+test("SUP-09 a session lists every pending review of its installation", t => {
+  const queue = new AgentReviewQueue();
+  t.after(() => queue.close());
+  const ids = Array.from({ length: 12 }, (_, index) => `pending-${index + 1}`);
+  const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
+  const ask = (id: string, session_id = "session") => queue.request({
+    review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: owner.project_id, plugin_id: owner.plugin_id,
+    run: { session_id, run_id: "run" }, kind: "text-edit", requested_at: new Date().toISOString(), expires_at: null,
+    document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "before", after_text: "after" },
+  });
+  for (const id of ids) ask(id);
+  ask("cancelled");
+  queue.cancel("cancelled", "withdrawn");
+  ask("elsewhere", "another-session");
+  assert.deepEqual(queue.pendingIds(owner, ["session"]), [{ session_id: "session", ids }]);
+});
+
 // BL-360 / APR-07: the owner and original installation determine each offered decision, not just pending status.
 test("BL-360: a revoked live request allows rejection only, and respond checks the same authority", async () => {
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let holds = true, calls = 0;

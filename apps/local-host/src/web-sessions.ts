@@ -301,8 +301,15 @@ function nativePageSignal(socket: IncomingMessage["socket"]): AbortSignal {
   return lifetime.signal;
 }
 
+/** What a page keeps of the transport that opened it: the signal that ends with it and the two checks that it is still current. */
+export interface PageTransport {
+  readonly signal: AbortSignal;
+  assertCurrent(reader?: IncomingMessage): void;
+  assertCaller(): void;
+}
+
 /** A page follows its issuing WebSession or the authenticated native socket that opened it. */
-export function capturePageTransport() {
+export function capturePageTransport(): PageTransport | undefined {
   const request = currentRequest.getStore();
   if (!request) return undefined;
   const context = requestSessions.get(request);

@@ -71,7 +71,6 @@ export const ACTION_TEXT = {
   "goals.history.read": ["goals.actions.history-read.title", "goals.actions.history-read.description"],
   "goals.create": ["goals.actions.create.title", "goals.actions.create.description"],
   "goals.note": ["goals.actions.note.title", "goals.actions.note.description"],
-  "goals.work_prompt": ["goals.actions.work-prompt.title", "goals.actions.work-prompt.description"],
   "goals.demo.seed": ["goals.actions.demo-seed.title", "goals.actions.demo-seed.description"],
   "goals.presentation.values": ["goals.actions.presentation-values.title", "goals.actions.presentation-values.description"],
   "goals.presentation.overview": ["goals.actions.presentation-overview.title", "goals.actions.presentation-overview.description"],

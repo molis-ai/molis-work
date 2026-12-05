@@ -74,8 +74,8 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     const directory = await actions.invoke(goalsActions.directoryItem, { goal_id });
     assert.equal(directory?.title, state.intent.title);
     assert.equal(await actions.invoke(goalsActions.directoryItem, { goal_id: "MISSING" }), null);
-    // The resume facts are Goals' own summary now (batch 44 C7): the focused Goal, as the directory names it.
-    const resumed = await actions.invoke(goalsActions.resumeSummary, { focus: { kind: "goal", id: goal_id } });
+    // The resume facts are Goals' own summary now (batch 44 C7): Goals' own pick, as the directory names it (no host focus since decision 77).
+    const resumed = await actions.invoke(goalsActions.resumeSummary, {});
     assert.deepEqual([resumed.focus?.subject, resumed.focus?.title], [{ kind: "goal", id: goal_id }, directory!.title]);
     const ascending: string[] = [];
     let after_cursor: number | undefined;
@@ -120,7 +120,7 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     await assert.rejects(actions.invoke(goalsActions.state, { goal_id }), { code: "actions.plugin_disabled" });
     await assert.rejects(actions.invoke(goalPluginActions.state, { goal_id }), { code: "actions.plugin_disabled" });
     denied = goalsActions.resumeSummary.capability_id;
-    await assert.rejects(actions.invoke(goalsActions.resumeSummary, { focus: { kind: "goal", id: goal_id } }), { code: "actions.plugin_disabled" });
+    await assert.rejects(actions.invoke(goalsActions.resumeSummary, {}), { code: "actions.plugin_disabled" });
     denied = goalsActions.document.capability_id;
     await assert.rejects(actions.invoke(goalsActions.document, { goal_id }), { code: "actions.plugin_disabled" });
     denied = goalsActions.snapshot.capability_id;

@@ -1,4 +1,3 @@
-import { startWorkTerminalClient } from "./terminal/client.js";
 import { createPageTerminal } from "./terminal/page-terminal.js";
 import { mountTerminalView } from "./terminal-view.js";
 
@@ -9,5 +8,4 @@ import { mountTerminalView } from "./terminal-view.js";
 if (!("molisTerminalRenderer" in globalThis)) {
   Object.assign(globalThis, { molisTerminalRenderer: mountTerminalView });
   if (!("molisPageTerminal" in globalThis)) Object.assign(globalThis, { molisPageTerminal: createPageTerminal(mountTerminalView) });
-  startWorkTerminalClient();
 }

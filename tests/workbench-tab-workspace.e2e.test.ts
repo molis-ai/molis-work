@@ -58,7 +58,8 @@ test("project workbench adds tabs without replacing existing ones and keeps spli
   await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === 'CORE' && document.querySelector('.tab-item[aria-current][data-plugin=goals][data-tab-kind=item][data-item-id=CORE]')");
   // RAC-2687: the same Goal tab changes view, then returns to its absent/default Frame view.
   const layoutKey = "molis-work-tab-workspace:" + projectId;
-  await click('[data-frame-goal-work]');
+  // The work view has no entry of its own on the Frame: a link that names it (as placement's and the Feed's do) opens it in the same tab.
+  await browser.openGoalWork('CORE');
   await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(layoutKey)})).panes.some(p=>p.tabs.some(t=>t.itemId==='CORE'&&t.view==='work'))`);
   await click('[data-goal-collapse]');
   await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(layoutKey)})).panes.every(p=>p.tabs.filter(t=>t.itemId==='CORE').every(t=>!Object.hasOwn(t,'view')))`);

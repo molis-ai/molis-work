@@ -90,10 +90,11 @@ export function dialogsClient(host: DialogsHost) {
     const chosen = current instanceof Element && current !== document.body && current !== document.documentElement
       && current !== back && shown(current);
     if (chosen) return;
-    // A redrawn board may have taken the saved return point: the same Goal's own info summary is the way back on a
-    // Goal's page (the package's own convention when an original entry is lost), and a list page without one falls
-    // to a genuinely usable create entry.
-    const info = goalId ? document.querySelector('[data-goal-view="' + CSS.escape(goalId) + '"] [data-goal-info] > summary') : null;
+    // A redrawn board may have taken the saved return point: the same Goal's own 目标要求 entry, beside the menu the
+    // dialog was opened from, is the way back on a Goal's page (the package's own convention when an original entry is
+    // lost; the work view shows the Goal's info open, without its summary), and a list page without one falls to a
+    // genuinely usable create entry.
+    const info = goalId ? document.querySelector('[data-goal-view="' + CSS.escape(goalId) + '"] .goal-info-actions > [data-event-reader="description"]') : null;
     (shown(back) || shown(info) || shown(document.querySelector("[data-open-create]")))?.focus({ preventScroll: true });
   };
   const openGoalTrashDialog = (trigger: HTMLElement, trashed: boolean) => {

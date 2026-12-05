@@ -8,7 +8,7 @@ import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-applicati
 
 const captures = reviewEvidenceUrl("");
 
-test("Goal workspace keeps details in a sidebar rail; camera and draft survive reopen", { timeout: 90_000 }, async t => {
+test("Goal workspace shows its details across the paper; camera and draft survive reopen", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
   const { store, origin, command, sessionId, evaluate, waitFor, click, navigate, reloadPage } = browser;
@@ -45,21 +45,13 @@ test("Goal workspace keeps details in a sidebar rail; camera and draft survive r
   await evaluate("document.querySelector(" + JSON.stringify('[data-graph-node][data-goal-id="' + goalId + '"] [data-graph-open]') + ").click()");
   await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden && document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal === " + JSON.stringify(goalId));
   await waitFor("document.querySelector('[data-event-timeline] [data-timeline-item]')");
-  // Soft Workbench opens a Goal without a terminal session as its document (spec → 第二轮 · 目标); the terminal is the
-  // other view, and the choice is remembered for this Goal, so the rest of this test works in it.
-  await click('[data-goal-node-workspace] [data-goal-view-tab="work"]');
-  await waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.viewMode === 'work'");
-  await waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.detailsOpen === 'true' && document.querySelector('[data-goal-details-aside]')?.getBoundingClientRect().width > 280 && document.querySelector('[data-goal-details-aside]')?.getBoundingClientRect().width <= 330");
-  // The workspace fills the Goals paper; the stage around it keeps craft-finish's 8px of desk on the right.
-  const paper = await rect("[data-goal-canvas-shell]"), frame = await rect("[data-goal-node-workspace]"), terminal = await rect("[data-tui-pane]"), info = await rect("[data-goal-details-aside]");
+  // The workspace fills the Goals paper, and the Goal's details fill the workspace: they are always open, with no switch to fold them.
+  const paper = await rect("[data-goal-canvas-shell]"), frame = await rect("[data-goal-node-workspace]"), info = await rect("[data-goal-details-aside]");
   assert.ok(Math.abs(frame.x - paper.x) < 2 && Math.abs(paper.width - frame.width) < 2, JSON.stringify({ paper, frame }));
-  assert.equal(await evaluate("document.querySelector('.goal-node-toolbar [data-goal-details-toggle]')"), null);
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-goal-details-aside] [data-goal-details-toggle]'))"), true);
-  assert.ok(info.width >= 280 && info.width <= 330 && terminal.x + terminal.width <= info.x + 2, JSON.stringify({ info, terminal }));
-  assert.ok(terminal.height > 700 && terminal.y >= frame.y);
-  assert.equal(await evaluate("document.querySelector('[data-goal-work-mode=conversation]').disabled"), true);
+  assert.ok(Math.abs(info.x - frame.x) < 2 && Math.abs(info.width - frame.width) < 2 && info.y >= frame.y, JSON.stringify({ frame, info }));
+  assert.equal(await evaluate("document.querySelector('[data-goal-details-toggle]')"), null);
+  assert.equal(await evaluate("document.querySelector('[data-document-pane]').hidden"), false);
   await screenshot("goal-light");
-  await evaluate("window.__terminal=document.querySelector('[data-tui-terminal]')");
   // The frame header is not a draggable graph node.
   const expandedCamera = await camera();
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: frame.x + 120, y: frame.y + 18, button: "left", clickCount: 1 }, sessionId);
@@ -67,22 +59,16 @@ test("Goal workspace keeps details in a sidebar rail; camera and draft survive r
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: frame.x + 220, y: frame.y + 100, button: "left", clickCount: 1 }, sessionId);
   assert.deepEqual(await rect("[data-goal-node-workspace]"), frame);
   assert.equal(await camera(), expandedCamera);
-  await click('[data-goal-details-toggle]');
-  assert.equal(await evaluate("document.querySelector('[data-document-pane]').hidden"), true);
-  assert.ok((await rect("[data-goal-details-aside]")).width <= 40, "Collapsed details keep a slim rail");
-  assert.ok((await rect("[data-tui-pane]")).width >= terminal.width - 1);
   await reloadPage();
-  await waitFor("document.querySelector('[data-goal-node-workspace]').dataset.detailsOpen === 'false'");
-  await click('[data-goal-details-toggle]');
+  await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden && document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal === " + JSON.stringify(goalId));
   await click('[data-record-menu] > summary');
   await click('[data-record-menu] [data-event-form-open="note"]');
   await evaluate("(()=>{const input=document.querySelector('[data-event-form=note] textarea');input.value='保留在本地输入框里的备注';input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await click('[data-goal-collapse]');
   assert.equal(await camera(), beforeOpen);
   await evaluate("document.querySelector(" + JSON.stringify('[data-graph-node][data-goal-id="' + goalId + '"] [data-graph-open]') + ").click()");
-  await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden && document.querySelector('[data-goal-node-workspace]')?.dataset.detailsOpen === 'true' && document.querySelector('[data-event-form=note] footer [data-event-back]')?.getBoundingClientRect().width > 0");
+  await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden && document.querySelector('[data-event-form=note] footer [data-event-back]')?.getBoundingClientRect().width > 0");
   assert.equal(await evaluate("document.querySelector('[data-event-form=note] textarea').value"), "保留在本地输入框里的备注");
-  assert.equal(await evaluate("document.querySelector('[data-goal-work-main]').inert"), true);
   await click('[data-event-form=note] footer [data-event-back]');
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).runs, before.runs);
@@ -90,9 +76,7 @@ test("Goal workspace keeps details in a sidebar rail; camera and draft survive r
   await waitFor("document.documentElement.dataset.resolvedTheme === 'dark'");
   await screenshot("goal-dark");
   await command("Emulation.setDeviceMetricsOverride", { width: 800, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await waitFor("document.querySelector('[data-goal-work-main]').inert");
-  const overlay = await rect('[data-document-pane]'), mediumTerminal = await rect('[data-tui-pane]');
-  assert.ok(overlay.x < mediumTerminal.x + mediumTerminal.width, "Narrow details overlay the work area");
+  await waitFor("document.querySelector('[data-goal-node-workspace]').getBoundingClientRect().width <= 800");
   const description = '.goal-info-actions [data-event-reader="description"]';
   await click(description);
   await waitFor("document.activeElement.hasAttribute('data-reader-title')");
@@ -100,15 +84,12 @@ test("Goal workspace keeps details in a sidebar rail; camera and draft survive r
   assert.equal(await evaluate("Boolean(document.activeElement.closest('[inert]'))"), false);
   await screenshot("reader-800");
   await click('.detail-toolbar [data-event-back]');
-  await click('[data-goal-details-toggle]');
-  await waitFor("!document.querySelector('[data-goal-work-main]').inert");
   await screenshot("goal-800");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   // On a phone the paper drops the desk margins and spans the width; it must fit, with no horizontal scroll (below).
   await waitFor("document.querySelector('[data-goal-node-workspace]').getBoundingClientRect().width <= 390");
   await screenshot("goal-mobile");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-  await click('[data-goal-details-toggle]');
   await click(description);
   await waitFor("document.activeElement.hasAttribute('data-reader-title')");
   await screenshot("reader-mobile");

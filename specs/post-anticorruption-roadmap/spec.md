@@ -456,6 +456,7 @@
 |  | [`REL-1-2` · 公开产品页、覆盖 OAuth 本机存储的隐私政策与服务条款起草与域名验证](reference/batches/rel-1.md#rel-1-item-2) |
 |  | [`REL-1-3` · 正式外部连接应用快慢分流（细粒度 GitHub App／Notion／Linear 进 M1，Google CASA／Slack 长审并行不卡发包）](reference/batches/rel-1.md#rel-1-item-3) |
 |  | [`REL-1-4` · 自研 `@prologue/sdk` 随安装包再分发内部许可记录落档](reference/batches/rel-1.md#rel-1-item-4) |
+|  | [`REL-1-5` · 对外公开 `@molis-ai/molis-work-plugin-sdk` 发布面净身拆分（`SDK-06`）](reference/batches/rel-1.md#rel-1-item-5) |
 | [REL-2](reference/batches/rel-2.md) | [`REL-2-1` · Apple Silicon（`arm64` 单架构）逐件重签、接通 `.p8` `api-key` 公证与 `119-6`（原 `75-B`）系统入口声明（不含 `jelly-whisper`/`x64`）](reference/batches/rel-2.md#rel-2-item-1) |
 |  | [`REL-2-2` · 瘦身后原生组件（`molis-material` 等，零 626 MB 语音包）随包预置与首次自检恢复](reference/batches/rel-2.md#rel-2-item-2) |
 |  | [`REL-2-3` · OFL／三语字体分发核对（随决定 70 取消全套随包官方包发布者签名，签名留待未来插件市场独立服务）](reference/batches/rel-2.md#rel-2-item-3) |

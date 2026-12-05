@@ -32,7 +32,6 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
         const prompt = displayAgentPrompt(definitions.prompt(key, locale), promptWords());
         return { status: 200, body: { prompt, editor: splitPromptContract(prompt.default_body, prompt.body), history: definitions.history(key), uses: definitions.uses.list(key) } };
       }
-      const expected = body.expected_revision === null || body.expected_revision === undefined ? null : Number(body.expected_revision);
       if (method === "POST" && path === "/prompt") {
         const mode = body.mode === "simplified" ? "simplified" : "full";
         const current = definitions.prompt(key, locale);
@@ -43,11 +42,11 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
           ? composeSimplifiedPrompt(current.default_body, String(body.guidance ?? body.body ?? ""))
           : String(body.body ?? "");
         if (mode === "full" && body.validate_format === true) validateFullPromptBody(current.default_body, nextBody);
-        const saved = displayAgentPrompt(definitions.save(key, nextBody, expected, WEB_ACTOR, locale), promptWords());
+        const saved = displayAgentPrompt(definitions.save(key, nextBody, WEB_ACTOR, locale), promptWords());
         return { status: 200, body: { prompt: saved, editor: splitPromptContract(saved.default_body, saved.body) } };
       }
       if (method === "POST" && path === "/prompt/reset") {
-        const reset = displayAgentPrompt(definitions.reset(key, expected, WEB_ACTOR, locale), promptWords());
+        const reset = displayAgentPrompt(definitions.reset(key, WEB_ACTOR, locale), promptWords());
         return { status: 200, body: { prompt: reset, editor: splitPromptContract(reset.default_body, reset.body) } };
       }
       return null;

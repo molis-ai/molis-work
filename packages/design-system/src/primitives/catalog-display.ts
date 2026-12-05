@@ -108,7 +108,7 @@ export const DISPLAY_BOARD_STYLES = `
   .mw-display-load { display: grid; gap: 12px; }
   .mw-display-load__clock { color: var(--muted); font-size: 12px; }
   .mw-display-load__bar { height: 12px; }
-  .mw-display-fit { display: grid; gap: 0; inline-size: min(360px, 100%); border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); resize: horizontal; overflow: hidden; }
+  .mw-display-fit { inline-size: min(360px, 100%); border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); resize: horizontal; overflow: hidden; }
   .mw-display-fit__row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; color: var(--ink); font-size: 13px; }
   .mw-display-fit__row + .mw-display-fit__row { border-top: 1px solid var(--line); }
   .mw-display-fit__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

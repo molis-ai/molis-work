@@ -2,34 +2,32 @@ import { PLUGIN_OFFERS } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
+import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 
 export type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 
-const MAX_ENTRIES = 200, MAX_VIEWS = 32, MAX_COMPANIONS = 32;
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const CONTROL = /[\u0000-\u001f\u007f]/gu;
+const icons = new Set<string>(registeredIconNames());
 
-/** Names the shell shows are one line; a longer one is cut, not refused. */
-function line(value: unknown, max: number): string | null {
+function line(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const cut = [...value.replace(CONTROL, " ").trim()].slice(0, max).join("").trim();
-  return cut === "" ? null : cut;
+  return value.replace(CONTROL, " ").trim() || null;
 }
 
 const key = (value: unknown): string | null => typeof value === "string" && KEY.test(value) ? value : null;
+const knownIcon = (name: unknown): name is PluginIconName => typeof name === "string" && icons.has(name);
 
-function sanitizeView(view: DirectoryView, icons: ReadonlySet<string>, chosen: boolean): DirectoryView | null {
-  const viewId = key(view.view_id), title = line(view.title, 80);
+function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
+  const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
-  const known = (name: unknown) => typeof name === "string" && icons.has(name) ? name : undefined;
-  const station = view.creates ? key(view.creates.station) : null, createTitle = view.creates ? line(view.creates.title, 40) : null;
-  const createLabel = line(view.creates?.label, 40);
-  const startTitle = view.start ? line(view.start.title, 80) : null, hint = view.start ? line(view.start.hint, 200) : null;
-  const icon = known(view.icon), startIcon = known(view.start?.icon);
+  const station = key(view.creates?.station), createTitle = line(view.creates?.title), createLabel = line(view.creates?.label);
+  const startTitle = line(view.start?.title), hint = line(view.start?.hint), startIcon = view.start?.icon;
   return {
     view_id: viewId, slot: view.slot, title,
-    ...(icon ? { icon } : {}),
+    ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
+    ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
@@ -40,26 +38,25 @@ function sanitizeView(view: DirectoryView, icons: ReadonlySet<string>, chosen: b
     // `pinned_default` is not carried: the top strip keeps no plugins of its own, specs/screen-polish §3 方案 C.)
     ...(chosen && view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
     ...(station && createTitle ? { creates: { station, title: createTitle, ...(createLabel ? { label: createLabel } : {}) } } : {}),
-    ...(startTitle && hint ? { start: { title: startTitle, hint, ...(startIcon ? { icon: startIcon } : {}) } } : {}),
+    ...(startTitle && hint ? { start: { title: startTitle, hint, ...(knownIcon(startIcon) ? { icon: startIcon } : {}) } } : {}),
   };
 }
 
 /**
  * The directory as the shell may draw it. What a Manifest declares is text from whoever published the plugin: keys are held to a
- * plain pattern (they sit in attributes and selectors), names and titles are cut to a line, an icon the design system does not
+ * plain pattern (they sit in attributes and selectors), control characters in text become spaces, an icon the design system does not
  * know is dropped (the shell falls back to its default; a plugin never names a URL or artwork), and a group, slot or view that
  * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
-  const icons = new Set<string>(registeredIconNames());
   const seen = new Set<string>();
   const entries: PluginDirectoryEntry[] = [];
-  for (const entry of directory.slice(0, MAX_ENTRIES)) {
-    const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name, 80), summary = line(entry.summary, 120);
+  for (const entry of directory) {
+    const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
     if (!id || !pluginId || !name || seen.has(id)) continue;
     seen.add(id);
     const chosen = entry.chosen === true;
-    const views = (entry.ui.views ?? []).slice(0, MAX_VIEWS).flatMap(view => { const clean = sanitizeView(view, icons, chosen); return clean ? [clean] : []; });
+    const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
     const offers = PLUGIN_OFFERS.filter(offer => Array.isArray(entry.offers) && entry.offers.includes(offer));
     entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(offers.length ? { offers } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)), ui: { views } });
@@ -73,18 +70,18 @@ function homeMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "hom
 }
 
 /**
- * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys (at most {@link MAX_COMPANIONS}), of
+ * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys, of
  * those the ones it requires (absent: all of them), and its one-line reason for each dependency it worded one for.
  */
 function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
-  const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))].slice(0, MAX_COMPANIONS);
+  const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
   const requires = Array.isArray(entry.requires) ? companions.filter(companion => entry.requires!.includes(companion)) : undefined;
   // Why it depends on each plugin, keyed by that plugin's id: what a removal of that plugin says it takes from this one (V10).
   const given = entry.dependency_reasons && typeof entry.dependency_reasons === "object" ? Object.entries(entry.dependency_reasons) : [];
   const reasons = given.flatMap(([id, reason]) => {
-    const clean = key(id), text = line(reason, 200);
+    const clean = key(id), text = line(reason);
     return clean && text ? [[clean, text] as const] : [];
-  }).slice(0, MAX_COMPANIONS);
+  });
   return {
     ...homeMarks(entry),
     ...(companions.length ? { companions, ...requires ? { requires } : {} } : {}),
@@ -108,6 +105,12 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  /** The icon for a tab opening this surface. */
+  readonly icon: PluginIconName;
+  /** The Manifest view shown when the tab has no explicit view. */
+  readonly opening_view?: string;
+  /** Manifest view IDs that request retention while hidden. */
+  readonly keep_alive_views: readonly string[];
   readonly accepts_objects: boolean;
   readonly hue: string | null;
   readonly order?: number;
@@ -123,6 +126,11 @@ export interface ClientSidePlaces {
   readonly items: Readonly<Record<string, string>>;
 }
 
+/** The first stage in Manifest order, or the first navigator when there is no stage. */
+export function openingView<V extends { slot: string }>(views: readonly V[]): V | undefined {
+  return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+}
+
 export function clientPluginDirectory(directory: PluginDirectory, offered: readonly string[] = [], places?: ClientSidePlaces): ClientDirectoryEntry[] {
   const place = (id: string) => { const at = offered.indexOf(id); return at < 0 ? {} : { order: at }; };
   const side = (id: string) => {
@@ -130,14 +138,25 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     return { ...(tab ? { side: tab } : {}), ...(item ? { side_item: item } : {}) };
   };
   return [
-    ...PLATFORM_NAVIGATION.map(({ id, accepts_objects, hue }) => ({ id, accepts_objects, hue, ...place(id) })),
-    ...directory.map(entry => ({
-    id: entry.id,
-    accepts_objects: entry.ui.views.some(view => view.accepts_objects === true),
-    hue: entry.ui.views.find(view => view.hue !== undefined)?.hue ?? null,
-    ...place(entry.id),
-    ...side(entry.id),
-  }))];
+    { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
+    { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }) => ({ id, icon: glyph, keep_alive_views: [], accepts_objects, hue, ...place(id) })),
+    ...directory.map((entry): ClientDirectoryEntry => {
+      const views = entry.ui.views;
+      const opening = openingView(views);
+      const navigator = views.find(view => view.slot === "navigator");
+      return {
+        id: entry.id,
+        icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
+        ...(opening ? { opening_view: opening.view_id } : {}),
+        keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
+        accepts_objects: views.some(view => view.accepts_objects === true),
+        hue: views.find(view => view.hue !== undefined)?.hue ?? null,
+        ...place(entry.id),
+        ...side(entry.id),
+      };
+    }),
+  ];
 }
 
 /** Placement facts are separate from the publisher's display words. */

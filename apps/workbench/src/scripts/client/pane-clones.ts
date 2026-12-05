@@ -9,7 +9,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
   const mountedHomeClones = new WeakMap();
   const mountedMaterialsClones = new WeakMap();
   const artifactCloneRequests = new WeakMap();
-  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-search", "data-pane-clone", "data-shown-at", "aria-busy"];
+  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-search", "data-pane-clone", "aria-busy"];
   const stripDuplicateIds = (rootNode) => {
     if (rootNode.id) rootNode.removeAttribute("id");
     rootNode.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
@@ -148,6 +148,27 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       });
     }
   };
+  function createPaneCloneRetention(placeOf, disposeClone) {
+    const KEPT_PANE_FRAMES = 4;
+    const shown = new WeakMap();
+    let useOrder = 0;
+    return {
+      show(node, plugin, view) {
+        shown.set(node, { plugin, view: view || placeOf(plugin)?.opening_view, lastUse: ++useOrder });
+      },
+      prune(hiddenClones) {
+        if (hiddenClones.length <= KEPT_PANE_FRAMES) return;
+        const ranked = hiddenClones.map(node => {
+          const last = shown.get(node);
+          const keepAlive = !!last && placeOf(last.plugin)?.keep_alive_views.includes(last.view) === true;
+          return { node, keepAlive, lastUse: last?.lastUse ?? 0 };
+        });
+        ranked.sort((a, b) => Number(b.keepAlive) - Number(a.keepAlive) || b.lastUse - a.lastUse)
+          .slice(KEPT_PANE_FRAMES).forEach(({ node }) => disposeClone(node));
+      },
+    };
+  }
+  const paneCloneRetention = createPaneCloneRetention(placeOf, disposeClone);
   const prunePaneClones = () => {
     const hiddenClones = [];
     panesEl.querySelectorAll("[data-tab-pane]").forEach((section) => {
@@ -170,10 +191,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
         if (!isActive) hiddenClones.push(node);
       });
     });
-    hiddenClones
-      .sort((a, b) => Number(b.dataset.shownAt || 0) - Number(a.dataset.shownAt || 0))
-      .slice(KEPT_PANE_FRAMES)
-      .forEach((node) => disposeClone(node));
+    paneCloneRetention.prune(hiddenClones);
   };
   const loadArtifactClone = async (surface, itemId) => {
     const routeFn = typeof host.route === "function" ? host.route : (p) => p;

@@ -169,14 +169,17 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
  * on the lasting allow the person's install, enable or add recorded (`recordInstallConsent`). A disabled or revoked plugin is refused (C-09);
  * only `allow` lets it through, and a Host without a permission service refuses.
  */
-export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string) => boolean {
+export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string, use?: { readonly read?: true }) => boolean {
   const space = projectId ? spaceOf(projectId) : null;
-  return (record, permission) => {
+  return (record, permission, use) => {
     const effect = hostServiceEffect(permission);
     // A string the plugin names itself (its own actions' permissions, its slots) is no platform service: its installation's grants answer.
     if (effect === undefined) return record.grants.includes(permission);
     const permissions = service();
-    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, effect);
+    // A pure read of a sending service (whether an account is connected, the public-feed vocabulary) is asked as a read: the space's default,
+    // the person's refusal still refusing (总规范 §5.9 统筹口径二十四). Running a program and reading this computer are never asked so.
+    const asked = use?.read && effect === "external_send" ? "read" : effect;
+    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, asked);
   };
 }
 

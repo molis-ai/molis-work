@@ -46,8 +46,9 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedSourceActions.tick, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE, CAPTURE]],
   // Disconnecting an account source takes the person's binding off it.
   [feedSourceActions.disconnect, [CONNECTIONS]],
-  // Reading an item's material asks whether its source's account still works; the status asks whether the Home has an account at all.
-  [feedInboxActions.material, [CONNECTIONS, EVIDENCE]], [feedQueryActions.connections, [CONNECTOR_PULL]],
+  // Reading an item's material asks whether its source's account still works. Whether the Home has an account at all (the status) is a pure
+  // read, asked as one, so it names nothing (总规范 §5.9 统筹口径二十四).
+  [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
   // The actions that give an item's retained text decrypt its bodies through the platform (`evidence.read`), which the action must declare and the caller hold (4e-2f decision).
   [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...SCENE]],
   [feedRuleActions.preview, [EVIDENCE]], [feedContentActions.read, [EVIDENCE]], [feedSubjectAction, [EVIDENCE]], [feedWorkEventsAction, [EVIDENCE]],

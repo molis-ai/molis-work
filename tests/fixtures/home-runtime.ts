@@ -92,6 +92,8 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
   const regrant = async (grants: readonly string[]) => {
     await platform.runtime.stop(install.install_id);
     platform.runtime.grant(install.install_id, [...grants]);
+    // The services that need the person's stored allow answer from the permission service (batch 113 P3): held as granted, as grantPartitionFixture does.
+    await holdServicesAsGranted(host, space.project_id, pluginId, grants);
     assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
   };
   return { platform, install, regrant };

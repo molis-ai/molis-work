@@ -1008,8 +1008,9 @@ test("RAC-1025 the Home's account status says only whether there is an account, 
   const itemId = (f.store.db.prepare("SELECT item_id FROM feed_items WHERE source_id = ?").get(f.sourceId) as { item_id: string }).item_id;
   const material = () => f.client.invoke(caller([...BODIES, "connections:use"]).context, feedInboxActions.material, { item_id: itemId }) as Promise<{ title: string }>;
   assert.equal((await material()).title, ISSUE.title);
-  // A caller who may not ask about accounts is refused before any answer.
-  await assert.rejects(f.client.invoke(caller(READ).context, feedQueryActions.connections, {}), { code: "actions.forbidden" });
+  // Whether the Home has an account is a pure read (batch 113 P3, 总规范 §5.9 统筹口径二十四, 统筹 12-05): a caller who may read Feed asks it
+  // too, and learns nothing of the account. Reading an item's material with its source's account still needs connections:use.
+  assert.deepEqual(Object.keys(await f.client.invoke(caller(READ).context, feedQueryActions.connections, {}) as Status).sort(), ["github", "gmail", "others"]);
   await assert.rejects(f.client.invoke(caller(READ).context, feedInboxActions.material, { item_id: itemId }), { code: "actions.forbidden" });
   // The person disconnects the account: the Home has none, and the item's source is no longer one to read it from.
   withConnectorConnections(f.home, store => store.disconnect(account.connection_id));
@@ -1179,7 +1180,8 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
   assert.deepEqual(feedManifest.action_scenes!.map(scene => `${scene.scene_id}@${scene.version}`), ["feed.capture@1"]);
   assert.ok(feedManifest.action_scenes![0]!.permissions.includes("attention:write"), "the scene's callbacks write Inbox entries");
   for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
-  assert.ok(declared(feedQueryActions.connections).includes("sources:pull_connector"));
+  // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
+  assert.ok(!declared(feedQueryActions.connections).includes("sources:pull_connector"), "the status names no pull permission");
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
   // 4e-2e: the platform finds the receiver by its action's declaration (an intake of notifications, batch 44), and the action is for the platform's own delivery only. W1-f: the reference names Feed as its provider, so a same-named action of another plugin never receives the delivery.
   assert.deepEqual(feedManifest.actions!.filter(action => intakeMaterial(action.action.intake, "notification")).map(action => action.capability_id), ["feed.notifications.receive"]);

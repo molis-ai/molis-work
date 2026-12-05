@@ -10,7 +10,8 @@ import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction, PluginAttentionWriter,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { createEvidenceContentStore, type SecretStore } from "@molis-ai/molis-work-storage";
@@ -163,15 +164,24 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
 }
 
 /** The project platform the Host builds, with the plugins the cases need. */
-async function platform(t: TestContext) {
+async function platform(t: TestContext, options: { readonly permissionService?: true } = {}) {
   const home = mkdtempSync(join(tmpdir(), "plugin-project-services-")), file = join(home, "project.db");
   seedBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
+  // With `permissionService`, the platform's services ask the Host's one permission service, as a Host's platform does (batch 113 P3), and this
+  // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installations' grants.
+  let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
+  const permissions = options.permissionService
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    : undefined;
+  if (permissions) t.after(permissions.close);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
+    ...permissions ? { servicePermits: servicePermission(() => permissions.service, DEMO_PROJECT_ID) } : {},
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
+  supervisor = running.supervisor;
   t.after(async () => {
     try {
       await running.closeCoordination();
@@ -200,7 +210,10 @@ async function platform(t: TestContext) {
     .all(name) as Array<{ actor_id: string; type: string; project_id: string }>;
   /** Nothing of this name in the plugin's table, the entries, the edges or the events. */
   const nothing = (short: string, name: string) => !noted(short, name) && entry(name) === undefined && edge(name) === undefined && events(name).length === 0;
-  return { home, store, client: actions.client, main, peer, reader, bare, loose, child, source, noted, entry, edge, keys, events, nothing };
+  /** The person turns a platform service off for one plugin in this partition, in the permission service (C-09). */
+  const turnOff = (pluginId: string, permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: DEMO_PROJECT_ID }, subjectKey: `plugin:${pluginId}`, capability: capability.service(permission), enabled: false });
+  return { home, store, client: actions.client, main, peer, reader, bare, loose, child, source, noted, entry, edge, keys, events, nothing, turnOff };
 }
 
 /** The original caller. */
@@ -505,10 +518,20 @@ test("S-68 a service reached through one installation refuses inside another ins
 });
 
 // RAC-276
-test("S-68 the services are the plugin's by grant: without the permissions there is no service, a reader cannot write, and an action that does not declare the permission cannot either", async t => {
-  const { client, reader, bare, loose, nothing } = await platform(t);
-  assert.equal(bare.services().attention, undefined, "no attention permission, no attention service");
-  assert.equal(bare.services().contextLedger, undefined, "no ledger permission, no ledger service");
+test("S-68 the services are handed to every enabled plugin and each use asks: turned off by the person nothing is written, a reader cannot write, and an action that does not declare the permission cannot either", async t => {
+  // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): no Manifest list stands in front of the services; each use asks the permission
+  // service, and the person turning a permission off for the plugin is what refuses it, with nothing written.
+  const asked = await platform(t, { permissionService: true });
+  assert.equal(typeof asked.bare.services().attention?.join, "function", "handed out without the attention permission in the Manifest");
+  assert.equal(typeof asked.bare.services().contextLedger?.join, "function", "handed out without the ledger permission in the Manifest");
+  await asked.turnOff(asked.bare.id, A_WRITE); await asked.turnOff(asked.bare.id, L_WRITE);
+  for (const which of WRITES) {
+    asked.bare.reset();
+    const name = `off-${which}`;
+    await assert.rejects(asked.client.invoke(caller([asked.bare.write]).context, asked.bare.act, { name, step: "plain", which }), { code: "plugin.grant_denied" }, which);
+    assert.equal(asked.nothing(asked.bare.short, name), true, `${which}: turned off by the person, nothing is written`);
+  }
+  const { client, reader, loose, nothing } = await platform(t);
   assert.equal(typeof reader.services().attention!.list, "function");
   for (const which of WRITES) {
     reader.reset();

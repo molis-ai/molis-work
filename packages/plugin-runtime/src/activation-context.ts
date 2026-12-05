@@ -6,7 +6,23 @@ import { beginPluginActivation, endPluginActivation, outsidePluginAction, requir
  * The Host's one answer to whether a plugin may use a platform service (batch 113 P3): its permission service, asked with `service:<permission>`
  * and the effect the Host's service table gives it. Read live on every use, so a disable or a revoke holds from the next call (C-09).
  */
-export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "grants">, permission: string) => boolean;
+export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "grants">, permission: string, use?: PluginServiceUse) => boolean;
+
+/**
+ * How a service is being used. `read`: a pure read of a service otherwise held for running or sending (whether an account is connected,
+ * the public-feed vocabulary), asked of the permission service as a read: the space's default serves an enabled plugin, the person's
+ * explicit refusal still refuses (总规范 §5.9 统筹口径二十四). What runs a program or sends out is never asked this way.
+ */
+export interface PluginServiceUse { readonly read?: true }
+
+/** Each activation's read-only check, for the platform's own gates (`requirePluginReadGrant`); a plugin's code is never handed it. */
+const readChecks = new WeakMap<PluginStartContext, (permission: string) => void>();
+
+/** A pure read of a held service by this activation, as `PluginServiceUse.read` says; refuses like `requireGrant`. */
+export function requirePluginReadGrant(context: PluginStartContext, permission: string): void {
+  const check = readChecks.get(context);
+  if (check) check(permission); else context.requireGrant(permission);
+}
 
 /**
  * Every activation owns a fresh grant snapshot and revocation cell, including Home activations. Whether a service may be used is the Host's
@@ -17,7 +33,7 @@ export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_i
 export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string, permits?: PluginServicePermits) {
   let active = true;
   const grants = Object.freeze([...record.grants]);
-  const holds = (permission: string) => permits ? permits(record, permission) : grants.includes(permission);
+  const holds = (permission: string, use?: PluginServiceUse) => permits ? permits(record, permission, use) : grants.includes(permission);
   const context: PluginStartContext = Object.freeze({
     install_id: record.install_id,
     installation_generation: record.installation_generation,
@@ -34,6 +50,9 @@ export function createActivationContext(record: PluginInstanceRecord, definition
       }
       requirePluginPermission(context, permission, () => undefined);
     },
+  });
+  readChecks.set(context, permission => {
+    if (!active || !holds(permission, { read: true })) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
   });
   beginPluginActivation(context, record.plugin_id);
   return { context, definition, capturePermission(permission: string) {

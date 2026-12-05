@@ -470,3 +470,13 @@ export function markPluginActionChecked(scope: PluginInvocationScope | undefined
 export function pluginActionChecked(scope: PluginActionScope): boolean {
   return scope.checked?.passed === true;
 }
+
+/** Inside one of this installation's own calls or kept jobs, for a pure read: no Manifest list on the calling action stands in front of it. */
+export function enterPluginRead(gate: PluginInstance & { assertActive(): void; requireGrant(permission: string): void; requireRead?(permission: string): void },
+  permission: string, refused: (message: string) => Error): () => void {
+  const scope = currentPluginInvocation();
+  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("只能在本插件自己的动作或后台作业里读");
+  const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
+  current();
+  return current;
+}

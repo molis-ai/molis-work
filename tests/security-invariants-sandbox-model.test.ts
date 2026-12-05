@@ -10,7 +10,8 @@ import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginManifest, type P
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, homeStores, hostEnabledPlugins, seedDemoBoard, servicePermission, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -83,7 +84,7 @@ function standIn(reply: string | ((prompt: string, options: HostTextRequestOptio
  * for the installation (and a probe of the test's own); `invoke` calls through the platform's actions as a person does, `call` calls the
  * worker's handler in the installation's own action with a caller the test shapes (a guard of its own, a cancelled signal), or outside any.
  */
-async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly InstructionPrompt[] } = {}) {
+async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly InstructionPrompt[]; readonly permissionService?: true } = {}) {
   const ext = await codePackageServices(t);
   const directory = mkdtempSync(join(tmpdir(), "sandbox-model-")), file = join(mkdtempSync(join(directory, "board-")), "board.db");
   seedDemoBoard(file);
@@ -92,12 +93,21 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   /** What the plugin wrote to its private values: nothing may land once its call was cancelled or its grant revoked (C-09). */
   const written = () => store.db.prepare("SELECT item_key FROM plugin_private_values").all();
+  // With `permissionService`, the platform's services ask the Host's one permission service, as a Host's platform does (batch 113 P3), and this
+  // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installation's grants.
+  let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
+  const permissions = options.permissionService
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    : undefined;
+  if (permissions) t.after(permissions.close);
   const platform = createPluginPlatform({ actions: shared, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+    ...permissions ? { servicePermits: servicePermission(() => permissions.service, DEMO_PROJECT_ID) } : {},
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     home: { directory, completeText: () => model.complete, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
+  supervisor = platform.supervisor;
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const outcomes: Outcome[] = [], refused: string[][] = [];
   const answered = { resolve: () => {}, promise: Promise.resolve() }, held = Promise.withResolvers<void>();
@@ -134,7 +144,10 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     return outcomes.at(-1)!;
   }
   const waitAnswered = () => { const next = Promise.withResolvers<void>(); Object.assign(answered, next); return next.promise; };
-  return { directory, model, platform, started, state, outcomes, refused, written, invoke, call, waitAnswered, release: () => held.resolve() };
+  /** The person turns a platform service off for this plugin in the permission service (C-09). */
+  const turnOff = (permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: DEMO_PROJECT_ID }, subjectKey: `plugin:${PLUGIN_ID}`, capability: capability.service(permission), enabled: false });
+  return { directory, model, platform, started, state, outcomes, refused, written, invoke, call, waitAnswered, turnOff, release: () => held.resolve() };
 }
 
 /** The person's own version of the plugin's `summarize` instruction, written where "Prompt 与 Character" keeps it. */
@@ -167,8 +180,13 @@ test("S-66 RAC-232 the Host's own client refuses a request outside the plugin's 
   assert.deepEqual(await r.invoke({}, SERIAL), { error: "plugin.model_action_not_concurrent" }, "an action that does not wait for the model");
   assert.deepEqual(await r.invoke({}, PLAIN), { error: "plugin.model_permission_undeclared" }, "an action that does not declare model:invoke");
   assert.deepEqual(await r.call({}, { outside: true }), { error: "plugin.model_action_required" }, "no action at all (the start, a route, a timer)");
-  assert.deepEqual(await r.call({}, { caller: { permissions: [] } }), { error: "actions.forbidden" }, "a call that does not carry model:invoke");
   assert.equal(r.model.calls.length, 0, "none of them reached the model");
+  // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): what the call carries no longer stands in for the person's switch. The person turns
+  // model:invoke off for this plugin in the permission service: its request is refused and the model is not asked.
+  const off = await rig(t, standIn(), { permissionService: true });
+  await off.turnOff(MODEL_INVOKE);
+  assert.deepEqual(await off.call({}), { error: "plugin.grant_denied" }, "the person turned model:invoke off for this plugin");
+  assert.equal(off.model.calls.length, 0, "it did not reach the model");
 });
 
 test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or while it answers, gets no answer; the limits are the Host's", { timeout: 60_000 }, async t => {

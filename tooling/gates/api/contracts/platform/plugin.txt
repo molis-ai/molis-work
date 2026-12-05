@@ -2462,6 +2462,13 @@ export declare const DUE_REMINDER_WINDOW_SCHEMA: {
     readonly required: readonly ["from", "to"];
 };
 
+export interface DeclaredUndo {
+    readonly reference: ActionReference & {
+        readonly provider_id: string;
+    };
+    readonly input: Record<string, unknown>;
+}
+
 export interface DeliveredIntake {
     readonly intake_id: string;
     readonly item_kind: string;
@@ -8814,6 +8821,8 @@ export type WorkflowStationCreate = boolean | {
     readonly title_text?: TextRef;
 };
 
+export declare function actionDotPathValue(value: unknown, path: string): unknown;
+
 export declare function actionFieldInput(declared?: unknown): "date" | "datetime" | null;
 
 export declare function actionFieldLabel(key: string, declared?: {
@@ -8902,6 +8911,8 @@ export declare function bindWorkflowContentHandlers(definitions: WorkflowContent
 export declare function browserSiteDeclarations(manifest: {
     readonly permissions: readonly PluginPermissionDeclaration[];
 }): readonly string[];
+
+export declare function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | null;
 
 export declare function defineActionUsagesAction(capabilityId: string, version: number, title: string, permissions: string[], scope?: "project" | "home"): ActionDefinition<ActionUsagesInput, {
     usages: ActionUsage[];

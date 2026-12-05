@@ -291,108 +291,103 @@
 
 @media (prefers-reduced-motion: reduce) { .cl-row__bar i::after, .cl-detail, .cl-row[data-arrived] { animation: none; } .cl-stage { transition: none; } }
 
-/* ═════════ 有层次（第二版）：分层靠色阶和投影，不靠描边。
-   四个高度：沉下去的井（次要的一组）· 纸（内容）· 托起的一片（当前这一件）· 浮层。 ═════════ */
+/* ═════════ 简约现代（第三版）。用户 2026-12-04：要的不是渐变、发光、立体珠子那种质感，是简约现代。
+   所以这里没有渐变、没有彩色投影、没有发光：靠大而准的字、宽的留白、平的色块、齐的线，和一处实心的强调。 ═════════ */
+[data-rich] .cl-list { padding-top: 48px; }
 [data-rich] .cl-head h1 { font-size: 30px; letter-spacing: -.03em; line-height: 40px; }
-[data-rich] .cl-stage[data-open] .cl-head h1 { font-size: 15px; letter-spacing: -.01em; line-height: 28px; }
-[data-rich] .cl-group__name { position: sticky; top: -32px; z-index: 2; background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(8px); }
-/* 助理有一张脸：一颗雾蓝的珠子，在做事的时候会呼吸。 */
-.cl-orb { position: relative; display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #fff 0 8%, color-mix(in srgb, var(--accent) 45%, #fff) 26%, var(--accent) 62%, var(--accent-strong) 100%); box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-strong) 40%, transparent), inset 0 -1px 2px color-mix(in srgb, var(--accent-strong) 50%, transparent); }
-.cl-orb[data-live]::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; animation: cl-breathe 2.4s var(--ease-out) infinite; }
-@keyframes cl-breathe { 0% { transform: scale(.7); opacity: .55; } 70%, 100% { transform: scale(1.35); opacity: 0; } }
-.cl-orb--lg { width: 20px; height: 20px; }
+[data-rich] .cl-stage[data-open] .cl-list { padding-top: 20px; background: var(--surface-soft); box-shadow: inset -1px 0 0 var(--hairline); }
+[data-rich] .cl-stage[data-open] .cl-head h1 { font-size: 13px; letter-spacing: 0; line-height: 28px; }
+[data-rich] .cl-group { margin-top: 36px; }
+[data-rich] .cl-stage[data-open] .cl-group { margin-top: 24px; }
+[data-rich] .cl-row { height: 44px; border-radius: 8px; }
 [data-rich] .cl-row__fact { gap: 6px; }
-[data-rich] .cl-row { height: 44px; }
-[data-rich] .cl-row[aria-current] { background: var(--paper); box-shadow: var(--shadow-soft); }
-.cl-row__meter { display: inline-block; width: 96px; height: 4px; margin-inline-start: 6px; border-radius: 2px; background: var(--accent-soft); overflow: hidden; }
-.cl-row__meter i { display: block; width: var(--at); height: 100%; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, #fff), var(--accent)); }
-.cl-row__meter i::after { content: ""; display: block; width: 28px; height: 100%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .7), transparent); animation: cl-run 1.8s var(--ease-out) infinite; }
-.cl-well > .cl-set:first-child { border-top: 0; }
-/* 等你的那一件是这页的主角：高一档、大一档，琥珀色的光只在这里。 */
-.cl-focus { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; margin: 0 calc(var(--rail) - 16px) 0 calc(var(--axis) - 52px); padding: 14px 16px; border-radius: 14px; background: linear-gradient(100deg, var(--amber-soft), color-mix(in srgb, var(--amber-soft) 35%, var(--paper)) 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 12%, transparent), 0 10px 24px -18px color-mix(in srgb, var(--amber) 60%, transparent); cursor: pointer; transition: transform var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out); }
-.cl-focus:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 18%, transparent), 0 14px 28px -18px color-mix(in srgb, var(--amber) 70%, transparent); }
-.cl-focus .mw-state-ring { width: 20px; height: 20px; }
-.cl-focus b { display: block; font-size: 15px; font-weight: 600; line-height: 22px; }
-.cl-focus small { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--muted); font-size: 12px; }
-.cl-stage[data-open] .cl-focus { grid-template-columns: 20px minmax(0, 1fr); margin-inline: 12px; padding: 10px 12px; border-radius: 10px; }
-.cl-stage[data-open] .cl-focus b { font-size: 13px; line-height: 20px; }
-.cl-stage[data-open] .cl-focus .cl-focus__go, .cl-stage[data-open] .cl-focus small { display: none; }
-.cl-focus[aria-current] { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--amber) 45%, transparent); }
-/* 打开一件事：列表退到一条浅色的轨上，当前这一件托起来，和右边的纸连成一片。 */
-[data-rich] .cl-stage[data-open] .cl-list { background: var(--surface-soft); box-shadow: inset -1px 0 0 var(--hairline); }
-[data-rich] .cl-stage[data-open] .cl-group__name { background: color-mix(in srgb, var(--surface-soft) 86%, transparent); }
-[data-rich] .cl-stage[data-open] .cl-row[aria-current] { margin-inline-end: 0; border-radius: 10px 0 0 10px; box-shadow: -6px 4px 14px -8px color-mix(in srgb, var(--shadow-color) 22%, transparent), inset 0 0 0 1px var(--hairline); clip-path: inset(-20px 0 -20px -20px); }
-[data-rich] .cl-detail { padding: 24px 56px 48px; }
-[data-rich] .cl-detail h2 { margin-top: 24px; font-size: 24px; letter-spacing: -.02em; line-height: 32px; }
-[data-rich] .cl-steps li { position: relative; height: 36px; }
-[data-rich] .cl-steps li + li::before { content: ""; position: absolute; inset: -11px auto 25px 6.5px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
-[data-rich] .cl-steps li[data-s="done"] + li::before { background: color-mix(in srgb, var(--green) 55%, var(--line-strong)); }
-[data-rich] .cl-steps li[data-s="running"] { margin-inline: -10px; padding-inline: 10px; border-radius: 10px; background: linear-gradient(90deg, var(--accent-soft), transparent 80%); }
-[data-rich] .cl-steps li[data-s="running"]::before { inset-inline-start: 16.5px; }
-[data-rich] .cl-file { height: 52px; padding-inline: 10px 8px; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0 10px; background: var(--paper); box-shadow: var(--shadow-soft); transition: box-shadow var(--dur-hover) var(--ease-out), transform var(--dur-hover) var(--ease-out); }
-[data-rich] .cl-file:hover { box-shadow: var(--shadow-raised); transform: translateY(-1px); }
-[data-rich] .cl-file > svg { box-sizing: content-box; padding: 8px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong); }
-[data-rich] .cl-ask { padding: 20px; border-radius: 14px; background: linear-gradient(135deg, var(--amber-soft), color-mix(in srgb, var(--amber-soft) 40%, var(--paper))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 12%, transparent); }
-[data-rich] .cl-ask p { font-size: 15px; font-weight: 600; }
-[data-rich] .cl-ask ul { gap: 0; margin-bottom: 16px; border-radius: 10px; background: color-mix(in srgb, var(--paper) 70%, transparent); font-size: 13px; }
-[data-rich] .cl-ask li { padding: 8px 12px; }
-[data-rich] .cl-ask li + li { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--amber) 14%, transparent); }
-/* 设置：同一组的行沉进一口浅井里；预览托在桌面色的台子上。 */
-[data-rich] .cl-nav { background: var(--surface-soft); box-shadow: inset -1px 0 0 var(--hairline); }
-[data-rich] .cl-nav a[aria-current] { background: var(--paper); box-shadow: var(--shadow-soft); }
-[data-rich] .cl-set-page h1 { font-size: 30px; letter-spacing: -.03em; line-height: 40px; }
+/* 助理：一个实心的小圆点，在做事时慢慢明暗。 */
+.cl-orb { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.cl-orb[data-live] { animation: cl-blink 1.6s ease-in-out infinite; }
+@keyframes cl-blink { 50% { opacity: .3; } }
+.cl-orb--lg { width: 8px; height: 8px; }
+.cl-row__meter { display: inline-block; width: 72px; height: 2px; margin-inline-start: 8px; border-radius: 1px; background: var(--hairline); }
+.cl-row__meter i { display: block; width: var(--at); height: 100%; border-radius: 1px; background: var(--accent); }
 .cl-well { display: grid; }
+.cl-well > .cl-set:first-child { border-top: 0; }
+/* 等你的那一件是这页的主角：一块平的琥珀底，字大一档，页上唯一的实心按钮在它身上。 */
+.cl-focus { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; margin: 0 calc(var(--rail) - 16px) 0 calc(var(--axis) - 52px); padding: 16px; border-radius: 12px; background: var(--amber-soft); cursor: pointer; transition: background var(--dur-hover) var(--ease-out); }
+.cl-focus:hover { background: color-mix(in srgb, var(--amber) 9%, var(--amber-soft)); }
+.cl-focus .mw-state-ring { width: 18px; height: 18px; }
+.cl-focus b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 22px; }
+.cl-focus small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.cl-stage[data-open] .cl-focus { grid-template-columns: 20px minmax(0, 1fr); margin-inline: 12px; padding: 10px 12px; border-radius: 8px; }
+.cl-stage[data-open] .cl-focus b { font-size: 13px; font-weight: 500; letter-spacing: 0; line-height: 20px; }
+.cl-stage[data-open] .cl-focus .cl-focus__go, .cl-stage[data-open] .cl-focus small { display: none; }
+.cl-focus:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+/* 打开一件事：列表退到一条浅色的轨上，当前这一行是纸的颜色，和右边连成一片。没有投影。 */
+[data-rich] .cl-stage[data-open] .cl-row[aria-current] { margin-inline-end: 0; border-radius: 8px 0 0 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline); clip-path: inset(0 1px 0 0); }
+[data-rich] .cl-detail { padding: 24px 64px 48px; }
+[data-rich] .cl-detail h2 { margin-top: 28px; font-size: 24px; letter-spacing: -.025em; line-height: 32px; }
+[data-rich] .cl-detail__label { margin-top: 36px; }
+[data-rich] .cl-steps li { position: relative; height: 36px; }
+[data-rich] .cl-steps li + li::before { content: ""; position: absolute; inset: -11px auto 25px 6.5px; width: 1px; background: var(--line-strong); }
+[data-rich] .cl-file { height: 48px; border-radius: 8px; transition: background var(--dur-hover) var(--ease-out); }
+[data-rich] .cl-file:hover { background: var(--control-fill-hover); }
+[data-rich] .cl-ask { margin-top: 28px; padding: 20px; border-radius: 12px; }
+[data-rich] .cl-ask p { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+[data-rich] .cl-ask ul { gap: 0; margin-bottom: 18px; font-size: 13px; }
+[data-rich] .cl-ask li { padding: 8px 0; }
+[data-rich] .cl-ask li + li { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--amber) 16%, transparent); }
+/* 设置：同一组的行沉进一口平的浅井；皮肤和预览都是平的色块。 */
+[data-rich] .cl-nav { background: var(--surface-soft); box-shadow: inset -1px 0 0 var(--hairline); }
+[data-rich] .cl-set-page { padding-top: 48px; }
+[data-rich] .cl-set-page h1 { font-size: 30px; letter-spacing: -.03em; line-height: 40px; }
+[data-rich] .cl-set-label { margin-top: 36px; }
 [data-rich] .cl-well { padding: 0 16px; border-radius: 12px; background: var(--surface-soft); }
 [data-rich] .cl-set { height: 48px; }
-[data-rich] .cl-skin__look { border-radius: 12px; box-shadow: 0 0 0 1px var(--hairline), 0 8px 18px -12px color-mix(in srgb, var(--shadow-color) 30%, transparent); }
-[data-rich] .cl-skin:hover .cl-skin__look { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--hairline), 0 14px 24px -12px color-mix(in srgb, var(--shadow-color) 34%, transparent); }
-[data-rich] .cl-skin[aria-pressed="true"] .cl-skin__look { box-shadow: 0 0 0 2px var(--accent), 0 14px 24px -12px color-mix(in srgb, var(--accent) 45%, transparent); }
-[data-rich] .cl-look { padding: 28px; border-radius: 16px; background: radial-gradient(120% 90% at 0 0, color-mix(in srgb, var(--accent) 9%, var(--page)), var(--page) 60%); }
-[data-rich] .cl-look__sheet { border-radius: 12px; box-shadow: var(--shadow-raised); }
+[data-rich] .cl-skin__look { border-radius: 8px; box-shadow: none; }
+[data-rich] .cl-skin__look::before { box-shadow: none; }
+[data-rich] .cl-skin:hover .cl-skin__look { box-shadow: 0 0 0 1px var(--line-strong); }
+[data-rich] .cl-skin[aria-pressed="true"] .cl-skin__look { box-shadow: 0 0 0 2px var(--ink); }
+[data-rich] .cl-skin__name svg { color: var(--ink); }
+[data-rich] .cl-look { margin-top: 36px; padding: 28px; border-radius: 12px; }
+[data-rich] .cl-look__sheet { border-radius: 8px; box-shadow: none; }
 
-/* —— 数据（第二版）：一个大数字当主角，图有光、有入场，指上去是一条光带。 —— */
-.cl-hero__say { display: flex; align-items: baseline; gap: 10px; margin-top: 28px; }
-.cl-hero__num { font-size: 56px; font-weight: 600; letter-spacing: -.04em; line-height: 60px; font-variant-numeric: tabular-nums; background: linear-gradient(180deg, var(--ink), color-mix(in srgb, var(--ink) 62%, var(--accent))); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.cl-hero__unit { font-size: 13px; font-weight: 600; }
-.cl-pill { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--control-fill); color: var(--ink-soft); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.cl-pill[data-good] { background: var(--green-soft); color: var(--green); }
-.cl-pill[data-bad] { background: var(--red-soft); color: var(--red); }
-.cl-rich-grid { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 0 64px; }
-.cl-rich-side { display: grid; gap: 40px; align-content: start; margin-top: 28px; }
-.cl-plot .band { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
-.cl-plot .glow { stroke: url(#cl-stroke); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 8px 10px color-mix(in srgb, var(--accent) 38%, transparent)); stroke-dasharray: 1; animation: cl-draw 1.1s var(--ease-out) both; }
-@keyframes cl-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.cl-plot .area { animation: cl-fade .9s .25s var(--ease-out) both; }
-@keyframes cl-fade { from { opacity: 0; } }
-.cl-plot .halo { fill: var(--accent); opacity: .22; transform-box: fill-box; transform-origin: center; animation: cl-halo 2.4s var(--ease-out) infinite; }
-@keyframes cl-halo { from { transform: scale(.6); opacity: .35; } to { transform: scale(2.2); opacity: 0; } }
-.cl-plot .peak { fill: var(--ink); font-size: 12px; font-weight: 600; }
-.cl-plot .peak-line { stroke: var(--line-strong); stroke-width: 1; }
-.cl-plot .tick.today { fill: var(--ink); font-weight: 600; }
-.cl-donut-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 20px; align-items: center; margin-top: 14px; }
-.cl-donut { position: relative; width: 128px; height: 128px; }
-.cl-donut svg { width: 128px !important; height: 128px !important; transform: rotate(-90deg); stroke-width: 12 !important; overflow: visible; }
-.cl-donut circle { fill: none; stroke-linecap: butt; transition: opacity var(--dur-hover) var(--ease-out), stroke-width var(--dur-hover) var(--ease-out); animation: cl-fade .8s var(--ease-out) both; }
-.cl-donut .track { stroke: var(--control-fill); }
-.cl-fig[data-pick] .cl-donut circle[data-i]:not([data-on]) { opacity: .25; }
-.cl-fig[data-pick] .cl-donut circle[data-on] { stroke-width: 15; }
-.cl-donut__say { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-.cl-donut__say b { font-size: 24px; font-weight: 600; letter-spacing: -.02em; line-height: 28px; font-variant-numeric: tabular-nums; }
-.cl-donut__say span { color: var(--muted); font-size: 12px; }
-[data-rich] .cl-heat { grid-auto-rows: 18px; gap: 4px; line-height: 18px; }
-[data-rich] .cl-heat i { border-radius: 5px; }
-[data-rich] .cl-heat i[data-today] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent); }
-.cl-heat__scale { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-.cl-heat__scale i { width: 12px; height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--accent) calc(var(--l) * 1%), color-mix(in srgb, var(--ink) 6%, var(--paper))); }
-[data-rich] .cl-meter { height: 10px; border-radius: 5px; }
-[data-rich] .cl-meter i { border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, #fff), var(--accent)); box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--accent) 60%, transparent); animation: cl-grow .9s var(--ease-out) both; transform-origin: left; }
-@keyframes cl-grow { from { transform: scaleX(0); } }
-.cl-stats--rich { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 36px; padding-top: 24px; box-shadow: inset 0 1px 0 var(--hairline); }
-.cl-stats--rich .cl-stat__value { font-size: 24px; letter-spacing: -.02em; line-height: 32px; }
-.cl-stats--rich .cl-spark { width: 96px; height: 28px; }
-.cl-stats--rich .cl-spark path.line { stroke: var(--accent); stroke-width: 1.75; }
-.cl-spark path.fill { stroke: none; fill: url(#cl-spark-fill); }
-@media (prefers-reduced-motion: reduce) { .cl-orb[data-live]::after, .cl-plot .glow, .cl-plot .area, .cl-plot .halo, .cl-donut circle, [data-rich] .cl-meter i { animation: none; } }
+/* —— 数据（第三版）：一个大数字当主角；柱是平的、细的、圆头的，只有今天那一根是实心墨色。 —— */
+[data-rich] .cl-data { padding-top: 48px; }
 [data-rich] .cl-data .cl-head h1 { font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 28px; }
 [data-rich] .cl-data .cl-head h1 small { font-size: 12px; }
 [data-rich] .cl-fig h2 { font-size: 13px; }
+.cl-hero__say { display: flex; align-items: baseline; gap: 12px; margin-top: 36px; }
+.cl-hero__num { font-size: 56px; font-weight: 600; letter-spacing: -.045em; line-height: 56px; font-variant-numeric: tabular-nums; }
+.cl-hero__unit { font-size: 13px; font-weight: 500; }
+.cl-move { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cl-move i { margin-inline-end: 2px; font-style: normal; font-weight: 600; }
+.cl-move[data-good] i { color: var(--green); }
+.cl-move[data-bad] i { color: var(--red); }
+.cl-rich-grid { display: grid; grid-template-columns: minmax(0, 1fr) 312px; gap: 0 80px; }
+.cl-rich-side { display: grid; gap: 48px; align-content: start; margin-top: 36px; }
+.cl-key[data-k="col"]::before { width: 6px; height: 10px; border-radius: 2px 2px 0 0; background: var(--ink); }
+.cl-key[data-k="tick"]::before { height: 2px; background: var(--muted); }
+.cl-plot .base { stroke: var(--line-strong); stroke-width: 1; }
+.cl-plot .col { fill: color-mix(in srgb, var(--ink) 13%, var(--paper)); transition: fill var(--dur-hover) var(--ease-out); transform-box: fill-box; transform-origin: bottom; animation: cl-rise var(--dur-arrive) var(--ease-out) both; }
+@keyframes cl-rise { from { transform: scaleY(0); } }
+.cl-plot .col[data-today] { fill: var(--ink); }
+.cl-plot .col[data-on] { fill: var(--accent); }
+.cl-plot .ghost { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.cl-plot .val { fill: var(--ink); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cl-plot .tick.today { fill: var(--ink); font-weight: 600; }
+.cl-big { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+.cl-big b { font-size: 24px; font-weight: 600; letter-spacing: -.02em; line-height: 32px; font-variant-numeric: tabular-nums; }
+.cl-big span { color: var(--muted); font-size: 12px; }
+[data-rich] .cl-share { gap: 2px; height: 8px; margin: 12px 0 8px; }
+[data-rich] .cl-share i, [data-rich] .cl-share i:first-child, [data-rich] .cl-share i:last-child { border-radius: 2px; }
+[data-rich] .cl-fig[data-pick] .cl-share i[data-on] { transform: none; }
+[data-rich] .cl-legend li { height: 36px; }
+[data-rich] .cl-heat { grid-auto-rows: 16px; gap: 3px; }
+[data-rich] .cl-heat i { border-radius: 3px; background: color-mix(in srgb, var(--ink) calc(var(--l) * .82% + 6%), var(--paper)); }
+[data-rich] .cl-heat i:hover { transform: none; outline: 1.5px solid var(--accent); outline-offset: 1px; }
+[data-rich] .cl-meter { height: 4px; border-radius: 2px; background: var(--hairline); }
+[data-rich] .cl-meter i { border-radius: 2px; background: var(--ink); }
+[data-rich] .cl-meter u { inset-block: -4px; width: 1px; background: var(--muted); }
+.cl-stats--rich { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 48px; padding-top: 28px; box-shadow: inset 0 1px 0 var(--hairline); }
+.cl-stats--rich .cl-spark { width: 80px; height: 24px; }
+.cl-stats--rich .cl-spark path { stroke: var(--ink); stroke-width: 1.25; }
+.cl-stats--rich .cl-spark circle { fill: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .cl-orb[data-live], .cl-plot .col { animation: none; } }

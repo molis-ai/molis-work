@@ -33,7 +33,7 @@
   const row = (it) => {
     const current = S.open === it.id ? ' aria-current="true"' : "";
     if (rich() && it.state === "answer") return `<div class="cl-focus" data-row role="button" tabindex="0" data-id="${it.id}" data-state="answer"${current}>
-      ${ring("answer")}<span class="cl-cut"><b class="cl-cut">${esc(it.name)}</b><small>${orb(false)}助理改了三处措辞，你点头后发给团队</small></span>
+      ${ring("answer")}<span class="cl-cut"><b class="cl-cut">${esc(it.name)}</b><small>助理改了三处措辞，你点头后发给团队</small></span>
       <span class="cl-focus__go">${btn("去确认", "primary")}</span></div>`;
     const who = it.agent ? (rich() ? orb(it.state === "running") : icon("sparkles")) : "";
     const meter = rich() && it.state === "running" && it.at ? `<span class="cl-row__meter" style="--at:${it.at}%"><i></i></span>` : "";
@@ -196,38 +196,38 @@
             <div class="cl-meter__facts"><span>用了 62%</span><span>到 80% 会提醒你</span></div></section>
         </div>
       </div></div></div>`;
-  const richSpark = (values) => {
-    const max = Math.max(...values), min = Math.min(...values), pts = values.map((v, i) => [(i * 96) / (values.length - 1), 26 - ((v - min) / (max - min || 1)) * 22]);
-    return `<svg class="cl-spark" viewBox="0 0 96 28" aria-hidden="true"><path class="fill" d="${smooth(pts)}L96,28L0,28Z"/><path class="line" d="${smooth(pts)}"/><circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="3.5"/></svg>`;
-  };
   const richStat = (label, value, unit, delta, good, values) => `<div class="cl-stat"><div class="cl-stat__label">${label}</div><div class="cl-stat__value">${value}<small>${unit}</small></div>
-      <div class="cl-stat__foot"><span class="cl-pill" data-${good ? "good" : "bad"}>${delta}</span>${richSpark(values)}</div></div>`;
-  const donut = () => {
-    const C = 2 * Math.PI * 52, gap = 4; let at = 0;
-    return `<div class="cl-donut"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="track" cx="64" cy="64" r="52"/>${SHARE.map(([, v, k], i) => { const len = (C * v) / 38 - gap, c = `<circle data-i="${i}" cx="64" cy="64" r="52" style="stroke:${k};animation-delay:${i * 120}ms" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-at}"/>`; at += len + gap; return c; }).join("")}</svg>
-      <div class="cl-donut__say"><b>55%</b><span>助理自己办完</span></div></div>`;
+      <div class="cl-stat__foot"><span class="cl-move" data-${good ? "good" : "bad"}><i>${delta[0]}</i>${delta.slice(1)}</span>${spark(values)}</div></div>`;
+  const TONE = ["var(--ink)", "color-mix(in srgb, var(--ink) 42%, var(--paper))", "color-mix(in srgb, var(--ink) 16%, var(--paper))"];
+  const bars = (w) => {
+    const h = 280, T = 32, B = h - 28, band = w / 7, bw = 20, y = (v) => B - (v / 10) * (B - T), peak = NOW.indexOf(Math.max(...NOW));
+    return `<svg class="cl-plot" viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="本周每天办完的事，和上周比">
+      ${NOW.map((v, i) => { const cx = band * (i + 0.5), top = y(v), today = i === NOW.length - 1;
+        return `<path class="col" data-i="${i}"${today ? " data-today" : ""} style="animation-delay:${i * 40}ms" d="M${cx - bw / 2},${B}V${top + 4}a4,4 0 0 1 4,-4h${bw - 8}a4,4 0 0 1 4,4V${B}Z"/>
+          <line class="ghost" x1="${cx - 15}" x2="${cx + 15}" y1="${y(WAS[i])}" y2="${y(WAS[i])}"/>
+          ${i === peak || today ? `<text class="val" x="${cx}" y="${Math.min(top, y(WAS[i])) - 8}" text-anchor="middle">${v}</text>` : ""}
+          <text class="tick${today ? " today" : ""}" x="${cx}" y="${h - 6}" text-anchor="middle">${WEEK[i]}</text>`; }).join("")}
+      <line class="base" x1="0" x2="${w}" y1="${B}" y2="${B}"/></svg>`;
   };
   const dataRich = () => `<div class="cl-page"><div class="cl-data">
-      <svg class="cl-spark" style="position:absolute;width:0;height:0" aria-hidden="true"><defs><linearGradient id="cl-spark-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".2"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs></svg>
       <header class="cl-head" style="padding:0"><h1>这一周<small>12月1日 – 7日</small></h1><span class="cl-grow"></span><span class="cl-seg" role="group" aria-label="时间范围">${[["week", "周"], ["month", "月"], ["quarter", "季"]].map(([v, n]) => `<button type="button" data-range="${v}" aria-pressed="${S.range === v}">${n}</button>`).join("")}</span></header>
       <div class="cl-rich-grid">
-        <section class="cl-fig"><div class="cl-hero__say"><span class="cl-hero__num" id="cl-hero-num">38</span><span class="cl-hero__unit">件事办完了</span><span class="cl-pill" data-good>↑ 6 比上周</span></div>
-          <div class="cl-fig__sub" style="margin-top:8px"><span class="cl-key">本周</span><span class="cl-key" data-k="dash">上周 <b>29 件</b></span></div>
+        <section class="cl-fig"><div class="cl-hero__say"><span class="cl-hero__num">38</span><span class="cl-hero__unit">件事办完了</span><span class="cl-move" data-good><i>↑</i>比上周多 6 件</span></div>
+          <div class="cl-fig__sub" style="margin:28px 0 0"><span class="cl-key" data-k="col">本周每天</span><span class="cl-key" data-k="tick">上周同一天</span></div>
           <div class="cl-plot-wrap" id="cl-plot"></div>
           <div class="cl-stats cl-stats--rich">
-            ${richStat("等你回话，一般要", "14", "分钟", "↓ 6 分钟", true, [34, 30, 31, 27, 26, 24, 25, 21, 22, 18, 20, 14])}
-            ${richStat("新交给助理的", "9", "件", "↑ 3 比上周", true, [3, 4, 4, 5, 4, 6, 5, 6, 7, 6, 8, 9])}
-            ${richStat("没按时办完", "2", "件", "↑ 1 比上周", false, [3, 2, 2, 1, 2, 1, 0, 1, 1, 1, 1, 2])}
+            ${richStat("等你回话，一般要", "14", "分钟", "↓少了 6 分钟", true, [34, 30, 31, 27, 26, 24, 25, 21, 22, 18, 20, 14])}
+            ${richStat("新交给助理的", "9", "件", "↑比上周多 3 件", true, [3, 4, 4, 5, 4, 6, 5, 6, 7, 6, 8, 9])}
+            ${richStat("没按时办完", "2", "件", "↑比上周多 1 件", false, [3, 2, 2, 1, 2, 1, 0, 1, 1, 1, 1, 2])}
           </div></section>
         <div class="cl-rich-side">
-          <section class="cl-fig" id="cl-share"><h2>一半以上是助理自己办完的</h2>
-            <div class="cl-donut-row">${donut()}<ul class="cl-legend">${SHARE.map(([name, v, k], i) => `<li data-i="${i}" tabindex="0"><span class="cl-key" data-k="box" style="--k:${k}">${name}</span><b>${v}</b><small>${Math.round((v / 38) * 100)}%</small></li>`).join("")}</ul></div></section>
+          <section class="cl-fig" id="cl-share"><h2>谁办完的</h2><div class="cl-big"><b>55%</b><span>是助理自己办完的</span></div>
+            <div class="cl-share">${SHARE.map(([, v], i) => `<i style="--v:${v};--k:${TONE[i]}" data-i="${i}"></i>`).join("")}</div>
+            <ul class="cl-legend">${SHARE.map(([name, v], i) => `<li data-i="${i}" tabindex="0"><span class="cl-key" data-k="box" style="--k:${TONE[i]}">${name}</span><b>${v}</b><small>${Math.round((v / 38) * 100)}%</small></li>`).join("")}</ul></section>
           <section class="cl-fig"><h2>哪几天最忙</h2>
-            <div class="cl-heat-wrap" id="cl-heat"><div class="cl-heat">${["一", "", "三", "", "五"].map((d, r) => `<span>${d}</span>${Array.from({ length: 12 }, (_, c) => `<i style="--l:${[0, 22, 44, 70, 100][HEAT[r * 12 + c]]}" data-n="${HEAT[r * 12 + c] * 3}" data-d="第 ${c + 1} 周 · 周${"一二三四五"[r]}"${r === 2 && c === 11 ? " data-today" : ""}></i>`).join("")}`).join("")}</div>
-              <div class="cl-heat__scale">少${[0, 22, 44, 70, 100].map((l) => `<i style="--l:${l}"></i>`).join("")}多</div><div class="cl-tip"></div></div></section>
-          <section class="cl-fig"><h2>这个月的用量还够</h2>
-            <div class="cl-meter" style="--v:62%;--ref:80%"><i></i><u title="提醒线 80%"></u></div>
-            <div class="cl-meter__facts"><span>用了 62%</span><span>到 80% 会提醒你</span></div></section>
+            <div class="cl-heat-wrap" id="cl-heat"><div class="cl-heat">${["一", "", "三", "", "五"].map((d, r) => `<span>${d}</span>${Array.from({ length: 12 }, (_, c) => `<i style="--l:${[0, 22, 44, 70, 100][HEAT[r * 12 + c]]}" data-n="${HEAT[r * 12 + c] * 3}" data-d="第 ${c + 1} 周 · 周${"一二三四五"[r]}"></i>`).join("")}`).join("")}</div><div class="cl-tip"></div></div></section>
+          <section class="cl-fig"><h2>这个月的用量</h2><div class="cl-big"><b>62%</b><span>到 80% 会提醒你</span></div>
+            <div class="cl-meter" style="--v:62%;--ref:80%"><i></i><u title="提醒线 80%"></u></div></section>
         </div>
       </div></div></div>`;
   const dataNow = () => `<div class="was-page"><div class="was-head"><div><h1>数据概览</h1><p>在这里查看本项目最近一段时间的各项统计数据和变化趋势。</p></div><span class="cl-grow"></span>${btn("导出")}${btn("刷新", "secondary", { icon: "refresh" })}${btn("帮助", "ghost", { icon: "question" })}</div>
@@ -291,6 +291,19 @@
   const drawPlot = () => {
     const wrap = $("#cl-plot"); if (!wrap) return;
     const w = wrap.clientWidth;
+    if (rich()) {
+      wrap.innerHTML = `${bars(w)}<div class="cl-tip"></div>`;
+      const tip = $(".cl-tip", wrap), band = w / 7, cols = [...wrap.querySelectorAll(".col")];
+      wrap.onpointermove = (e) => {
+        const i = Math.max(0, Math.min(6, Math.floor((e.clientX - wrap.getBoundingClientRect().left) / band)));
+        wrap.dataset.on = ""; cols.forEach((c, at) => c.toggleAttribute("data-on", at === i));
+        tip.replaceChildren(); const time = document.createElement("time"); time.textContent = `${WEEK[i]} · ${DAYS[i]}`; tip.append(time);
+        for (const [name, v, k] of [["本周", NOW[i], "col"], ["上周", WAS[i], "tick"]]) { const line = document.createElement("div"), key = document.createElement("span"), b = document.createElement("b"); key.className = "cl-key"; key.dataset.k = k; key.textContent = name; b.textContent = `${v} 件`; line.append(key, b); tip.append(line); }
+        const left = band * (i + 0.5) + 24; tip.style.transform = `translate(${left + 150 > w ? band * (i + 0.5) - 24 - tip.offsetWidth : left}px, 24px)`;
+      };
+      wrap.onpointerleave = () => { delete wrap.dataset.on; cols.forEach((c) => c.removeAttribute("data-on")); };
+      return;
+    }
     wrap.innerHTML = `${plot(w)}<div class="cl-tip"></div>`;
     const { R, x, y } = geo(w), step = R / 6, tip = $(".cl-tip", wrap);
     const at = (clientX) => { const i = Math.max(0, Math.min(6, Math.round(((clientX - wrap.getBoundingClientRect().left) / R) * 6))); show(i); };
@@ -312,8 +325,6 @@
   };
   const wirePage = () => {
     drawPlot();
-    const hero = $("#cl-hero-num");
-    if (hero && !matchMedia("(prefers-reduced-motion: reduce)").matches) { const t0 = performance.now(), tick = (t) => { const k = Math.min(1, (t - t0) / 700); hero.textContent = Math.round(38 * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
     const share = $("#cl-share");
     if (share) {
       const pick = (i) => { share.querySelectorAll("[data-i]").forEach((el) => el.toggleAttribute("data-on", el.dataset.i === i)); share.toggleAttribute("data-pick", i != null); };

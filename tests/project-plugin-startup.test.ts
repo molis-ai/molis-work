@@ -5,21 +5,18 @@ import { dirname, join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
 import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { fakeAgentHostActions, pluginActions } from "./fixtures/plugin-actions.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { pluginActions } from "./fixtures/plugin-actions.js";
 
 test("background startup shares its instance with later UI execution adapters and closing revokes providers", async () => {
   const home = mkdtempSync(join(tmpdir(), "project-plugin-startup-")), file = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
-  // The Agent service is attached to the Host after the project's plugins start; until it is, nothing provides its actions, and a
-  // call to one is refused as a call to any action nobody provides is.
-  let agentCalls = 0, capabilityCalls = 0;
+  let capabilityCalls = 0;
   const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions,
     capabilities: { async invoke<I, O>(_definition: { capability_id: string }, _input: I): Promise<O> {
       capabilityCalls++;
@@ -28,30 +25,13 @@ test("background startup shares its instance with later UI execution adapters an
   };
   const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
   try {
+    // Batch 113 B1: Coding runs in its own instance in each partition, not in the project's group, so Diff, which the group still runs,
+    // stands for the group here. Coding's own late Agent service is checked on its own instance (coding-plugin-activation.test.ts).
     const [first, concurrent] = await Promise.all([ensureProjectPlugins(ports), ensureProjectPlugins(ports)]);
-    assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running", first.error); assert.ok(first.platform);
+    assert.equal(first, concurrent); assert.equal(first.platform?.supervisor.state(DIFF_PLUGIN_ID)?.status, "running", first.error); assert.ok(first.platform);
     assert.equal(capabilityCalls, 0, "discovery must not read business capabilities");
-    const invokeState = () => first.platform!.router().dispatch({ method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state", actor_id: ports.actorId });
-    // Before the Agent service is attached: the first call, to its runtime directory, is the one that fails, as an action nobody provides.
-    // Coding has no `ready` gate of its own to answer first any more, and the Agent actions initialize themselves when called.
-    const refused = await invokeState();
-    assert.notEqual(refused!.status, 200);
-    assert.match(JSON.stringify(refused!.body), /actions\.dependency_missing/);
-    assert.equal(capabilityCalls + agentCalls, 0, "the first call was the refused one; nothing was waited on before it");
-    // The model list is not a port a later caller attaches: it is the Home's own provider catalog through `services.model`, so a model
-    // configured now is listed as soon as the Agent service answers, by the same plugin instance.
-    await seedConfiguredModels(home, [{ provider_id: "late", model_id: "chosen" }]);
-    fakeAgentHostActions(actions, definition => {
-      agentCalls++;
-      if (definition.capability_id === agentHostCapabilities.listRuntimes.capability_id) return [];
-      throw new Error(`Unexpected agent action ${definition.capability_id}`);
-    });
     const later = await ensureProjectPlugins(ports);
     assert.equal(later.platform, first.platform);
-    const response = await invokeState();
-    assert.equal(response!.status, 200, JSON.stringify(response));
-    const models = (response!.body as { models: Array<{ provider_id: string; model_id: string }> }).models;
-    assert.deepEqual(models.map(({ provider_id, model_id }) => ({ provider_id, model_id })), [{ provider_id: "late", model_id: "chosen" }]);
     const directory = await actions.client.discover(caller);
     const count = directory.find(row => row.capability_id === "diff.compare")!;
     assert.ok(count);

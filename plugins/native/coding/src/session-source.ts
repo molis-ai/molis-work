@@ -29,8 +29,8 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   };
   current();
   if (record.goal_id) await execution.goalTitles.read([record.goal_id], beforeWrite);
-  const saved = a.context.services?.storage?.get(`configuration:${record.session_id}`);
-  const intent = typeof saved === "string" ? (JSON.parse(saved) as { intent?: string }).intent : undefined;
+  const saved = execution.sessions.configuration(record.session_id);
+  const intent = saved === null ? undefined : (JSON.parse(saved) as { intent?: string }).intent;
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`状态：${record.state}${intent ? `；下一轮方式：${intent}` : ""}`, summary];
   if (record.runtime_session_id) {

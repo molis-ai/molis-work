@@ -73,6 +73,12 @@ export const CODING_SCHEMA_SQL = `
       session_id TEXT PRIMARY KEY,
       revision INTEGER NOT NULL CHECK (revision > 0)
     );
+    -- The settings the session's next round starts with (intent, model, workspace), as JSON. They are this Home's own: the table is not
+    -- among the synced ones (session-replication.ts), and it has no foreign key, so a session row a sync restore rewrites keeps them.
+    CREATE TABLE IF NOT EXISTS coding_next_configuration (
+      session_id TEXT PRIMARY KEY,
+      configuration_json TEXT NOT NULL
+    );
 
 
 
@@ -110,7 +116,19 @@ export type CodingBeforeEffect = () => Promise<void>;
  * transaction body, after `BEGIN` and in the same turn as `COMMIT`, so nothing that happened while `beforeEffect` waited slips past
  * it. A throw writes nothing.
  */
-export type CodingWriteGuard = () => void;
+export type CodingWriteGuard = (tx: PluginDatabaseTransaction) => void;
+
+/** The session's next-round settings as saved (JSON), or null when none were chosen. */
+export const configurationIn = (reader: PluginDatabaseReader, sessionId: string): string | null => {
+  const row = reader.get("SELECT configuration_json FROM coding_next_configuration WHERE session_id = ?", [sessionId]);
+  return row ? String(row.configuration_json) : null;
+};
+
+/** Saves the session's next-round settings in the caller's transaction, so they land with (or roll back with) the rest of its write. */
+export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: string, configuration: string): void => {
+  tx.run("INSERT INTO coding_next_configuration (session_id, configuration_json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET configuration_json = excluded.configuration_json",
+    [sessionId, configuration]);
+};
 
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
@@ -168,6 +186,16 @@ export class CodingSessionStore {
     rows.upsert("background_task", codingOverviewRow(session));
   }
 
+  /** The session's next-round settings as saved (JSON), or null when none were chosen. */
+  configuration(sessionId: string): string | null {
+    return configurationIn(this.db, sessionId);
+  }
+
+  /** Saves the session's next-round settings on their own (no other row changes with them). */
+  async saveConfiguration(beforeEffect: CodingBeforeEffect, sessionId: string, configuration: string): Promise<void> {
+    await this.db.transaction(beforeEffect, tx => writeConfigurationIn(tx, sessionId, configuration));
+  }
+
   savedHistory(projectId:string,sessionId:string):string[] {const record=this.get(projectId,sessionId);return readCodingSavedHistory(this.db,sessionId,record.runtime_session_id);}
 
   plan(projectId: string, sessionId: string): CodingPlanDraft | null {
@@ -183,7 +211,7 @@ export class CodingSessionStore {
   async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
@@ -203,7 +231,7 @@ export class CodingSessionStore {
   async confirmPlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, draft: CodingPlanDraft,
     guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       const result = tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?",
         [JSON.stringify(draft), sessionId, draft.revision]);
       if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-confirm") ?? "计划已变化，请重新查看并确认当前修订");
@@ -295,7 +323,7 @@ export class CodingSessionStore {
 
   async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
       this.summed(tx, sessionId);
@@ -329,7 +357,7 @@ export class CodingSessionStore {
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
       if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
@@ -342,7 +370,7 @@ export class CodingSessionStore {
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
     return this.db.transaction(beforeEffect, tx => {
-      guard?.();
+      guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
       this.summed(tx, sessionId);

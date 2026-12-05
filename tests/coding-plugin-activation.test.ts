@@ -1,4 +1,6 @@
-import { pluginActions } from "./fixtures/plugin-actions.js";
+import { fakeAgentHostActions, pluginActions } from "./fixtures/plugin-actions.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +11,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import {
   DEMO_PROJECT_ID,
-  LocalProjectDatabase,
+  LocalProjectDatabase, MolisWorkLocalHost,
   createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope,
   seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -31,14 +33,15 @@ function project(directory: string, partition?: PluginManifest) {
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const home = partition ? join(directory, "home") : null;
-  if (home) mkdirSync(home);
+  if (home) mkdirSync(home, { recursive: true });
   const installs = home ? openHomePluginStore(home) : null;
   const artifacts = new ArtifactsModule({
     db: store.db,
     appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId),
   });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
-  const platform = createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID),
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  const platform = createPluginPlatform({ actions,
     project_id: DEMO_PROJECT_ID,
     actor_id: "tester",
     db: store.db,
@@ -51,7 +54,7 @@ function project(directory: string, partition?: PluginManifest) {
     ...(partition && home && installs ? { installDatabase: installs.db,
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
   });
-  return { store: { close: () => { store.close(); installs?.db.close(); } }, platform };
+  return { store: { close: () => { store.close(); installs?.db.close(); } }, platform, actions, home };
 }
 
 test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () => {
@@ -65,6 +68,44 @@ test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () 
     assert.deepEqual(report.blocked, []);
     assert.deepEqual(report.running, [CODING_PLUGIN_ID], "Coding 必须真的跑起来");
     store.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// Moved from project-plugin-startup.test.ts when Coding left the project's group for its own instance in each partition (batch 113 B1).
+test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提供的动作拒绝；接上之后同一个实例列出 Home 的模型", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
+  try {
+    // A Home the Host has opened once, so its own catalog (where the models are configured) is there.
+    await new MolisWorkLocalHost({ homeDirectory: join(directory, "home"), completeText: null }).close();
+    const { store, platform, actions, home } = project(directory, codingManifest);
+    try {
+      const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
+      assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
+      const install = platform.supervisor.installation(CODING_PLUGIN_ID)!;
+      const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, granted: install.grants });
+      // Before the Agent service is attached: the first call, to its runtime directory, is the one that fails, as an action nobody provides.
+      // Coding has no `ready` gate of its own to answer first, and the Agent actions initialize themselves when called.
+      let agentCalls = 0;
+      const refused = await invokeState();
+      assert.notEqual(refused!.status, 200);
+      assert.match(JSON.stringify(refused!.body), /actions\.dependency_missing/);
+      assert.equal(agentCalls, 0, "the first call was the refused one; nothing was waited on before it");
+      // The model list is not a port a later caller attaches: it is the Home's own provider catalog through `services.model`, so a model
+      // configured now is listed as soon as the Agent service answers, by the same plugin instance.
+      await seedConfiguredModels(home!, [{ provider_id: "late", model_id: "chosen" }]);
+      fakeAgentHostActions(actions, definition => {
+        agentCalls++;
+        if (definition.capability_id === agentHostCapabilities.listRuntimes.capability_id) return [];
+        throw new Error(`Unexpected agent action ${definition.capability_id}`);
+      });
+      const response = await invokeState();
+      assert.equal(response!.status, 200, JSON.stringify(response));
+      assert.equal(platform.supervisor.installation(CODING_PLUGIN_ID)?.install_id, install.install_id, "the same instance answers");
+      const models = (response!.body as { models: Array<{ provider_id: string; model_id: string }> }).models;
+      assert.deepEqual(models.map(({ provider_id, model_id }) => ({ provider_id, model_id })), [{ provider_id: "late", model_id: "chosen" }]);
+    } finally { store.close(); }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

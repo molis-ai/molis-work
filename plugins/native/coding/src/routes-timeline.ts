@@ -159,8 +159,8 @@ const ROUTES: RouteMaker[] = [
       const plan = execution.sessions.plan(projectId, record.session_id);
       const plan_revision=execution.sessions.planRevision(projectId,record.session_id);
       const savedInputs=execution.sessions.inputs.read(record.session_id),draft=savedInputs.draft,input_revision=savedInputs.revision;
-      const savedConfiguration = context.services?.storage?.get(`configuration:${record.session_id}`);
-      const configuration = typeof savedConfiguration === "string" ? nextConfiguration(JSON.parse(savedConfiguration)) : null;
+      const savedConfiguration = execution.sessions.configuration(record.session_id);
+      const configuration = savedConfiguration === null ? null : nextConfiguration(JSON.parse(savedConfiguration));
       const savedMcp = context.services?.storage?.get(`mcp:${record.session_id}`);
       const action_tools = savedActions(context, record.session_id);
       const mcp_tools = typeof savedMcp === "string" ? mcpSelection(JSON.parse(savedMcp)) : [];

@@ -1,6 +1,6 @@
 import { reviewDecisionStorage } from "./review-decision-storage.ts";
 import assert from "node:assert/strict";
-import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
 const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }), references = [];
@@ -10,7 +10,7 @@ async function create(id, finish) {
   queue.request({ reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id, project_id: "project", plugin_id: "plugin", run: null,
     operation: { kind: "example-write", operation_id: id, workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
     document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
-    requested_at: new Date().toISOString(), expires_at: finish === "expire" ? new Date(Date.now() + 20).toISOString() : null,
+    requested_at: new Date().toISOString(),
   }, { plugin_id: "plugin", install_id: "install", kind: "example-write", holds: () => caller.id === id });
   queue.registerDecisionHandler(id, async (input, commit) => {
     assert.equal(execution.id, id);
@@ -18,7 +18,7 @@ async function create(id, finish) {
   });
   if (finish === "reject") await queue.respond({ review_id: id, version: "proposal-1", decision: "reject", actor_id: "person" });
   else if (finish === "cancel") queue.cancel(id, "Cancelled");
-  else if (finish !== "expire") {
+  else {
     await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "person" });
     queue.consumeApproval(id);
     queue.settle(id, { ok: finish === "success", error: "Failed" });
@@ -31,22 +31,19 @@ function cancelDuringPublication() {
   queue.request({ reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "observed", version: "proposal-1" }, review_id: "observed", project_id: "project", plugin_id: "plugin", run: null,
     operation: { kind: "example-write", operation_id: "observed", workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
     document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
-    requested_at: new Date().toISOString(), expires_at: null,
+    requested_at: new Date().toISOString(),
   }, { plugin_id: "plugin", install_id: "install", kind: "example-write", holds: () => caller.id === "observed" });
   stop();
 }
 try {
-  for (const finish of ["reject", "cancel", "expire", "success", "failure"]) await create(finish, finish);
+  for (const finish of ["reject", "cancel", "success", "failure"]) await create(finish, finish);
   cancelDuringPublication();
-  // No list/receipt read occurs here: the real deadline timer must release the expired caller by itself.
-  await delay(50);
   let collected = false;
   for (let attempt = 0; attempt < 30; attempt++) {
     await nextTurn(); globalThis.gc();
     if (references.every(reference => reference.deref() === undefined)) { collected = true; break; }
   }
   assert.ok(collected, "terminal reviews retain neither caller nor execution closures");
-  assert.equal(queue.receipt("expire").status, "expired");
   assert.equal(queue.receipt("success").effect_settled, true);
   assert.equal(queue.receipt("failure").effect_error, "Failed");
 } finally { queue.close(); }

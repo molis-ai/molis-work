@@ -148,14 +148,14 @@ test('packed SDK: checkpoint review is a manual operation, reject does not write
     const listed=await f.checkpoints.list(f.session);assert.equal(listed.length,1);assert.equal(listed[0].origin_run_id,'actual-model-run');
     const review=await f.checkpoints.prepareRewind(f.session,id);
     assert.equal(review.run,null);assert.equal(review.operation?.session_id,f.session.session_id);
-    assert.equal(review.expires_at,null,'APR-13: the SDK gives a rewind no deadline, so it waits for the person with no expiry');
+    assert.equal(f.queue.receipt(review.review_id)?.status,'pending','APR-13: the original rewind waits for the person');
     assert.deepEqual(review.document,{kind:'rewind',checkpoint_id:id,files:[{path:'a.ts',change:'restore',before_text:'new\n',after_text:'original\n'}]});
     assert.equal(f.checkpoints.busy!(f.session),true);
     await assert.rejects(f.checkpoints.prepareRewind(f.session,id),/已有回退/);
     await f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'reject',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'new\n');
     assert.equal((await f.checkpoints.list(f.session))[0].rewound_at,undefined,'a rejected rewind does not mark the checkpoint');
-    const second=await f.checkpoints.prepareRewind(f.session,id);assert.notEqual(second.review_id,review.review_id);assert.equal(second.expires_at,null);
+    const second=await f.checkpoints.prepareRewind(f.session,id);assert.notEqual(second.review_id,review.review_id);
     await f.queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.equal(f.queue.receipt(second.review_id)?.effect_settled,true);
     assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'original\n');

@@ -137,7 +137,9 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_artifact_id: value.reference.artifact_id, text: "伪造正文" });
     assert.equal((await request("/goals/foreign")).status, 400);
     await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never));
-    assert.equal((await request("/goals/oversized")).status, 400);
+    // A Goal too large for one material is refused as too large (413, agent.material_too_large), not as malformed input.
+    const oversized = await request("/goals/oversized");
+    assert.equal(oversized.status, 413, JSON.stringify(oversized.body));
     assert.equal(sessionCount(), 0);
     const choices = (await request("/goals")).body;
     assert.ok(choices.goals.some((item: any) => item.goal_id === "original"));

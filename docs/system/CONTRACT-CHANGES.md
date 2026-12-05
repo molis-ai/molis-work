@@ -83,8 +83,7 @@
 4. **消费者清单**：窗口开始时列全：仓库内的调用方（用 `git grep` 找能力 id、工具名、导出名）、外部消费者（使用 MCP 工具的 Runtime 与 Skill）、已安装的插件（用户 Home 里的发行物，创作台生成的插件）。每一项写：谁负责迁、迁移 PR、状态。
 5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，门禁据此放行（第 5 节）。
 6. **合同测试**：窗口里每一段兼容配两个测试：旧形状被读取并映射成新形状；写入只产生新形状。关窗口时和兼容代码一起删。
-7. **插件回放**：合同或运行时的变更，用存量插件样本回放，确认它们仍能加载（解析 Manifest、校验授权声明）、升级（按 `upgrade_compatibility`）、运行（调用一个动作）。工具是 `scripts/replay-plugins.mjs`（在构建好的工作区上跑，每个样本一份临时 Home），样本集在 `tests/fixtures/replay-plugins/corpus.json`：`examples/plugin-sample`、按 `pnpm pack` 打包的内置插件 Diff（在它自己的位置上以打包的代码升级）；W4-01 的两个真实来源样本也已入库：MiniMax 生成的计数器，以及模型生成后端加用户批准人工验收／文案适配的清单，各目录 README 保留来源与失败边界。签包样本走真实 CLI 预览／确认 pin、同安装兼容升级和 Host 关闭重开；macOS 已有两份独立回放结果，其它平台明确报告 unsupported，不能把未运行算通过。原始模型源码是 source.json 数据夹具，回放只执行已签包中的真实 bundle。`tests/replay-plugins.test.ts` 跑它，并确认坏样本会失败。把回放结果贴在 PR 里。
-8. **PR 里写清楚**：公开 API 有没有变（快照 diff）、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
+7. **PR 里写清楚**：公开 API 有没有变（快照 diff）、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
 
 ## 5. 起点之前要先有的东西
 
@@ -94,7 +93,6 @@
 
 - 公开 API 快照（`packages/contracts` 各子路径和 `packages/plugin-sdk`，以及别的工作区包的 `./contract`，第 27 批起）：**已就位**（路线图 W1-04，门禁见第 3 节第 6 条）。导出一变必须显式 `pnpm api:update`，PR 里写影响。
 - 动作合同快照（每个内置 Manifest 的 `capability@version`、提供方和 schema 哈希，进 `pnpm test:contracts`）：**已就位**（路线图 W2-15，门禁见第 3 节第 6 条）。阶段一形状变了而版本没变，检查仍逐条显示差异，PR 写清对已保存引用和调用方的影响。阶段二按第 4 节的规则升版本。
-- 插件回放工具与样本集（路线图 W4-01）。
 - **提议（未经用户确认，见第 4 节第 5 条）：** 兼容标记门禁改成允许「带窗口编号、登记表里有对应行」的标记，其余仍只许减少。现在的门禁一律只许减少，起点之后的第一段兼容会被它拦住；放宽门禁要另开 PR，改 `tooling/gates/` 与门禁脚本，请求 @yijunw0212 评审。
 - 版本策略落地：根包、桌面端、Tauri 与内置插件 Manifest 跟同一个产品版本，发布检查单带各库的版本表（2026-10-08 已定，见第 2 节）。
 
@@ -568,7 +566,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **从 `destructive` 改为 `local_write` 的：** `feed.rules.delete`、`assistant.followups.remove`、`assistant.panel.followups.remove`。删的是配置项（捕捉规则、定时），本人在同一处很快就能重建，不删材料或历史，与 `assistant.rules.remove` 一致。删的是人写的内容、产品里找不回的仍是 `destructive`，例如 `functions.authoring.sample.remove`、`skills.cases.remove`。
   - **`services/assistant`、`assistant_cards.body`：** 卡片的 `effect` 改存五个值之一。旧卡里存的 `write`、`irreversible` 不做迁移，开发 Home 清空重建。万一读到五个值以外的值，卡片照常显示，只是不显示效果标签（不会显示成空词）；运行时读的是动作自己当前的效果，不读卡片上存的。
   - **其他公开形状：** `JudgmentRuleAuthoringOption.effect` 改为可选的 `EffectClass`，读不到目标动作时不给。工作台项目首页的动作描述在读不到动作时也不带 `effect`。`SandboxOperationFields` 加 `effect?: SandboxCommandEffect`，`SettingsActionsOptions.write` 必须写 `effect`。
-  - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。回放语料 `generated-list` 的 v1/v2 补了命令效果，换了临时测试发布者重新签名。
+  - **对调用方：** 插件作者给每个动作写上 `effect`：沙箱命令写 `local_write` 或 `destructive`，设置写动作同样只能是这两种之一。读效果的代码按五个值处理，判断要不要先问用 `isIrreversible`。
   - **快照：** `pnpm api:update` 重生成 `contracts/platform/actions`、`plugin`、`permissions`、`plugin-sandbox`，`contracts/services/assistant`、`memory`，`contracts/modules/functions`，`plugin-sdk/index`、`ui`，以及 Goals 的 `contract`。
 - **第 113 批 X-T：删除按对象开的工作终端这一层**（[决定 77](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-77)，`113-6`）
   - **`platform/plugin`（Manifest）：** 删 `work_terminals` 字段与它的检查；残留的 `work_terminals` 按未知顶层键忽略，不多出动作、不改变检查结果。
@@ -749,3 +747,5 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** `pnpm api:update` 重生受影响的 contracts 快照与动作快照。
 
 - **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)
+
+- **第 113 批 P1（2026-12-05）**。Agent 审查请求及助理待审卡移除 `expires_at`，回执移除 `expired` 及其对应的宿主错误码。Git 操作结果、插件审查结果和 Coding 变更集同步移除该状态。调用方读取原提案的 `decisions`，原执行方撤回后显示 `cancelled`。模型工具 `find-capabilities` 接受可选的 `cursor` 与 `page_size`，用返回的 `next_cursor` 延续同一查询，末页返回 `null`。插件审查用 `pluginCallSignal` 的分区和授权参数绑定 `ReviewAuthority.signal`，只在该项撤权或原激活结束时撤回。Agent 委托的 `start/follow_up/stop` 和动作建议的 `offer` 接收调用方的停止信号，宿主在写入前核对原轮次。文本材料的标题、标识或来源元数据无效时返回 `actions.input_invalid`（`invalid`）。文本材料的单份、整批和共用容量错误分别为 `agent.material_too_large`、`agent.material_batch_too_large` 和 `agent.material_capacity_full`。[Agent 审查合同](../../packages/contracts/src/services/agent-host-reviews.ts)

@@ -18,7 +18,7 @@ import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-r
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
@@ -1024,6 +1024,30 @@ test("权限宿主 C-03：路径地板只认已解析的真实路径——相对
   assert.equal(floor(join(folder, "not-yet.txt")), undefined, "还没写出的文件按它所在的目录判断");
   for (const path of [join(linked, "a.txt"), join(linked, "not-yet.txt"), `${folder}/../folder/a.txt`, "folder/a.txt", `${folder}/a\0.txt`]) {
     assert.equal(floor(path), "C-03", path);
+  }
+});
+
+test("权限宿主 C-03：读、写和删除都拒绝悬空链接与被换成链接的根", t => {
+  const home = hostHome(t), root = join(home, "folder"), other = join(home, "other");
+  mkdirSync(root);
+  mkdirSync(other);
+  writeFileSync(join(other, "file.txt"), "other");
+  const missing = join(root, "missing"), dangling = join(root, "link");
+  symlinkSync(join(other, "missing"), dangling);
+  const host = hostPermissionAnswers(hostSources());
+  const floor = (resourcePath: string, effect: EffectClass) => host.pathFloor(ask(p1, { kind: "human" },
+    effect === "read" ? capability.dirRead("d1") : capability.dirWrite("d1"), effect, { caller: me("p1", pressed), resourcePath }));
+  const effects = ["read", "local_write", "destructive"] as const;
+  for (const effect of effects) {
+    assert.equal(floor(missing, effect), undefined);
+    assert.equal(floor(dangling, effect), "C-03");
+    assert.equal(floor(join(dangling, "child"), effect), "C-03");
+  }
+  renameSync(root, join(home, "original"));
+  symlinkSync(other, root);
+  for (const effect of effects) {
+    assert.equal(floor(join(root, "file.txt"), effect), "C-03");
+    assert.equal(floor(missing, effect), "C-03");
   }
 });
 

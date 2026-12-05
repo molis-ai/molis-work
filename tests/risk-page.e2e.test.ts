@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -215,22 +214,14 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   // While the first high-impact list read is held in flight, create a newer high-impact risk and trigger the real assistant-effect reload.
   const pageId = await browser.evaluate<string>("document.querySelector('[data-work-surface=\"risk\"]')?.dataset.pluginPage ?? ''");
   assert.ok(pageId, "risk plugin page handle must be present");
-  const createResponse = await fetch(`${origin}/projects/${projectId}/api/host/plugin-page-actions`, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      origin,
-      "content-type": "application/json",
-      "x-molis-work-control-token": browser.controlToken,
-      "x-molis-work-idempotency-key": randomUUID(),
-      "x-molis-plugin-page": pageId,
-    },
-    body: JSON.stringify({
+  const createResponse = await evaluate<{ status: number; text: string }>(`(async () => {
+    const response = await molisWorkRequest(${JSON.stringify(`/projects/${projectId}/api/host/plugin-page-actions`)}, { as: "response", body: {
       reference: { capability_id: "risk.create", version: 1 },
       input: { title: "最新高影响风险", statement: "并发刷新期间新增的高影响风险", impact: "high", likelihood: "high" },
-    }),
-  });
-  assert.equal(createResponse.status, 200, `expected risk.create to succeed: ${await createResponse.text()}`);
+    } });
+    return { status: response.status, text: await response.text() };
+  })()`);
+  assert.equal(createResponse.status, 200, `expected risk.create to succeed: ${createResponse.text}`);
   await evaluate(`window.dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { capability_id: 'risk.create' } }))`);
   await waitFor("document.querySelectorAll('[data-risk-row]').length === 2 && document.querySelector('[data-risk-body]').textContent.includes('最新高影响风险')");
   await browser.evaluate("window.riskRace.listHigh.release()");

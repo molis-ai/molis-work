@@ -290,7 +290,7 @@ export declare const MATERIAL_EXTENSIONS: {
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
 
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
-    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic";
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field";
     readonly message: Extract<OwnedTextRef, {
         key: string;
     }>;
@@ -341,12 +341,6 @@ export declare const PLUGIN_ROUTE_STREAM_LIMITS: Readonly<{
 }>;
 
 export { PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
-
-export interface PackagedPrompts {
-    paths: ReadonlySet<string>;
-    prompts: AgentPromptText[];
-    problems: PluginDeclarationProblem[];
-}
 
 export interface PackagedSkillBody {
     skill_id: string;
@@ -720,8 +714,6 @@ export declare function actionErrorResponse(error: unknown, options?: ActionErro
 
 export declare function actionHttpStatus(error: unknown): number;
 
-export declare function agentPromptPath(promptId: string, locale?: string): string;
-
 export declare function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[];
 
 export declare function arraySchema<const I>(items: I): {
@@ -1082,8 +1074,6 @@ export declare function readFields<F extends string>(value: unknown, fields: rea
 };
 
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
-
-export declare function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts;
 
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
 

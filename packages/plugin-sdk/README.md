@@ -6,7 +6,7 @@
 
 动作和权限的清单文案由插件提供。多个动作一起声明时，`localizeManifestActions(definitions, keys)` 按能力 ID 填入标题键与说明键。`localizeManifestPermissions(permissions, reasons)` 按权限名填入默认说明和语言键。对应表中使用完整的键名，供翻译检查找到它们；缺少对应项时沿用原声明。参见[实现](src/manifest-text.ts)和 [Feed 的动作对应表](../../plugins/native/feed/src/manifest-action-text.ts)。
 
-For an authoring tool, `manifestAdvisories(authoredManifest, files?)` returns localized refresh hints with file and field locations. Pass the JSON as authored so the tool can point out topics that the effective manifest drops. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+For an authoring tool, `manifestAdvisories(authoredManifest, files?)` returns localized author hints with file and field locations: refresh declarations, and fields in the `agent` block that the SDK does not know and therefore ignores. Pass the JSON as authored so the tool can point out topics that the effective manifest drops. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
 ## Home 插件服务
 
@@ -129,7 +129,7 @@ Integration Manifest 用 `source_presentations` 声明纯展示；`definePolling
 
 通用服务附加准确场景版本、提供方、项目、原绑定和状态。场景的 `permissions` 控制执行，`configuration_permissions` 独立控制查看和停用原配置。`configuration_availability` 表示能否停用；`availability` 表示能否启用，还包含判断兼容性及运行条件。安装授权也分别检查这两组权限；handler 可通过 `configuration_availability` 声明原配置自身的可用条件。位置可通过 `activation_permissions` 声明仅启用时需要的权限，或通过 `activation_availability` 说明其他启用条件，不能因此阻止停用原引用。例如 Feed 自动入箱位置需要 `inbox:write` 才能启用。
 
-配置请求固定场景提供方和 `expected_revision`，系统编辑器自动使用此合同。原 `bind(caller, binding, options)` 必须在原存储中原子核对 `options.expected_revision`：null 仅允许创建未绑定位置，已有版本仅允许条件更新；并发修改、删除或重建后拒绝旧写入。不要把 options（特别是可信回调）序列化进配置。服务核对真实位置、调用者与安装授权、判断提供方和兼容性，再调用同一个 owner；不存在的目标不自动补建。停用只改变原绑定的启用状态，保留函数版本、来源和历史。
+配置请求固定场景提供方，`expected_revision` 可省略，系统编辑器自动使用此合同。原 `bind(caller, binding, options)` 在原存储中原子写入：省略 `options.expected_revision` 时后写为准；传了就必须原子核对，null 仅允许创建未绑定位置，已有版本仅允许条件更新，并发修改、删除或重建后拒绝旧写入。不要把 options（特别是可信回调）序列化进配置。服务核对真实位置、调用者与安装授权、判断提供方和兼容性，再调用同一个 owner；不存在的目标不自动补建。停用只改变原绑定的启用状态，保留函数版本、来源和历史。
 
 Host 为每个提供 `targets` 的场景自动注册三项真实动作：`scenes.targets:<scene_id>`、`scenes.enable:<scene_id>` 和 `scenes.disable:<scene_id>`。它们沿用原场景版本和提供方，随原注册一起撤回。通过 SDK 的 `sceneConfigurationActions(scene)` 可获取相同定义，不要在插件中重复注册。查询参数可带准确 `judgment` 引用；启用/停用参数为 `binding_id`、`expected_revision` 和准确 `judgment` 引用。处理器使用同一个场景 owner 和原配置存储。
 

@@ -649,7 +649,8 @@ export interface ActionSceneTarget extends ActionSceneTargetDefinition {
 /** Optimistic configuration writes must be checked atomically by the original owner. */
 export interface ActionSceneConfigureOptions {
   readonly provider_id: string;
-  readonly expected_revision: string | null;
+  /** Omit to use the current target, or pass null for an unbound slot. The service passes the observed revision to the owner's atomic write. */
+  readonly expected_revision?: string | null;
   /** Filled by the common service for the owner's final installation-grant check; caller values are ignored. */
   readonly required_permissions?: readonly string[];
   /** Trusted transport check, never accepted as business input or persisted. Runs for enable and disable. */

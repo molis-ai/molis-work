@@ -17,7 +17,6 @@ export function indexResultKey(outcome: string, action: "stage" | "unstage", rec
     case "succeeded": return action === "stage" ? "git.result.summary.staged" : "git.result.summary.unstaged";
     case "denied": return "git.result.summary.denied";
     case "cancelled": return "git.result.summary.cancelled";
-    case "expired": return "git.result.summary.expired";
     default: return reconciled ? "git.result.summary.reconciled" : "git.result.summary.failed";
   }
 }

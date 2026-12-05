@@ -72,7 +72,7 @@ const door = webEntryDoor<ReviewEntry>("agent:reviews", () => uiText.text("workb
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const missing = (message: string) => new ActionError("actions.missing", message);
 const REVIEW_CONFLICT = "agent.review_conflict";
-/** A decision or a check that cannot be recorded (decided, expired, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
+/** A decision or a check that cannot be recorded (decided, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
 const conflict = (error: unknown, fallback: string) => {
   if (
     ["forbidden", "not_found", "cancelled"].includes(actionErrorKind(error))
@@ -197,7 +197,7 @@ async function exactReviewPermission(ports: AgentReviewHttpPorts, id: string, ve
 }
 
 const STATUSES: readonly AgentReviewStatus[] = [
-  "pending", "approved", "rejected", "cancelled", "expired",
+  "pending", "approved", "rejected", "cancelled",
 ];
 
 const REVIEW_FIELD_KEY_PREFIX = "workbench.assistant-review.field.";

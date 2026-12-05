@@ -291,7 +291,7 @@ test("approval must be durably recorded before SDK answer; a storage failure nev
   }
 });
 
-test("withdrawn and expired reviews retain their original receipt without restoring approval authority", async () => {
+test("withdrawn reviews retain their original receipt after the SDK closes its waiter", async () => {
   for (const state of ["closed", "no-waiter", "expired"] as const) {
     const ledger = pendingLedger();
     let now = new Date("2026-09-19T00:00:00.000Z");
@@ -309,7 +309,7 @@ test("withdrawn and expired reviews retain their original receipt without restor
     await assert.rejects(bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
     assert.deepEqual(ledger.answers, [], "withdrawal never answers or dispatches the old effect");
     const receipt = queue.receipt(request.review_id)!;
-    assert.equal(receipt.status, state === "expired" ? "expired" : "cancelled");
+    assert.equal(receipt.status, "cancelled");
     // This port writes human delivery. Cancellation/expiry is kept by the original runtime's refresh, covered by the real Pages run.
     assert.deepEqual(recorded, [{ request }]);
     const restored = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-20T00:00:00.000Z") });
@@ -361,7 +361,7 @@ test("SAI-08/09: a scoped review refuses revocation after canAnswer without reco
 
 test("SAI-08: an original decision commit cannot escape to detached asynchronous writes", async () => {
   const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
-  for (const review_id of ["own", "sibling"]) queue.request({ review_id, reference: { ...REFERENCE, id: review_id }, project_id: BOARD, plugin_id: PLUGIN, kind: "text-edit", document, run: RUN, requested_at: "2026-09-19T00:00:00.000Z", expires_at: null });
+  for (const review_id of ["own", "sibling"]) queue.request({ review_id, reference: { ...REFERENCE, id: review_id }, project_id: BOARD, plugin_id: PLUGIN, kind: "text-edit", document, run: RUN, requested_at: "2026-09-19T00:00:00.000Z" });
   const release = Promise.withResolvers<void>(); let escaped!: Promise<unknown>, effects = 0;
   queue.registerDecisionHandler("own", async (_input, commit) => {
     const receipt = await commit();

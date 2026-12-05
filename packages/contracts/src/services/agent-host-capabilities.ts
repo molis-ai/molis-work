@@ -170,9 +170,9 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
   queued_inputs: list(shape(["input_id", "text", "source"], { input_id: string, text: string, source: { enum: ["person", "host", "peer"] }, key: string, about: string })) } } as const;
-const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at", "expires_at"], properties: {
+const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
-  document: object, requested_at: { type: "string" }, expires_at: { type: ["string", "null"] } } } as const;
+  document: object, requested_at: { type: "string" } } } as const;
 const subagentState = { enum: ["running", "completed", "failed", "cancelled", "reconcile-required"] } as const;
 const subagentRetrySource = { enum: ["check-failed", "model-error", "user-requested"] } as const;
 const subagentBudgetOutput = shape(["attempt", "max_attempts"], {

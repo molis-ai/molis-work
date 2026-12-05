@@ -65,16 +65,17 @@ export function routedPluginCaller(caller: HostPluginCaller, projectId: string |
  * runs. Revoking, disabling, stopping or upgrading the installation withdraws the caller, so an operation it asked for is refused
  * from then on, never run. A call no plugin made cannot start one.
  */
-export function reviewAuthority(caller: HostPluginCaller | undefined, kind: string) {
+export function reviewAuthority(caller: HostPluginCaller | undefined, kind: string, signal?: AbortSignal) {
   if (!caller) throw hostErrors.plugin_caller_invalid("需要人审查的宿主操作只能由插件发起");
   const permission = PLUGIN_REVIEW_PERMISSION_PREFIX + kind;
   const declared = caller.declaration.manifest.reviews?.kinds.some(entry => entry.kind === kind) === true;
   // Unknown effects may still need a later settlement notification. Keeping that origin must not retain its old caller.
   const original = new WeakRef(caller);
-  return { plugin_id: caller.plugin_id, install_id: caller.install_id, kind, holds(): boolean {
+  return { plugin_id: caller.plugin_id, install_id: caller.install_id, kind, signal, holds(): boolean {
     const active = original.deref();
-    if (!declared || !active || !issued.get(active)?.held.has(permission)) return false;
-    try { active.assertActive(); return true; } catch { return false; }
+    const entry = active && issued.get(active);
+    if (!declared || signal?.aborted || !active || !entry?.held.has(permission)) return false;
+    try { active.assertActive(); return entry.current?.(permission) ?? true; } catch { return false; }
   } };
 }
 

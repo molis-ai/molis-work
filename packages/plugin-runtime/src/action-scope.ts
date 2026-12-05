@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
@@ -123,13 +124,15 @@ export function pluginActivationOpen(activation: PluginInstance): boolean {
  * fresh one when a grant of the plugin is revoked (`abortPluginActivationCalls`), so the calls then under way end and the instance's next
  * calls are checked against its grants anew. Kept per activation object, and by plugin for the revocation.
  */
-const activationCalls = new WeakMap<object, AbortController>();
+type ActivationGrant = Pick<PermissionRevokedEvent, "scopeKey" | "capability">;
+const grantKey = (grant: ActivationGrant) => JSON.stringify([grant.scopeKey, grant.capability]);
+const activationCalls = new WeakMap<object, { current: AbortController; grants: Map<string, AbortController> }>();
 const activationPlugins = new WeakMap<object, string>();
 const openActivations = new Map<string, Set<PluginInstance>>();
 
 /** Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. */
 export function beginPluginActivation(activation: PluginInstance, pluginId: string): void {
-  activationCalls.set(activation, new AbortController());
+  activationCalls.set(activation, { current: new AbortController(), grants: new Map() });
   activationPlugins.set(activation, pluginId);
   const open = openActivations.get(pluginId);
   if (open) open.add(activation); else openActivations.set(pluginId, new Set([activation]));
@@ -143,24 +146,40 @@ export function endPluginActivation(activation: PluginInstance): void {
   const calls = activationCalls.get(activation);
   activationCalls.delete(activation);
   // A listener that throws is reported by the event target itself and does not stop the abort or the end.
-  calls?.abort(new ActionError("actions.plugin_unavailable", "插件实例已停止"));
+  if (calls) {
+    const reason = new ActionError("actions.plugin_unavailable", "插件实例已停止");
+    calls.current.abort(reason);
+    for (const grant of calls.grants.values()) grant.abort(reason);
+  }
 }
 
 /**
  * A grant of the plugin `pluginId` was revoked (C-09): every call its activations have under way ends with `reason`; the activations keep
  * running, and a call begun after this is checked against the grants as they now are.
  */
-export function abortPluginActivationCalls(pluginId: string, reason: unknown): void {
+export function abortPluginActivationCalls(pluginId: string, reason: unknown, revoked: ActivationGrant): void {
+  const key = grantKey(revoked);
   for (const activation of [...openActivations.get(pluginId) ?? []]) {
     const calls = activationCalls.get(activation);
-    activationCalls.set(activation, new AbortController());
-    calls?.abort(reason);
+    if (!calls) continue;
+    const previous = calls.current, grant = calls.grants.get(key);
+    calls.current = new AbortController();
+    calls.grants.delete(key);
+    grant?.abort(reason);
+    previous.abort(reason);
   }
 }
 
-/** The signal a call of `activation` runs with: its caller's, and the activation's own (`beginPluginActivation`). */
-export function pluginCallSignal(activation: PluginInstance | undefined, signal: AbortSignal | undefined): AbortSignal | undefined {
-  const own = activation ? activationCalls.get(activation)?.signal : undefined;
+/** Pending reviews follow their particular grant and activation. Running calls follow every revocation for the plugin. */
+export function pluginCallSignal(activation: PluginInstance | undefined, signal: AbortSignal | undefined, grant?: ActivationGrant): AbortSignal | undefined {
+  const calls = activation && activationCalls.get(activation);
+  let own = calls?.current.signal;
+  if (calls && grant) {
+    const key = grantKey(grant);
+    let controller = calls.grants.get(key);
+    if (!controller) { controller = new AbortController(); calls.grants.set(key, controller); }
+    own = controller.signal;
+  }
   return own && signal ? AbortSignal.any([signal, own]) : own ?? signal;
 }
 

@@ -288,7 +288,6 @@
     "coding.change.copy-patch-title": "このファイルの変更を統一パッチ形式でコピーします（git applyで適用可能）",
     "coding.change.created": "新規",
     "coding.change.deleted": "削除",
-    "coding.change.expired": "期限切れ",
     "coding.change.files": "このターンで変更されたファイル",
     "coding.change.fixed": "固定済み v{version}",
     "coding.change.fixed-at": "{time} に固定",

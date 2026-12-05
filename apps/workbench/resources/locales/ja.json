@@ -3,6 +3,7 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "common.plugin-manifest.unknown-agent-field": "このフィールドはエージェントの設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-refresh.query-invalidates": "クエリが成功しても自動更新は行われません。データを変更するコマンドに invalidates を指定できます。",
     "common.plugin-refresh.unsubscribed-trigger": "このイベントでは更新されません。events.subscribes で購読するか、HOST_EVENT_TYPES のホストイベントを選べます。",
     "common.plugin-refresh.undeclared-refresh-action": "この更新アクションは actions に見つかりません。このプラグインの capability_id を指定できます。refresh.action を省略すると、画面が直接データを読み直します。",
@@ -909,7 +910,6 @@
     "workbench.agent-review.executed": "実行済み",
     "workbench.agent-review.execution-bounds": "実行境界",
     "workbench.agent-review.execution-scope": "実行範囲",
-    "workbench.agent-review.expired": "期限切れ",
     "workbench.agent-review.extra-scope": "このターンの許可範囲外で、次のアクセスも求めています：",
     "workbench.agent-review.extra-scope-once": "既定範囲を超え上記のパスまたは通信へのアクセスを申請しています（承認は今回限り）。",
     "workbench.agent-review.feedback": "修正コメント（任意）",
@@ -8864,6 +8864,8 @@
     "common.error.not-found": "対象が見つかりませんでした。削除されたか、移動された可能性があります。",
     "common.error.judgment-deleted": "この判断ルールは削除されたため、この用途は実行されません。",
     "common.error.conflict": "内容が更新されたばかりです。ページを更新して確認してから、再度お試しください。",
+    "common.error.agent-material-too-large": "大きすぎる資料があるため、送信できませんでした。必要な部分を選ぶか、その資料を外して再度送ってください。",
+    "common.error.agent-materials-too-large": "資料の合計サイズが大きすぎて送信できませんでした。何回かに分けて送るか、必要な部分だけを選んでください。",
     "common.error.document-plugin-required": "このプロジェクトでドキュメントを保存できるプラグインを有効にしてから、もう一度お試しください。",
     "common.error.document-plugin-unavailable": "選んだプラグインはこのプロジェクトでドキュメントを保存できません。別のプラグインを選んでください。",
     "common.error.document-link-unavailable": "保存を依頼しましたが、プラグインからドキュメントを開くリンクが届いていません。",
@@ -9213,8 +9215,8 @@
     "workbench.blueprints.error.invalid-part-selection": "選択した項目に重複がないか、現在の下書きに含まれているかご確認ください。",
     "workbench.blueprints.error.change-target-mismatch": "同じ設定項目の提案内容のみ変更できます。",
     "workbench.blueprints.error.owner-not-in-preview": "プレビューに表示されている設定の提供元のみ選択できます。",
+    "workbench.brought-text.empty-role": "選んだ役割に指示がありません。指示を追加するか、その役割を外してもう一度送ってください。",
     "workbench.brought-text.beginning-only": "{title}（冒頭のみ）",
-    "workbench.brought-text.round-too-full": "選んだ方法と資料が多すぎて、一度には渡せません。何回かに分けて送ってください。",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

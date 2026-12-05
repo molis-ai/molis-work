@@ -560,6 +560,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const scene = this.requireScene(context, named, purpose);
     if (!bindingBelongsTo(binding, scene, context)) throw new ActionError("actions.scope_mismatch", "绑定作用域与当前场景不符");
     const requiredPermissions = [...(purpose === "execute" ? scene.definition.permissions : []), ...(options ? scene.definition.configuration_permissions ?? [] : [])];
+    let targetRevision: string | null | undefined;
     if (options) {
       assertAvailable(scene.configurationAvailability(context));
       if (scene.provider.provider_id !== options.provider_id) throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
@@ -573,7 +574,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         requiredPermissions.push(...target.activation_permissions ?? []);
         if (!requiredPermissions.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
       }
-      if (target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
+      if (options.expected_revision !== undefined && target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
+      // Even without a caller precondition, the owner must detect edits made after this read.
+      targetRevision = target.revision;
       if (this.requireScene(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "消费场景已重新加载");
       binding = { ...binding, title: target.title, ...(target.href ? { href: target.href } : { href: undefined }) };
     }
@@ -615,7 +618,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         if (binding.enabled) this.requireCompatible(context, scene, saved.function);
       } }, async caller => {
         await scene.handler.bind(caller, structuredClone(saved), options ? { provider_id: options.provider_id,
-          expected_revision: options.expected_revision, required_permissions: [...new Set(requiredPermissions)] } : undefined);
+          expected_revision: targetRevision, required_permissions: [...new Set(requiredPermissions)] } : undefined);
         this.sceneGeneration += 1;
       });
   }

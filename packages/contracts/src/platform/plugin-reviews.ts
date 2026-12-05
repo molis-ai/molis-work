@@ -146,7 +146,7 @@ export interface PluginFolderBusyNotice {
 }
 
 /** Where one of this installation's reviews stands, as the platform's queue records it. */
-export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
 
 /** One review this installation asked for, read back from the platform's queue (`PluginReviewsClient.list`). */
 export interface PluginReviewRecord {

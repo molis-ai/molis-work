@@ -147,7 +147,9 @@ test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result 
     const settings = await search.choose(id);
     assert.equal(settings.default_source, id);
     assert.equal(settings.sources.find(source => source.source_id === other)?.account_label, "Personal");
-    const result = await search.query({ query: "molis work", count: 3 });
+    // ASC-54: only query and count belong to the caller. Extra input cannot choose an account or add provider request fields.
+    const input = { query: "molis work", count: 3, source_id: other, search_depth: "advanced" };
+    const result = await search.query(input);
     assert.equal(result.source.source_id, id);
     assert.equal(result.source.service_id, "tavily");
     assert.equal(result.source.account_label, "Research");

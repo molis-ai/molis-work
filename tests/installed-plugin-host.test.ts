@@ -780,6 +780,41 @@ test('S-91 a reinstall that discards the kept data drops the library in each par
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+// The library is named for the UUID alone, and a package that declares no store may be installed under it while another publisher's
+// installation keeps its data there (Plugin Runtime `assertUuidStoresFree`). The no-store installation's uninstall that keeps nothing leaves
+// that library alone; the last installation under the UUID to let go takes it (S-91). This guard goes with the publisher signature itself.
+test('S-91 an uninstall under a UUID another publisher still keeps data under leaves its library; the last installation to let go takes it', mac, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-partition-other-publisher-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  // Another publisher's package that declares a partition library writes to it, and its uninstall keeps the data.
+  const theirs = await cataloguedFixture(home, 'project', true), rig = await hostWithProject(home, theirs), pluginId = theirs.release.pluginId;
+  const library = join(partitionRoot(realpathSync(home), theirs.projectId), 'libraries', `${pluginId}.db`);
+  const tasks = async () => {
+    if (!await readFile(library).then(() => true, () => false)) return [];
+    const db = new DatabaseSync(library, { readOnly: true });
+    try { return db.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} ORDER BY row_id`).all().map(row => row.row_id); } finally { db.close(); }
+  };
+  try {
+    const first = await rig.control();
+    assert.equal(await rig.host.actionClient(theirs.ref).invoke(rig.caller, fixtureAction(theirs.release, 'task'), { value: 'kept' }), 'kept');
+    await first.lifecycle('uninstall', theirs.release, { keepData: true });
+    await rig.host.close();
+
+    // This package declares no store, so the Plugin Runtime installs it under the same UUID beside the kept data; its uninstall that keeps
+    // nothing leaves that data alone.
+    const mine = await publishedFixture(home, 'mine', false, false, pluginId, { databasePath: theirs.databasePath, projectId: theirs.projectId });
+    rig.reopen();
+    const installed = await rig.control();
+    await installed.lifecycle('uninstall', mine.release, { keepData: false });
+    assert.deepEqual(await tasks(), ['kept'], "another publisher's kept library stays");
+
+    await installed.lifecycle('install', theirs.release, { consent: true });
+    assert.deepEqual(await tasks(), ['kept'], 'installed again, it has what it kept');
+    await installed.lifecycle('uninstall', theirs.release, { keepData: false });
+    assert.deepEqual(await tasks(), [], 'the last installation under the UUID to let go takes the library');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test('when taking back a failed install fails too, the person is told about both', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-cleanup-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();

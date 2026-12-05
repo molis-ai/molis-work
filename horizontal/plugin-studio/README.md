@@ -10,6 +10,8 @@
 
 还没做的（113 批 K 线定稿）：创作台 Agent 走 agent-host 标准起跑，本人建稿时在目录库登记草稿目录并 `setDirectoryAccess` 为可读写（K2-b），要等 P 线把运行目录改为「分区登记过的目录 + 统一权限服务」；页面与刷新走 `invalidate(target)` 单条 SSE（K2-c），要等 C 线合同与 X 线宿主。
 
+The build reads the authored manifest and emitted code in its private output directory for refresh advisories. They appear in `warnings` with a code, location and platform text reference. The build action can resolve the reference in the caller’s language. The saved report keeps the reference for the next reader. [Refresh rules](../../skills/molis-plugin-dev/elements.md#1-refresh-and-invalidation)
+
 ## 开发要求
 
 - 负责：插件创作台的宿主界面申报与舞台。它是平台能力，不是插件（第 47 批 47-1 C，用户 2026-11-22）：不在插件目录、设置、市场与项目成员里；地址与编号仍是 `plugin-builder`。

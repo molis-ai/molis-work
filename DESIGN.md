@@ -299,7 +299,7 @@ Each colour has one meaning, and the meanings never trade places (adopted by the
 
 `TYPEFACE_STYLES` sets these on `:where()` selectors with no `!important`; a component that needs a role uses the variable. There is no global weight override.
 
-**Scale.** Eight fixed steps and no fluid sizes: **11 / 12 / 13 / 15 / 17 / 20 / 24 / 30px**, and a page uses at most four of them. Body 13px / 1.58 with `letter-spacing: 0` on Chinese/mixed copy (`-.011em` scoped to `:lang(en)` only). Captions, counts and meta 12px; 11px only for the smallest group labels. Directory titles 13px. Section and dialog titles 15px / 600. Page headings 24px / 600 at `-.02em` (20px on phones); display (Home heading, a Goal document title, onboarding question) 30px / 600 at `-.03em`. Reading bodies use 13–15px with 1.6–1.8 line height, bounded to 76ch. Fields use 16px at 760px and below so iOS does not zoom. Only content itself goes above 30px (a Pages document title, the onboarding greeting word). `tests/soft-workbench-refinement.test.ts` enforces the steps.
+**Scale.** Eight fixed steps and no fluid sizes: **11 / 12 / 13 / 15 / 17 / 20 / 24 / 30px**, and a page uses at most four of them. Body 13px / 1.58 with `letter-spacing: 0` on Chinese/mixed copy (`-.011em` scoped to `:lang(en)` only). Captions, counts and meta 12px; 11px only for the smallest group labels. Directory titles 13px. Section and dialog titles 15px / 600. Page headings 24px / 600 at `-.02em` (20px on phones); display (Home heading, a Goal document title, onboarding question) 30px / 600 at `-.03em`. Reading bodies use 13–15px with 1.6–1.8 line height, bounded to 76ch. Fields use 16px at 760px and below so iOS does not zoom. Only content itself goes above 30px (a Pages document title, the onboarding greeting word), and one number: the figure a data page leads with is 56px, once on a screen (Composition; Data charts). `tests/soft-workbench-refinement.test.ts` enforces the steps.
 
 **Roles.** A size belongs to a role, never to a component, so one kind of thing reads the same on every page (user 2026-10-22). Each step down the list is a step back in attention: the eye meets size first, weight second and contrast third, and it goes to the largest, darkest thing before it reads anything.
 
@@ -307,6 +307,7 @@ Each colour has one meaning, and the meanings never trade places (adopted by the
 | --- | --- | --- | --- |
 | Display | 30 / 600, ink | Home's heading (the project's name), a document's title, the onboarding question | Content that is the page itself; one per page, so there is no doubt where reading starts. |
 | Page heading | 24 / 600, ink (20 on phones) | A plugin page's name, a settings page | Says where you are. 1.85 × the body, the one jump big enough to read as "a different level" at a glance; it sits apart and does not compete with the list. |
+| Lead figure | 56 / 600 at `-.045em`, ink, tabular | The one number a data page leads with (`renderFigure`) | A number read before anything else on the page. It is content, not a heading: one on a screen, with its unit and its change beside it at 13 and 12. |
 | Record title | 20 / 600, ink | The title of an opened item (an Inbox reference, an artifact, a Feed message) | The thing you opened, a step below the page you are on and above its sections. |
 | Section and dialog title | 15 / 600, ink | A group's heading, a dialog's question, an empty state's line | One step above the body, separated by weight more than size, so a page keeps few levels. |
 | Item name | 13 / 500, ink | A row's or card's title, the selected item, `strong` | The thing you scan for. Body size, so a long list stays calm; the weight makes the names a column the eye runs down (the left edge of an F-shaped scan). |
@@ -408,6 +409,55 @@ What sits together lines up, so a page reads tidy before anyone reads a word (us
 - **Icon + color first, zero redundant status prose.** Communicate routine status via crisp vector semantic glyphs (`.mw-glyph-status`, `.mw-signal-dot`, `.mw-signal`, `renderStateRing`) + color + subtle motion rather than verbose text pills; keep secondary explanation behind on-demand disclosure rather than cluttering rows.
 
 `tests/visual-order.e2e.test.ts` reads the project page, thirteen plugin pages, settings and the component board in light, and the pages that lay out differently in dark, compact density and on a touch phone, and fails on a mark, an icon, a font size, a corner or a row of buttons out of order (the audit is `tests/fixtures/order-audit.ts`; the few places it leaves out are listed there with why).
+
+## Composition
+
+How parts are put together into a page (user 2026-12-04). Every part above can be right and the page still read as noise: a frame around each row, a pill for each fact, three buttons on every line, a sentence under every heading, and nothing that is plainly the one thing to look at. Composition is the layer between a part and a page, and it is judged on the whole screen. The reference is the board's 组装 chapter (`/__ui/catalog?chapter=composition`), drawn by the production renderers, and the clickable prototype in [docs/design/composition-language](docs/design/composition-language/README.md).
+
+**The feel is simple and modern** (“简约现代”): large exact type, wide room, flat blocks of tone, one ink and one accent, lines that meet. No gradient, no glow, no coloured shadow, no skeuomorphic mark. A page that looks plain is fixed with type, room and alignment, never with decoration.
+
+Molis Work is used for hours with an Assistant working beside the person, so a screen has two jobs: show what is the person's to do, and stay quiet about everything that is going fine. The eight rules follow from that.
+
+| Rule | What it means | Why |
+| --- | --- | --- |
+| **One sheet** | Nothing on the sheet has a frame. Groups are parted by room and a one-line label; rows of a group by a hairline that starts at the text axis. | A frame is a claim that something is a different kind of thing. Twenty frames claim nothing and cost twenty edges to read. |
+| **One lead** | A screen has one largest piece of type and at most one filled button. | The eye goes to the largest, darkest thing first; two of them is a choice the page pushed onto the reader. |
+| **Four rails** | A row is state · name · fact · end, on one line. The page's name, the group labels and every row's name start on one text axis; the ends share the right rail. | Aligned names are a column the eye runs down; a state that hangs left of the axis is found without reading. |
+| **Few words** | A default goes unsaid. A state is its ring and colour, not a word in a pill. An explanation opens on demand. A thing is said in one place. | Every word in sight is read or skipped; both cost attention. |
+| **Colour has a job** | Ink is content. Mist blue is the Assistant at work. Amber is waiting for the person, once on a screen. Green appears only at the moment something is done. | A colour that always means one thing is read before the words beside it; a colour used for decoration teaches the reader to ignore it. |
+| **Actions in time** | A row's actions appear on hover and focus; a page's tools are icon buttons; the filled button is the next step. | An action that is always in sight is weighed on every glance. |
+| **One line of flow** | Opening a thing does not change the page; a finished row travels to its new place; the bar at the foot keeps saying the same thing. | Continuous use depends on never having to find one's place again. |
+| **Flat** | Levels come from type, room and tone. Only what floats for a moment casts a shadow. | Depth that means “this is above the page” is lost when everything has it. |
+
+**Levels.** Four, told apart by tone:
+
+| Level | What it is | How it is drawn |
+| --- | --- | --- |
+| Well | A secondary group, a step below the paper: a settings group, a set of values | `--surface-soft`, 12px corners, no border, no shadow (`.mw-well`) |
+| Paper | The content | On the sheet itself, with no frame |
+| Current | The thing in hand: the selected row, the row that waits on the person | A step of tone: `--nav-active` for the selection, `--amber-soft` for the lead row. No shadow, no leading bar |
+| Floating | What is there for a moment: a menu, a popover, a dialog, a toast | Lift 3 (Elevation & depth) |
+
+Controls keep their own lift (Elevation & depth); a card (`mw-card`) is for a different kind of thing set into other content (a file in a conversation, a decision to make, a source to inspect), not for the rows of the page's own list.
+
+**Rhythm.** A page's name is 30 / 600 at `-.03em` with its count beside it at 13 (`.mw-page-head`, `renderPageHead`); an opened item's title is 24; everything else is 13 and 12, so a composed page uses four sizes. 48px above the page's name, 36px between groups, 28px for a group's label, 44px a row (48px in a well). The state ring hangs 28px left of the text axis.
+
+**Parts.** `renderPageHead`, `renderRails` (groups of rows on the rails; a row that waits on the person is drawn as the lead, `.mw-lead-row`, with its one filled button), `renderAgentDot` (the Assistant holds this; it breathes while at work and stands still under reduced motion), `renderWell` (a name on the left, what it is now on the right). A fact that the Assistant owns takes the dot and mist blue; its progress is a 2px line, never a second row. Below 520px of its own width a row drops the progress line, and below 420px a fact falls back to its dot and the lead's button drops under its words; a row never wraps.
+
+**Budget.** What one screen may hold before it reads as noise (`COMPOSITION_BUDGET`):
+
+| In sight on one screen | At most | What going over means |
+| --- | --- | --- |
+| Framed boxes | 4 | Content is being wrapped that is already on the paper |
+| Things that cast a shadow | 10 | Rows or groups have lifts; only controls and floating layers should |
+| Buttons | 12 | Row actions are standing instead of appearing |
+| Characters | 420 | Too much explaining, or one thing said twice |
+| Text colours | 5 | Colour is decorating: ink, grey, one state colour, the words on a button |
+| Type sizes | 4 | Levels are being made with size that room or weight should make |
+
+The budget is a reading for design and review, not a gate (user 2026-12-04): the board measures each stage it marks (`[data-budget-stage]`) and shows the six counts above it, red where one is over. Measured on 2026-12-04, one screen of the appearance settings held 20 boxes, 33 shadows, 54 buttons and about 1,300 characters.
+
+**Adoption.** This round wrote the rules and the board; no page of the product was changed. A page is recomposed when its batch comes up, and until then the older rule stands for it where the two differ: its heading at 24 (Typography), its settings rows in cards (Tables and cards), a row's state as a tag (Reading load). A recomposed page follows this section. The four Reading-load rules hold on both: a button has a boundary, kinds of content are told apart, a row is one line, and a file or a record set into other content sits in a container.
 
 ## Elevation & depth
 
@@ -568,7 +618,7 @@ Toasts are one component, `.mw-toast` (`renderToast`; styles in the design syste
 
 ### Tables and cards
 
-`mw-card` is paper with a `--line` hairline and 12px corners where a card is needed at all; its padding is its only rhythm (a paragraph's own margins never add to the panel's) and footer actions sit in a row 8px apart; `mw-table` uses hairline rows and 500-weight headers. Settings documents group rows into cards on the sheet; plugins do not wrap sections in cards by default.
+`mw-card` is paper with a `--line` hairline and 12px corners where a card is needed at all; its padding is its only rhythm (a paragraph's own margins never add to the panel's) and footer actions sit in a row 8px apart; `mw-table` uses hairline rows and 500-weight headers. Settings documents group rows into cards on the sheet (into wells once a page is recomposed, Composition); plugins do not wrap sections in cards by default.
 
 **Choose the table by what the person is doing.**
 
@@ -589,10 +639,15 @@ Toasts are one component, `.mw-toast` (`renderToast`; styles in the design syste
 
 Lead with the question the chart answers. The conclusion, legend, values and marks must describe the same objects, period and units. Keep counts and values readable without pointing or relying on color.
 
+**A chart is flat and in one ink** (Composition; user 2026-12-04). It has no frame and no fill behind it; its caption is the conclusion, as a sentence. Marks are ink and steps of ink mixed into the paper: today, or the current item, is solid ink; the earlier period is a short line or a dashed one; a share or a grid of days is five steps of the same ink. The accent appears only on the mark under the pointer or the keyboard, and red only on a point past its reference. No gradient, glow, coloured shadow, pie or 3D; one axis; at most two lines. The parts are `renderFigure`, `renderColumnChart`, `renderTrendChart`, `renderShareBar`, `renderHeatGrid` and `renderSparkline` (`CHART_STYLES`).
+
 | Question | Form and evidence |
 | --- | --- |
+| How many, and against last time? | Lead with the figure (56px, one on a screen) with its unit and its change beside it. Under it, thin flat columns with a rounded head on one scale, the earlier period as a short line across each column. The highest column and the current one carry their figures; the others show theirs on hover and focus. On a touchscreen every column shows its value, and tapping one shows its comparison. Every column says both in its label. |
 | How is a whole divided? | For a few mutually exclusive categories, use a segmented horizontal bar with labels, counts and shares of a named denominator. Selecting a segment keeps the chart in place and exposes its value. For long labels, many categories or overlapping choices use independent bars. For multi-select questions, use the number of respondents to that question as the denominator. Show an empty state for zero responses. |
 | How did two series change? | Pair each series name with its change and unit above the plot. Use a common time range and comparable units, and distinguish the series by labels or line style as well as hue. Draw the lines from actual observations. |
+| Which days were busiest? | A grid of flat cells, a row a weekday and a column a week, in five steps of one ink; each cell names its day and figure. |
+| Which way is one number going? | A small line beside the figure (80 × 24, its last point marked), with the change in words. It has no axis and makes no claim beyond direction. |
 | When did a value cross a reference? | Label the measured series, reference and period. Use distinct line styles for actuals and threshold. Give the observed value and the difference in text. Check light and dark appearances. With only an aggregate, show the known value and any comparable budget as numbers. |
 
 ## The way in
@@ -609,7 +664,7 @@ The screens a person passes through on the way into the work — the **project c
 
 ## Component board
 
-`/__ui/catalog` is built from the production renderers and styles. Like the workbench, its specimens lie on one white sheet on the desk; the header holds the language, theme and skin switches, and a section opens on its specimens, not on a paragraph about them. Host chapters are injected structurally via `CatalogExtraChapter` (`extraChapters`), with dynamic sticky-index spanning and instant chapter filter chips (`[data-catalog-chapter]`) alongside the find field (Enter opens the first, Escape clears). All sub-frame board routes (`/bar`, `/navigation`, `/conditions`, `/assistant`) carry `appearanceHead()` so live skin, font and theme switches propagate everywhere. The index is grouped into chapters, in the order the board is read — 设计语言, 图标与状态, 控件, 反馈与浮层, 列表与条目, 模式与场景, 平台区域 — including live interactive specimens for Inset Grouped alignment and `#platform-feedback` (`molisBusy`, `molisToast`, `molisAutosave`, `molisOptimisticToggle`, `20px` state ring morphing, danger confirm dialog, date/time enhancer). The board opens with the design language: **设计原则** (the three questions and the five pairing rules), **色彩搭配** (the roles together on one sheet, the colour-temperature table, the measured contrast of each ink on each surface in the current theme, the five identity hues), **布局分区** (each zone's question, surface and motion) and, at the head of 动效标本, the motion grammar. Sections: 色板 (desk, surface, soft, wash, line; ink blue, mist blue, status), 字体 (role specimens at 600/500/400), 空间 · 层次 · 动效 (lifts, corners, motion table, the desk–sheet–bar diagram), buttons, choice, fields, segmented, checks and switches, menus and popovers, dialogs and sheets, directory rows, status, toasts and alerts, empty states, **到达** (the way in's parts, below), icons, **图标清单** (every plugin's glyph, the state glyphs, sizes and strokes, and the empty / loading / failed trio), **动效标本** (one clickable specimen per motion moment), **服务连接** (a service row that opens in place, the step marks with the line that says which step, and the card that connects where a connection is missing and folds into one line; plan A of the service-connection decision), and **compositions**: list + detail split, toolbar + filter menu, form with errors, a menu inside a dialog, long content with nested scroll, and narrow width with density. `/__ui/catalog/bar` renders the real bottom bar (Dock, switcher, composer, residents, project menu) with the workbench stylesheet. A shared control, state or motion that meets the bar belongs on the board.
+`/__ui/catalog` is built from the production renderers and styles. Like the workbench, its specimens lie on one white sheet on the desk; the header holds the language, theme and skin switches, and a section opens on its specimens, not on a paragraph about them. The workbench's own specimens are placed into their chapters structurally (`hostSections: [{ chapter, html }]`), the index, the counts and the overview are read from what was rendered, and a find field searches the specimens (Enter opens the first, Escape clears). All sub-frame board routes (`/bar`, `/navigation`, `/conditions`, `/assistant`) carry `appearanceHead()` so live skin, font and theme switches propagate everywhere. The board is an overview and a page a chapter (`?chapter=<id>`; `?section=<id>` opens the chapter a specimen is in), and the index is grouped into the eleven chapters in the order the board is read — 设计语言, 组装, 图标与状态, 控件, 反馈与浮层, 列表与条目, 动效与机制, 展示逻辑, 模式, 平台场景, 外壳 — with a usage strip under a specimen's heading (when to use it, when not to, the class names to copy). 组装 draws one page twice, the way Composition asks and the way pages used to be assembled, each with the board's own reading against the budget; then the four levels, a settings page and the budget table. The chapters include live interactive specimens for Inset Grouped alignment and `#platform-feedback` (`molisBusy`, `molisToast`, `molisAutosave`, `molisOptimisticToggle`, `20px` state ring morphing, danger confirm dialog, date/time enhancer). The board opens with the design language: **设计原则** (the three questions and the five pairing rules), **色彩搭配** (the roles together on one sheet, the colour-temperature table, the measured contrast of each ink on each surface in the current theme, the five identity hues), **布局分区** (each zone's question, surface and motion) and, at the head of 动效标本, the motion grammar. Sections: 色板 (desk, surface, soft, wash, line; ink blue, mist blue, status), 字体 (role specimens at 600/500/400), 空间 · 层次 · 动效 (lifts, corners, motion table, the desk–sheet–bar diagram), buttons, choice, fields, segmented, checks and switches, menus and popovers, dialogs and sheets, directory rows, status, toasts and alerts, empty states, **到达** (the way in's parts, below), icons, **图标清单** (every plugin's glyph, the state glyphs, sizes and strokes, and the empty / loading / failed trio), **动效标本** (one clickable specimen per motion moment), **服务连接** (a service row that opens in place, the step marks with the line that says which step, and the card that connects where a connection is missing and folds into one line; plan A of the service-connection decision), and **compositions**: list + detail split, toolbar + filter menu, form with errors, a menu inside a dialog, long content with nested scroll, and narrow width with density. `/__ui/catalog/bar` renders the real bottom bar (Dock, switcher, composer, residents, project menu) with the workbench stylesheet. A shared control, state or motion that meets the bar belongs on the board.
 
 ## Components in the workbench
 

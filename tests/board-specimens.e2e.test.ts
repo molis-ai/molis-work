@@ -25,7 +25,7 @@ test("VUX-39 the board switches its own language, and its plugin rows are Shelf'
   await t.test("AEC-04 · the icon-only button specimen is named in both languages", async () => {
     const selector = "#button button.mw-btn--icon-only";
     for (const [lang, name] of [["en", "Close"], ["zh", "关闭"]]) {
-      await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}#button` }, sessionId));
+      await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}#button` }, sessionId));
       await waitFor(`document.querySelector('${selector}')?.checkVisibility()`);
       const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", {}, sessionId);
       const { nodeId } = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector }, sessionId);
@@ -35,7 +35,7 @@ test("VUX-39 the board switches its own language, and its plugin rows are Shelf'
       assert.deepEqual([control?.role?.value, control?.name?.value], ["button", name], lang);
     }
   });
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=en#plugin-rows` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=en#plugin-rows` }, sessionId));
   await waitFor("document.readyState === 'complete' && !!document.querySelector('#plugin-rows')", 20_000);
   await evaluate("document.querySelector('#plugin-rows').scrollIntoView()");
   const frame = "document.querySelector('[data-rows-frame]')";
@@ -146,7 +146,7 @@ test("VUX-39 the board's Assistant shows its usage detail running, reported and 
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#assistant` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#assistant` }, sessionId));
   await evaluate("document.querySelector('#assistant').scrollIntoView()");
   const frame = "document.querySelector('[data-asst-frame]')";
   const inFrame = <T>(body: string) => evaluate<T>(`(async () => { const d = ${frame}.contentDocument, w = d.defaultView; ${body} })()`);
@@ -217,7 +217,7 @@ test("VUX-39 the board's Assistant questionnaire: one choice, several and other 
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#assistant` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#assistant` }, sessionId));
   await evaluate("document.querySelector('#assistant').scrollIntoView()");
   const frame = "document.querySelector('[data-asst-frame]')";
   const inFrame = <T>(body: string) => evaluate<T>(`(async () => { const d = ${frame}.contentDocument, w = d.defaultView; ${body} })()`);
@@ -281,7 +281,7 @@ test("VUX-39/VUX-43 the board's Assistant shows a rate-limited round counting do
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#assistant` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#assistant` }, sessionId));
   await evaluate("document.querySelector('#assistant').scrollIntoView()");
   const frame = "document.querySelector('[data-asst-frame]')";
   const status = `${frame}.contentDocument?.querySelector('[data-assistant-thread] .assistant-round-status[data-retry-until]')`;

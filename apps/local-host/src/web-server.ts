@@ -173,7 +173,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const webViewCache: MolisWorkWebViewCache = new Map();
     const demoSeeding = startDemoSeed(fixture);
     const { periodicTasks: periodic } = composition;
-    resources.push(["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
+    resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const { im, browserHost, sites, computer, projectExists, projectSchedules, activeScheduleCount } = createWebStorageResources({
       home: storageHome, cloudImLease:serverOptions.cloudImLease, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });

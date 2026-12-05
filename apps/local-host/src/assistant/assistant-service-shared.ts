@@ -21,7 +21,7 @@ import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-wor
 import type { SignedRoleView } from "../agent-definitions/agent-definitions.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 
-/** A signed installation in a work's scope, and the check that it still is (its record, publisher and pin) before a handoff. */
+/** A signed installation in a work's scope, and the check that it still is (its record and installation) before a handoff. */
 export interface SignedBinding { installation: SignedAgentInstallation; assertCurrent(): void }
 import type { StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -33,6 +33,11 @@ import type { AssistantLandingPorts } from "./assistant-landing.js";
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
 
+/**
+ * The person's own words in one message, draft or answer. Not brought text: what pages, files and picks bring goes beside the
+ * words as materials and follows `CONVERSATION_ATTACHMENT_LIMITS` (one file's beginning, a round's count and total). Longer
+ * words are refused as they are, never cut, so nothing the person wrote is lost without them knowing.
+ */
 export const MAX_TEXT = 20_000;
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,10 +7,11 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { SUBJECT_CONTEXT_PATH } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
-import { publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
@@ -50,17 +50,11 @@ const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise
   }
 };
 const get = async (url: string) => { const response = await fetch(url); const text = await response.text(); return { status: response.status, text }; };
-/** A POST of the person's page: same origin, the control token and a one-time key (the advance prompt is a POST, GAS-01). */
-const post = async (url: string, body: unknown) => {
-  const response = await fetch(url, { method: "POST", body: JSON.stringify(body), headers: { origin: new URL(url).origin, "content-type": "application/json",
-    "x-molis-work-control-token": "optional-areas-test-control-token", "x-molis-work-idempotency-key": randomUUID() } });
-  return { status: response.status, text: await response.text() };
-};
 const rowsOf = (host: MolisWorkLocalHost, projectId: string) => host.callLog!.list(projectId).map(row => [row.capability_id, row.code ?? "ok", row.refused === true]);
 
 test("OPTAREA-01 loading the pages of a project that has no Feed, Inbox or Schedule leaves nothing in the call log", { timeout: 90_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     const before = rowsOf(host, projectId);
     assert.deepEqual(before, [[goalsActions.create.capability_id, "ok", false]], "only the person's own command so far");
@@ -77,7 +71,7 @@ test("OPTAREA-01 loading the pages of a project that has no Feed, Inbox or Sched
 test("OPTAREA-02 a person's own call to a plugin the project does not have is still recorded as not run, so its number can be found", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
     await get(`${base}/projects/${projectId}/`);
-    const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["feed:read"] };
+    const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read"] };
     // Feed is a Runtime plugin (FI-7): where the project lacks it, its Runtime is not started and its actions are not in the project's
     // directory, so the call is refused as missing, and still recorded as not run.
     await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.missing" });
@@ -114,7 +108,7 @@ test("OPTAREA-04 the page follows the project's plugins as they change: enabling
 
 test("OPTAREA-05 a Goal reads the platform Artifacts with or without its project shell, without a refusal in the call log", { timeout: 90_000 }, async () => {
   await withProject([], async ({ base, host, catalog, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
     const without = await get(`${base}/projects/${projectId}/goals/G1`);
     assert.equal(without.status, 200);
@@ -128,17 +122,18 @@ test("OPTAREA-05 a Goal reads the platform Artifacts with or without its project
   });
 });
 
-test("OPTAREA-06 advancing a Goal in a project without Feed leaves no row about the Feed context it looked for", { timeout: 60_000 }, async () => {
+test("OPTAREA-06 reading a Goal's kept source text in a project without Feed leaves no row about the Feed context it looked for", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, projectId, reference }) => {
-    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, permissions: ["goals:read", "goals:write"] }));
+    const goals = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["goals:read", "goals:write"] }));
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create" });
-    // The prompt is a Goals route: the project's plugin platform is opened by an earlier route first, so the rows its one-time opening
-    // announcement may leave (`announceProjectOpened`; this Host has no folders) are not counted against the prompt.
+    // The project's plugin platform is opened by an earlier route first, so the rows its one-time opening announcement may leave
+    // (`announceProjectOpened`; this Host has no folders) are not counted against the read.
     assert.equal((await get(`${base}/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 200);
     const before = rowsOf(host, projectId);
     assert.ok(before.some(row => row[0] === goalsActions.create.capability_id));
-    const advanced = await post(`${base}/projects/${projectId}/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/G1/prompt`, {});
-    assert.equal(advanced.status, 200, advanced.text);
+    const read = await get(`${base}/projects/${projectId}${SUBJECT_CONTEXT_PATH}?kind=goal&id=G1`);
+    assert.equal(read.status, 200, read.text);
+    assert.deepEqual(JSON.parse(read.text), { contexts: [] });
     assert.deepEqual(rowsOf(host, projectId), before);
   });
 });
@@ -148,7 +143,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
   } } };
   await withProject(["feed", "inbox"], async ({ home, base, host, catalog, projectId, reference }) => {
-    const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
+    const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins start, and the Inbox scene's rule is written when its scene registers
     const entry = await host.withProject(reference, runtime => {
@@ -163,7 +158,8 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.
-    const narrow = { ...caller, allowed_actions: [inboxActions.recommendations, publishedFunctionAction(rule)] };
+    // W1-f: a grant without a provider admits only platform providers, so the Inbox grant names Inbox.
+    const narrow = { ...caller, allowed_actions: [{ ...inboxActions.recommendations, provider_id: INBOX_PLUGIN_ID }, ruleFunctionAction(rule)] };
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.

@@ -104,7 +104,7 @@ test("SRB-06: only the person changes what may be read; the two reads are one re
 });
 
 test("SRB-06: no input carries a trusted identity, a native id or a path", () => {
-  const smuggled = { actor_id: "a", project_id: "p", audience: "user", native_id: "n", path: "/etc", location_key: "local:default" };
+  const smuggled = { actor_id: "a", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, native_id: "n", path: "/etc", location_key: "local:default" };
   const inputs: Array<[ActionDefinition, Record<string, unknown>]> = [[sessionsActions.list, { view: "project" }], [sessionsActions.historyRead, { session_key: KEY }], [sessionsActions.scopeRead, {}],
     [sessionsActions.scopeSet, { sources: [], expected_revision: 0 }], [sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }], [sessionsActions.discoveryRun, {}],
     [sessionsActions.attributionSet, { session_key: KEY, decision: { kind: "clear" }, expected_revision: 0 }], [sessionsActions.attributionSuggest, { session_keys: [KEY] }]];

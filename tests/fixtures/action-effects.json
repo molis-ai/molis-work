@@ -2,11 +2,8 @@
   "exec": [
     "characters.launch",
     "connectors.cli.connect",
-    "connectors.cli.install",
     "connectors.connection.check",
-    "connectors.local.execute",
-    "shelf.terminal.open",
-    "work_terminals.open"
+    "connectors.local.execute"
   ],
   "external_send": [
     "account.invitation.accept",
@@ -58,8 +55,8 @@
     "pages.folders.delete",
     "plugin_builder.drafts.delete",
     "plugins.installed.uninstall",
-    "plugins.publishers.revoke",
     "ppt.delete",
+    "schedule.reminders.delete",
     "shelf.clipboard.delete",
     "shelf.items.delete",
     "skills.authored.remove",
@@ -75,7 +72,6 @@
     "assistant.panel.followups.remove",
     "goals.deliverables.remove",
     "goals.artifact_inputs.remove",
-    "risk.links.remove",
-    "work_terminals.close"
+    "risk.links.remove"
   ]
 }

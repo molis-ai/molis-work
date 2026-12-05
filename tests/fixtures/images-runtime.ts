@@ -3,16 +3,17 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText, registeredBuiltinText, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
-  type PartitionPluginInstance, type PartitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginImageNamespace, registeredBuiltinText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
+  type PartitionPluginInstance, type PartitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { HOST_BUILD_TRUST, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
+import { httpsImageProvider } from "./https-image-provider.js";
 import { createImagesPlugin, imagesManifest, IMAGES_ACTION_PERMISSIONS,
   imagesActions, type ImageJob } from "@molis-ai/molis-work-plugin-images";
 
@@ -53,7 +54,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         const actions = pluginActions(store, id);
         const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
         const scope = partitionPluginScope(home, id, imagesManifest.plugin_uuid, installIdentity(definition.manifest));
-        const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST, localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
         return { store, registry: actions.registry, instance, scope };
       })();
       running.set(id, started);
@@ -64,22 +65,18 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     for (const started of running.values()) { const { instance, store } = await started; await instance.stop(); store.close(); }
     running.clear();
   };
-  const provider = createServer(async (request, response) => {
+  t.after(async () => {
+    try { await stopAll(); installs.db.close(); } finally {
+      try { await inferenceOwner?.close(); } finally { await rm(home, { recursive: true, force: true }); }
+    }
+  });
+  // A keyed HTTPS service (decision 98: Images uses only keyed services); the person pins an account to it through the connection card.
+  const provider = await httpsImageProvider(t, async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     const input = JSON.parse(raw) as Record<string, unknown>; calls.push(input);
     await (options.respond ? options.respond(input, response, request) : imageReply(response));
   });
-  t.after(async () => {
-    try { await stopAll(); installs.db.close(); } finally {
-      try { await inferenceOwner?.close(); } finally {
-        provider.closeAllConnections(); await new Promise<void>(resolve => provider.close(() => resolve()));
-        await rm(home, { recursive: true, force: true });
-      }
-    }
-  });
-  await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
-  const address = provider.address(); assert.ok(address && typeof address === "object");
   const first = await partition("project-a");
   await partition("project-b");
   const platform = first.instance.platform;
@@ -92,7 +89,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   // `null` was the Home; the connections it held now follow the person and are read and written from any partition Images is in.
   const where = (projectId: string | null) => projectId ?? "project-a";
   const caller = (projectId: string | null = "project-a", extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: where(projectId), audience: "user", permissions: IMAGES_ACTION_PERMISSIONS, ...extra,
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: where(projectId), audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: IMAGES_ACTION_PERMISSIONS, ...extra,
   });
   // The partition's instance is started again on first use after `clearProject`, as the Host opens a partition again.
   const service = (projectId: string): ActionClient => ({
@@ -101,7 +98,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     invoke: async (context, reference, input) => (await partition(projectId)).registry.invoke(context, reference, input),
   });
   const client = (projectId: string | null = "project-a", extra: Partial<ActionCallContext> = {}) => bindActionClient(service(where(projectId)), () => caller(projectId, extra));
-  const input = { name: "本机受控生图", api_format: "openai-images" as const, base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture-image" };
+  const input = { name: "受控生图服务", api_format: "openai-images" as const, base_url: `${provider.origin}/v1`, model: "fixture-image" };
   const scopeOf = (projectId: string) => partitionPluginScope(home, projectId, imagesManifest.plugin_uuid, first.scope.install_id);
   return { home, contexts, calls, provider, supervisor, platform, registry: first.registry, caller, client, input,
     /** Starts (or returns) the partition's instance, as the Host does when the partition is opened. */
@@ -118,8 +115,28 @@ export async function imageRuntimeFixture(t: TestContext, options: {
       await rm(partitionRoot(home, projectId), { recursive: true, force: true });
       return true;
     },
-    connection: () => client(null).invoke(imagesActions.saveConnection, input),
+    /** Saves the service and has the person pin a keyed account to it through the connection card, as a usable service is made. */
+    connection: async (token = "fixture-image-key", overrides: Partial<typeof input> = {}) => {
+      const saved = await client(null).invoke(imagesActions.saveConnection, { ...input, ...overrides });
+      const account = withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token }));
+      pinImageAccountByCard(home, saved.connection, account.connection_id);
+      return { ...saved, account: account.connection_id };
+    },
   };
+}
+
+/**
+ * What the platform connection card's `bind` writes when the person chooses an account for one Images service (RAC-2632: a pin comes only
+ * from the person's choice there): the account pinned to the service's origin and put on the service's slot under Images' namespace.
+ */
+export function pinImageAccountByCard(home: string, service: { id: string; base_url: string }, connectionId: string, pluginUuid = imagesManifest.plugin_uuid): void {
+  withConnectorConnections(home, store => {
+    // The card changes no account that still works here (`switch` is not offered for an image target).
+    const current = store.binding("home", pluginImageNamespace(pluginUuid), service.id)?.connection_id, held = current ? store.get(current) : null;
+    if (held && current !== connectionId && store.state(held) === "connected") throw new Error("the connection card keeps an account that still works");
+    store.assertTarget(connectionId, "image-api", service.base_url);
+    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(pluginUuid), slotId: service.id, serviceId: "image-api", connectionId });
+  });
 }
 
 export async function imageTerminal(client: ReturnType<Awaited<ReturnType<typeof imageRuntimeFixture>>["client"]>, id: string): Promise<ImageJob> {

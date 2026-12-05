@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
@@ -46,11 +46,11 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   // The project's own reader of its installations (batch 109), with the project's plugins started: an unknown plugin's running state is
   // kept by the project's instance, so what this Runtime saves is what the project's readers, the person's page authority among them, see.
   const records = await localHost.withProject(reference, projectRuntime => pluginInstallRecords(projectRuntime.store.db), { activatePlugins: true });
-  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
+  const runtime = new PluginRuntime(records, undefined, { owners: ISOLATED_OWNERS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  const install = runtime.install({ definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, permissions: ["home:read", "fixture:read"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["home:read", "fixture:read"] };
   const eventRead = () => localHost.actionClient(reference).invoke(person, { capability_id: "home.events.read", version: 1 }, window) as Promise<{ events: WorkEventView[]; issues: string[] }>;
   const ownEvent = (reply: Awaited<ReturnType<typeof eventRead>>) => reply.events.find(event => event.subject.kind === subject.kind && event.subject.id === subject.id);
   const request_id = crypto.randomUUID();

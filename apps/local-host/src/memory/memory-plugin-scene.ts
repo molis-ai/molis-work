@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { MemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
@@ -9,7 +8,7 @@ import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
-import { BUNDLE_FILE } from "../sandbox-package-store.js";
+import { BUNDLE_FILE } from "../plugin-package-store.js";
 import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
@@ -84,7 +83,7 @@ export function skillConsumerOf(pluginId: string, projectId?: string | null): st
   return isPluginSceneName(scene) ? scene : "agent";
 }
 
-/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `SandboxPackageStore.scopeOf` reads. */
+/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `PluginPackageStore.scopeOf` reads. */
 function keptPackageScenes(home: string): Array<{ scene: string; name: string }> {
   const root = join(home, "plugin-packages");
   if (!existsSync(root)) return [];
@@ -158,7 +157,7 @@ export interface ActiveSkillScene {
 }
 
 export interface ActiveSceneInstallation {
-  readonly record: { readonly install_id: string; readonly plugin_id: string; readonly publisher_trust: string; readonly publisher_signature: string; readonly state: string };
+  readonly record: { readonly install_id: string; readonly plugin_id: string; readonly execution?: string; readonly state: string };
   readonly manifest?: PluginManifest;
   readonly scope: "home" | "project";
   readonly recoveryCode?: string;
@@ -174,12 +173,11 @@ export function builtinActiveSkillScenes(): ReadonlyMap<string, ActiveSkillScene
 
 /**
  * Active plugin scenes in a caller's scope (BL-skill-settings-installed-plugin-scenes): built-in plugins plus currently running,
- * healthy, non-revoked installed third-party plugins in the caller's scope (`home` or `home + project`). Disabled, uninstalled,
- * recovery-failed and publisher-revoked plugins are excluded immediately; built-in and Home declarations take precedence in naming.
+ * healthy installed packages in the caller's scope (`home` or `home + project`). Disabled, uninstalled and recovery-failed plugins are
+ * excluded immediately; built-in and Home declarations take precedence in naming.
  */
 export function activeSkillScenePlugins(
   installations: readonly ActiveSceneInstallation[],
-  pins: ReadonlyMap<string, PluginPublisherPin>,
   locale?: string,
 ): ReadonlyMap<string, ActiveSkillScene> {
   const scenes = new Map<string, ActiveSkillScene>();
@@ -192,7 +190,8 @@ export function activeSkillScenePlugins(
   for (const entry of shippedParts()) {
     const scene = entry.manifest.memory_scene;
     if (!isPluginSceneName(scene) || scenes.has(scene)) continue;
-    const live = installations.find(item => item.record.publisher_trust === "host" && item.record.plugin_id === entry.manifest.plugin_uuid
+    // A shipped id is held only by the Host's own code (S-75.2), so the installation that names it is the build's.
+    const live = installations.find(item => item.record.plugin_id === entry.manifest.plugin_uuid
       && item.record.state === "running" && !item.recoveryCode && item.manifest);
     const manifest = live?.manifest ?? entry.manifest;
     const reader = live?.readLocalePacks?.() ?? registeredBuiltinText(entry.manifest);
@@ -201,10 +200,8 @@ export function activeSkillScenePlugins(
   const activeThirdParty = installations
     .filter((item): item is ActiveSceneInstallation & { manifest: PluginManifest & { memory_scene: string } } => {
       const { record, manifest, recoveryCode } = item;
-      if (record.publisher_trust !== "pinned" || record.state !== "running" || recoveryCode) return false;
-      if (!manifest || !isPluginSceneName(manifest.memory_scene)) return false;
-      const pin = pins.get(record.publisher_signature);
-      return Boolean(pin && !pin.revoked_at);
+      if (record.execution !== "sandbox" || record.state !== "running" || recoveryCode) return false;
+      return Boolean(manifest && isPluginSceneName(manifest.memory_scene));
     })
     .sort((left, right) =>
       left.manifest.memory_scene.localeCompare(right.manifest.memory_scene)

@@ -6,9 +6,9 @@ import { HIDDEN_SCROLLBAR_STYLES } from "./scrollbars.js";
  * Structure, density and component ownership stay with the existing layers. */
 
 /** Menus, popovers and compact dialogs that share one raised-surface recipe. */
-// `.tui-menu.tui-menu` matches what `.tui-menu` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
+// `.tree-filter.tree-filter` matches what `.tree-filter` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
 // selector was in it, so the rules that use it still win where they did (BL-b44-feed-home-dir-and-styles).
-const RAISED_SURFACE = ":is(.navigator-project-menu-popover, .tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert, .tui-menu.tui-menu)";
+const RAISED_SURFACE = ":is(.navigator-project-menu-popover, .tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
 
 /** Modals that dim the app behind them. */
 const SCRIMMED = ":is(.global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
@@ -51,7 +51,6 @@ export const INTERACTION_TEXTURE_STYLES = `
   /* Icons sit one step quieter than their label and resolve on interaction.
    * Lucide draws on a 24 grid, so 2 keeps a 16px glyph at a Linear-weight 1.33px stroke. */
   body:is(.immersive-workbench, .settings-page, .project-preferences-page) svg { stroke-width: 2; }
-  body.immersive-workbench :is(.tui-empty-mark, .work-empty) svg { stroke-width: 1.6; }
   body.immersive-workbench :is(.immersive-plugin-link, .tree-tool, .tab-item-close, .workspace-history-button) svg {
     transition: color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
   }

@@ -11,6 +11,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantAuthority, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const ACTOR = "local-person";
 
@@ -62,11 +64,12 @@ test("deleting a project removes the Assistant's works that belong to it, archiv
 test("S-conversation-attachments: deleting a project drops the pictures only its Assistant works sent, with the same rule for documents (B35-R5)", async t => {
   const { home, store, gone, kept } = await assistantHome(t);
   const attachments = assistantAttachments(home);
+  const attach = async (upload: Parameters<typeof attachments.attach>[0]) => (await attachments.attach(upload)).attachment;
   const picture = (tag: string) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from(tag)]).toString("base64");
-  const only = await attachments.attach({ file_name: "only.png", data_base64: picture("only-in-the-deleted-project") });
-  const shared = await attachments.attach({ file_name: "shared.png", data_base64: picture("in-both-projects") });
+  const only = await attach({ file_name: "only.png", data_base64: picture("only-in-the-deleted-project") });
+  const shared = await attach({ file_name: "shared.png", data_base64: picture("in-both-projects") });
   const sharedText = "Shared original";
-  const doc = (title: string, contents: string) => attachments.attach({ file_name: title, data_base64: Buffer.from(contents).toString("base64") });
+  const doc = (title: string, contents: string) => attach({ file_name: title, data_base64: Buffer.from(contents).toString("base64") });
   const onlyDoc = await doc("only.txt", "Deleted project's original"), sharedDoc = await doc("shared.txt", sharedText);
   const material = (attached: typeof only) => ({ material_id: `image-${attached.title}`, kind: "image" as const, title: attached.title, explicit: true,
     image: { attachment: attached.ref, media_type: attached.media_type, byte_length: attached.byte_length } });
@@ -106,10 +109,10 @@ function reply(text: string): Response {
 
 test("a running Assistant cancels the timed rounds the runtime queued for a deleted project's works", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-live-"));
-  t.mock.method(globalThis, "fetch", async () => reply("好的。"));
+  const modelEndpoint = await loopbackModel(t, async () => reply("好的。"));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db);

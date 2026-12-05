@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -19,6 +19,7 @@ import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
   ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
@@ -50,7 +51,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
   const api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   // A plugin that declares actions (the preview of its 成果 type) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   try {
     // W5-08-MOD-03/04: process-item publication stays behind the same business services.
     for (const entry of [processItems, processItems.service, processItems.query, processItems.commands]) {
@@ -67,7 +68,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
         client = hosted.client; dispose = hosted.dispose;
         return { kind: "app", actions: [handler] };
       }, stop() { dispose(); } };
-      const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [
+      const installed = runtime.install({ definition, deployment: "local", grants: [
         "artifact:write", ...(options.read === false ? [] : ["artifact:read"]),
       ] });
       await runtime.start(installed.install.install_id);
@@ -86,7 +87,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     assert.equal(first.artifact.scope, "personal");
     assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 }), first.artifact);
     const actions = pluginActions(store, DEMO_PROJECT_ID);
-    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const,
+    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       plugin_install_id: consumer.installId, permissions: ["artifact:read", "artifact:write"] };
     const read = actions.registry.discover(caller).find(action => action.capability_id === `sdk.artifacts.${consumer.installId}.read`)!;
     assert.ok(read, "the SDK operation must exist in the same Kernel directory");
@@ -154,7 +155,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
   const api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   // A plugin that declares actions (the preview of its 成果 type) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   try {
     async function install(name: string, actor: string, read = true) {
       let hosted!: ReturnType<typeof createPluginArtifactClient>;
@@ -166,7 +167,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
           plugin_caller: sessionCaller(manifest, context, actor), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         return { kind: "app", actions: [author.handler] };
       }, stop() { hosted.dispose(); } };
-      const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
+      const installed = runtime.install({ definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
       await runtime.start(installed.install.install_id);
       return { ...hosted, installId: installed.install.install_id };
     }
@@ -194,7 +195,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     assert.deepEqual(otherActor.client.listConsumable().map(row => row.kind), ["artifact"]);
 
     const actions = pluginActions(store, DEMO_PROJECT_ID);
-    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const,
+    const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       plugin_install_id: producer.installId, permissions: ["artifact:read", "artifact:write"] };
     const prefix = `sdk.artifacts.${producer.installId}`;
     const sdk = actions.registry.discover(caller).filter(row => row.provider.provider_id === prefix);

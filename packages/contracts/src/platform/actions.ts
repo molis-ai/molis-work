@@ -1,5 +1,6 @@
 import type { ActionSchema } from "./action-schema.js";
 import type { EffectClass } from "./effect-class.js";
+import type { CallPrincipal } from "./permissions.js";
 export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
@@ -8,7 +9,7 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -31,6 +32,7 @@ import type { WorkflowContentStation } from "./workflow-content.js";
 import type { PlacementRelationDeclaration } from "./placement.js";
 export * from "./workflow-content.js";
 import type { SearchSourceDeclaration } from "./search-sources.js";
+import type { InvalidateTopic } from "./refresh.js";
 export * from "./search-sources.js";
 import type { FragmentOfferChoice } from "./action-fragments.js";
 export * from "./action-fragments.js";
@@ -44,7 +46,6 @@ export * from "./local-person.js";
 export * from "./placement.js";
 export * from "./work-items.js";
 export * from "./work-executors.js";
-export * from "./work-terminal.js";
 export * from "./plugin-role-protocols.js";
 
 export type { ActionSchema } from "./action-schema.js";
@@ -133,6 +134,13 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Host-only capture for one exact subject-state call; never business input. */
   readonly subject_state_capture?: import("./action-subjects.js").SubjectStateCapture;
   readonly actor_id: string;
+  /**
+   * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
+   * delegated, scene or nested call carries the original caller's principal unchanged; `delegated_by` / `scene_binding` say how it came.
+   * Whether this is the person acting directly is answered only by `isDirectHuman`. A plugin may read it on its view of the context; the
+   * Host never reads it back from there.
+   */
+  readonly principal: CallPrincipal;
   /** Only the same stage entry may inspect its own saved scene bindings through these accepted exact refs. */
   readonly stage_scene_metadata?: StageSceneMetadataAuthority;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
@@ -290,6 +298,11 @@ export interface AgentActionScenario {
 }
 
 export interface ActionMetadata {
+  /**
+   * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
+   * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
+   */
+  readonly invalidates?: readonly InvalidateTopic[];
   readonly agent_scenario?: AgentActionScenario;
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
@@ -466,6 +479,12 @@ export type ActionAvailability = { readonly available: true } | {
   readonly reason: string;
   /** The owner's classification of this refusal; the Kernel and SDK preserve it when raising the failure. */
   readonly kind?: ActionErrorKind;
+  /**
+   * The words for the person, as a key of the owner's (or a shared refusal word, `isSharedRefusalTextKey`) and its arguments; `reason` is then only for logs. A
+   * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
+   */
+  readonly text_key?: string;
+  readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
@@ -542,13 +561,45 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
+/**
+ * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
+ * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
+ */
+export const ACTION_SCENE_MISMATCHES = [
+  "judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
+  "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
+] as const;
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+export interface ActionSceneMismatch {
+  readonly code: ActionSceneMismatchCode;
+  readonly choice?: string;
+}
+export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+
+/**
+ * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
+ * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
+ * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ */
+const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
+  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+]);
+export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
+
+/** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
+export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
+  return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
+}
+
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;
   readonly definition: ActionSceneDefinition;
   readonly provider: ActionProvider;
   readonly availability: ActionAvailability;
   readonly compatible: boolean;
-  readonly reason?: string;
+  /** Present exactly when `compatible` is false. */
+  readonly mismatch?: ActionSceneMismatch;
 }
 
 export interface ActionSceneUsage extends ActionSceneBinding {
@@ -602,7 +653,8 @@ export interface ActionSceneClient {
   usages(context: ActionCallContext, judgment?: ActionReference): Promise<readonly ActionSceneUsage[]>;
   targets(context: ActionCallContext, judgment?: ActionReference, scene?: Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id">): Promise<readonly ActionSceneTarget[]>;
   bind(context: ActionCallContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): Promise<void>;
-  runScene(context: ActionCallContext, scene: { scene_id: string; version: number }, bindingId: string, event: unknown): Promise<unknown>;
+  /** `provider_id` names whose scene this is; without it, the only scene of this identity in scope, or `actions.provider_ambiguous`. */
+  runScene(context: ActionCallContext, scene: { scene_id: string; version: number; provider_id?: string }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
 /** The consuming module owns this record. Catalogs derive usage from this port. */
@@ -610,6 +662,11 @@ export interface ActionSceneBinding {
   readonly binding_id: string;
   readonly scene_id: string;
   readonly scene_version: number;
+  /**
+   * Whose scene this binding is for: different plugins may register scenes of the same id and version. The Kernel names it on every
+   * binding it returns and a caller names it to bind; an owner never stores it, since the owner is that provider.
+   */
+  readonly scene_provider_id?: string;
   readonly project_id: string | null;
   readonly function: ActionReference;
   readonly enabled: boolean;
@@ -648,6 +705,18 @@ export interface ActionProviderRegistration {
   readonly scenes?: readonly ActionSceneDefinition[];
   readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
   availability?(context: ActionCallContext): ActionAvailability;
+  /**
+   * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
+   * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
+   * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
+   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only; an answer that
+   * throws or is not synchronous counts as not deleted. The answer tells only whether the owner's store holds this key, never what it holds,
+   * and does not depend on what the caller can see. Bindings saved through `ActionService` cannot carry a key the caller could not resolve,
+   * but a scene provider keeps its own bindings, so it can learn this one bit for a key it writes into its own store. Today only the Home's
+   * judgment rules answer; plugin capabilities come from their Manifest and do not use it, so it reaches the plugin SDK together with dynamic
+   * plugin capabilities, if those come.
+   */
+  deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 /** Host lifecycle registers and disposes contributions; clients cannot register implementations. */

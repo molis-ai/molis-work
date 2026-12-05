@@ -1,4 +1,4 @@
-import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
@@ -6,7 +6,7 @@ import { t as uiText, renderButton, renderSettingsSection, type PluginIconName }
  * signed package (preview, then confirm; a newer package of an installed plugin is its upgrade) and switching a signed plugin off and on or taking it
  * off (BL-623); taking an agreement back. What it shows and installs goes through
  * `/projects/<id>/api/plugin-trust/*`, which invokes the shared `plugins.*` actions as the person; an agreement is taken back through the
- * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own; taking a publisher back goes through the same door (`/api/settings/plugin-publishers/revoke`, S-87).
+ * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own.
  * Installing is the one consent for every permission a plugin declares (install means grant, user decision 2026-11-28): the page lists what each
  * plugin holds, and the way not to use one is switching the plugin off or taking it off. The plugins that run as the Home's own instance, shared
  * by every project, are listed below the project's with the same rows, read through the Host settings door for them,
@@ -14,7 +14,12 @@ import { t as uiText, renderButton, renderSettingsSection, type PluginIconName }
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
-export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", model_choice: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune", image_slot: "sparkles" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
+
+/** What each kind of thing an uninstall left behind is called, and why it was left (BL-915): typed over the contract's unions so a new kind or reason
+ * cannot ship without its words; the page program reads these maps. */
+export const PLUGIN_RETAINED_WORDS = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", image_slot: "workbench.settings-plugins.image-slots-bound" } as const satisfies Record<PluginRetainedKind, string>;
+export const PLUGIN_RETAINED_REASON_WORDS = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" } as const satisfies Record<PluginRetainedReason, string>;
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
   // One part of the page: its title outside, one card under it. The install card's one step sits at its title's end.
@@ -32,7 +37,6 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
     ${section("list", "workbench.settings-plugins.installed-plugins", list("list"))}
     ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared")}</p>${list("home")}`)}
-    ${section("publishers", "workbench.settings-plugins.publishers-trust", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.publishers-have-pinned-packages-they-sign-later-installed")}</p>${list("publishers")}`)}
     <template data-plugin-trust-chevron>${chevron}</template>
     ${Object.entries(kinds).map(([kind, mark]) => `<template data-plugin-trust-kind="${kind}">${mark}</template>`).join("")}
   </section>`;
@@ -57,21 +61,19 @@ const base = "/projects/" + encodeURIComponent(root.dataset.project || "") + "/a
 const $ = (name) => root.querySelector("[data-plugin-trust-" + name + "]");
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined && text !== null) node.textContent = text; return node; };
 const button = (text, variant) => { const node = el("button", "mw-btn " + variant + " mw-btn--sm", text); node.type = "button"; return node; };
-const TRUST = { host: "workbench.settings-plugins.shipped-molis-work", pinned: "workbench.settings-plugins.publisher-pinned", unsigned: "workbench.settings-plugins.not-signed" };
 const STATE = { installed: "workbench.settings-plugins.installed", running: "workbench.settings-plugins.running", disabled: "workbench.settings-plugins.switched-off", uninstalled: "workbench.settings-plugins.uninstalled" };
 const KIND = { default_wiring: "workbench.settings-plugins.default-wiring", default_group: "workbench.settings-plugins.default-input-group", local_directory: "workbench.settings-plugins.local-folders" };
 const SYSTEM_SOURCES = { "system.materials": "workbench.settings-plugins.sys-materials" };
 // What an uninstall that deleted data left in place, and why (BL-915): each owner's own kind and reason, never a path, an id or a credential.
-const KEPT = { home_library: "workbench.settings-plugins.library", owner_files: "workbench.settings-plugins.files-saved", network_credential: "workbench.settings-plugins.network-credentials-used", installation_binding: "workbench.settings-plugins.account-connections", task_grant: "workbench.settings-plugins.task-permissions-given", declared_rule: "workbench.settings-plugins.judgment-rules-brought", model_choice: "workbench.settings-plugins.models-chosen-for-it" };
-const WHY = { ownership_unverified: "workbench.settings-plugins.couldn-t-confirm-plugin-s-so-left", other_holder: "workbench.settings-plugins.same-plugin-elsewhere-another-project-personal-space", inventory_unavailable: "workbench.settings-plugins.some-data-couldn-t-read-check-whether" };
-const EFFECT = { storage: "workbench.settings-plugins.saves-data", artifacts: "workbench.settings-plugins.artifact-library", capabilities: "workbench.settings-plugins.calls-actions", events: "workbench.settings-plugins.sends-receives-events", networkDomains: "workbench.settings-plugins.network", secretRefs: "workbench.settings-plugins.secrets", resources: "workbench.settings-plugins.resources" };
+const KEPT = ${JSON.stringify(PLUGIN_RETAINED_WORDS)};
+const WHY = ${JSON.stringify(PLUGIN_RETAINED_REASON_WORDS)};
 const day = (iso) => String(iso || "").slice(0, 10);
 const short = (id) => String(id).replace(/^ed25519:sha256:/, "").slice(0, 12);
 const error = $("error");
 const board = () => document.querySelector("[data-settings-toast], [data-toast]");
 const showFailure = (failure, nothingInstalled = false) => { const shown = nothingInstalled && failure?.message ? new Error(readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") + " " + failure.message) : failure; molisWorkRequest.show(error, shown); error.hidden = false; return shown; };
 const fail = (failure, nothingInstalled) => { const shown = showFailure(failure, nothingInstalled), target = board(); if (target) molisWorkRequest.toast(target, shown, undefined, { ms: 5000 }); };
-// A package the Host read and refused: nothing was pinned, kept or installed (SKP-08). Say so next to its problems.
+// A package the Host read and refused: nothing was kept or installed (SKP-08). Say so next to its problems.
 const badPackage = (failure) => failure && (failure.code === "plugin.declaration_invalid" || failure.code === "plugin.package_invalid");
 const toast = (text) => { const box = board(); if (!box) return; box.textContent = text; box.classList.remove("is-error"); box.classList.add("is-visible"); setTimeout(() => box.classList.remove("is-visible"), 2600); };
 const api = (path, payload) => molisWorkRequest(base + path, { body: payload });
@@ -128,8 +130,8 @@ item.append(revoke);
 }
 return item;
 })));
-// A signed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in; a publisher taken back leaves only taking it off.
-const controls = (plugin, revoked, act = (name, payload) => api("/installed/" + name, payload)) => {
+// A signed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in.
+const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box) => {
 const node = button(text, variant);
@@ -164,7 +166,7 @@ if (said && broken.fresh) { broken.fresh = false; requestAnimationFrame(() => { 
 return alert;
 }
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
-else if (plugin.state === "disabled" && !revoked.has(plugin.publisher_signature)) {
+else if (plugin.state === "disabled") {
 const { install_id, installation_generation, version, manifest_digest } = plugin;
 step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
 }
@@ -172,10 +174,10 @@ step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost"
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
 return box;
 };
-const installed = (plugin, revoked = null, act) => {
+const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
-status.append(pluginWord(el("span"), TRUST[plugin.trust] || plugin.trust), " · ");
+if (!plugin.uninstall_target) status.append(pluginWord(el("span"), "workbench.settings-plugins.shipped-molis-work"), " · ");
 if (plugin.publisher_label) {
 const label = el("span", "", plugin.publisher_label); label.translate = false;
 status.append(label, " · ");
@@ -188,29 +190,15 @@ summary.setAttribute("aria-describedby", copy.id);
 summary.append(copy); const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 if (plugin.install_id === focusedInstall) { box.open = true; requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })); }
 const body = el("div", "plugin-trust-body");
-body.append(el("span", "settings-muted", plugin.plugin_id + (plugin.publisher_signature && plugin.trust !== "host" ? " · " + short(plugin.publisher_signature) : "")));
+body.append(el("span", "settings-muted", plugin.plugin_id + (plugin.publisher_signature && plugin.uninstall_target ? " · " + short(plugin.publisher_signature) : "")));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
-else if (revoked && revoked.has(plugin.publisher_signature)) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs")));
-else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.publisher_revoked" ? "workbench.settings-plugins.publisher-revoked" : plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
+else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
-// A signed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
-if (plugin.trust === "pinned" && revoked && act !== homeApi) body.append(controls(plugin, revoked, act)); box.append(summary, body);
+// A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
+if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);
 const item = el("li"); item.append(box); return item;
-};
-const publisher = (pin) => {
-const item = row(pin.label + " · " + short(pin.key_id), pin.revoked_at ? readText("workbench.settings-plugins.revoked-date-2", { date: day(pin.revoked_at) }) : readText("workbench.settings-plugins.pinned-date", { date: day(pin.pinned_at) }));
-if (!pin.revoked_at) {
-const revoke = button(readText("workbench.settings-plugins.revoke-trust"), "mw-btn--ghost");
-revoke.addEventListener("click", async () => {
-if (!await ask(readText("workbench.settings-plugins.revoke-trust-publisher"), readText("workbench.settings-plugins.packages-name-signed-can-no-longer-be-installed", { name: pin.label }), readText("workbench.settings-plugins.revoke-trust"))) return;
-error.hidden = true;
-try { await molisWorkRequest("/api/settings/plugin-publishers/revoke", { body: { key_id: pin.key_id } }); toast(readText("workbench.settings-plugins.trust-publisher-revoked")); await load(); } catch (failure) { fail(failure); }
-});
-item.append(revoke);
-}
-return item;
 };
 const notice = (tone, title, role) => { const box = el("div", "mw-alert mw-alert--" + tone + " mw-alert--rise"); box.dataset.slot = "alert"; box.setAttribute("role", role); box.append(el("strong", "", title)); return box; };
 let outcome = null, broken = null;
@@ -238,18 +226,16 @@ let current = [], personal = [], loading = 0;
 const load = async () => {
 const revision = ++loading;
 const data = await api("/overview");
-const revoked = new Set(data.publishers.filter((pin) => pin.revoked_at).map((pin) => pin.key_id));
 const homeData = (await homeApi("list")).plugins;
 if (revision !== loading) return;
 current = data.plugins; personal = homeData;
 draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins.map((plugin) => {
-const item = installed(plugin, revoked);
+const item = installed(plugin);
 // A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
 if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
 return item;
 }));
-draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, revoked, homeApi)));
-draw($("publishers"), readText("workbench.settings-plugins.have-not-pinned-publisher"), data.publishers.map(publisher));
+draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, homeApi)));
 if (outcome) result();
 };
 const preview = $("preview");
@@ -263,40 +249,21 @@ if (was) panel.append(el("span", "", readText("workbench.settings-plugins.instal
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
-if (shown.origins?.length) panel.append(group(readText("workbench.settings-plugins.service-addresses-may-access"), "", shown.origins.map((service) => row(service.title, service.service_id, ...service.origins))));
+if (shown.origins?.length) {
+const services = el("ul", "plugin-trust-services");
+for (const service of shown.origins) {
+const item = el("li"), addresses = el("ul", "plugin-trust-origins"); item.append(el("span", "plugin-trust-service-name", service.title), addresses);
+for (const origin of service.origins) { const line = el("li"); line.append(el("code", "", origin)); if (service.added?.includes(origin)) { const mark = el("span", "plugin-trust-origin-new", readText("workbench.settings-plugins.origin-new")); mark.dataset.originAdded = ""; line.append(mark); } addresses.append(line); }
+services.append(item);
+}
+const box = el("div", "plugin-trust-group"); box.append(el("strong", "", readText("workbench.settings-plugins.addresses-reached-with-your-account")), services); panel.append(box);
+}
 if (shown.memory_scene_after_restart) panel.append(el("p", "settings-muted", readText("workbench.settings-plugins.memory-scene-after-restart")));
-if (shown.agent_bodies && shown.agent_bodies.length) {
-const bodies = el("div", "plugin-trust-agent-bodies"); bodies.append(el("h4", "", readText("workbench.settings-plugins.role-material")));
-shown.agent_bodies.forEach((item) => {
-const body = el("div", "plugin-trust-agent-body");
-body.append(el("strong", "", readText("workbench.assistant-composer.role-material-title", { name: item.name })));
-if (item.change) body.append(el("p", "settings-muted", readText({ added: "workbench.settings-plugins.body-added", changed: "workbench.settings-plugins.body-changed", removed: "workbench.settings-plugins.body-removed" }[item.change])));
-const excerpt = el("pre", "", item.excerpt); excerpt.style.whiteSpace = "pre-wrap"; excerpt.style.overflowWrap = "anywhere";
-body.append(excerpt);
-if (item.truncated) {
-body.append(el("p", "settings-muted", readText("workbench.settings-plugins.truncated-expand")));
-const details = el("details", ""); details.append(el("summary", "", readText("workbench.settings-plugins.read-complete")));
-const full = el("pre", "", item.body); full.style.whiteSpace = "pre-wrap"; full.style.overflowWrap = "anywhere";
-details.append(full); body.append(details);
-}
-bodies.append(body);
-}); panel.append(bodies);
-}
-const effects = Object.keys(shown.effects || {}).filter((key) => shown.effects[key] && shown.effects[key].length);
-panel.append(group(globalThis.t.text("workbench.settings-plugins.what-its-code-may-do"), globalThis.t.text("workbench.settings-plugins.reads-writes-nothing"), effects.map((key) => row(globalThis.t.text(EFFECT[key] || key), shown.effects[key].join(globalThis.t.text("common.list.separator"))))));
-let label = null;
-if (shown.publisher.pinned_label) panel.append(el("span", "settings-muted", readText("workbench.settings-plugins.pinned-publisher-name", { name: shown.publisher.pinned_label })));
-else {
-const field = el("label", "plugin-trust-pin"); label = el("input", "mw-input"); label.type = "text"; label.maxLength = 80; label.autocomplete = "off";
-field.append(el("span", "", readText("workbench.settings-plugins.have-not-trusted-publisher-yet-give-name-pin")), label); panel.append(field);
-}
 const footer = el("div", "plugin-trust-actions"), cancel = button(readText("common.control.cancel"), "mw-btn--secondary"), install = button(readText("workbench.settings-plugins.agree-install"), "mw-btn--primary");
 footer.style.flexWrap = "wrap"; install.style.maxWidth = "100%"; install.style.whiteSpace = "normal";
 cancel.addEventListener("click", close);
 let discard = false;
 install.addEventListener("click", async () => {
-const name = label ? label.value.trim() : "";
-if (label && !name) { label.setAttribute("aria-invalid", "true"); label.focus(); return; }
 if (shown.kept_data_incompatible && !discard) {
 discard = true;
 const heading = el("h3"), description = el("p");
@@ -309,7 +276,7 @@ panel.replaceChildren(heading, description, footer); heading.tabIndex = -1; head
 return;
 }
 install.disabled = true; error.hidden = true;
-try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}), ...(label ? { pin_label: name } : {}) }); toast(readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}) }); toast(readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);
@@ -330,8 +297,8 @@ api("/bundled/list", {}).then(data => {
 const box = $("bundled"); if (!data.plugins.length && !data.refused.length) return; box.hidden = false;
 box.append(el("h3", "", readText("workbench.settings-plugins.included-with-this-release")));
 if (data.plugins.some(item => item.signed_here)) box.append(el("p", "settings-muted", readText("workbench.settings-plugins.signed-on-this-computer")));
-for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary"); pick.disabled = item.publisher.revoked;
-pick.addEventListener("click", async () => { pick.disabled = true; try { review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, version: item.version } })); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = item.publisher.revoked; } }); box.append(pick); }
+for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary");
+pick.addEventListener("click", async () => { pick.disabled = true; try { review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, version: item.version } })); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);
 load().catch(fail);
@@ -343,10 +310,6 @@ globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
 if (container.matches?.("[data-plugin-trust-settings]")) bind(container);
 else container.querySelectorAll?.("[data-plugin-trust-settings]").forEach(bind);
 };
-document.addEventListener("molis-work:language-changed", () => {
-const cached = globalThis.molisWorkSettingsLanguageRoots?.() || [];
-for (const root of [document, ...cached.filter(panel => !panel.isConnected)]) root.querySelectorAll("[data-plugin-word]").forEach(renderPluginWord);
-});
 document.addEventListener("molis-work:settings-embed", (event) => globalThis.molisWorkBindPluginTrustSettings(event.detail && event.detail.root));
 const start = () => globalThis.molisWorkBindPluginTrustSettings(document);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

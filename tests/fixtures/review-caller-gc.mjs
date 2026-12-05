@@ -11,6 +11,9 @@ import { LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAg
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
+/** Same as `ISOLATED_OWNERS` in isolated-host.ts: a direct Runtime fixture whose Host owns no plugin. */
+const ISOLATED_OWNERS = Object.freeze({ ids: new Set(), owns: () => false, ruleKeyOwners: () => new Map(), textPrefixOwners: () => new Map() });
+
 // BL-359 / S-50: a real Host-issued caller, reached through a plugin SDK, not an object forged to resemble one. Since batch 109-2 the plugin
 // asks for its own declared kind through `services.reviews` from inside one of its commands (the Host's worktree action is gone).
 const root = await realpath(await mkdtemp(join(tmpdir(), "review-caller-gc-"))), repo = join(root, "repo");
@@ -35,12 +38,12 @@ const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: {
   artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
   processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
   privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), reviewPorts: () => composition.pluginReviews,
-}), { hostIds: new Set(), actions: { registry, project_id: "project" } });
+}), { owners: ISOLATED_OWNERS, actions: { registry, project_id: "project" } });
 const kind = "caller-write", permission = `review:${kind}`, askPermission = "review-caller:ask", queue = composition.agentHost.reviews;
 const ask = { capability_id: "review-caller.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", effect: "local_write", scope: "project",
   audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object" } } };
 let services;
-const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission, askPermission], definition: {
+const { install } = runtime.install({ deployment: "local", grants: [permission, askPermission], definition: {
   manifest: { plugin_uuid: "20f66572-7fe5-4c33-a494-978bb1746dca", version: "1.0.0", name: "Review caller", kind: "app",
     publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
     permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
@@ -60,7 +63,7 @@ const unsubscribe = observeReviewSettlements(queue, "project", event => events.p
 try {
   await runtime.start(install.install_id);
   await actions.invoke(peek, {});
-  const request = await host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", permissions: [askPermission] }, ask, {});
+  const request = await host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [askPermission] }, ask, {});
   const presented = queue.get(request.review_id);
   await queue.respond({ review_id: request.review_id, version: presented.reference.version, decision: "approve", actor_id: "person" });
   assert.ok(queue.receipt(request.review_id).effect_uncertain, "a partial effect retains its original settlement provenance");

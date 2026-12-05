@@ -193,8 +193,8 @@ async function handleRecordSlotHttp(request: IncomingMessage, response: ServerRe
       return true;
     }
     // The action's schema checks each value; the names are checked here, since a name the action does not take would otherwise be dropped.
-    const body: unknown = await readLocalWebBody(request, 4_096);
-    if (!body || typeof body !== "object" || Array.isArray(body) || !exactly(Object.keys(body), RECORD_BODY)) return refuse({ status: 400, error: readWorkbenchText("workbench.plugin-slots.error.invalid-request-body") });
+    const body = await readLocalWebBody(request, 4_096);
+    if (!exactly(Object.keys(body), RECORD_BODY)) return refuse({ status: 400, error: readWorkbenchText("workbench.plugin-slots.error.invalid-request-body") });
     const input = body as { plugin_id: string; slot_id: string; service_id: string; record_key: string; connection_id: string | null };
     const install_id = await recordSlotInstallation(host, reference, String(input.plugin_id));
     if (typeof install_id !== "string") return refuse(install_id);

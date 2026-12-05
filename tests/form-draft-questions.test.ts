@@ -36,7 +36,7 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[]) {
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
     completeText: async prompt => { heard.push(JSON.stringify(prompt)); const next = replies.shift(); return typeof next === "string" ? next : JSON.stringify(next); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
-  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
   return { forms, form, heard, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
@@ -67,13 +67,15 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
     "an answered question set is used once");
 });
 
-test("AC-26 a form changed while the person answered is asked about afresh, and a made-up interaction is refused", async t => {
-  const f = await fixture(t, [ASK]);
+test("AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused", async t => {
+  const f = await fixture(t, [ASK, DONE]);
   const { interaction } = await f.call({});
-  f.forms.update(f.form.id, { title: "试用反馈（改）", expected_version: f.form.version });
-  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } }), (error: { code?: string }) => error.code === "form.conflict");
+  const edited = f.forms.update(f.form.id, { title: "试用反馈（改）" });
+  const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
+  assert.equal(done.status, "done", "the asked questions and the person's answer are not thrown away");
+  assert.deepEqual([done.form.title, done.form.questions.length, done.form.version], ["试用反馈（改）", 3, edited.version + 1], "the questions land on the edited form");
   await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), (error: { code?: string }) => error.code === "form.invalid");
-  assert.equal(f.heard.length, 1);
+  assert.equal(f.heard.length, 2);
 });
 
 test("AC-26 the model is asked once: after an answer it must draft, and a reply Form cannot hold writes nothing", async t => {
@@ -110,7 +112,7 @@ test("LOGIC-05 a failed save keeps the answers until the questions are actually 
     write: async (caller, run) => { if (failWrite) { failWrite = false; throw new Error("落库失败"); } return stores.write(caller, run); },
     completeText: async () => JSON.stringify(replies.shift()) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
-  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", permissions: [], beforeEffect: async () => {} };
+  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
   const call = (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
   const { interaction } = await call({});
@@ -126,8 +128,7 @@ test("AC-26 「AI 生成题目」 is a well-formed metered model action that wai
   assert.equal(formActions.draft.action.scheduling, "concurrent");
   assert.ok(formActions.draft.action.permissions.includes("model:invoke"));
 });
-test("RAC-1667 a drafting request is counted in Unicode characters like the action schema: 500 go to the model whole, 501 are refused before it is asked", async t => {
-  // FORM_DRAFT_INPUT_SCHEMA (src/drafting.ts) counts characters; one 🟢 is one character but two UTF-16 units.
+test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode characters and past it", async t => {
   const wide = (count: number) => "🟢".repeat(count);
   const f = await fixture(t, [DONE, DONE]);
   const done = await f.call({ prompt: wide(500) });
@@ -138,9 +139,10 @@ test("RAC-1667 a drafting request is counted in Unicode characters like the acti
   const fenced = heardData.match(/BEGIN_FORM_[0-9a-f]+\n(.+)\nEND_FORM_[0-9a-f]+$/u);
   assert.ok(fenced, "form drafting wraps user request and answers in fencedMaterials");
   assert.equal(JSON.parse(fenced[1]!).request, wide(500), "the request goes to the model whole");
-  await assert.rejects(f.call({ prompt: wide(501) }), { code: "form.invalid", message: "生成要求须为 1 到 500 个字" }, "501 characters is still past the limit");
-  assert.equal(f.heard.length, 1, "the refused request did not reach the model");
-  assert.equal(f.forms.get(f.form.id).questions.length, 3, "and wrote nothing");
+  const longer = await f.call({ prompt: wide(501) });
+  assert.equal(longer.status, "done", "B-F1: a request has no length bound, so 501 characters is drafted too");
+  assert.equal(f.heard.length, 2);
+  assert.equal(f.forms.get(f.form.id).questions.length, 6);
 });
 
 test("RAC-1699 the questions it asks first are cut in whole characters: a prompt to 300, a label to 120, an option's description to the 300 UTF-16 units the question rules count", async t => {
@@ -157,35 +159,22 @@ test("RAC-1699 the questions it asks first are cut in whole characters: a prompt
   assert.equal(question!.options[0]!.description, "c" + wide(149), "a description is cut to the 300 UTF-16 units the question rules count, in whole characters");
 });
 
-test("RAC-1849 a drafted question's title is counted in Unicode characters like the store: 200 are drafted whole, 201 refuse the draft", async t => {
-  // The store (src/store.ts normalizeQuestions) and the question schema (src/actions.ts questionFields) count a title in characters; one 🟢 is one character but two
-  // UTF-16 units, so `title.length > 200` refused a title of 101 to 200 characters that holds them as "the model returned no valid question".
+test("B-F1 a drafted question's title and option labels are kept whole, however long, and any number of options is kept", async t => {
+  // The model's questions are paid for (decision 70): the form sets no title, label or option-count bound, so nothing is cut or refused for length.
   const wide = (count: number) => "🟢".repeat(count);
-  const f = await fixture(t, [{ status: "done", questions: [{ title: wide(200), type: "text" }] }, { status: "done", questions: [{ title: "b" + wide(200), type: "text" }] }]);
+  const options = ["a" + wide(130), ...Array.from({ length: 13 }, (_, index) => `选项 ${index + 1}`)];
+  const f = await fixture(t, [{ status: "done", questions: [{ title: "b" + wide(200), type: "text" }, { title: "选一个", type: "singleChoice", options }] }]);
   const done = await f.call({});
   assert.equal(done.status, "done");
-  assert.deepEqual(done.form.questions.map((question: { title: string }) => question.title), [wide(200)], "a 200-character title is drafted and kept whole");
-  await assert.rejects(f.call({}), { code: "form.invalid", message: "模型没有返回有效题目，请调整提示后重试" }, "201 characters is past the limit, refused by the draft itself");
-  assert.equal(f.heard.length, 2, "the second reply did reach the model");
-  assert.equal(f.forms.get(f.form.id).questions.length, 1, "and wrote nothing");
+  assert.equal(done.form.questions[0]!.title, "b" + wide(200), "a long title is drafted whole");
+  assert.deepEqual(done.form.questions[1]!.options?.map((option: { label: string }) => option.label), options, "every option is kept whole");
 });
 
-test("RAC-1850 the option labels it drafts are cut in whole characters at 120, and a label of exactly 120 characters is kept whole", async t => {
-  // A label is counted nowhere downstream (src/store.ts normalizeQuestions, optionFields in src/actions.ts), so it is cut at 120 characters, not 120 UTF-16 units: one
-  // 🟢 is one character but two units, and a cut by units left half of one in the label.
-  const wide = (count: number) => "🟢".repeat(count);
-  const f = await fixture(t, [{ status: "done", questions: [{ title: "选一个", type: "singleChoice", options: ["a" + wide(130), wide(120), "c"] }] }]);
-  const done = await f.call({});
-  assert.equal(done.status, "done");
-  assert.deepEqual(done.form.questions[0]!.options?.map((option: { label: string }) => option.label), ["a" + wide(119), wide(120), "c"],
-    "a label past 120 characters is cut to 120 whole characters; one of exactly 120 and a short one are kept");
-});
-
-test("RAC-1851 the reason it gives for asking first is cut in whole characters at 300, and a reason of exactly 300 characters is kept whole", async t => {
-  // `why` is the shared card's question text (InteractionRequest.why) and counted nowhere downstream, so it is cut at 300 characters, not 300 UTF-16 units.
+test("RAC-1851 B-F1: the reason it gives for asking first is kept whole, however long", async t => {
+  // `why` is the shared card's question text (InteractionRequest.why) and counted nowhere downstream: nothing to cut it for.
   const wide = (count: number) => "🟢".repeat(count);
   const reply = (why: string) => ({ status: "needs_input", why, questions: [{ id: "size", prompt: "要几题？", options: [{ label: "3 题" }, { label: "5 题" }] }] });
   const f = await fixture(t, [reply(wide(300)), reply("a" + wide(300))]);
   assert.equal((await f.call({})).interaction.why, wide(300), "a reason of exactly 300 characters is kept whole");
-  assert.equal((await f.call({})).interaction.why, "a" + wide(299), "a longer one is cut to 300 whole characters");
+  assert.equal((await f.call({})).interaction.why, "a" + wide(300), "a longer one is kept whole too");
 });

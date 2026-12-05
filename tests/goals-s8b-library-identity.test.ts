@@ -51,11 +51,11 @@ const identity = (databasePath: string) => ({
 
 /** The project opened by a Host of its own, as a page or a tool opens it; `initialize` is Goals' board action, as the management door calls it. */
 async function openProject(home: string, projectId: string, databasePath: string, initializeKey?: string, readBoard = false): Promise<{ replayed: boolean } | undefined> {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     const reference = molisWorkHostProjectReference({ projectId, databasePath });
     await host.withProject(reference, runtime => runtime.project_id);
-    const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", project_id: projectId,
+    const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
       permissions: goalsActions.initialize.action.permissions,
       user_action: { source: "management", conversation_ref: `management:${projectId}`, message_ref: `management:${initializeKey}` } };
     if (readBoard) await host.actionClient(reference).invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.snapshot, {});

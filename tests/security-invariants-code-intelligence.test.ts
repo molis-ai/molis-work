@@ -9,6 +9,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, ensureTool, languageServerSettings, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+/** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
+const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const fake = join(here, "fixtures/fake-lsp-server.mjs");
@@ -32,7 +36,7 @@ test("S-code-intelligence: a symlink inside the round that points outside it is 
   try {
     writeFileSync(join(outside, "secret.ts"), "export const leaked = 1;\n");
     symlinkSync(join(outside, "secret.ts"), join(home.root, "src/link.ts"));
-    const intelligence = createCodeIntelligence({ servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
     await assert.rejects(intelligence.symbolIndex({ args: { path: "src/link.ts", symbol: "leaked" } } as never), /outside it/u);
     // The refusal came before the server was even started for that file.
     await intelligence.close();
@@ -43,7 +47,7 @@ test("S-code-intelligence: the language server never inherits MOLIS_WORK_* envir
   const home = workspace();
   process.env.MOLIS_WORK_ENCRYPTION_KEY = "must-not-reach-the-server";
   try {
-    const intelligence = createCodeIntelligence({ servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
     await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
     await intelligence.close();
     const log = readFileSync(home.log, "utf8");
@@ -58,7 +62,7 @@ test("S-code-intelligence: downloads are off by default, and an illegal install 
   try {
     // No explicit allow: the person has not opted in, so nothing is fetched.
     await assert.rejects(ensureTool({ package: "fake-lsp", version: "1.0.0", bin: "fake-lsp" },
-      { toolsRoot: join(home.root, "tools"), allow: async () => (await languageServerSettings({ servers: [] })).downloads, install: async () => undefined }),
+      { findProgram, toolsRoot: join(home.root, "tools"), allow: async () => (await languageServerSettings({ servers: [] })).downloads, install: async () => undefined }),
     /downloads are off/u);
     // An install spec that is not an exact package@version is refused when the file is read, before any round starts.
     assert.throws(() => languageServerSettings({ servers: [{ extensions: [".ts"], command: "x", install: { package: "x", version: "latest", bin: "x" } }] }), /exact version/u);
@@ -68,6 +72,7 @@ test("S-code-intelligence: downloads are off by default, and an illegal install 
     writeFileSync(join(directory, "node_modules", ".bin", "fake-lsp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     let installed = 0;
     await ensureTool({ package: "fake-lsp", version: "1.0.0", bin: "fake-lsp" }, {
+      findProgram,
       toolsRoot: join(home.root, "tools"), allow: () => true,
       install: async ({ destination }) => { installed += 1; mkdirSync(join(destination, "node_modules", ".bin"), { recursive: true }); writeFileSync(join(destination, "node_modules", ".bin", "fake-lsp"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }); },
     });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { purgeFunctionsProject } from "@molis-ai/molis-work-module-judgment-rules";
 import { createFeedSceneRuntime, feedCaptureScene, feedCaptureSubjectRevision, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -133,18 +133,18 @@ async function platform(t: TestContext) {
   const main = probe("judgemain"), other = probe("judgeother"), lean = probe("judgelean", { scenePermissions: [] }), readonly = probe("judgeread", { grants: [JR] });
   const ungranted = probe("judgeungranted", { grants: [] }), sceneless = probe("judgesceneless", { scene: false });
   const all = [main, other, lean, readonly, ungranted, sceneless];
-  const started = await running.start(all.map(item => ({ definition: item.definition, trust: { level: "host" as const } })));
+  const started = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(started.running.toSorted(), all.map(item => item.id).toSorted(), JSON.stringify(started));
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment, failing],
     handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }, { ...failing, handle: () => { throw new ActionError("actions.service_unavailable", "the judgment is down"); } }] });
   const ledger = () => withFunctionsService(home, service => service.listJudgments());
   // A row as some installation (or the Host, with none) left it in the ledger.
   const seed = (scene: string, subject: string, project: string, outcome: "ok" | "needs_review" = "ok", install?: string) => withFunctionsService(home, service => service.recordSceneJudgment({
-    function_key: "seeded", function_version: 1, subject: { kind: "feedback", id: subject, project_id: project }, scene_id: scene, outcome,
+    function_key: "seeded", subject: { kind: "feedback", id: subject, project_id: project }, scene_id: scene, outcome,
     suggested_behavior_ids: [], error_code: null, ...(install ? { install_id: install } : {}) }));
   const installOf = (item: Probe) => running.runtime.list().find(entry => entry.plugin_id === item.id)!.install_id;
   const add = async (item: Probe) => {
-    const { install } = running.runtime.install({ definition: item.definition, deployment: "local", trust: { level: "host" }, grants: item.definition.manifest.permissions.map(entry => entry.permission) });
+    const { install } = running.runtime.install({ definition: registerHostCode(item.definition), deployment: "local", grants: item.definition.manifest.permissions.map(entry => entry.permission) });
     await running.runtime.start(install.install_id);
     return install.install_id;
   };
@@ -159,7 +159,7 @@ type Probe = ReturnType<typeof probe>;
 function caller() {
   let refusal: ActionError | undefined;
   const controller = new AbortController();
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [JW, JR], signal: controller.signal,
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [JW, JR], signal: controller.signal,
     assert_authority_current: () => { controller.signal.throwIfAborted(); if (refusal) throw refusal; } };
   return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); }, cancel: () => controller.abort() };
 }
@@ -270,7 +270,7 @@ test("RAC-843 S-90 record refuses a subject of another project, a kind the scene
   assert.equal(accepted.error, undefined, String(accepted.error?.message));
   const [row] = env.ledger();
   assert.equal(row!.function_key, judgment.capability_id, "the key comes from the function the plugin names, not from the input");
-  assert.equal(row!.function_version, 1);
+  assert.equal(row!.function_config_hash, null, "a judgment action that is not a rule of this Home names no rule content");
   assert.equal(row!.subject.project_id, DEMO_PROJECT_ID);
 });
 
@@ -355,7 +355,7 @@ test("RAC-851 S-90 uninstalling the plugin deletes its judgments with its data, 
   await env.running.runtime.uninstall(mine, { retain_private_data: true });
   assert.deepEqual(remaining(), all, "kept data keeps the rows");
   // Discarding the kept data (a reinstall that drops it) deletes this project's rows of that installation, not another project's, the Host's or another plugin's.
-  env.running.runtime.install({ definition: env.main.definition, deployment: "local", trust: { level: "host" }, discard_kept_data: true });
+  env.running.runtime.install({ definition: registerHostCode(env.main.definition), deployment: "local", discard_kept_data: true });
   assert.deepEqual(remaining(), all.filter(row => !row.endsWith("/mine")), "the discarded installation's rows in this project are gone");
   // An uninstall that does not keep the data deletes the rows with it.
   await env.running.runtime.stop(theirs);

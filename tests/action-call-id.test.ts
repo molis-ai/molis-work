@@ -8,7 +8,7 @@ type Settled = NonNullable<Effects["settled"]>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const provider = { provider_id: "fixture", title: "Fixture", kind: "system" as const };
-const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["items:write"] };
+const caller: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["items:write"] };
 const add: ActionDefinition<number, number> = { capability_id: "fixture.items.add", version: 1, operation: "command",
   action: { title: "Add item", description: "Adds an item", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["items:write"],
     subject_kinds: [], input_schema: { type: "integer" }, output_schema: { type: "integer" } } };
@@ -138,7 +138,8 @@ test("an id that exists only for another project is described by the caller's re
   const secret = variant("fixture.items.secret", { title: "Title only project two may see" });
   service.registerProvider({ provider: { ...provider, provider_id: "elsewhere", title: "Provider of project two", project_id: "project-two" }, definitions: [secret],
     handlers: [{ ...secret, handle: (_context, input) => input }] });
-  await assert.rejects(service.invoke(caller, secret, 1), { code: "actions.scope_mismatch" });
+  // Batch 113 W1-f (#2563): a capability only another project has is, to this caller, not there at all (no "it exists elsewhere").
+  await assert.rejects(service.invoke(caller, secret, 1), { code: "actions.missing" });
   await assert.rejects(service.invoke(caller, { capability_id: "fixture.items.never-registered", version: 1 }, 1), { code: "actions.missing" });
   assert.deepEqual(rows.map(row => [row.capability_id, row.operation, row.title, row.provider_title, row.refused]), [
     [secret.capability_id, "unknown", secret.capability_id, "", true],
@@ -241,7 +242,7 @@ test("a call scope is reused for its own id, nested for another, and closed when
 const SURROGATE_PAIR = "\u{1F600}";
 const repeatA = (count: number) => "a".repeat(count);
 const endsWithLoneHigh = (text: string): boolean => /[\uD800-\uDBFF]$/.test(text);
-const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: [] };
+const cutContext: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const cutReference: ActionReference = { capability_id: "test.settle", version: 1, provider_id: "system.test" };
 
 async function settleCutError(error: unknown): Promise<{ outcome: CallOutcome; caught: unknown }> {

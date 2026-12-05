@@ -43,7 +43,7 @@ function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext) {
   const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); };
   const fileAction = { ...workspaceReadActions.file, provider_id: HOST_PROVIDER_ID };
   const files = bindActionClient(entry.files, () => ({
-    actor_id: caller.actor_id, actor_kind: "user", project_id: caller.project_id, audience: "user", locale: caller.locale,
+    actor_id: caller.actor_id, actor_kind: "user", project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale,
     permissions: ["workspace:read"], signal: caller.signal, query_only: true, allowed_actions: [fileAction],
     assert_authority_current: assertCurrent,
   }));

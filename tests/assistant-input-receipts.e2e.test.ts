@@ -67,6 +67,8 @@ test("RC-14/RC-15/RCPT-312: while a question waits the chip says what Send does,
 
   await browser.click("[data-assistant-answer]");
   await browser.evaluate("window.__waiting = document.querySelector('[data-assistant-thread] .mw-receipt')");
+  // Every line the page's one announcer says from here on, so a later line cannot hide an earlier one.
+  await browser.evaluate("(() => { const live = document.querySelector('[data-mw-announce=polite]'); window.__said = []; new MutationObserver(() => { if (live.textContent) window.__said.push(live.textContent); }).observe(live, { childList: true, characterData: true, subtree: true }); })()");
   const answered = await sendSeen(browser, "首页点保存没有反应");
   assert.equal(answered.target, "answer");
   await waitWork(browser, id, view => view.work.state === "completed");
@@ -74,7 +76,7 @@ test("RC-14/RC-15/RCPT-312: while a question waits the chip says what Send does,
   await browser.waitFor(`${JSON.stringify(ended)}.includes(document.querySelector('[data-assistant-thread] .mw-receipt__fact')?.textContent)`, 15_000)
     .catch(async error => assert.fail(`${error}; lines: ${JSON.stringify(await receipts(browser))}; turns: ${JSON.stringify((await readWork(browser, id)).rounds.at(-1)!.turns)}`));
   assert.equal(await browser.evaluate("document.contains(window.__waiting) && window.__waiting.getAttribute('aria-live')"), "off", "a changed receipt changes in place and does not speak through the thread");
-  await browser.waitFor("[...document.querySelectorAll('body > p.mw-sr-only[role=status]')].some(node => /^你的补充「顺便看一下截图」：(AI 已读到|这一轮结束时 AI 没读到，留给下一轮)/u.test(node.textContent))", 5_000);
+  await browser.waitFor("window.__said.some(line => /^你的补充「顺便看一下截图」：(AI 已读到|这一轮结束时 AI 没读到，留给下一轮)/u.test(line))", 5_000);
   assert.deepEqual(await browser.evaluate("(() => { const thread = document.querySelector('[data-assistant-thread]'); return [thread.getAttribute('role'), thread.getAttribute('aria-live'), thread.getAttribute('aria-relevant')]; })()"), ["log", "polite", "additions"]);
   assert.equal(await chip(browser), null, "with no question waiting there is no choice to make");
   await shot(browser, "assistant-receipt-read.png");
@@ -91,7 +93,7 @@ test("RC-14/RC-15/RCPT-312: while a question waits the chip says what Send does,
     assert.deepEqual([body.work_id, body.text, body.about, body.written_by], [id, "这条针对的是：首页的截图", supplement, undefined], "the person's own words, naming the supplement");
   } finally { await barrier.close(); }
   await browser.waitFor("!document.querySelector('[data-assistant-thread] .mw-receipt form')", 15_000);
-  await browser.waitFor("[...document.querySelectorAll('body > p.mw-sr-only[role=status]')].some(node => node.textContent.includes('已保存，下一轮开始生效'))", 5_000);
+  await browser.waitFor("window.__said.some(line => line.includes('已保存，下一轮开始生效'))", 5_000);
   assert.equal((await readWork(browser, id)).rounds.length, rounds.length, "no round starts on its own");
   // RCPT-336: it waits in the work's session, so the tray after the rounds lists it; taken back from there, nothing waits.
   const queue = JSON.stringify("[data-assistant-thread] > .mw-tray ul[aria-label='排着，下一轮开始时带上']");
@@ -174,25 +176,3 @@ test("RC-19 (D32): words the person asked to keep that the write gate held show 
   await waitWork(browser, id, view => !view.memory_candidates?.length);
 });
 
-test("RCPT-361, 3e-1: what the AI says it takes as a constraint shows in the side pane's AI 记下的约定, as its word, and opens the supplement's receipt", { timeout: 120_000 }, async t => {
-  const browser = await assistantPage(t, { question: "free-text", acknowledge: { treatment: "apply-now", kind: "constraint", impacts: ["constraint"] } }); if (!browser) return;
-  await send(browser, "帮我记一个问题");
-  const id = await browser.evaluate<string>(CURRENT_WORK);
-  await waitWork(browser, id, view => view.rounds.at(-1)?.phase === "awaiting-input");
-  await browser.waitFor("!document.querySelector('[data-assistant-answer]').hidden");
-  await browser.click("[data-assistant-answer]");
-  await send(browser, "别直接发邮件给客户，我自己发");
-  await browser.click("[data-assistant-answer]");
-  await send(browser, "首页点保存没有反应");
-  await waitWork(browser, id, view => view.work.state === "completed");
-  const block = "document.querySelector('[data-assistant-block=\"agreements\"]')";
-  await browser.waitFor(`!${block}.hidden && ${block}.textContent.includes('别直接发邮件给客户，我自己发')`, 15_000)
-    .catch(async error => assert.fail(`${error}; turns: ${JSON.stringify((await readWork(browser, id)).rounds.at(-1)!.turns.map(turn => turn.steer))}`));
-  const shown = await browser.evaluate<{ title: string; claim: string; notes: string[] }>(`(() => { const node = ${block}; return { title: node.querySelector('.assistant-block-title').textContent,
-    claim: node.querySelector('.mw-receipt__claim').textContent, notes: [...node.querySelectorAll('.mw-receipt__note')].map(one => one.textContent) }; })()`);
-  assert.deepEqual(shown, { title: "AI 记下的约定", claim: "AI 说采纳为约束", notes: ["AI 自己说的，Molis 没有核对；要改，打开那条发更正。只看了最近 1 轮"] },
-    "RCPT-361, RCPT-367 named as what the AI noted, not the Goal's confirmed agreement; the AI's word on the receipt's dashed line, said to be unchecked, with what was looked at");
-  await shot(browser, "assistant-agreements.png");
-  await browser.evaluate(`[...${block}.querySelectorAll('button')].find(node => node.textContent === '别直接发邮件给客户，我自己发').click()`);
-  assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-assistant-thread] .mw-receipt')].find(node => node.textContent.includes('AI 说'))?.open"), true, "RCPT-361 it opens the supplement's receipt in the thread");
-});

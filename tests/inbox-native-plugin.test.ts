@@ -231,7 +231,7 @@ test("Inbox recommends an action while preserving the person's other choices", (
 test("Inbox separates preparation, verification and uncertain judgment without completing items", () => {
   const render = (outcome: "ok" | "needs_review") => inboxUiContribution.render({ surface: "workbench", model: model({
     entries: [entry({ suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [], next_judgment: {
-      judgment_id: "j1", function_key: "next", function_version: 1, outcome, suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [],
+      judgment_id: "j1", function_key: "next", function_config_hash: null, outcome, suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [],
       subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, scene_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
     } })],
   }) } as Parameters<typeof inboxUiContribution.render>[0]);
@@ -309,7 +309,7 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
     },
   }) });
   const handlers = createInboxRouteHandlers({
-    actions: bindActionClient(service, () => ({ actor_id: "test", project_id: "project-one", audience: "user", permissions: [...INBOX_ACTION_PERMISSIONS] })),
+    actions: bindActionClient(service, () => ({ actor_id: "test", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS] })),
     changed() { changed += 1; },
   });
   const judgment = (method: "GET" | "POST", payload: Record<string, unknown> = {}) => handlers[method === "GET" ? "inbox.judgment.read" : "inbox.judgment.write"]!({
@@ -407,7 +407,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
       readJudgment: () => ({ function_key: null, functions: [], summary: { name: null, enabled: false, available: false, reason: "尚未绑定规则" } }),
       recommendations: async (_caller, ids) => { reached = ids; return { judgments: [] }; } }) });
   t.after(dispose);
-  const caller = { actor_id: "stage-owner", audience: "user" as const, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
+  const caller = { actor_id: "stage-owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
   const data = await service.invoke(caller, inboxActions.stage, {});
   assert.deepEqual(data.entries, records); assert.deepEqual([...reached!], ["present"]);
   const ui = new UiHost(); ui.register(inboxUiContribution);

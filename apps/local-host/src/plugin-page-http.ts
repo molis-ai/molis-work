@@ -109,13 +109,10 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (action) {
       const page = pluginPageRequest(request);
       if (!page) throw new ActionError("actions.forbidden", "动作入口需要当前插件页面");
-      const availability = body?.mode === "availability", submit = body?.mode === "component_submit";
-      const keys = submit ? ["mode", "component_id", "payload"] : availability ? ["mode", "reference"] : ["reference", "input"];
+      const availability = body?.mode === "availability";
+      const keys = availability ? ["mode", "reference"] : ["reference", "input"];
       if (!isRecord(body) || Object.keys(body).some(key => !keys.includes(key)) || availability && !body.reference)
         throw new ActionError("actions.input_invalid", "动作请求无效");
-      const component_id = body.component_id;
-      if (submit && (typeof component_id !== "string" || !component_id || !Object.hasOwn(body, "payload")))
-        throw new ActionError("actions.input_invalid", "组件提交请求无效");
       const projectInstallation = page.installedRoute()?.projectId != null;
       const beforeBackgroundEffect = async () => {
         const surface = hostSurfaceByManifestId(page.plugin_id);
@@ -129,10 +126,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
       const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
-      const result = submit && typeof component_id === "string"
-        ? await page.invoke({ ...control, mode: "component_submit", component_id, payload: body.payload,
-          onEvent: localName => response.setHeader("x-molis-plugin-event", localName) })
-        : await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
+      const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
       sendLocalWebJson(response, 200, result); return true;
     }
     if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer"].includes(key)) || typeof body.plugin_id !== "string"
@@ -148,7 +142,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     };
     await assertScope();
-    if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user"}, project);
+    if (project) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
     await assertScope();
     sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected));
   } catch (error) {

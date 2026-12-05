@@ -28,6 +28,14 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /**
+   * Called once, synchronously, as the round is handed to the runtime: every check the Host makes before handing it over (model,
+   * pictures, role, session, the guards above) has passed. Not called means the round was not taken in; called means it may have
+   * been: any refusal after it, the Host's (its effects admission, its dispatch guards) or the runtime's, leaves the outcome unknown.
+   * Every `AgentRuntimeAdapter` must call it before it starts a round: one that starts a round without calling it is read as "not
+   * taken in", and the caller lets the same request be sent again.
+   */
+  handing?(): void;
+  /**
    * The pictures of `image_materials`, read by the Host for the caller from its attachments (by `material_id`), never from a payload.
    * The runtime takes them in for this Run.
    */
@@ -112,6 +120,13 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
+/**
+ * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
+ * several materials by its sender; signed data cannot be split, so this is its whole limit. Work owns this number: the Agent Host
+ * hands it to Prologue as `config.context.maxUntrustedChars`, the most one untrusted context item carries (user decision 2026-12-03).
+ */
+export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
@@ -128,7 +143,7 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   }
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
   const content = `${header}\n\n${material.text}`;
-  if (content.length > 20_000) throw new Error("材料连同来源超过 20,000 字符，请在文件中选择较小片段后重新保存");
+  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new Error(`材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`);
   return content;
 }
 
@@ -268,8 +283,8 @@ interface AgentFrozenStartFields {
   /** Exact imported Skill ids used by this Run; the full Character snapshot remains immutable. */
   character_skill_ids?: string[];
   execution_plan?: AgentExecutionPlan;
-  /** The earlier round of this session whose unfinished step graph this Run continues, instead of a new graph. */
-  continues_step_board_of?: string;
+  /** The earlier round of this session whose unfinished plan (its cells on the conversation's board) this Run continues, instead of a new plan. */
+  continues_plan_of?: string;
   /** Child directory grants frozen for this run; never a grant to write the parent. */
   subagent_workspaces?: AgentSubagentWorkspace[];
   /**
@@ -558,12 +573,12 @@ interface AgentStartInputFields {
   character_skill_ids?: string[];
   execution_plan?: AgentExecutionPlan;
   /**
-   * Continue the unfinished step graph of this earlier round in the same session. The plan must be exactly the
-   * one that round was frozen with; a person's inserted and skipped steps carry over because the graph does.
+   * Continue the unfinished plan of this earlier round in the same session: its cells on the conversation's board. The plan
+   * must be exactly the one that round was frozen with; a person's inserted and skipped steps carry over because the cells do.
    */
-  continue_step_board_of?: string;
-  /** The project work item this round waited as (see queueProjectRound); the round takes it over when it starts. */
-  queued_work_id?: string;
+  continue_plan_of?: string;
+  /** The wait this round was queued behind (see queueProjectRound); the round takes its cell over when it starts. */
+  queued_wait_id?: string;
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;

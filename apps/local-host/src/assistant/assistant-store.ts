@@ -83,13 +83,13 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   /** Present for project work: the project it was started in, never the page it is later viewed from. */
   project_ref?: LocalHostProjectReference;
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
-  graph_id?: string;
+  taskboard_id?: string;
   /**
    * On a delegated work: the step it was handed out as on its delegating work's graph, that work's title when it asked,
    * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph.
    */
   /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). */
-  delegated_by?: { graph_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number };
+  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
@@ -176,7 +176,7 @@ export interface StoredCard {
   source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
   materials?: Array<{ title: string; text: string }>;
   /** The step of the background job it started (specs/prologue-adoption §6.0o): it stays running until that job ends. */
-  job_step?: { graph_id: string; node_id: string };
+  job_step?: { taskboard_id: string; node_id: string };
   /** Choices its preparer gave editable fields (`AssistantPreparedCard.choices`): only these values run. */
   choices?: Record<string, AssistantCardChoice[]>;
   /**
@@ -288,15 +288,15 @@ export class AssistantStore {
     return work.executor ? work : { ...work, executor: { kind: "assistant" } };
   }
 
-  list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_graph_id?: string } = {}): StoredWork[] {
+  list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
     const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
-    return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.graph_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
-      .all(actorId, low, high, options.root_graph_id ?? null, options.root_graph_id ?? null, options.limit ?? 50).map(row => JSON.parse(String(row.body)) as StoredWork)
+    return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
+      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? 50).map(row => JSON.parse(String(row.body)) as StoredWork)
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "graph_id" | "delegated_by" | "budget_tokens" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "budget_tokens" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
     if (Object.hasOwn(patch, "session_id")) {
@@ -488,8 +488,8 @@ export class AssistantStore {
   }
 
   /** The works a work delegated (each a step on its graph), oldest first; those put away only when asked for ("any"): they still count toward its budget, limit and stop. */
-  delegatedBy(actorId: string, parent: Pick<StoredWork, "graph_id">, archived: boolean | "any" = false): StoredWork[] {
-    return this.list(actorId, { archived, limit: 500 }).filter(work => parent.graph_id !== undefined && work.delegated_by?.graph_id === parent.graph_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  delegatedBy(actorId: string, parent: Pick<StoredWork, "taskboard_id">, archived: boolean | "any" = false): StoredWork[] {
+    return this.list(actorId, { archived, limit: 500 }).filter(work => parent.taskboard_id !== undefined && work.delegated_by?.taskboard_id === parent.taskboard_id).sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
 
   /** Whether any stored work or round currently references this conversation attachment subject id. */

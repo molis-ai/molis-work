@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
@@ -11,6 +11,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 /**
  * What the real platform lets Shelf have of Coding's text: the project's own action directory, the Manifest's `consumes` and the plugin's
  * grant decide, and nothing else (specs/coding-plugin 验收 W5-01-CODING-13..14). The consumers below are fixtures that declare what Shelf declares.
@@ -39,12 +40,12 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
   const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference), project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: OWNER, artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, actions }));
+    ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { owners: ISOLATED_OWNERS, actions }));
   const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.fixture.${declared.name}`), version: "1.0.0", name: declared.name, kind: "app",
     publisher: { publisher_id: "fixture", signature: declared.name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...declared.permissions], capabilities: { provides: [], consumes: [...declared.consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { client = context.services?.actions; return { kind: "app" }; } };
-  const install = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [...declared.grants] }).install;
+  const install = runtime.install({ definition, deployment: "local", grants: [...declared.grants] }).install;
   t.after(() => runtime.stop(install.install_id));
   await runtime.start(install.install_id);
   assert.ok(client, "the real executor bound the declared action client");
@@ -79,7 +80,7 @@ test("W5-01-CODING-14 without the declaration, without the grant, without Coding
   assert.ok(views.some(view => view.capability_id.startsWith("coding.")), "the same directory does list Coding's actions open to an MCP client");
   assert.deepEqual(views.filter(view => view.capability_id === codingResultDocument.capability_id), []);
   const person = (audience: "user" | "agent" | "workflow" | "mcp") => home.host.actionClient(project.reference).invoke(
-    { actor_id: OWNER, project_id: project.project_id, audience, permissions: ["artifact:read"] }, codingResultDocument, input);
+    { actor_id: OWNER, project_id: project.project_id, audience, principal: simulatedPrincipal(audience, OWNER), permissions: ["artifact:read"] }, codingResultDocument, input);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
     await assert.rejects(person(audience), { code: "actions.forbidden", message: "当前调用者不可使用此能力" }, `${audience}: the action is open to the plugin audience only`);
   }

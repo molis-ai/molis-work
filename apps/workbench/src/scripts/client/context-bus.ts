@@ -138,19 +138,26 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
   // A creation entry (intake.): drafted on the Host and made at once when its owner declared how it is undone; the completion
   // card offers 「打开」 and 「撤销」, whose undo stays on the Host behind a token. Without an undo it comes back as a draft, shown
   // as a card. Choosing it again for the same thing sends the same request, which its owner makes once.
+  // This document keeps the request ID for a repeated choice. Each card owns its own undo token.
   const made = new Map();
   const create = (focus, candidate, requestId) => {
     const id = focus.context_id + "\n" + candidate.key, held = made.get(id) || { request_id: requestId || newRequestId() };
     if (held.busy) return;
     made.set(id, held); held.busy = true;
-    if (made.size > 20) made.delete(made.keys().next().value);
     post("/api/contextual/create", { focus, ...landing.with(focus), ...(candidate.intake_id ? { intake_id: candidate.intake_id } : { key: candidate.key }), request_id: held.request_id }).then((out) => {
       if (!out.created) { made.delete(id); return suggestCard(focus, candidate, out.draft); }
       const place = globalThis.molisPlacement, title = out.draft.summary || "", actions = [];
       if (out.subject) actions.push({ label: globalThis.t.text("common.control.open"), primary: true, run: () => place.describe({ ...out.subject, project_id: document.body.dataset.projectId || null }, true).then((view) => view.open && place.openObject(view.open)) });
-      if (out.undo_token) actions.push({ label: globalThis.t.text("workbench.context-bus.undo"), run: () => post("/api/contextual/undo", { undo_token: out.undo_token })
-        .then(() => { made.delete(id); place.card(globalThis.t.text("workbench.context-bus.undone"), title, [], "done"); }, (error) => place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), error, [], "error")) });
-      place.card(globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }), title, actions, "done");
+      let undoToken = out.undo_token;
+      if (undoToken) actions.push({ label: globalThis.t.text("workbench.context-bus.undo"), run: () => {
+        const token = undoToken;
+        undoToken = undefined; // The click claims it before the card's removal is observed.
+        return post("/api/contextual/undo", { undo_token: token })
+          .then(() => { made.delete(id); place.card(globalThis.t.text("workbench.context-bus.undone"), title, [], "done"); }, (error) => place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), error, [], "error"));
+      } });
+      place.card(globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }), title, actions, "done", undoToken ? () => {
+        if (undoToken) void molisWorkRequest(host.route("/api/contextual/undo"), { method: "DELETE", body: { undo_token: undoToken }, keepalive: true }).catch(() => undefined);
+      } : undefined);
     }).catch((error) => { made.delete(id); bar.error(error); }).finally(() => { held.busy = false; });
   };
   const suggestCard = async (focus, candidate, offer) => {

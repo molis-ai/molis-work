@@ -31,7 +31,7 @@ test("S-skill-authoring adopting and the authored actions are user-only and reac
 const packaged = (publisher: string, version: string, skillId: string) => ({
   manifest: { plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
     description: `用户要${skillId}时使用。`, applies_to: "assistant", body: `skills/${skillId}/SKILL.md` }] },
-  trust: publisher, agentBodies: [{ kind: "method", entry_id: skillId, body: `# ${skillId}` }],
+  trust: publisher, agentBodies: [{ entry_id: skillId, body: `# ${skillId}` }],
 });
 
 test("S-skill-authoring a foreign package of the same id and version is not the person's, even when this Home retained that version", async () => {
@@ -45,7 +45,7 @@ test("S-skill-authoring a foreign package of the same id and version is not the 
     installedPublisher: async () => "foreign-key",
     sign: async () => { signed++; throw new Error("must not sign"); },
     uninstall: async () => { removed++; },
-    install: { readPreview: () => { throw new Error("must not preview"); }, confirm: async () => { throw new Error("must not confirm"); } },
+    install: { confirm: async () => { throw new Error("must not confirm"); } },
   } as SkillAuthoringPorts;
   const service = new SkillAuthoringService(ports);
   await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
@@ -87,7 +87,7 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
     retained: () => [],
     retainedOf: () => [],
     sign: async () => { signCalls += 1; throw new Error("stop-after-scope-check"); },
-    install: { readPreview: () => { throw new Error("unused"); }, confirm: async () => { throw new Error("unused"); } },
+    install: { confirm: async () => { throw new Error("unused"); } },
     activeScenes: async scope => { activeSceneScopes.push(scope); return new Map(); },
   };
   const service = new SkillImportService(ports);
@@ -117,7 +117,7 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id }));
     const personalCaller: ActionCallContext = {
-      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [...SKILLS_PERMISSIONS],
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS],
     };
     const refusedScope = (error: unknown) => (error as { code?: string; details?: { field?: string } }).code === "skills.authored_invalid"
       && (error as { details?: { field?: string } }).details?.field === "scope";
@@ -156,13 +156,11 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
       pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", trust: "home_local", scope: "home" },
       availability: { available: true },
       assertCurrent: () => {},
-      assertPublisher: () => {},
     };
     const catalog = new SkillCatalog({
       definitions,
       withSkills: async (_caller, use) => use([sampleSkill]),
       resource: () => { throw new Error("unused"); },
-      publishers: () => new Map(),
     });
     const execPersonal: ActionExecutionContext = { ...personalCaller, beforeEffect: async () => {} };
     await assert.rejects(

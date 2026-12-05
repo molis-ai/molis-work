@@ -18,7 +18,6 @@ export interface GoalListItem {
   readonly status_label?: string;
   readonly status_meaning?: string;
   readonly status_icon?: string;
-  readonly terminal_read_only?: unknown;
 }
 
 /** The Goals lists of the page data, and the Goal the project has as current. */
@@ -45,5 +44,5 @@ export type ShowToast = (message: string, error?: boolean) => void;
 /** The shell's own translator for a stable key. */
 export type Translate = (key: string, values?: Readonly<Record<string, unknown>>) => string;
 /** The mode of the Goals work area. */
-export type WorkspaceMode = "graph" | "focus" | "runtime" | string;
+export type WorkspaceMode = "graph" | "focus" | string;
 export type SetWorkspaceMode = (mode: WorkspaceMode, persist?: boolean, preserveMobile?: boolean) => void;

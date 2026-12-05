@@ -42,7 +42,8 @@ import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/co
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
-import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { NOTES_CLIENT, newPublisher, PACKAGE_PLUGIN_ID, signedPackage, withStage } from "./fixtures/code-package.js";
 import { createMolisWorkWebServer, resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../apps/desktop/launchers/web/server.js";
 
 const TOKEN = "security-invariants-control-token-0123456789abcdef";
@@ -543,14 +544,16 @@ test("S-21 F-hc-03 installed plugin hosting page route serves strict Content-Sec
   const publisher = newPublisher();
   const person: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: "management", conversation_ref: "cli:csp", message_ref: "install" },
   };
   const client = f.host.actionClient(project.reference);
-  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle: signedPackage(publisher) }) as { preview_id: string };
-  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "CSP Test" });
+  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle: signedPackage(publisher, (files, manifest) => {
+    withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
+  }) }) as { preview_id: string };
+  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   const response = await f.request(`/projects/${project.project_id}/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`);
   assert.equal(response.status, 200, await response.clone().text());
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/u);

@@ -113,7 +113,7 @@ function ledgerDatabase(db: DatabaseSync): ContextLedgerDatabase {
   return { exec: sql => db.exec(sql), prepare: sql => db.prepare(sql) as never, transaction: <T>(operation: () => T) => Object.assign(() => run(operation), { immediate: () => run(operation) }) };
 }
 
-const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", permissions: ["notes:read", "notes:write", "goals:read", "goals:write", "context-ledger:write", "artifacts:read", "form:read", ...DATASET_ACTION_PERMISSIONS] });
+const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "goals:read", "goals:write", "context-ledger:write", "artifacts:read", "form:read", ...DATASET_ACTION_PERMISSIONS] });
 
 function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   beforeEffect?: () => void | Promise<void>;
@@ -617,11 +617,14 @@ test("a form collects on this computer and through answer files, honestly", asyn
   t.after(() => rm(home, { recursive: true, force: true }));
   const forms = openFormStore(home, "personal"), formsQ4 = openFormStore(home, "q4");
   let form = forms.create({ title: "Beta </script> 满意度" });
-  form = forms.update(form.id, { questions: questionsFromText("1. 最常用的功能\n- 最希望改进的地方"), expected_version: form.version });
+  form = forms.update(form.id, { questions: questionsFromText("1. 最常用的功能\n- 最希望改进的地方"), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
+  const handed = Array.from({ length: 500 }, (_, index) => `- 第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`).join("\n");
+  assert.deepEqual(questionsFromText(handed).map(question => question.title), Array.from({ length: 500 }, (_, index) => `第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`),
+    "B2: a handed-over list of 500 items, one of them past 200 characters, becomes 500 questions, every one whole");
   const [q1, q2] = form.questions;
   assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
-  form = forms.publish(form.id, form.version);
+  form = forms.publish(form.id);
   forms.submit(form.id, { [q1!.id]: "团队空间", [q2!.id]: "权限分级" }, { source: "fill", requestId: "fill-1" });
   const answer = (answerId: string, value: string) => JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
     submitted_at: "2026-09-29T05:01:13.389Z", questions: form.questions, answers: { [q1!.id]: value, [q2!.id]: "" } });
@@ -631,7 +634,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
     { name: "坏文件.json", content: "not json" }]);
   assert.deepEqual([result.imported, result.skipped], [1, 1]);
   assert.deepEqual(result.rejected.map(item => item.reason), ["这份答卷属于另一份问卷", "文件内容无法读取"]);
-  form = forms.closeCollection(form.id, form.version);
+  form = forms.closeCollection(form.id);
   assert.equal(form.status, "closed");
   assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /已停止收集/);
   const submissions = forms.listSubmissions(form.id);
@@ -690,7 +693,7 @@ test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in 
   process.on("unhandledRejection", onUnhandled);
   try {
     await host.homeActionClient().invoke(
-      { actor_id: "local-person", audience: "user", project_id: null, permissions: [...LOCAL_OWNER_PERMISSIONS] },
+      { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...LOCAL_OWNER_PERMISSIONS] },
       placementActions.locate,
       { object: { kind: "note", id: "pending-carry", project_id: "src-project" } },
     );

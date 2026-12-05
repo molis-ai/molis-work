@@ -17,7 +17,8 @@ export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
     if (!row) return;
     const title = row.dataset.artifactTitle || "", version = Number(row.dataset.artifactVersion);
     const shown = detail.querySelector("[data-artifact-business-preview], .artifact-document-preview");
-    const text = ((shown && shown.innerText) || title).trim().slice(0, 20000);
+    // The preview as shown; the Assistant keeps the beginning of a longer one and its title says so (one cut for every page message).
+    const text = ((shown && shown.innerText) || title).trim();
     const executor = button.dataset.artifactExecutor || "";
     window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
       message_id: crypto.randomUUID(), purpose: "delegate", source: { surface: "artifacts", title: globalThis.t.text("workbench.handoff-client.result") },

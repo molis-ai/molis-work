@@ -94,7 +94,7 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
   /** The directory a client sees in a scope: what it could be granted, and what it was. */
   async function inspect(clientId: string, projectId: string | null): Promise<ActionView[]> {
     assert.ok(host, "inspecting a directory needs the host this server wraps");
-    const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", permissions: [] };
+    const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] };
     return host.inspectActions(caller, projectId === null ? undefined : knownProject(projectId).reference);
   }
   /** Views as given, or references looked up in the client's directory (a reference without a provider takes the one that offers it). */
@@ -136,7 +136,7 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
     async mcp(clientId: string, projectId: string | null): Promise<TestMcpCaller> {
       if (!clientId.startsWith("agent:")) changeMcpClientCredential(home, clientId, "connect");
       const client = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId, projectId, controlToken });
-      const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", permissions: [] };
+      const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] };
       await client.discover(caller);
       return { client, caller };
     },
@@ -187,7 +187,7 @@ export async function createPackageProject(h: TestHome, name: string) {
     project_id,
     async install(bundle: PluginPackageBundle) {
       const { preview_id } = await h.web.post<{ preview_id: string }>(base + "/install/preview", { bundle });
-      await h.web.post(base + "/install/confirm", { preview_id, consent: true, pin_label: "Prompt test" });
+      await h.web.post(base + "/install/confirm", { preview_id, consent: true });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
     overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,

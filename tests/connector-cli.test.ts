@@ -1,12 +1,44 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connector-cli.js";
+import { checkCli, cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connector-cli.js";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { HOST_SEARCH_PATH_ENV, hostSearchPath, hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+
+// C-06: a client on PATH gets the Host's environment without C-06's launch group, an inherited *_SECRET, the Host's own MOLIS_WORK_* settings
+// or a relative PATH entry; the redirect group the person set (their gitconfig, cargo home, npmrc: user decisions 95 and 96) and the rest,
+// and a variable its driver sets, reach it.
+test("C-06 a CLI client gets the Host's environment without C-06's launch group, an inherited *_SECRET or MOLIS_WORK_* settings; the person's redirect settings are kept", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cli-env-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const seen = join(home, "env.json"), names = ["PATH", "NODE_OPTIONS", "HOST_INHERITED_SECRET", "MOLIS_WORK_CLI_PROBE", "CLI_KEPT_PROBE", "GIT_CONFIG_GLOBAL",
+    "CARGO_HOME", "NPM_CONFIG_USERCONFIG"] as const;
+  const prior = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  writeFileSync(join(home, "gh"), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)},JSON.stringify(process.env));process.stdout.write(JSON.stringify({id:1,login:'Alex'}));`, { mode: 0o755 });
+  Object.assign(process.env, { PATH: `${home}:./relative-bin:${prior.PATH}`, NODE_OPTIONS: "--no-warnings", HOST_INHERITED_SECRET: "must-not-inherit",
+    MOLIS_WORK_CLI_PROBE: "host-only", CLI_KEPT_PROBE: "kept", GIT_CONFIG_GLOBAL: "/person/.gitconfig", CARGO_HOME: "/person/.cargo",
+    NPM_CONFIG_USERCONFIG: "/person/.npmrc" });
+  try {
+    await connectCli(home, { serviceId: "github", displayName: "Env" });
+    const env = JSON.parse(readFileSync(seen, "utf8")) as Record<string, string>;
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.HOST_INHERITED_SECRET, undefined);
+    assert.equal(env.MOLIS_WORK_CLI_PROBE, undefined);
+    assert.equal(env.CLI_KEPT_PROBE, "kept");
+    assert.equal(env.GIT_CONFIG_GLOBAL, "/person/.gitconfig");
+    assert.equal(env.CARGO_HOME, "/person/.cargo");
+    assert.equal(env.NPM_CONFIG_USERCONFIG, "/person/.npmrc");
+    assert.equal(env.PATH?.split(":").includes("./relative-bin"), false, "a relative PATH entry does not reach the client");
+    assert.equal(env.NO_COLOR, "1");
+  } finally {
+    for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name];
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("ASC-03 ASC-04: official CLI fixed commands bind separate account identities and reject a later account switch", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-cli-"));
@@ -28,7 +60,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     setIdentity(1, "New display name");
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     try {
-      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", project_id: null, permissions: [CONNECTOR_RECORDS_READ] },
+      const records = await host.homeActionClient().invoke({ actor_id: "assistant:cli", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ] },
         connectorRecordActions.read, { connection_id: a.connection.connection_id }) as { result: { record_count: number; result: unknown[] } };
       assert.equal(records.result.record_count, 50, "ASC-30: report the full batch count before large record content");
       assert.equal(records.result.result.length, 50);
@@ -160,9 +192,65 @@ test("CLI login uses a real PTY and never returns echoed interactive credentials
 
 // RAC-2415: a package may declare the service id `constructor` (SDK SERVICE_ID allows it); a prototype member is not a CLI this Host
 // knows. Through the public prepare action the refusal is the same one an unregistered service gets, not what the prototype answered.
+// D5-04: a desktop Host opened from Finder has a short PATH; a client installed with Homebrew or only on the login PATH is still found,
+// on the same search path sessions use. The pin replaces both, so a test or an isolated trial meets none of this machine's clients.
+test("D5-04 a CLI the Host's own PATH misses but the Home's search path reaches counts as installed; the pin replaces both", async t => {
+  const person = mkdtempSync(join(tmpdir(), "molis-cli-search-")), bin = join(person, ".local", "bin"), empty = join(person, "empty-path");
+  const prior = { HOME: process.env.HOME, PATH: process.env.PATH, pin: process.env[HOST_SEARCH_PATH_ENV] };
+  t.after(() => {
+    for (const [key, value] of [["HOME", prior.HOME], ["PATH", prior.PATH], [HOST_SEARCH_PATH_ENV, prior.pin]] as const)
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    rmSync(person, { recursive: true, force: true });
+  });
+  mkdirSync(bin, { recursive: true }); mkdirSync(empty);
+  for (const name of ["molis-d504-only-at-home", "gh"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
+  delete process.env[HOST_SEARCH_PATH_ENV];
+  process.env.HOME = person; process.env.PATH = empty;
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", hostSearchPathNow()), join(bin, "molis-d504-only-at-home"), "a status read finds it");
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", await hostSearchPath()), join(bin, "molis-d504-only-at-home"), "a check or a start finds it");
+  assert.equal((await hostSearchPath("relative-bin:.")).split(":").some(entry => !entry.startsWith("/")), false, "only absolute directories are searched (C-06)");
+
+  process.env[HOST_SEARCH_PATH_ENV] = empty;
+  assert.equal(resolveLocalExecutable("molis-d504-only-at-home", await hostSearchPath()), null, "the pin replaces the Home's search path");
+  assert.equal(cliAvailability("github").state, "missing_program");
+  process.env[HOST_SEARCH_PATH_ENV] = bin;
+  assert.equal(cliAvailability("github").state, "ready");
+});
+
+// D5-04: the person's check runs the client once per Home and client at a time; a caller that leaves stops only its own wait, and the
+// client is stopped only when every caller has gone, after which the next check starts afresh.
+test("D5-04 concurrent checks of one client share one run; leaving stops only the caller's wait", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cli-once-")), bin = join(home, "bin"), calls = join(home, "calls.log");
+  const prior = process.env[HOST_SEARCH_PATH_ENV];
+  t.after(() => { if (prior === undefined) delete process.env[HOST_SEARCH_PATH_ENV]; else process.env[HOST_SEARCH_PATH_ENV] = prior; rmSync(home, { recursive: true, force: true }); });
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(calls)},'run\\n'); setTimeout(() => process.stdout.write('gh version 2.0.0'), 200);`, { mode: 0o755 });
+  process.env[HOST_SEARCH_PATH_ENV] = bin;
+  const ran = () => existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0;
+  const caller = (signal?: AbortSignal): ActionCallContext => ({ actor_id: "user-1", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [],
+    ...(signal ? { signal } : {}) });
+
+  const [first, second] = await Promise.all([checkCli(home, "github", caller()), checkCli(home, "github", caller())]);
+  assert.deepEqual([first.state, first.version, second.version], ["ready", "gh version 2.0.0", "gh version 2.0.0"]);
+  assert.equal(ran(), 1, "two checks at once run the client once");
+
+  const leaving = new AbortController();
+  const left = checkCli(home, "github", caller(leaving.signal)), staying = checkCli(home, "github", caller());
+  leaving.abort(new Error("left"));
+  await assert.rejects(left, /left/u);
+  assert.equal((await staying).version, "gh version 2.0.0", "the caller still waiting gets the answer");
+  assert.equal(ran(), 2);
+
+  const gone = new AbortController(), abandoned = checkCli(home, "github", caller(gone.signal));
+  gone.abort(new Error("gone"));
+  await assert.rejects(abandoned, /gone/u);
+  assert.equal((await checkCli(home, "github", caller())).version, "gh version 2.0.0", "a check after everyone left starts afresh");
+  await assert.rejects(checkCli(home, "github", caller(AbortSignal.abort(new Error("already")))), /already/u, "a caller already cancelled starts nothing");
+});
+
 test("RAC-2415 a service id that names a prototype member is no CLI this Host knows", async t => {
   const f = await openTestHome(t), actions = f.host.homeActionClient();
-  const caller: ActionCallContext = { actor_id: "user-1", audience: "user", project_id: null, permissions: ["connectors:management:write"] };
+  const caller: ActionCallContext = { actor_id: "user-1", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: ["connectors:management:write"] };
   const refusal = async (service_id: string) => {
     const error = await actions.invoke(caller, connectorCliActions.prepare, { service_id, display_name: "Prototype", version: "1.2.3" })
       .then(() => null, (failure: unknown) => failure);

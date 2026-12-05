@@ -69,7 +69,7 @@ test("RAC-308 a definition that declares owner_files and is not on the Host's st
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [listed.definition], installed } });
   const space = await f.project("Owner files");
   const { platform } = await grantPartitionFixture(f.host, space, listed.id);
-  const { install } = platform.runtime.install({ trust: { level: "unsigned" }, definition: beside.definition, deployment: "local", grants: beside.permissions });
+  const { install } = platform.runtime.install({ definition: beside.definition, deployment: "local", grants: beside.permissions });
   await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u);
   assert.equal(beside.contexts.length, 0, "its code never ran");
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", "not the Runtime's generic executor failure");

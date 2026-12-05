@@ -74,17 +74,17 @@ test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and ot
 test("PWA-148 the reminders query returns this project's reminders only, never another plugin's scheduled operation or its input", async () => {
   const job = (job_id: string, extra: Record<string, unknown> = {}) => ({ job_id, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", capability_id: "todo.reminders.wake",
     object_ref: `secret-ref-${job_id}`, title: `title-${job_id}`, next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, created_at: "c", updated_at: "u", ...extra });
-  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false,
+  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false, skipped: false,
     installation: { installation_id: "inst-secret", generation: "g", title: "待办", version: "1", publisher: "p" } };
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [],
     listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused, recoverReminder: unused,
     getTask: unused, createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused };
   const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
-  const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", permissions: ["schedule:read"] } as never, {});
+  const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
   assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
-    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false }] });
+    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false, skipped: false }] });
   for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
   await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
 });
@@ -211,7 +211,7 @@ function taskHandlers(db: SqliteDatabase, grants: ReturnType<typeof createSchedu
     archiveTask: taskId => { db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0 WHERE task_id = ?").run(taskId); },
     archived: taskId => grants.archived(taskId) };
   const archive = createScheduleActionHandlers("p1", ports).find(handler => handler.capability_id === scheduleActions.archiveTask.capability_id)!;
-  return (taskId: string) => archive.handle({ actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {} }, { task_id: taskId });
+  return (taskId: string) => archive.handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, { task_id: taskId });
 }
 
 test("PWA-151 archiving a task clears its grants; a clear the platform refused leaves the archive done and is tried again by the reconcile job", async () => {
@@ -335,7 +335,7 @@ async function reconcileHealthFixture() {
     async archive() {
       db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_owed','owed','read',8,0,1,1,0,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
       fake.state.refuse = true;
-      assert.deepEqual(await archive.handle({ actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {} }, { task_id: "sct_owed" }), { archived: true });
+      assert.deepEqual(await archive.handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, { task_id: "sct_owed" }), { archived: true });
       assert.equal(fake.calls.filter(call => call.capability_id === agentTaskGrantActions.clear.capability_id).length, 1);
     },
     start() {
@@ -404,10 +404,10 @@ test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their 
   const f = await reconcileHealthFixture();
   try {
     f.live(); f.stopping();
-    const person = { actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {} } as never;
+    const person = { actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     await f.action(scheduleActions.openTask.capability_id).handle(person, { task_id: "sct_live" });
     let revoked = false;
-    const archive = () => f.archiveAction.handle({ actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {},
+    const archive = () => f.archiveAction.handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {},
       assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } } as never, { task_id: "sct_live" });
     assert.deepEqual(await archive(), { archived: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
     revoked = true;

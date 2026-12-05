@@ -228,7 +228,6 @@ function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[
 
 export function createHostCodexProtocolsPort(params: {
   homeRoot: string;
-  searchPath: string;
   sourceEnv: NodeJS.ProcessEnv;
   resolveBinary: (tool: ExternalToolEntry, env: NodeJS.ProcessEnv, signal: AbortSignal) => Promise<{ binary: string; env: NodeJS.ProcessEnv }>;
 }): SessionsPorts["protocols"] {

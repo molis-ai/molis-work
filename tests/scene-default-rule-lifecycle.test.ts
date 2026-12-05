@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { collectRetained, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
-import { publishedFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
+import { isReadyToEvaluate, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
@@ -20,7 +20,7 @@ import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 function ruleTools(home: string) {
   const declare = (plugin: string, key: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${key}`, declaredRule(key))], OPTIONS);
   const bind = (key: string, projectId: string) => withFunctionsService(home, service => service.saveActionSceneBinding(projectId, { binding_id: `${key}:${projectId}`, scene_id: `scene.${key}`,
-    scene_version: 1, project_id: projectId, function: publishedFunctionReference(service.getByKey(key)!), enabled: true, title: "示例" }), OPTIONS);
+    scene_version: 1, project_id: projectId, function: ruleFunctionReference(service.getByKey(key)!), enabled: true, title: "示例" }), OPTIONS);
   const rule = (key: string) => withFunctionsService(home, service => service.getByKey(key), OPTIONS);
   const bound = (key: string, projectId: string) => withFunctionsService(home, service => service.actionSceneBinding(`scene.${key}`, projectId), OPTIONS) !== null;
   return { declare, bind, rule, bound };
@@ -33,7 +33,7 @@ function fixture(t: test.TestContext) {
   const project = ownerFilesProject(home, probe);
   t.after(() => project.close());
   const runtime = project.platform.runtime;
-  const install = (discard = false) => runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
+  const install = (discard = false) => runtime.install({ definition: probe.withoutFiles(), deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
   return { home, probe, other, project, runtime, install, ...ruleTools(home) };
 }
 
@@ -61,7 +61,7 @@ test("RAC-503 an uninstall that keeps the data leaves the rules and bindings, an
   r.declare(r.probe.id, "life_kept"); r.bind("life_kept", r.project.projectId);
 
   await r.runtime.uninstall(installId, { retain_private_data: true });
-  assert.equal(r.rule("life_kept")?.status, "published", "the rule stays in the library");
+  assert.ok(r.rule("life_kept") && isReadyToEvaluate(r.rule("life_kept")!), "the rule stays in the library, in effect");
   assert.equal(r.bound("life_kept", r.project.projectId), true, "with its binding; no provider is registered to run it");
   assert.equal(r.install().install_id, installId, "a reinstall keeping the data finds both");
   assert.ok(r.rule("life_kept") && r.bound("life_kept", r.project.projectId));
@@ -88,14 +88,14 @@ async function twoInstalls(t: test.TestContext) {
   const projectA = track(open(a)), projectB = track(open(b));
   t.after(() => Promise.all([...opened].map(project => project.close())));
   const remove = async (project: typeof projectA) => { opened.delete(project); await project.close(); };
-  const install = (project: typeof projectA, discard = false) => project.platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local",
+  const install = (project: typeof projectA, discard = false) => project.platform.runtime.install({ definition: probe.withoutFiles(), deployment: "local",
     ...(discard ? { discard_kept_data: true } : {}) }).install;
   const home = testHome.home, tools = ruleTools(home), key = "hold_shared";
   const installA = install(projectA), installB = install(projectB);
   assert.equal(installA.install_id, installB.install_id, "one plugin, one installation id, in both projects");
   tools.declare(probe.id, key);
   tools.bind(key, a.project_id);
-  const sample = withFunctionsService(home, service => service.addSample(service.getByKey(key)!.id, { input: "B 的人留下的示例" }, service.get(service.getByKey(key)!.id).updated_at), OPTIONS);
+  const sample = withFunctionsService(home, service => service.addSample(service.getByKey(key)!.id, { input: "B 的人留下的示例" }), OPTIONS);
   assert.equal(tools.bound(key, b.project_id), false, "B has no binding");
   const declared = tools.rule(key);
   assert.deepEqual(declared, sample);

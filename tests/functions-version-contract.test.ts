@@ -1,5 +1,5 @@
-// What the six editing actions of a judgment rule answer, for every kind of caller and every state of the record
-// (specs/action-input-contracts/spec.md §2.1, §2.6). Each refusal leaves the record as it was.
+// What the editing actions of a judgment rule answer, for every kind of caller (D-16: one rule, live once saved; no version, draft or
+// publication). Who can make a rule take effect is the same set of callers as before D-16; each refusal leaves the record as it was.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,11 +8,16 @@ import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 const criteria = { true_description: "Yes", false_description: "No" };
-const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: "owner", project_id: null, audience, permissions: ["functions:manage", "functions:invoke"] });
+type Audience = ActionCallContext["audience"];
+const GRANTED = ["functions:manage", "functions:invoke"];
+const caller = (audience: Audience, actor = "owner", project: string | null = null, permissions = GRANTED): ActionCallContext => ({
+  actor_id: actor, project_id: project, audience, principal: simulatedPrincipal(audience, actor), permissions,
+});
 const AI = ["agent", "mcp"] as const;
 
 async function fixture(t: TestContext, name: string, evaluate?: (record: JudgmentRuleRecord) => Promise<void>) {
@@ -22,140 +27,153 @@ async function fixture(t: TestContext, name: string, evaluate?: (record: Judgmen
     return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
   const rules: FunctionsService = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
   const service = new ActionService();
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true }));
+  // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
+  // these tests are about what each audience is offered, so every caller here is one the person allowed.
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, mayEdit: () => true }));
   t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
-  const invoke = (action: ActionDefinition, input: unknown, audience: ActionCallContext["audience"] = "user") => service.invoke(caller(audience), action, input);
-  const draft = () => { const created = rules.create({ primitive: "noul", name: "Rule" }); return rules.updateDraft(created.id, { instructions: "Decide", criteria }, created.updated_at); };
-  return { rules, invoke, draft, trials: () => trials };
+  const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
+    (await service.invoke(caller(audience, actor, project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
+  const rule = (name = "Rule") => { const created = rules.create({ primitive: "noul", name }); return rules.update(created.id, { instructions: "Decide", criteria }); };
+  return { rules, invoke, rule, trials: () => trials };
 }
 
-/** The input of each of the six actions, without a version. */
-const sixActions = (record: JudgmentRuleRecord, sampleId = "absent") => [
+/** Each editing action of a rule, with an input it accepts. */
+const editingActions = (record: JudgmentRuleRecord, sampleId = "absent") => [
   [authoring.update, { id: record.id, patch: { name: "Mine" } }],
   [authoring.preview, { id: record.id, input: "Example" }],
-  [authoring.publish, { id: record.id }],
   [authoring.delete, { id: record.id }],
   [authoring.addSample, { id: record.id, input: "Example" }],
   [authoring.removeSample, { id: record.id, sample_id: sampleId }],
 ] as const;
 
-test("AIC-01: without expected_updated_at an AI caller is told to send the version it read, a page that its input is wrong, and nothing changes", async t => {
-  const { rules, invoke, draft, trials } = await fixture(t, "missing");
-  const record = draft(), before = rules.get(record.id);
-  for (const [action, input] of sixActions(record)) {
-    for (const audience of AI) await assert.rejects(invoke(action, input, audience), { code: "actions.version_required" }, `${action.capability_id} ${audience}`);
-    for (const audience of ["user", "workflow"] as const) await assert.rejects(invoke(action, input, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
-    assert.deepEqual(rules.get(record.id), before, action.capability_id);
-  }
-  // A plugin page's audience, where the action is offered to plugins.
-  for (const [action, input] of sixActions(record)) if (action.action.audiences.includes("plugin"))
-    await assert.rejects(invoke(action, input, "plugin"), { code: "actions.input_invalid" }, action.capability_id);
-  assert.equal(trials(), 0);
-});
-
-test("AIC-02: null and an empty string are refused for every caller; the old field name alone counts as no version; nothing changes", async t => {
-  const { rules, invoke, draft, trials } = await fixture(t, "invalid");
-  const record = draft(), before = rules.get(record.id);
-  for (const [action, input] of sixActions(record)) for (const audience of [...AI, "user"] as const) {
-    for (const bad of [{ expected_updated_at: null }, { expected_updated_at: "" }])
-      await assert.rejects(invoke(action, { ...input, ...bad }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience} ${JSON.stringify(bad)}`);
-    // W1-b: the old name is not in the contract, so it is dropped and the call is one that sent no version (AIC-01).
-    await assert.rejects(invoke(action, { ...input, updated_at: record.updated_at }, audience),
-      { code: audience === "user" ? "actions.input_invalid" : "actions.version_required" }, `${action.capability_id} ${audience} old field`);
-    assert.deepEqual(rules.get(record.id), before, action.capability_id);
-  }
-  assert.equal(trials(), 0);
-});
-
-test("AIC-03: an old version is draft_stale, a 409 that names the rule and carries none of its content, and nothing changes", async t => {
-  const { rules, invoke, draft, trials } = await fixture(t, "stale");
-  const record = draft();
-  const withSample = rules.addSample(record.id, { input: "Kept" }, record.updated_at);
-  const moved = rules.updateDraft(record.id, { instructions: "Decide again" }, record.updated_at), before = rules.get(record.id);
-  assert.ok(moved.updated_at > record.updated_at);
-  for (const [action, input] of sixActions(record, withSample.samples[0]!.id)) {
-    await assert.rejects(invoke(action, { ...input, expected_updated_at: record.updated_at }), (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "functions.draft_stale", action.capability_id);
-      assert.equal(actionErrorKind(error), "conflict");
-      assert.equal(actionHttpStatus(error), 409);
-      assert.deepEqual(error.details, { id: record.id }, "the id, none of the content");
-      return true;
-    });
-    assert.deepEqual(rules.get(record.id), before, action.capability_id);
-  }
-  assert.equal(trials(), 0);
-});
-
-test("AIC-04: publishing what the caller read is idempotent, publishing over an earlier read is refused, and a stale publish is not told to preview first", async t => {
-  const { rules, invoke, draft } = await fixture(t, "publish");
-  const unprepared = draft(), read = unprepared.updated_at;
-  // The version comes before every other check: a stale publish is not "preview first".
-  const moved = rules.updateDraft(unprepared.id, { name: "Moved on" }, read);
-  await assert.rejects(invoke(authoring.publish, { id: unprepared.id, expected_updated_at: read }), { code: "functions.draft_stale" });
-  await assert.rejects(invoke(authoring.publish, { id: unprepared.id, expected_updated_at: moved.updated_at }), { code: "functions.preview_required" });
-  await rules.preview(unprepared.id, "Example", moved.updated_at);
-  const published = (await invoke(authoring.publish, { id: unprepared.id, expected_updated_at: moved.updated_at }) as { function: JudgmentRuleRecord }).function;
-  assert.equal(published.status, "published");
-  const snapshot = rules.get(unprepared.id);
-  assert.deepEqual((await invoke(authoring.publish, { id: unprepared.id, expected_updated_at: moved.updated_at }) as { function: JudgmentRuleRecord }).function, snapshot, "a retry, or someone else's publish of the version this caller read");
-  await assert.rejects(invoke(authoring.publish, { id: unprepared.id, expected_updated_at: read }), (error: unknown) => {
-    assert.ok(error instanceof ActionError); assert.equal(error.code, "functions.published_immutable"); assert.deepEqual(error.details, { id: unprepared.id }); return true;
+// Coordinator ruling on D-16 (2026-12-04): removing publication does not change who can make a rule take effect. Saving a draft and
+// publishing had the same callers and permissions; this table fixes them so a later change to who may edit rules is a visible one.
+test("D-16 the callers of rule editing are the ones that could save and publish before: no plugin delete, no workflow delete, one permission", () => {
+  const offered = Object.fromEntries(Object.values(authoring).map(action => [action.capability_id,
+    [action.action.audiences.join(","), action.action.permissions.join(","), action.action.effect]]));
+  assert.deepEqual(offered, {
+    "functions.authoring.list": ["user,agent,workflow,mcp,plugin", "functions:manage", "read"],
+    "functions.authoring.get": ["user,agent,workflow,mcp,plugin", "functions:manage", "read"],
+    "functions.authoring.create": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
+    "functions.authoring.update": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
+    "functions.authoring.preview": ["user,agent,workflow,mcp,plugin", "functions:manage,functions:invoke", "local_write"],
+    "functions.authoring.delete": ["user,agent,workflow,mcp", "functions:manage", "destructive"],
+    "functions.authoring.sample.add": ["user,agent,workflow,mcp", "functions:manage", "local_write"],
+    "functions.authoring.sample.remove": ["user,agent,workflow,mcp", "functions:manage", "destructive"],
   });
-  assert.deepEqual(rules.get(unprepared.id), snapshot);
 });
 
-test("AIC-04: published rules answer each action by the table, and a rule that is gone answers not_found first", async t => {
-  const { rules, invoke, draft } = await fixture(t, "table");
-  const old = draft(), current = rules.updateDraft(old.id, { name: "Current" }, old.updated_at);
-  await rules.preview(old.id, "Example", current.updated_at);
-  const published = rules.publish(old.id, current.updated_at);
-  // An edit or a delete is refused whichever version was read.
-  for (const version of [current.updated_at, old.updated_at]) {
-    await assert.rejects(invoke(authoring.update, { id: old.id, expected_updated_at: version, patch: { name: "Mine" } }), { code: "functions.published_immutable" });
-    await assert.rejects(invoke(authoring.delete, { id: old.id, expected_updated_at: version }), { code: "functions.published_immutable" });
+// The other half of the same ruling: a caller that was not granted rule editing still cannot save, so dropping publication made no
+// caller able to put a rule into effect. An assistant round is built with no permissions; an ungranted task, workflow, MCP client or
+// plugin (Feed without its optional permission) holds only what it was given.
+test("D-16 an assistant round and every ungranted caller are refused each editing action, and nothing changes or is tried", async t => {
+  const { rules, invoke, rule, trials } = await fixture(t, "ungranted");
+  const record = rules.addSample(rule().id, { input: "Kept" }), before = rules.get(record.id);
+  const create = [authoring.create, { primitive: "noul", name: "New" }] as const;
+  for (const audience of [...AI, "workflow", "plugin"] as const) for (const permissions of [[], ["functions:invoke"]]) {
+    for (const [action, input] of [create, ...editingActions(record, record.samples[0]!.id)]) {
+      if (!action.action.audiences.includes(audience)) continue;
+      await assert.rejects(invoke(action, input, audience, "owner", null, permissions), { code: "actions.forbidden" }, `${action.capability_id} ${audience} ${permissions}`);
+    }
   }
-  // A trial or a sample goes on against the published version; over an earlier read it is stale.
-  await assert.rejects(invoke(authoring.preview, { id: old.id, input: "Example", expected_updated_at: old.updated_at }), { code: "functions.draft_stale" });
-  await assert.rejects(invoke(authoring.addSample, { id: old.id, input: "Example", expected_updated_at: old.updated_at }), { code: "functions.draft_stale" });
-  const sampled = (await invoke(authoring.addSample, { id: old.id, input: "Example", expected_updated_at: published.updated_at }) as { function: JudgmentRuleRecord }).function;
-  assert.equal(sampled.samples.length, 1);
-  await assert.rejects(invoke(authoring.removeSample, { id: old.id, sample_id: sampled.samples[0]!.id, expected_updated_at: old.updated_at }), { code: "functions.draft_stale" });
-  assert.equal(((await invoke(authoring.preview, { id: old.id, input: "Again", expected_updated_at: published.updated_at })) as { function: JudgmentRuleRecord }).function.last_preview?.input, "Again");
-  for (const [action, input] of sixActions({ ...old, id: "no-such-rule" }))
-    await assert.rejects(invoke(action, { ...input, expected_updated_at: "2026-10-16T08:00:00.000Z" }), { code: "functions.not_found" }, action.capability_id);
+  assert.deepEqual(rules.list(), [before]);
+  assert.equal(trials(), 0);
 });
 
-test("AIC-05: a stale preview never reaches the model; an edit during the model call refuses the result and writes nothing", async t => {
-  let during: (() => void) | undefined;
-  const context = await fixture(t, "preview", async () => { during?.(); });
-  const { rules, invoke, draft, trials } = context;
-  const record = draft();
-  const edited = rules.updateDraft(record.id, { instructions: "Edited elsewhere" }, record.updated_at);
-  await assert.rejects(invoke(authoring.preview, { id: record.id, input: "Example", expected_updated_at: record.updated_at }), { code: "functions.draft_stale" });
-  assert.equal(trials(), 0, "no model call for a version already known to be stale");
+test("D-16 every caller allowed to edit saves without a version and the last save wins; a stray version field is not part of the contract", async t => {
+  const { rules, invoke, rule, trials } = await fixture(t, "save");
+  const record = rule();
+  for (const audience of [...AI, "user", "workflow", "plugin"] as const) {
+    const saved = await invoke(authoring.update, { id: record.id, patch: { name: `By ${audience}` } }, audience);
+    assert.equal(saved.name, `By ${audience}`, audience);
+    assert.deepEqual(rules.get(record.id), saved, audience);
+  }
+  // A caller still holding an old read does not hold up a save: the field is dropped and the save lands.
+  const later = await invoke(authoring.update, { id: record.id, expected_updated_at: record.updated_at, patch: { name: "Last" } });
+  assert.equal(later.name, "Last");
+  assert.ok(later.updated_at > record.updated_at);
+  assert.equal(trials(), 0);
+});
 
+test("D-16 update takes a patch, and null or empty fields are refused with nothing changed", async t => {
+  const { rules, invoke, rule } = await fixture(t, "shape");
+  const record = rule(), before = rules.get(record.id);
+  await assert.rejects(invoke(authoring.update, { id: record.id }), { code: "actions.input_invalid" });
+  for (const audience of [...AI, "user"] as const) for (const [action, input] of editingActions(record)) {
+    await assert.rejects(invoke(action, { ...input, id: "" }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+    await assert.rejects(invoke(action, { ...input, id: null }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience}`);
+  }
+  assert.deepEqual(rules.get(record.id), before);
+});
+
+test("D-16 a workflow does not reach delete or sample removal; a rule that is gone answers not_found to every action", async t => {
+  const { rules, invoke, rule } = await fixture(t, "unreachable");
+  const record = rules.addSample(rule().id, { input: "Kept" }), before = rules.get(record.id);
+  for (const action of [authoring.delete, authoring.removeSample])
+    await assert.rejects(invoke(action, { id: record.id, sample_id: record.samples[0]!.id }, "workflow"), { code: "actions.unavailable" }, action.capability_id);
+  assert.deepEqual(rules.get(record.id), before);
+  for (const [action, input] of editingActions({ ...record, id: "no-such-rule" }))
+    await assert.rejects(invoke(action, input), { code: "functions.not_found" }, action.capability_id);
+});
+
+// Coordinator ruling on undo (2026-12-04): actions and scene bindings find a rule by its key, so undoing a delete is saving the same
+// content again under the same key. Create takes no id from outside; judgment history links by key and content hash, not by rule id.
+test("D-16 undo is create with the deleted rule's content: same key, new id, samples kept, no trial; a key in use is refused", async t => {
+  const { rules, invoke, rule } = await fixture(t, "undo");
+  const record = rules.addSample(rule().id, { input: "Kept" });
+  const gone = await invoke(authoring.delete, { id: record.id });
+  assert.deepEqual(gone, record, "the delete returns the whole rule");
+  const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = gone;
+  for (const audience of [...AI, "user"] as const) {
+    const again = await invoke(authoring.create, { definition, samples }, audience);
+    assert.equal(again.function_key, record.function_key);
+    assert.notEqual(again.id, record.id);
+    assert.equal(again.config_hash, record.config_hash, "the same content is the same rule to whatever judged with it");
+    assert.deepEqual(again.samples, record.samples);
+    assert.equal(again.last_preview, null);
+    // While the key is in use, saving it again is refused and the rule stays as it is.
+    const kept = rules.get(again.id);
+    await assert.rejects(invoke(authoring.create, { definition, samples }, audience), { code: "functions.key_conflict" });
+    assert.deepEqual(rules.get(again.id), kept);
+    rules.delete(again.id);
+  }
+  // A definition carries its own name, key and kind; samples come only with one.
+  await assert.rejects(invoke(authoring.create, { definition, name: "Other" }), { code: "functions.invalid" });
+  await assert.rejects(invoke(authoring.create, { samples }), { code: "functions.invalid" });
+  assert.equal(rules.list().length, 0);
+});
+
+test("D-16 a trial is optional, and an edit during the model call means its result is returned but not kept on the rule", async t => {
+  let during: (() => void) | undefined;
+  const { rules, invoke, rule, trials } = await fixture(t, "preview", async () => { during?.(); });
+  const record = rule();
+  const kept = await invoke(authoring.preview, { id: record.id, input: "Example" });
+  assert.equal(kept.last_preview?.input, "Example");
+  assert.equal(kept.updated_at, record.updated_at, "a trial does not move the version");
   let latest!: JudgmentRuleRecord;
-  during = () => { during = undefined; latest = rules.updateDraft(record.id, { name: "Renamed during the call" }, edited.updated_at); };
-  await assert.rejects(invoke(authoring.preview, { id: record.id, input: "Example", expected_updated_at: edited.updated_at }), { code: "functions.draft_stale" });
-  assert.equal(trials(), 1);
-  assert.deepEqual(rules.get(record.id), latest, "the result of the call is not written");
-  assert.equal(latest.last_preview, null);
+  during = () => { during = undefined; latest = rules.update(record.id, { instructions: "Changed during the call" }); };
+  const answered = await invoke(authoring.preview, { id: record.id, input: "Second" });
+  assert.equal(trials(), 2);
+  assert.deepEqual(answered, latest, "the call returns the rule as it now is");
+  assert.equal(rules.get(record.id).last_preview, null, "a trial of what the rule no longer says is not kept");
+  // A rename leaves what the rule decides as it was, so the trial stays.
+  const renamed = await invoke(authoring.preview, { id: record.id, input: "Third" });
+  assert.equal(rules.update(record.id, { name: "Renamed" }).last_preview?.input, renamed.last_preview?.input);
 });
 
 test("AIC-15: a sample that is gone is sample_not_found, not the rule being gone", async t => {
-  const { rules, invoke, draft } = await fixture(t, "sample");
-  const record = draft(), before = rules.get(record.id);
-  await assert.rejects(invoke(authoring.removeSample, { id: record.id, sample_id: "absent", expected_updated_at: record.updated_at }), (error: unknown) => {
+  const { rules, invoke, rule } = await fixture(t, "sample");
+  const record = rule(), before = rules.get(record.id);
+  await assert.rejects(invoke(authoring.removeSample, { id: record.id, sample_id: "absent" }), (error: unknown) => {
     assert.ok(error instanceof ActionError); assert.equal(error.code, "functions.sample_not_found"); assert.equal(actionHttpStatus(error), 404); return true;
   });
   assert.deepEqual(rules.get(record.id), before);
 });
 
 test("AIC-08: the latest record is offered to a plugin page, under the same permission as the list it can already read", async t => {
-  const { invoke, draft } = await fixture(t, "plugin-get");
+  const { invoke, rule } = await fixture(t, "plugin-get");
   assert.ok(authoring.get.action.audiences.includes("plugin"));
   assert.deepEqual(authoring.get.action.permissions, authoring.list.action.permissions);
-  const record = draft();
-  assert.equal((await invoke(authoring.get, { id: record.id }, "plugin") as { function: JudgmentRuleRecord }).function.updated_at, record.updated_at);
+  const record = rule();
+  assert.equal((await invoke(authoring.get, { id: record.id }, "plugin")).updated_at, record.updated_at);
 });

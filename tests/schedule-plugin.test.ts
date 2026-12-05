@@ -145,7 +145,7 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   });
   assert.match(populated, /data-schedule-row/);
   assert.match(populated, /叫醒成功/);
-  assert.match(populated, /其他插件的闹钟/);
+  assert.match(populated, /其他插件的提醒/);
   assert.match(populated, /data-work-surface="schedule"/);
   const failed = render({ contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, surface: 'workbench',
     model: model({ jobs: [job({ last_wakeup: { ...job().last_wakeup!, status: 'failed', detail: '原安装身份需要确认 <legacy>' } })] }) });
@@ -159,7 +159,7 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(conversation, /每天汇总/);
   assert.match(conversation, /data-schedule-kind="task"/);
   assert.match(conversation, /把未读收成三条/);
-  assert.doesNotMatch(conversation, /其他插件的闹钟/);
+  assert.doesNotMatch(conversation, /其他插件的提醒/);
   assert.match(readFileSync("plugins/native/schedule/src/browser/client.ts", "utf8"), /queueMicrotask\(\(\) => select\(page, pending, "task"\)\)/);
 });
 
@@ -216,7 +216,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
     createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);
-  const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", permissions: [], beforeEffect: async () => {} },
+  const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
     { subject_kind: "schedule_task", subject_id: "sct-1" }) as { content: string };
   assert.equal(context.content, "每天 09:00 运行（已停用）\n\n把未读按来源归类");
 });

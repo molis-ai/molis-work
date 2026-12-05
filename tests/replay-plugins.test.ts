@@ -7,16 +7,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PACKAGE_ACTIONS, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-type Installation = { install_id: string; plugin_id: string; version: string; state: string; trust: string; publisher: string };
+type Installation = { install_id: string; plugin_id: string; version: string; state: string; execution: string; publisher: string };
 type CliResult = { code: number; out: { installed: boolean | { plugin_id: string; version: string; publisher_key_id: string } } };
 type Result = { id: string; ok: boolean; status?: string; error?: string; steps: {
   load: { plugin_id: string; version: string; publisher?: string } | null;
-  uninstalled?: { actions: unknown[]; installations: unknown[]; publishers: unknown[] } | null;
-  preview?: { result: CliResult; actions: unknown[]; installations: unknown[]; publishers: unknown[] } | null;
+  uninstalled?: { actions: unknown[]; installations: unknown[] } | null;
+  preview?: { result: CliResult; actions: unknown[]; installations: unknown[] } | null;
   install?: { result: CliResult; record: Installation } | null;
   before?: { initial: unknown; write: unknown } | null; run?: unknown;
   upgrade: { from: string; to: string; preview?: CliResult; result?: CliResult | null; preview_read?: unknown; record?: Installation | null } | null;
@@ -30,10 +31,10 @@ function replay(...args: string[]) {
 
 test("RAC-790 every sample of the replay corpus loads, runs, upgrades by upgrade_compatibility and runs again", { timeout: 300_000 }, () => {
   const { status, report, stderr } = replay();
-  assert.equal(status, process.platform === "darwin" ? 0 : 1, JSON.stringify(report, null, 2) + stderr);
-  assert.deepEqual(report.results.map(result => result.id), ["plugin-sample", "diff-packed", "generated-counter", "generated-list"]);
+  assert.equal(status, 0, JSON.stringify(report, null, 2) + stderr);
+  // The model-generated samples were packages of the old sandbox format (X-2a); the signed-package path is replayed below.
+  assert.deepEqual(report.results.map(result => result.id), ["plugin-sample", "diff-packed"]);
   for (const result of report.results) {
-    if (process.platform !== "darwin" && ["generated-counter", "generated-list"].includes(result.id)) { unsupported(result); continue; }
     assert.equal(result.ok, true, JSON.stringify(result, null, 2));
     assert.ok(result.steps.upgrade && result.steps.upgrade.from === result.steps.load!.version && result.steps.upgrade.to !== result.steps.upgrade.from, result.id);
   }
@@ -51,26 +52,26 @@ test("RAC-791 a sample that declares badly, offers no such action or answers dif
 
 const MECHANICAL_ID = "044f0f57-3bc2-413f-b684-bb7f4a24aaef";
 const NOTE = "机械 runner note";
-/** Handwritten test material, never a model-generated corpus sample. Only the temporary packages are signed. */
-function mechanicalList(files: PackageFiles) {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
-  contract.operations.find((operation: { id: string }) => operation.id === "notes.add").effects.storage = ["read", "write"];
-  contract.operations.find((operation: { id: string }) => operation.id === "notes.list").output = {
-    type: "object", required: ["items"], properties: { items: { type: "array", items: {
-      type: "object", required: ["id", "text", "created_at"],
-      properties: { id: { type: "string" }, text: { type: "string" }, created_at: { type: "string" } },
-    } } },
+/** Handwritten test material, never a model-generated corpus sample. Only the temporary packages are signed. A code package's list
+ * answers `{ items: [{ id, text, created_at }] }`; its actions carry the local ids the replay names. */
+function mechanicalList(files: PackageFiles, manifest: PluginManifest): PluginManifest {
+  const row = { type: "object", required: ["id", "text", "created_at"], properties: { id: { type: "string" }, text: { type: "string" }, created_at: { type: "string" } } };
+  const local: Record<number, Partial<ActionDefinition["action"]>> = {
+    0: { local_id: "notes.list", output_schema: { type: "object", required: ["items"], properties: { items: { type: "array", items: row } } } },
+    1: { local_id: "notes.add" },
   };
-  contract.operations.find((operation: { id: string }) => operation.id === "notes.list").examples = [{ input: {}, output: { items: [] } }];
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-  const ui = JSON.parse(files[SANDBOX_PACKAGE_FILES.interface]!);
-  ui.parts = ui.parts.filter((part: { id: string }) => part.id === "title");
-  ui.nodes = ui.nodes.filter((node: { id: string }) => node.id === "title");
-  files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify(ui);
-  files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = {
-    'notes.list': async (_input, sdk) => ({ items: JSON.parse((await sdk.storage.get('notes')) ?? '[]') }),
-    'notes.add': async (input, sdk) => { const notes = JSON.parse((await sdk.storage.get('notes')) ?? '[]'); notes.push({ id: String(notes.length + 1), text: input.text, created_at: new Date().toISOString() }); await sdk.storage.set('notes', JSON.stringify(notes)); return true; },
-  };\n`;
+  const actions = manifest.actions?.map((entry, index) => ({ ...entry, action: { ...entry.action, ...local[index] } }));
+  files[PLUGIN_PACKAGE_FILES.entry] = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};
+export default {
+  start(context) {
+    const storage = context.services.storage, read = () => JSON.parse(storage.get('notes') ?? '[]');
+    return { kind: 'app', views: [], actions: [
+      { capability_id: LIST, version: 1, handle: () => ({ items: read() }) },
+      { capability_id: ADD, version: 1, handle: (_caller, input) => { const notes = read(); notes.push({ id: String(notes.length + 1), text: input.text, created_at: new Date().toISOString() }); storage.set('notes', JSON.stringify(notes)); return true; } },
+    ] };
+  },
+};\n`;
+  return { ...manifest, actions };
 }
 
 function signedCorpus() {
@@ -78,8 +79,8 @@ function signedCorpus() {
   const packageFile = (name: string, version: string, compatible: boolean) => {
     const file = path.join(scratch, name);
     writeFileSync(file, JSON.stringify(signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
-      mechanicalList(files);
-      if (compatible) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
+      const listed = mechanicalList(files, manifest);
+      return compatible ? { ...listed, upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : listed;
     }, { pluginId: MECHANICAL_ID, version })));
     return file;
   };
@@ -103,12 +104,10 @@ function unsupported(result: Result) {
   assert.ok(Object.values(result.steps).every(step => step === null), JSON.stringify(result));
 }
 
-test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
+test("RAC-790 W4-01 signed-package replay uses CLI preview/confirm, one write, the same installation's v2 upgrade and a resident Host restart", { timeout: 300_000 }, () => {
   const fixture = signedCorpus();
   try {
-    // The real generated packages have their own corpus case; this case exercises the mechanical runner fixture.
-    const original = JSON.parse(readFileSync(path.join(root, "tests/fixtures/replay-plugins/corpus.json"), "utf8")).samples
-      .filter((sample: { source: { kind: string } }) => sample.source.kind !== "signed-package");
+    const original = JSON.parse(readFileSync(path.join(root, "tests/fixtures/replay-plugins/corpus.json"), "utf8")).samples;
     for (const sample of original) if (sample.source.kind === "directory") sample.source.path = path.resolve(root, "tests/fixtures/replay-plugins", sample.source.path);
     const { status, report, stderr } = replay("--corpus", fixture.corpus([...original, fixture.sample]));
     assert.deepEqual(report.results.slice(0, 2).map(result => [result.id, result.ok]), [["plugin-sample", true], ["diff-packed", true]]);
@@ -117,10 +116,10 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the s
     if (process.platform !== "darwin") { unsupported(result); return; }
     assert.equal(result.ok, true, JSON.stringify(result, null, 2));
     const steps = result.steps;
-    assert.deepEqual(steps.uninstalled, { actions: [], installations: [], publishers: [] });
+    assert.deepEqual(steps.uninstalled, { actions: [], installations: [] });
     assert.equal(steps.preview!.result.code, 0);
     assert.equal(steps.preview!.result.out.installed, false);
-    assert.deepEqual([steps.preview!.actions, steps.preview!.installations, steps.preview!.publishers], [[], [], []]);
+    assert.deepEqual([steps.preview!.actions, steps.preview!.installations], [[], []]);
     assert.equal(steps.install!.result.code, 0);
     assert.deepEqual(steps.install!.result.out.installed, { plugin_id: MECHANICAL_ID, version: "1.0.0", publisher_key_id: fixture.publisher });
     assert.deepEqual(steps.before, { initial: { items: [] }, write: true });
@@ -130,7 +129,7 @@ test("RAC-790 W4-01 signed-package replay uses CLI preview/pin, one write, the s
     assert.ok(rows[0]!.id && Number.isFinite(Date.parse(rows[0]!.created_at)));
     assert.deepEqual([steps.upgrade!.from, steps.upgrade!.to], ["1.0.0", "1.0.1"]);
     const installed = steps.install!.record;
-    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", trust: "pinned", publisher: fixture.publisher });
+    assert.deepEqual(installed, { install_id: installed.install_id, plugin_id: MECHANICAL_ID, version: "1.0.0", state: "running", execution: "sandbox", publisher: fixture.publisher });
     assert.ok(installed.install_id);
     assert.deepEqual(steps.upgrade!.record, { ...installed, version: "1.0.1" });
     assert.deepEqual(steps.upgrade!.preview_read, steps.run);

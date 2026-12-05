@@ -3,7 +3,7 @@ import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } fr
 import { overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { OVERVIEW_TEXT_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefErrors } from "./error.js";
-import { BRIEF_LIMITS, type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
+import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
   type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 const text = (value: unknown) => String(value ?? "");
@@ -88,8 +88,8 @@ export class BriefStore {
   }
 
   /**
-   * Appends a version and makes it current, when the brief is still at `expectedRevision`; older versions past the limit go, never
-   * a fixed one nor the one before this. Returns the brief as it is now.
+   * Appends a version and makes it current, when the brief is still at `expectedRevision`; every earlier version stays.
+   * Returns the brief as it is now.
    */
   append(brief: BriefRecord, expectedRevision: number, body: BriefBody, producedBy: ProducedBy, at: string, title?: string): BriefRecord {
     const version = Number(this.db.get("SELECT COALESCE(MAX(version), 0) AS top FROM brief_versions WHERE brief_id = ?", [brief.brief_id])?.top ?? 0) + 1;
@@ -98,10 +98,6 @@ export class BriefStore {
     if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);
-    const kept = new Set([...Object.keys(brief.fixed).map(Number), version, brief.current_version]);
-    const old = this.db.all("SELECT version FROM brief_versions WHERE brief_id = ? ORDER BY version DESC", [brief.brief_id]).map(row => Number(row.version))
-      .filter(entry => !kept.has(entry)).slice(BRIEF_LIMITS.versions - 2);
-    for (const entry of old) this.tx.run("DELETE FROM brief_versions WHERE brief_id = ? AND version = ?", [brief.brief_id, entry]);
     const now = briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [brief.brief_id])!, this.partitionId);
     if (now.scope === "home") this.overview(now, body);
     return now;

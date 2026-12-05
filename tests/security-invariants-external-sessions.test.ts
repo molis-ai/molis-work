@@ -31,10 +31,11 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
-  audience: "user",
+  audience: "user", principal: { kind: "human", entry: "workbench" },
   permissions: [],
 };
 
@@ -519,7 +520,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
       assert.ok(capturedSuggestTitle.includes("</untrusted_data>"), "injection text kept inert inside data string");
 
       // Agent caller gets `trust: "untrusted"`, redacted secrets, and no `identity`/`location_key`/`native_id`.
-      const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", permissions: [] };
+      const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
       const projList = await svc.list({ view: "project" }, agentCaller);
       assert.equal(projList.trust, "untrusted");
       assert.equal("identity" in projList.sessions[0]!, false);
@@ -623,11 +624,11 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
       const reportedKey = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
 
       const nonPersonCallers: ActionCallContext[] = [
-        { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", permissions: [] },
-        { actor_id: "workflow:wf-1", project_id: "proj-1", audience: "workflow", permissions: [] },
-        { actor_id: "runtime:codex", project_id: "proj-1", audience: "mcp", permissions: [] },
-        { actor_id: "plugin:io.example", project_id: "proj-1", audience: "plugin", permissions: [] },
-        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-1", audience: "user", delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", permissions: [] },
+        { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] },
+        { actor_id: "workflow:wf-1", project_id: "proj-1", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow:wf-1" }, permissions: [] },
+        { actor_id: "runtime:codex", project_id: "proj-1", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] },
+        { actor_id: "plugin:io.example", project_id: "proj-1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [] },
+        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-1", audience: "user", principal: { kind: "human", entry: "workbench" }, delegated_by: "738c293f-f4f6-4752-9526-2580d65c2ae4", permissions: [] },
       ];
 
       for (const caller of nonPersonCallers) {
@@ -706,7 +707,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
       assert.equal(stillUnfiled.attribution_revision, 0);
       assert.equal(stillUnfiled.attribution.state === "unfiled" ? stillUnfiled.attribution.suggestion?.status : undefined, "ready");
 
-      const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", permissions: [] };
+      const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
       assert.equal((await svc.list({ view: "project" }, agentCaller)).sessions.length, 0);
 
       // Only after person calls `attributionSet` does it enter `proj-1`!
@@ -782,7 +783,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
     const pluginCaller: ActionCallContext = {
       actor_id: capturedPlugin.actor_id,
       project_id: capturedPlugin.project_id,
-      audience: "plugin",
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: capturedPlugin.plugin_id },
       permissions: [KNOWLEDGE_READ_PERMISSION],
       plugin_install_id: capturedPlugin.install_id,
       host_plugin: capturedPlugin,
@@ -933,7 +934,7 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
         },
       },
     });
-    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-exact", audience: "agent", permissions: [] };
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-exact", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
       const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
@@ -1384,7 +1385,7 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
-    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", permissions: [] };
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
     try {
       const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);

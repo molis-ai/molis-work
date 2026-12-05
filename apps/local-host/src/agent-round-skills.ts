@@ -55,8 +55,8 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
     return { ...caller, skill_round: { consumer, named: structuredClone(readers.named) },
       allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: SKILLS_PROVIDER_ID })) };
   };
-  const list = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version };
-  const read = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version };
+  const list = { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version, provider_id: SKILLS_PROVIDER_ID };
+  const read = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
   return {
     named: readers.named,
     workspaceConsumer: readers.workspaceConsumer,

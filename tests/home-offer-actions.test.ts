@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -7,7 +7,7 @@ import { definePlugin, defineSubjectOffersAction } from "@molis-ai/molis-work-pl
 import { type ActionCallContext, type ActionDefinition, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers } from "../apps/local-host/src/home-offer-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-const caller: ActionCallContext = { actor_id: "owner", project_id: "offer-project", audience: "user", permissions: ["home:read", "note:read", "note:write"] };
+const caller: ActionCallContext = { actor_id: "owner", project_id: "offer-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "note:read", "note:write"] };
 
 test("unknown SDK plugin prepares real actions, Home revalidates exact input and source, and MCP uses the same execution", async () => {
   const service = new ActionService();
@@ -35,20 +35,20 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
       return { offers: mode === "duplicate" ? [offer, offer] : [offer] };
     } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: caller.project_id! } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["note:read", "note:write"] }).install;
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
+  const install = runtime.install({ definition: plugin, deployment: "local", grants: ["note:read", "note:write"] }).install;
   const input = { subject: { kind: "note", id: "note-1" }, request_id: "fixed-request" };
   const prepare = async (context = caller) => await service.invoke(context, homeOfferActions.offers, input) as HomeActionOffers;
   const request = (offer: HomeActionOffers["offers"][number]) => { const { availability, ...selected } = offer; return { ...input, offer: selected }; };
   try {
     await runtime.start(install.install_id);
     const choices = await service.invoke(caller, homeOfferActions.choices, {}) as { choices: Array<{ key: string; availability: { available: boolean }; source: { provider_id: string }; offer_id: string }> };
-    assert.equal(choices.choices.length, 1); assert.equal(choices.choices[0]!.source.provider_id, install.install_id);
+    assert.equal(choices.choices.length, 1); assert.equal(choices.choices[0]!.source.provider_id, install.plugin_id);
     assert.equal(choices.choices[0]!.offer_id, "notes.replace"); assert.equal(choices.choices[0]!.availability.available, true);
     assert.match(choices.choices[0]!.key, /^[a-z][a-z0-9_.]{0,63}$/); assert.equal(prepares, 0, "catalog discovery must not execute an object query");
     const prepared = await prepare();
     assert.equal(prepared.offers[0]!.recommendation_key, choices.choices[0]!.key, "the rule option and actual prepared action share the same pinned identity");
-    assert.equal(prepared.offers[0]!.availability.available, true); assert.equal(prepared.sources[0]!.provider_id, install.install_id);
+    assert.equal(prepared.offers[0]!.availability.available, true); assert.equal(prepared.sources[0]!.provider_id, install.plugin_id);
     const original = request(prepared.offers[0]!);
     await assert.rejects(service.invoke(caller, homeOfferActions.execute, { ...original, offer: { ...original.offer, recommendation_key: "offer." + "0".repeat(58) } }), { code: "actions.offer_changed" });
     await assert.rejects(service.invoke(caller, homeOfferActions.execute, { ...original, offer: { ...original.offer, input: { ...(original.offer.input as object), text: "tampered" } } }), { code: "actions.offer_changed" });

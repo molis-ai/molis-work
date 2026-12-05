@@ -10,6 +10,8 @@ import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-c
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // specs/ai-interaction-experience T1 (AC-27): words, numbers, dates and a date and time are offered once both surfaces draw them.
 
@@ -28,14 +30,14 @@ type Tool = { name: string; input_schema: { properties: { questions: { items: { 
 test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types, and the card's values reach the run as the Runtime checks them", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-question-types-"));
   const bodies: Array<{ tools?: Tool[]; messages?: unknown }> = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(await new Request(input, init).text()) as { tools?: Tool[]; messages?: unknown };
     bodies.push(body);
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "45dd854a-6ed1-41cd-93d8-eb1b8d823079", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "45dd854a-6ed1-41cd-93d8-eb1b8d823079", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -151,16 +153,16 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
   const home = await mkdtemp(join(tmpdir(), "agent-reference-kinds-"));
   const bodies: Array<{ tools?: Tool[]; messages?: unknown }> = [];
   const guessed = { why: "挂到哪里", questions: [{ id: "where", type: "reference", prompt: "放在哪份资料下", refKinds: ["material"] }] };
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(await new Request(input, init).text()) as { tools?: Tool[]; messages?: unknown };
     bodies.push(body);
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: guessed }) : cogniaModelResponse("这类对象没有，我换一种问法。");
   });
   const kinds = hostReferenceKinds();
   assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "目标") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: kinds, reviewQueue: new AgentReviewQueue(),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });

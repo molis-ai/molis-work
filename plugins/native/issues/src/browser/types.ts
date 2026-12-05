@@ -1,4 +1,5 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Issue, IssueCursor, IssueImage, IssueSummary } from "../store.js";
 import type { IssueNote } from "./note.js";
 
@@ -97,9 +98,6 @@ export interface IssuesState {
   reported: string;
   importing: number;
   restoring: boolean;
-  pictureWrites: number;
-  pictureFault: boolean;
-  pictureQueue: Promise<void>;
   review: ReviewJob | null;
   held: Set<string>;
 }
@@ -114,7 +112,9 @@ export interface IssuesPage {
   readonly el: IssuesElements;
   readonly state: IssuesState;
   readonly mac: boolean;
-  readonly storageKey: string;
+  /** The page's drafts: the composer's words (`composerDraft`) and its screenshots, kept across a reload. */
+  readonly drafts: DraftStore;
+  readonly composerDraft: FormDraft;
   $<T extends HTMLElement = HTMLElement>(key: string): T;
   api<T>(path: string, body?: unknown): Promise<T>;
   read(id: string): Promise<Issue>;
@@ -131,7 +131,7 @@ export interface IssuesPage {
   ready(): void;
   fill(data: FillData): void;
   mode(): void;
-  show(issue: Issue, keepFocus?: boolean): void;
+  show(issue: Issue): void;
   open(id: string): Promise<void>;
   back(): Promise<void>;
   render(): void;

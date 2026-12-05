@@ -27,7 +27,7 @@ export interface JudgmentRecord {
     readonly recommended_actions?: JudgmentRuleInvokeResult["recommended_actions"];
     readonly judgment_id: string;
     readonly function_key: string;
-    readonly function_version: number;
+    readonly function_config_hash: string | null;
     readonly subject: JudgmentSubject;
     readonly scene_id: string | null;
     readonly outcome: JudgmentRuleOutcome;
@@ -65,6 +65,7 @@ export interface JudgmentRuleAuthoringDestination {
     readonly option_ids: readonly string[];
     readonly scene_version?: number;
     readonly provider_id?: string;
+    readonly plugin_title?: string;
     readonly availability?: import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability;
 }
 
@@ -126,7 +127,6 @@ export interface JudgmentRuleInvokeResult {
     readonly suggested_behavior_ids?: readonly string[];
     readonly status: JudgmentRuleOutcome;
     readonly function_key: string;
-    readonly version: number;
     readonly model: string;
     readonly config_hash: string;
     readonly primitive: JudgmentRulePrimitive;
@@ -183,13 +183,10 @@ export interface JudgmentRuleSettingsStatus {
     readonly source: JudgmentRuleCredentialSource;
 }
 
-export type JudgmentRuleStatus = "draft" | "published";
-
 export interface JudgmentRuleSummary {
     readonly function_key: string;
     readonly name: string;
     readonly primitive: JudgmentRulePrimitive;
-    readonly version: number;
     readonly model: string;
 }
 
@@ -212,7 +209,7 @@ export interface NoulCriteria {
     readonly false_description: string;
 }
 
-export declare const PUBLISHED_FUNCTION_PREFIX = "functions.published.";
+export declare const RULE_FUNCTION_PREFIX = "functions.rule.";
 
 export declare const SYSTEM_HOME_DOCK_FUNCTION_KEY = "system_pick_home_dock";
 
@@ -261,7 +258,7 @@ export declare const modulesFunctionsContract: {
     readonly ssot: "specs/archive/functions-independent-authoring/spec.md";
 };
 
-export declare function publishedFunctionKey(reference: {
+export declare function ruleFunctionKey(reference: {
     readonly provider_id?: string;
     readonly capability_id: string;
 }): string | null;
@@ -272,8 +269,6 @@ interface JudgmentRuleRecordBase {
     readonly id: string;
     readonly name: string;
     readonly function_key: string;
-    readonly status: JudgmentRuleStatus;
-    readonly version: number | null;
     readonly model: string;
     readonly instructions: string;
     readonly scene_id: string | null;
@@ -285,7 +280,7 @@ interface JudgmentRuleRecordBase {
     readonly config_hash: string;
     readonly last_preview: JudgmentRulePreviewRecord | null;
     readonly samples: readonly JudgmentRuleSample[];
-    readonly published_at: string | null;
+    readonly declared_by: string | null;
     readonly created_at: string;
     readonly updated_at: string;
 }

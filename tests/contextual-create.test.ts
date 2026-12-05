@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createChosen, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
@@ -27,8 +29,8 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
   const home = await mkdtemp(join(tmpdir(), "contextual-create-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user",
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["lingguang:read", "lingguang:write", "todo:read", "todo:write"] };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
@@ -48,8 +50,10 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual([spark.created, spark.draft.basis, spark.subject?.kind], [true, "prepared", "lingguang_spark"]);
     const again = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(again.subject?.id, spark.subject?.id, "the same request makes it once");
-    const listed = () => invoke<{ sparks: { id: string; body: string; title: string; updated_at: string }[] }>("lingguang.list", {});
-    assert.equal((await listed()).sparks.filter(item => item.body.includes("出自：留存计划")).length, 1);
+    const listed = () => invoke<{ sparks: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
+    // The list carries each spark's first line only; the body is read with lingguang.get.
+    const bodies = async () => Promise.all((await listed()).sparks.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
+    assert.equal((await bodies()).filter(body => body.includes("出自：留存计划")).length, 1);
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).sparks.find(item => item.id === spark.subject!.id)!;
@@ -153,13 +157,65 @@ test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo
   assert.equal(card.created, false);
 });
 
+test("SUP-05 more than 20 live creations keep their own undo until the card is dismissed or its session ends", async () => {
+  const directory = [view("notes.create", { intake: intake(), undo, result_subject: { id: "note.id" } }), offers, view("notes.remove")];
+  const at = focus("many"), key = contextualCandidates(directory, at).find(item => item.origin === "intake")!.key;
+  const notes = new Set<string>();
+  const actions = { discover: async () => directory, invoke: async (reference: ActionReference, input: unknown) => {
+    if (reference.capability_id === "notes.offers") return { offers: [{ offer_id: "note", title: "记成笔记", action: { capability_id: "notes.create", version: 1 }, input: { title: "一条" } }] };
+    if (reference.capability_id === "notes.create") {
+      const id = (input as { request_id: string }).request_id;
+      notes.add(id);
+      return { note: { id } };
+    }
+    assert.equal(reference.capability_id, "notes.remove");
+    assert.ok(notes.delete((input as { id: string }).id));
+  } };
+  const session = new AbortController(), otherSession = new AbortController();
+  const make = async (id: string, lifetime = session.signal) => {
+    const created = await createChosen(OWNER, directory, at, undefined, key, id, { actions, ports, signal: live }, lifetime);
+    assert.equal(created.subject?.id, id);
+    assert.ok(created.undo_token);
+    return created.undo_token;
+  };
+  const tokens: string[] = [];
+  for (let i = 1; i <= 22; i++) tokens.push(await make("note-" + i));
+  const other = await make("other-page", otherSession.signal);
+  const remaining = new Set(notes);
+  for (const number of [1, 2, 21, 22]) {
+    await undoCreated(OWNER, tokens[number - 1]!, actions);
+    remaining.delete("note-" + number);
+  }
+  assert.deepEqual(notes, remaining);
+
+  const dismiss = async (actor: string) => {
+    const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+    request.method = "DELETE";
+    request.push(JSON.stringify({ undo_token: tokens[2] }));
+    request.push(null);
+    await handleContextualHttp(request, response, new URL("http://local/api/contextual/undo"),
+      { scope: OWNER.project, actor_id: actor, actions: () => actions });
+    return response.statusCode;
+  };
+  assert.equal(await dismiss("someone-else"), 409);
+  assert.equal(await dismiss(OWNER.actor), 200);
+  const stale = { code: "contextual.stale" };
+  await assert.rejects(undoCreated(OWNER, tokens[2]!, actions), stale);
+  assert.ok(notes.has("note-3"), "dismissing the card keeps the note");
+  session.abort();
+  await assert.rejects(undoCreated(OWNER, tokens[3]!, actions), stale);
+  assert.ok(notes.has("note-4"), "ending the session keeps the note");
+  await undoCreated(OWNER, other, actions);
+  assert.equal(notes.has("other-page"), false);
+});
+
 // ---- W4-2 (context-program §21.10): 存为文档 is made at once by Pages; 拆成目标步骤 is always a card -----------------------------
 async function openHost(permissions: string[]) {
   const home = await mkdtemp(join(tmpdir(), "contextual-create-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Create", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", permissions };
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
   const client = host.actionClient(ref);
   const actions = { discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) };
   return { actions, invoke: <O>(capability_id: string, input: unknown, version = 1) => actions.invoke({ capability_id, version }, input) as Promise<O>,

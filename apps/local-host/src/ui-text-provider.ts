@@ -5,9 +5,9 @@ import type { UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@moli
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { createTextReader, installUiText, localeMessageArguments, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type DirectoryWordResolver, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
@@ -69,13 +69,14 @@ export function hostTextProblems(): readonly TextProblem[] {
 }
 
 /**
- * The key prefixes of the platform's own words: the shared words (`common`), the locale rows of the resource registry (`workbench`, `im-ui`) and
- * the Host's own surfaces (Shelf, the plugin studio). A package that is not of the Host's build may not key its words with one (batch 113 W1-c):
- * `t()` finds the platform's words by these prefixes, and the Host reserves them before any plugin is activated.
+ * The key prefixes of the platform's own words, each with its owner (batch 113 X-1a): the shared words (`common`) and the locale rows of the
+ * resource registry (`workbench`, `im-ui`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
+ * `plugin_uuid`. `t()` finds the platform's words by these prefixes, so an install keying its words with one it does not own is refused
+ * before any plugin is activated (`assertOwnedNames`).
  */
-export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set([SHARED_OWNER,
-  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => platformTextOwner(row.owner).prefix),
-  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => pluginTextOwner(manifest).prefix)]);
+export const PLATFORM_TEXT_PREFIX_OWNERS: ReadonlyMap<string, string | null> = new Map<string, string | null>([[SHARED_OWNER, null],
+  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => [platformTextOwner(row.owner).prefix, null] as const),
+  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => [pluginTextOwner(manifest).prefix, manifest.plugin_uuid] as const)]);
 
 /** A platform owner has no Manifest: the first web language is its default, the one a page with no choice shows. */
 const PLATFORM_DEFAULT_LOCALE = DEFAULT_WEB_LOCALE;
@@ -129,7 +130,6 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
 
 /** The installed declaration must match the build before its words can come from the registration. */
 export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
-  if (record.publisher_trust !== "host") return null;
   const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
   return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? registeredBuiltinText(manifest) : null;
 }
@@ -142,7 +142,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
 }
 
 /** A directory may draw an exact live owner, or use the same field's raw original if it no longer has that source. */
-export function directoryWordResolver(reader: PluginTextReader | null, requested?: string): DirectoryWordResolver {
+export function directoryWordResolver(reader: PluginTextReader | null, requested?: string): ManifestTextResolver {
   return (ref, original) => {
     const locale = requested ?? textScope().locale ?? DEFAULT_WEB_LOCALE;
     const options = requested === undefined ? undefined : { locale: requested };
@@ -163,14 +163,14 @@ export function directoryWordResolver(reader: PluginTextReader | null, requested
   };
 }
 
-export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?: DirectoryWordResolver) => T): T {
+export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T {
   const reader = registeredBuiltinText(manifest);
   const resolve = directoryWordResolver(reader);
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */
-export function manifestWordResolver(reader: PluginTextReader | null, requested?: string | null): DirectoryWordResolver | undefined {
+export function manifestWordResolver(reader: PluginTextReader | null, requested?: string | null): ManifestTextResolver | undefined {
   if (!hasHostUiText()) return undefined;
   const locale = requested ?? activeLocale();
   if (locale === null) return undefined;

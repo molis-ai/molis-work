@@ -12,19 +12,23 @@ type Selection = readonly { memory_id: string; version: number }[];
 type Fixed = Pick<MemoryForgettingDecision, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
 const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
-/** One synchronous read of the forgetting facts for a batch of decisions. Never hold it across a wait. */
+/**
+ * One synchronous read of the forgetting facts for one memory operation's decision, however many entries it names.
+ * Never hold it across a wait: the decision's own recheck (the SDK's `revoked`) takes a new one.
+ */
 export interface MemoryForgettingPhase {
   isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean;
   /**
-   * Re-reads and throws `memory.conflict` when the facts changed or became unreadable since the phase began; the whole
-   * batch is then refused. That is not a Prologue error: a list read fails as a whole instead of falling back to one
-   * entry at a time, and a recall reports failed. Either way nothing is delivered on the old facts.
+   * Whether a forgetting accepted in this space still has an entry neither tombstoned nor removed (with `id`: that entry):
+   * until then a read could still meet it. Once tombstoned or removed, no read returns it any more.
    */
-  assertCurrent(): void;
+  cleanupPending(scope: MemoryScope, owner: string, id?: string): boolean;
 }
 
 /** A person's fixed deletion is durable before cleanup; the original SDK operations still own physical removal. */
 export class MemoryForgetting {
+  /** Entries whose removal is recorded; the marker is never taken back, so this only grows. */
+  private readonly removed = new Set<string>();
   constructor(private readonly ports: { ledger: MemoryLedgerPort; backend: MemoryBackendPort | null; operations: MemoryOperations;
     promotions: Pick<MemoryPromotion, "linked" | "retainSuppression">; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }) {}
 
@@ -39,11 +43,25 @@ export class MemoryForgetting {
     return {
       hidden: (where: Place, kind: "memory" | "memory-candidate", id: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
         && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
+      // Reads return formal memories only (a waiting suggestion is read by name, under the write gate's \`hidden\`), so only
+      // a decision's memories can still be met by a read until they are tombstoned or removed.
+      pending: (where: Place, id?: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
+        && one.memories.some(item => (id === undefined || item.memory_id === id) && !this.settled(one, item.memory_id))),
       assertCurrent: (): void => {
         if (!isDeepStrictEqual(facts, this.ports.ledger.forgetting.read()))
           throw memoryErrors.conflict("同步读取期间遗忘事实已变化，没有交付旧正文");
       },
     };
+  }
+
+  /** Removed for good, or tombstoned by the forgetting's own removal so that no unnamed read meets it any more. */
+  private settled(decision: MemoryForgettingDecision, id: string): boolean {
+    if (this.removed.has(id)) return true;
+    if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) {
+      this.removed.add(id);
+      return true;
+    }
+    return this.ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
   }
 
   private accepted(caller: MemoryCaller): MemoryForgettingDecision | undefined {
@@ -60,7 +78,7 @@ export class MemoryForgetting {
     for (const candidate_id of new Set([...sdk.keys(), ...projected.keys()])) {
       const entry = sdk.get(candidate_id), note = projected.get(candidate_id);
       const refs = [...entry?.sources ?? [], ...note?.source_refs ?? []];
-      if (!entireScope && !(entry?.memory_id && ids.has(entry.memory_id) || note?.memory_id && ids.has(note.memory_id)
+      if (!entireScope && !(ids.has(candidate_id) || note?.memory_id && ids.has(note.memory_id)
         || note?.supersedes && ids.has(note.supersedes) || refs.some(one => sources.has(one.event_id)))) continue;
       selected.push({ candidate_id, version: entry?.version ?? note!.version });
       associated.push(...refs.map(one => one.event_id));
@@ -133,7 +151,7 @@ export class MemoryForgetting {
     const backend = this.ports.backend?.withCaller(caller), previous = this.accepted(caller);
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : this.related(caller, where,
       entireScope ? this.projectMemories(caller, where, memories) : memories, candidates, entireScope);
-    let fixed: Fixed;
+    let fixed: Fixed, retried = false;
     if (previous) {
       if (previous.selection_mode !== (exact?.selection_mode ?? "related") || previous.scope !== where.scope || previous.owner !== where.owner
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])) || (entireScope
@@ -143,6 +161,7 @@ export class MemoryForgetting {
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
       const earlier = this.ports.operations.find(caller, "forget-selection");
+      retried = !!earlier;
       if (earlier && !earlier.forgetting) throw memoryErrors.conflict("原遗忘操作缺少完整固定选择，不能重新选择");
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
@@ -172,6 +191,15 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("项目候选在固定预览后已变化，没有接受新的删除选择");
       if (!isDeepStrictEqual(selection(currentCandidates), fixed))
         throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+      // One table: a suggestion decided elsewhere leaves the waiting list instead of showing a newer version. A retry may not
+      // fall back to the note's old version for a suggestion the App still has as waiting, unless this operation tombstoned it.
+      if (retried) {
+        const waiting = new Map(currentCandidates.map(one => [one.candidate_id, one.version]));
+        const notes = new Map(this.ports.ledger.candidates(caller.actor_id).map(one => [one.candidate_id, one]));
+        if (fixed.candidates.some(one => notes.get(one.candidate_id)?.state === "pending" && waiting.get(one.candidate_id) !== one.version
+          && !this.ports.operations.find(caller, `tombstone:${one.candidate_id}`)))
+          throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+      }
     }
     caller.signal?.throwIfAborted();
     unchanged?.();
@@ -195,10 +223,19 @@ export class MemoryForgetting {
     // Ledger markers are projections. Retrying uses the accepted event identities even if source links were already cleared.
     this.ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
     if (entireScope || !cleanup) return decision;
+    // One table: only a suggestion still waiting has a body. An accepted or promoted one is that memory under the same id (the
+    // memory's own removal deletes it), and one settled into another memory or closed is a tombstone with no body.
+    const waiting = new Set((await backend!.candidates.list(where.scope, where.owner)).map(one => one.candidate_id));
     for (const selected of this.ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
-      await backend!.candidates.purge({ ...where, ...selected });
-      await this.ports.beforeEffect?.();
-      caller.signal?.throwIfAborted();
+      // A suggestion is deleted for good by the same permanent removal as a memory, under its own id; a retry finishes what it began.
+      const { candidate_id, ...condition } = selected;
+      if (waiting.has(candidate_id) || this.ports.operations.find(caller, `tombstone:${candidate_id}`)) {
+        const removal = await this.ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
+          at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
+        await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
+        await this.ports.beforeEffect?.();
+        caller.signal?.throwIfAborted();
+      }
       this.ports.ledger.dropCandidate(selected.candidate_id);
     }
     } catch (error) { this.failed(caller, error, true); }

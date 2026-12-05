@@ -9,16 +9,20 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHan
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -94,14 +98,13 @@ test("a method a Plugin offers for business work is declared with business tools
 test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillRef, and its use is recorded", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
   const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async (url: unknown, init: RequestInit) => {
-    if (!String(url).startsWith("https://1.1.1.1/")) throw new Error("unexpected network request in fixture: " + String(url));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost, agentReady: async () => {}, projectTitle: async () => "方法实操", pages: async () => [] });
@@ -276,11 +279,24 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   clock = new Date("2026-11-23T09:15:58.999Z");
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
-  // Decision 58: 35 dynamic materials still never truncate pinned `situation` under the 30-item cap.
-  const flood = Array.from({ length: 35 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
+  // Decision 58: sent materials filling every dynamic slot (29 with no roles) never truncate pinned `situation`
+  // under the 30-item cap; the other dynamic context gives way and every sent material arrives whole.
+  const flood = Array.from({ length: 29 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
   const capped = await roundMaterials(flood);
   assert.equal(capped.materials.length, 30, "total materials stay within the 30-item cap");
   assert.ok(capped.materials.some(m => m.material_id === "situation"), "situation is pinned and never truncated");
+  assert.equal(capped.materials.filter(m => m.material_id.startsWith("material-extra-")).length, 29, "every sent material arrives");
+  // U-LIM: a chosen role is read from its signed installation and goes to the runtime as one whole material it cannot split, so its
+  // limit is that one material (`AGENT_TEXT_MATERIAL_CHARS`, header included), not brought text's `material_text_chars`.
+  const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
+    method: { kind: "role", method_id: "signed/r1", installation: { install_id: "i1" } } as AssistantMaterial["method"] });
+  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "signed-r1" }).length - 2;
+  const signedWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "signed-r1");
+  assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
+  assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
+  assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
+  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => e instanceof ActionError && e.code === "assistant.invalid",
+    "one unit more is refused as it is, not cut and not left to fail in the runtime");
 
   // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
@@ -312,7 +328,7 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
   const h = await installedPackageHost();
   let toolStep = 0;
   let pickedHandle: string | undefined;
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const listed = methodsMaterial(body).rows.find(row => row.kind === "skill" && row.name === MEETING_NOTES.id);
     if (toolStep === 0 && typeof listed?.handle === "string") {
@@ -333,8 +349,8 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
     return reply("已按会议纪要方法整理完成。");
   }));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "7b5d4b53-08ca-4b9b-b88c-8de9560ab7f1", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "7b5d4b53-08ca-4b9b-b88c-8de9560ab7f1", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
@@ -365,10 +381,10 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
     action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async () => reply("好的。")));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("好的。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "bd7981cf-36e1-4663-b548-333a670b85cc", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "bd7981cf-36e1-4663-b548-333a670b85cc", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   let capturedAuthority: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority | undefined;
@@ -434,10 +450,10 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
   }));
   let capturedMaterials: AgentTextMaterial[] = [];
   let currentMethods: SkillCatalogEntry[] = manyMethods;
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(text), async () => reply("收到。")));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));
   const queue = new AgentReviewQueue(), agentHost = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "7c95414d-6246-4da7-9cfa-4fa15ff28b1e", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture", context_tokens: 1_000_000 }),
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "7c95414d-6246-4da7-9cfa-4fa15ff28b1e", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", context_tokens: 1_000_000 }),
     resolveCredential: () => "fixture-only" });
   agentHost.register(adapter);
   const realStart = agentHost.start.bind(agentHost);
@@ -460,7 +476,8 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       recordSignedUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
-      readSkills: async () => [],
+      // A chosen Skill's body at the longest a round takes whole: two parts each (Case E).
+      readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做".repeat(MAX_SKILL_BODY_CHARS) })),
     },
   }, "web-user");
   try {
@@ -504,6 +521,58 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
     assert.equal(capturedMaterials.length, 30);
     assert.equal(capturedMaterials.filter(item => item.material_id.startsWith("undone.")).length, 29, "only 29 of the >29 undone chunks fit beside pinned situation");
     assert.ok(store.undos("web-user", workB.work_id).every(u => u.told !== true), "partially truncated undone safety context must not be marked told");
+
+    // Case C (U-LIM): a Send at its limits — `round_materials` texts, `round_text_chars` in all, some split in two — keeps every
+    // part of what it sent beside a flood of other context; the other context is what gives way, never a sent material in silence.
+    const workC = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "满额材料测试", origin: null });
+    for (let idx = 0; idx < 300; idx++) {
+      store.saveUndo("web-user", {
+        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
+        created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
+        reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
+      });
+    }
+    const { round_materials: most } = CONVERSATION_ATTACHMENT_LIMITS;
+    const full = Array.from({ length: most }, (_, i) => ({ material_id: `c${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: i < 5 ? "长".repeat(18_000) : `短 ${i}` }));
+    const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
+    await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
+    assert.equal(capturedMaterials.length, 30);
+    const sentParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
+    assert.equal(sentParts.length, 5 * 2 + (most - 5), "every part of every sent material reaches the round");
+    for (const material of full) assert.ok(sentParts.some(item => item.material_id === `material-${material.material_id}` || item.material_id.startsWith(`material-${material.material_id}.`)), `${material.material_id} is kept`);
+    assert.ok(capturedMaterials.some(item => item.material_id === "situation"), "situation stays pinned");
+    assert.ok(store.undos("web-user", workC.work_id).every(u => u.told !== true), "the undone context that gave way is not marked told");
+
+    // Case D (U-LIM): a text past one material's bound sent straight to the Send entry keeps the one rule every way in keeps:
+    // its beginning, and a title that says so.
+    const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+    const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
+      materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: "长".repeat(one + 10) }] }, {});
+    await until(async () => (await service.read(sentD.work.work_id)).work.state === "completed", "case D");
+    const [kept] = store.rounds(sentD.work.work_id)[0]!.materials;
+    assert.equal(kept!.text!.length, one, "the text is cut to one material's bound");
+    assert.ok(kept!.title !== "长文" && kept!.title.includes("长文"), "its title says only the beginning came along");
+
+    // Case E (U-LIM): a chosen method's body is outside the text total, so methods chosen with “/” can outgrow a round. As many as
+    // fit go whole; one more and the Send is refused before anything starts — never sent with the later methods' parts left out.
+    const methodsOf = (count: number) => Array.from({ length: count }, (_, i) => ({ material_id: `e${i}`, kind: "method" as const, title: "方法", explicit: true,
+      method: { kind: "skill" as const, ref: manyMethods[i]!.ref } }));
+    const fits = Math.floor(29 / 2);
+    const sentE = await service.send({ text: "按这些方法做", request_id: "overflow-methods-1", materials: methodsOf(fits) }, {});
+    await until(async () => (await service.read(sentE.work.work_id)).work.state === "completed", "case E");
+    const methodParts = capturedMaterials.filter(item => item.material_id.startsWith("material-"));
+    assert.equal(methodParts.length, fits * 2, "every part of every chosen method reaches the round");
+    const workE = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "方法过多", origin: null });
+    await assert.rejects(service.send({ work_id: workE.work_id, text: "按这些方法做", request_id: "overflow-methods-2", materials: methodsOf(fits + 1) }, {}),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit", "one method more is refused at the Send");
+    assert.equal(store.rounds(workE.work_id).length, 0, "no round started with some methods left out");
+
+    // U-LIM: the person's own words are not brought text. Words as long as a whole file's material are refused as they are, never
+    // cut; the same text brought as a material goes with its beginning (Case D).
+    const workF = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "长消息", origin: null });
+    await assert.rejects(service.send({ work_id: workF.work_id, text: "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1), request_id: "long-words" }, {}),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /附件/u.test(error.message), "long words are refused and pointed to an attachment");
+    assert.equal(store.rounds(workF.work_id).length, 0, "nothing of the words was sent cut");
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }

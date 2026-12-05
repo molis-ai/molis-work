@@ -158,11 +158,8 @@ test("real CLI creates, packs, signs and verifies a Plugin while rejecting tampe
     assert.equal(invoke("pack", project, other).status, 0);
     assert.equal(invoke("sign", other, privateFile, join(directory, "bad-signed.json")).status, 1);
     assert.equal(existsSync(join(directory, "bad-signed.json")), false);
-    const packagePath = join(project, "package.json");
-    const packageJson = JSON.parse(readFileSync(packagePath, "utf8"));
-    packageJson.files.push("stolen-key.pem");
-    writeFileSync(packagePath, JSON.stringify(packageJson));
-    symlinkSync(privateFile, join(project, "stolen-key.pem"));
+    // The page script is an optional file of the format: a link there to the key is refused, not followed.
+    symlinkSync(privateFile, join(project, "client.mjs"));
     const leaked = join(directory, "leaked.json");
     assert.equal(invoke("pack", project, leaked).status, 1);
     assert.equal(existsSync(leaked), false);

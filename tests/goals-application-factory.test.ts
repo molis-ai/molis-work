@@ -32,7 +32,7 @@ test("PG094-07 a project's runtime and its plugin platform write through one pai
   const folders = catalogPorts(molisHome);
   const host = new MolisWorkLocalHost({ homeDirectory: molisHome, completeText: null, clock: () => fixed, ...folders.ports });
   folders.attach(host);
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] };
   const bound = bindActionClient(host.actionClient(reference), () => caller);
   try {
     await initializeBoard(host, reference, { actor_id: caller.actor_id, idempotency_key: "init" });

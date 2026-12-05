@@ -55,11 +55,12 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
   for (const lang of ["zh", "en", "ja"] as const) for (const theme of ["light", "dark"] as const) {
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
     // The address differs each round (the theme is the browser's; the parameter only makes the navigation a new document).
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}&theme=${theme}#install-sheet` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}&theme=${theme}#install-sheet` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#install-sheet [data-install-sheet-specimen]')", 20_000);
     const found = await evaluate<Array<{ stage: string; width: number; height: number; problems: string[]; scrolls: string; columns: number }>>(MEASURE);
     const at = `${lang} ${theme}`;
-    assert.deepEqual([...new Set(found.map(card => card.stage))].sort(), ["discard", "done", "failed", "keys", "line", "loading", "review", "untrusted", "working"], `${at}: every stage is on the board`);
+    assert.equal(await evaluate<string>("document.documentElement.dataset.resolvedTheme"), theme, `${at}: the board is drawn in that theme`);
+    assert.deepEqual([...new Set(found.map(card => card.stage))].sort(), ["discard", "done", "failed", "line", "loading", "review", "working"], `${at}: every stage is on the board`);
     for (const card of found) assert.deepEqual(card.problems, [], `${at} ${card.stage} ${card.width}×${card.height}`);
     // Install means grant: every permission is in one list at every width.
     const first = found.filter(card => card.stage === "review").slice(0, 3);

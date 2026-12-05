@@ -7,7 +7,7 @@ import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/plat
 import { ownWorkflowsStores, WORKFLOWS_DATABASE, workflowsManifest } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", permissions: [], beforeEffect: async () => {} };
+const caller: ActionExecutionContext = { actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
 
 // W5-01-WORKFLOWS-STORE-01: the unique declaration is the library in each partition (U2), and the SQL port keeps the revision guard.
 test("W5-01-WORKFLOWS-STORE-01: one Workflows declaration and one SQL port under the partition's library", async t => {

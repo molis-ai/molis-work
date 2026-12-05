@@ -13,8 +13,7 @@ export function installBatch(page: TodoPage): void {
   };
   page.runBatch = async (change, doneText) => {
     const ids = [...state.picked];
-    const expected = Object.fromEntries(state.items.filter((item) => state.picked.has(item.id)).map((item) => [item.id, item.revision]));
-    const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change, expected_revisions: expected });
+    const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
     state.picked.clear();
     await page.load();
     if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);

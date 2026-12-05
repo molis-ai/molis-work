@@ -1,6 +1,6 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -73,16 +73,16 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: project, encoding: "utf8" });
-    // SDK-1: the author has installed only contracts + SDK, including the sandbox Manifest owner. A signed package runs in the partition it
-    // is installed in and writes no `runtime` (batch 109-3).
-    const sandbox = spawnSync(process.execPath, ["--input-type=module", "-e", `
-      import { effectsFromContract, sandboxPluginManifest, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-      const effects=effectsFromContract({operations:[{effects:{storage:["read"]}},{effects:{storage:["write","read"]}}]});
-      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"3ea790fa-a67f-4823-af1b-8ed2f7c85538",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects}));
-      console.log(JSON.stringify({effects,entry:manifest.entrypoints[0].entrypoint,runtime:"runtime" in manifest,requires:manifest.requires.map(x=>[x.capability_id,x.version])}));
+    // SDK-1: the author has installed only contracts + SDK, and the SDK reads the project's own Manifest as the Host does. A code package
+    // runs in the partition it is installed in and writes no `runtime` (batch 109-3).
+    const author = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { readFileSync } from "node:fs";
+      import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+      const manifest=parsePluginManifest(JSON.parse(readFileSync("manifest.json","utf8")));
+      console.log(JSON.stringify({plugin:manifest.plugin_uuid,runtime:"runtime" in manifest}));
     `], { cwd: project, encoding: "utf8" });
-    assert.equal(sandbox.status, 0, sandbox.stderr);
-    assert.deepEqual(JSON.parse(sandbox.stdout), { effects: { storage: ["read", "write"] }, entry: "./plugin.mjs", runtime: false, requires: [["ui.plugin-presentation", 1]] });
+    assert.equal(author.status, 0, author.stderr);
+    assert.deepEqual(JSON.parse(author.stdout), { plugin: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", runtime: false });
     // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
@@ -428,25 +428,25 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       localePacks: given => {
         const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
-      } }), { hostIds: ISOLATED_HOST_IDS, actions });
-    const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
-    const installId = installed.install.install_id;
+      } }), { owners: ISOLATED_OWNERS, actions });
+    const installed = runtime.install({ definition, deployment: "local" });
+    const installId = installed.install.install_id, providerId = installed.install.plugin_id;
     // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
     assert.deepEqual([...installed.install.grants].sort(), definition.manifest.permissions.map(permission => permission.permission).sort());
     assert.equal(artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 0);
     assert.deepEqual(ui.list(), []);
     await runtime.start(installId);
-    const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user",
+    const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: definition.manifest.permissions.map(permission => permission.permission) };
     const actionDirectory = await actions.client.discover(caller);
-    assert.ok([publicHealth, readResult, publishResult].every(definition => actionDirectory.some(row => row.capability_id === definition.capability_id && row.provider.provider_id === installId && row.availability.available)));
+    assert.ok([publicHealth, readResult, publishResult].every(definition => actionDirectory.some(row => row.capability_id === definition.capability_id && row.provider.provider_id === providerId && row.availability.available)));
     assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 0, latest: null });
     await assert.rejects(actions.client.invoke({ ...caller, actor_id: "other-user" }, publishResult, {}), { code: "actions.owner_mismatch" });
     await assert.rejects(actions.client.invoke({ ...caller, permissions: [] }, publishResult, {}), { code: "actions.forbidden" });
     // An identity named in the input is dropped before the plugin sees the call: the read is the caller's own, as without it.
     assert.deepEqual(await actions.client.invoke(caller, readResult, { actor_id: "other-user" } as never), { count: 0, latest: null });
-    const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", permissions: [],
-      allowed_actions: [{ ...publicHealth, provider_id: installId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
+    const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: [],
+      allowed_actions: [{ ...publicHealth, provider_id: providerId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
     const mcpList = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, mcp);
     assert.deepEqual((mcpList!.result as { tools: { name: string }[] }).tools.map(tool => tool.name), [actionMcpToolName(publicHealth)]);
     const mcpHealth = await handleMcpMessage({ id: 2, method: "tools/call", params: { name: actionMcpToolName(publicHealth), arguments: {} } }, mcp);
@@ -456,7 +456,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal((mcpPrivate!.result as { isError: boolean }).isError, true);
     const contribution = runtime.contribution(installId)!;
     assert.ok(contribution.kind === "integration");
-    const binding = { source_id: "sample", connection_id: null, credential_ref: null, config: {} };
+    const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
     const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
@@ -465,11 +465,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       { title: "Local sample result", sequence: 1 });
     // The type the sample pins declares a preview of its own (artifact-positioning A1/A7): the version just published reads as text.
     const previewResult = action("results.preview");
-    assert.ok((await actions.client.discover(caller)).some(row => row.capability_id === previewResult.capability_id && row.provider.provider_id === installId && row.availability.available));
+    assert.ok((await actions.client.discover(caller)).some(row => row.capability_id === previewResult.capability_id && row.provider.provider_id === providerId && row.availability.available));
     const previewed = await actions.client.invoke(caller, previewResult, { artifact: artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) }) as { media_type: string; data: string };
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
-    const secondId = runtime.install({ trust: { level: "unsigned" }, definition: secondDefinition, deployment: "local" }).install.install_id;
+    const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
     runtime.grant(secondId, secondDefinition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(secondId);
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "769402f6-4a20-40fd-b71d-43e5c07df80f." + suffix)!;
@@ -500,7 +500,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(registeredPublications, 3); assert.match(render(), /Saved results: 3/);
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, reference.artifact_id).length, 3);
     await runtime.uninstall(installId);
-    assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === installId), false);
+    assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === providerId), false);
     await assert.rejects(actions.client.invoke(caller, publicHealth, {}), { code: "actions.missing" });
     const stopped = await handleMcpMessage({ id: 4, method: "tools/list", params: {} }, mcp);
     assert.deepEqual((stopped!.result as { tools: unknown[] }).tools, []);

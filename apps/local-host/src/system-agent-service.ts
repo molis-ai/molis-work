@@ -15,10 +15,12 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
+import { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 import { memoryRuntime } from "./memory/memory-runtime.js";
 import { browserSurfacesFor } from "./browser/browser-surfaces.js";
 import { computerSurfacesFor } from "./computer/computer-surfaces.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { hostBoardPermission } from "./board-permission.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -93,6 +95,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        // Which conversation board a model may read or write is the Host's one permission service's answer (§3 P3).
+        boardPermission: hostBoardPermission(localHost.permissions?.service),
         resolveCredential: ref => models(store => {
           const provider = store?.list().find(entry => entry.credential_ref === ref);
           if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;
@@ -108,6 +112,11 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       projects: async () => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().map(project => project.project_id)) : [],
       projectExists: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listPartitions().some(project => project.project_id === projectId)) : null,
       projectTitle: async projectId => owner.withCatalog ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null) : null });
+    // A deleted project's conversations go from the runtime with what they stored (the 512 MiB pool keeps nothing of a gone project).
+    let disposed = false;
+    const unregisterSessions = registerAgentSessionsProjectDeletion({ homeDirectory: storageHome, agentHost: service.agentHost,
+      ready: () => service.ready, started: () => service.started, executes: () => owner.withCatalog !== undefined,
+      alive: () => !disposed && localHost.lifecycle() === "running" });
     const unbind = bindPrologueInference(storageHome, service.inference);
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);
     owner.release = () => { unbind(); unbindHistory(); };
@@ -115,6 +124,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const dispose = service.dispose.bind(service);
     let closing: Promise<void> | undefined;
     service.dispose = () => closing ??= (async () => {
+      disposed = true;
+      unregisterSessions();
       memory.stopBusiness();
       owner.release?.();
       await dispose();

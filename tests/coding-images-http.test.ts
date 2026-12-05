@@ -5,9 +5,11 @@ import { mkdtempSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, resolveWebLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readFileSync } from "node:fs";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
@@ -22,6 +24,8 @@ async function codingServer() {
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   await codingSessions(store).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "首屏", runtime_id: "prologue", at: new Date().toISOString() });
   const starts: AgentStartRequest[] = []; let latest: AgentRunView | undefined;
+  // What the Agent Host answers the next round with instead of starting it.
+  const next: { refusal?: unknown } = {};
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -30,6 +34,7 @@ async function codingServer() {
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.createSession.capability_id) return { runtime_id: "prologue", session_id: "sdk" } as Output;
       if (definition.capability_id === agent.startRun.capability_id) {
+        if (next.refusal) throw next.refusal;
         const request = structuredClone((args as [unknown, AgentStartRequest])[1]); starts.push(request);
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-17T00:00:00Z", ended_at: "2026-11-17T00:00:01Z",
           frozen: { role_id: "writer", role_version: 1, execution: "workspace-write", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
@@ -46,16 +51,16 @@ async function codingServer() {
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => { void runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host()))).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const request = async (suffix: string, method = "GET", body?: unknown) => {
+  const request = async (suffix: string, method = "GET", body?: unknown, language?: string) => {
     const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app${suffix}`, {
-      method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      method, headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(language ? { "accept-language": language } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }); return { status: result.status, body: await result.json() as Record<string, unknown> };
   };
   const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
-  return { request, starts, close, blobDirectory: join(root, "conversation-attachments", "blobs") };
+  return { request, starts, next, close, blobDirectory: join(root, "conversation-attachments", "blobs") };
 }
 
 test("A3 B35-R6 a pasted picture is kept by the platform as Coding's attachment, goes with the round by reference, and reads back from it", async () => {
@@ -100,14 +105,39 @@ test("A3 B35-R4 what is not a picture the model can be shown, or is over 5 MB, i
   } finally { await f.close(); }
 });
 
-test("A3 a round's pictures are references the platform gave, at most six", async () => {
+test("A3 a round's pictures are references the platform gave, as many as the person brings (BLIND-20)", async () => {
   const f = await codingServer();
   try {
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
     const start = (images: unknown) => f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images });
-    assert.notEqual((await start(Array.from({ length: 7 }, (_, index) => one(String(index))))).status, 200, "seven pictures are too many for one round");
     assert.notEqual((await start([{ ...one("a"), attachment: { subject: { kind: "k", id: "i" }, pin: { mode: "fixed" } } }])).status, 200, "not a kept attachment's reference");
     assert.notEqual((await start([{ material_id: "a", title: "a", media_type: "image/png", data: PNG }])).status, 200, "bytes are not a reference");
     assert.equal(f.starts.length, 0, "no round started");
+    assert.equal((await start(Array.from({ length: 7 }, (_, index) => one(String(index))))).status, 200, "Work counts no pictures: seven go in one round");
+    assert.equal(f.starts.length, 1);
   } finally { await f.close(); }
 });
+test("BLIND-20 when the model's runtime will not take a round's pictures, Coding's page says why in its own language, as the assistant's does", async () => {
+  const f = await codingServer();
+  const runtime = defineErrorCodes("agent", { image_over_runtime_size: "too_large", images_over_runtime_total: "too_large" });
+  const words = (language: string) => (JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${language}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+  try {
+    const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
+    const full = "Publishing this batch would pass the total resource capacity limit.", large = "A single resource may not exceed 33554432 bytes.";
+    const refusals = [
+      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
+      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
+    ];
+    for (const { error, key, reason } of refusals) {
+      f.next.refusal = error;
+      for (const language of ["zh", "en", "ja"]) {
+        const refused = await f.request("/runs", "POST", { task: "看图", intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m", images: [one("a")] }, language);
+        assert.equal(refused.status, 413, `${key} in ${language}`);
+        assert.equal(refused.body.code, error.code, "the code stays as the Agent Host gave it");
+        assert.equal(refused.body.error, words(language)[key], `${language}: the same words the assistant's page shows, not the runtime's own`);
+        assert.equal((refused.body.details as { reason?: string }).reason, reason, "the runtime's own words stay in the details");
+      }
+    }
+  } finally { await f.close(); }
+});
+

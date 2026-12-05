@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -28,6 +29,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -45,6 +47,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -127,9 +130,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   let markStarted!: () => void;
   const started = new Promise<void>(resolve => { markStarted = resolve; });
   let disposed = false, disposal: Promise<void> | undefined;
+  // The runtime is the Host's, not the first caller's: it starts in the context the Host was composed in, so the timers and
+  // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
+  const inHostContext = AsyncLocalStorage.snapshot();
   const initialize = (): Promise<void> => {
     if (disposed) return Promise.reject(new Error("Agent 服务已关闭"));
-    return ready ??= (async () => {
+    return ready ??= inHostContext(async () => {
       if (options.prologue === undefined) return;
       const codeServers = codeIntelligenceConfig(options.homeDirectory);
       // A rejected start may still own resources. Finish that instance before creating another one.
@@ -139,15 +145,16 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         ...options.prologue,
         // File, owner and background-job waits each recheck the authority of their own source.
         checks: hostConditionChecks(options),
-        // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json).
-        ...(codeServers === undefined ? {} : { codeIntelligence: codeServers }),
+        // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
+        // the Host's search path the way every local program is (C-06).
+        ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
         reviewQueue: agentHost.reviews,
         app: { appId: "io.molis.work", appVersion: "0.0.0" },
       });
       const adapter = await initialization;
       if (disposed) return;
       prologue = adapter; agentHost.register(adapter); agentContinuationStarts(agentHost); markStarted();
-    })()
+    })
       .catch(error => { ready = undefined; throw error; });
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
@@ -301,6 +308,9 @@ async function startAuthority(
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
+  // A round's own calls are the plugin's that started it (113 W1-e), never the assistant's; the Characters listing, which no plugin
+  // started, reads as the Host itself.
+  const roundPrincipal: CallPrincipal = caller ? { kind: "plugin", plugin_uuid: caller.plugin_id } : { kind: "system" };
   // A plugin's Agent declarations come only from its running activation (PG-051 RAC-195). A call without one (the Characters host
   // listing actions) gets none: it lists what it may call, and a run of a plugin role finds no role and is refused.
   const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: caller.declaration.agent_prompts, skills: caller.declaration.agent_skills } : undefined;
@@ -341,10 +351,10 @@ async function startAuthority(
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
     // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
     ...(caller && record ? { skill_source: ownSkillSource(record), skillCatalog: roundSkillCatalog({ client: localHost.actionClient(reference),
-      plugin: { actor_id: caller.actor_id, actor_kind: "user", project_id: runtime.project_id, audience: "plugin", permissions: [...record.grants],
+      plugin: { actor_id: caller.actor_id, actor_kind: "user", project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal, permissions: [...record.grants],
         host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale },
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id, actor_kind: "user" as const,
-        project_id: runtime.project_id, audience: "user" as const, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
+        project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], workspaceConsumer: skillConsumerOf(pluginId, runtime.project_id) }) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     actions: async (runtimeId, validate, session, skillRound, memory) => {
@@ -360,7 +370,7 @@ async function startAuthority(
       // class restrictions, and the selection a memory read is held to, travel the same way.
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
         actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
-        project_id: runtime.project_id, audience: "agent", permissions: [], locale, ...(skillRound ? { skill_round: structuredClone(skillRound) } : {}),
+        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(skillRound ? { skill_round: structuredClone(skillRound) } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
       });
@@ -381,7 +391,7 @@ async function startAuthority(
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
         prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
-          project_id: runtime.project_id, audience: "agent", permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, homeDirectory, view, input, reference,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, homeDirectory, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
           }),

@@ -23,7 +23,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
-const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
+const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
 const code = (expected: string) => (error: unknown) => !!error && typeof error === "object" && "code" in error && error.code === expected;
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Signals</title><link>https://example.com/</link>
 <item><guid>https://example.com/posts/one</guid><title>One useful update</title><link>https://example.com/posts/one</link>
@@ -49,7 +49,7 @@ test("the platform's clock wakes Feed through its registered action, records ref
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let enabled = true;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
     ? { available: false, code: "actions.plugin_disabled", reason: "Disabled" } : { available: true } });
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
   try {
@@ -75,7 +75,7 @@ test("W3-01 C every wakeup of the platform's clock is an operation of its own, n
   const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   t.mock.method(globalThis, "fetch", async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } }));
   try {
     const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
@@ -103,7 +103,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     fetches += 1;
     return new Response(rss, { headers: { "content-type": "application/rss+xml" } });
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   let runRound: (() => Promise<void>) | undefined;
   const schedulers = startWebProjectSchedulers({
     localHost: host,
@@ -167,7 +167,7 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
     const home = await mkdtemp(join(tmpdir(), "feed-public-authority-"));
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
     let enabled = true, upstreamFails = mode === "revoked-provider-failure"||mode==='replica-restored-provider-failure', requests = 0;
-    const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: () => enabled ? { available: true }
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     // Grants are made through the access settings of the served Home, before the test replaces global fetch for the upstream feed (the web client keeps its own).
     // The pull itself stays in process: it passes its own signal, and this test asserts what the server does when it fires.
@@ -239,7 +239,7 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let enabled = true, requests = 0;
-    const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: () => enabled ? { available: true }
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     t.mock.method(globalThis, "fetch", async () => { requests++; entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
@@ -325,7 +325,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
       await enteredOrFailure(entered.promise, pending);
-      assert.deepEqual(bindings, [{ source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config: {} }]);
+      assert.deepEqual(bindings, [{ source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, has_account: true, config: {} }]);
       let recoveryAccount = account;
       if (mode === "revoked" || mode === "revoked-provider-failure" || mode === "scheduled-revoked") allowed = false;
       if (mode === "paused") sources.setEnabled(source.source_id, false);
@@ -345,7 +345,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       if (mode === "scheduled-revoked") {
         assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).completed, 1, "the scheduler accepts the account metadata written by its own authorized sync");
       } else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).run.outcome, "completed");
-      assert.deepEqual(bindings.at(-1), { source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, config: {} });
+      assert.deepEqual(bindings.at(-1), { source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, has_account: true, config: {} });
       assert.equal(signals.query.list(DEMO_PROJECT_ID, source.source_id).length, 1);
       assert.equal(snapshot().feed.feed_items.filter(item => item.source_id === source.source_id).length, 1);
       const recovered = feed.sources.get(DEMO_PROJECT_ID, source.source_id);

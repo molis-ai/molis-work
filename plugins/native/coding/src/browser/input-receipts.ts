@@ -1,4 +1,4 @@
-import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StepNode } from "./shapes.js";
 import type { PagePorts, ReceiptLinks } from "./types.js";
 import type { CodingPickedMaterial } from "../materials.js";
@@ -98,7 +98,7 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
   let item: Sent | null = null;
   let initial: { signature: string; id: string } | undefined;
   const start = async <Result>(id: string, command: Record<string, unknown>): Promise<Result> => {
-    const direct = typeof command.task === "string" && command.task.trim() && ["continued_from", "reask", "plan_revision", "continue_step_board_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
+    const direct = typeof command.task === "string" && command.task.trim() && ["continued_from", "reask", "plan_revision", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
     const signature = JSON.stringify([id, command]);
     if (direct && initial?.signature !== signature) initial = { signature, id: crypto.randomUUID() };
     const original = direct ? initial : undefined;
@@ -168,15 +168,13 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     bubble(id, run) {
       observe(id, run.turns.map(turn => turn.steer?.key));
       if (item?.id !== id) return null;
-      // `data-lost` stays "1"/"0" (read by tests and styles); the language the bubble was drawn in is kept apart so a
-      // language change redraws the same bubble in place.
-      const mark = item.lost ? "1" : "0", locale = activeUiLocale() ?? "";
-      if (item.node?.dataset.lost !== mark || item.node.dataset.locale !== locale) {
+      // `data-lost` stays "1"/"0" (read by tests and styles).
+      const mark = item.lost ? "1" : "0";
+      if (item.node?.dataset.lost !== mark) {
         const node = item.node = document.createElement("article");
         node.className = "coding-turn is-sending";
         node.dataset.kind = "user";
         node.dataset.lost = mark;
-        node.dataset.locale = locale;
         node.textContent = item.text;
         node.append(small(item.lost ? uiText.text("coding.sent.lost") : uiText.text("coding.sent.sending")));
       }

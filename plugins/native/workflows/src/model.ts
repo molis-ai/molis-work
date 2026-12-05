@@ -102,7 +102,6 @@ export interface WorkflowVerdict {
   readonly passed: boolean;
   readonly status: "ok" | "needs_review";
   readonly function_key: string;
-  readonly version: number;
   readonly confidence: number | null;
 }
 
@@ -132,7 +131,6 @@ export interface WorkflowStep {
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
   readonly result_presentation?: ActionResultPresentation;
-  readonly result_truncated?: true;
 }
 
 export function handoffKey(instance: Pick<WorkflowInstance, "instance_id">, from: number): string {
@@ -167,6 +165,12 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
 }
 
 export type WorkflowInstanceStatus = "active" | "done" | "stopped";
+
+/** A step as a run's list shows it: what the action received and returned is left out; `instances.get` reads them. */
+export type WorkflowStepSummary = Omit<WorkflowStep, "payload" | "result">;
+
+/** A run as a workflow's list of runs shows it (`get`), without each action step's content and returned value. */
+export type WorkflowInstanceSummary = Omit<WorkflowInstance, "steps"> & { readonly steps: readonly WorkflowStepSummary[] };
 
 export interface WorkflowInstance {
   readonly instance_id: string;
@@ -299,7 +303,7 @@ function parseLink(value: unknown): WorkflowLink {
 function parseJudgmentRef(value: unknown): WorkflowLink["judgment"] | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
-  if (typeof raw.capability_id !== "string" || !/^functions\.published\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
+  if (typeof raw.capability_id !== "string" || !/^functions\.rule\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
     || !Number.isInteger(raw.version) || Number(raw.version) < 1 || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
     throw workflowsErrors.invalid("判断规则引用无效");
   }
@@ -430,7 +434,7 @@ export function advanceInstance(
   handoff: WorkflowHandoff,
   arrived: WorkflowStepItem,
   at: string,
-  arrival: { readonly payload?: WorkflowPayload; readonly result?: unknown; readonly result_presentation?: ActionResultPresentation; readonly result_truncated?: true } = {},
+  arrival: { readonly payload?: WorkflowPayload; readonly result?: unknown; readonly result_presentation?: ActionResultPresentation } = {},
 ): WorkflowInstance {
   if (instance.status !== "active") throw workflowsErrors.invalid("这一次已经结束");
   if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
@@ -440,7 +444,7 @@ export function advanceInstance(
     if (index === from) { const { pending: _pending, ...rest } = step; return { ...rest, status: "done", handoff }; }
     if (index === next) return { ...step, status: next === instance.steps.length - 1 ? "done" : "current", item: arrived, arrived_at: at,
       ...(arrival.payload ? { payload: arrival.payload } : {}), ...(arrival.result !== undefined ? { result: arrival.result } : {}),
-      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}), ...(arrival.result_truncated ? { result_truncated: true } : {}) };
+      ...(arrival.result_presentation ? { result_presentation: arrival.result_presentation } : {}) };
     return step;
   });
   const finished = next === instance.steps.length - 1;

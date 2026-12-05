@@ -49,7 +49,7 @@
 | 裸写 `tokens`、单次模型请求、模型未声明读图能力 | **AI 字数额度（按字数折算为 tokens）**、**让 AI 分析一次**、**当前 AI 模型不支持看图** |
 | 快照（来源快照、文件快照、更新快照） | **当时的内容备份**、**已保存的文件版本**、**重新读取**（`存为固定版本` 配说明「保存当前这一版，后续修改不影响它」） |
 | 回执（除专有词「读到回执」外）、已落盘 / 不会落盘、终端通道、对象挂载位 | **执行结果 / 操作记录**、已保存 / 不会保存、终端连接、关联内容区 |
-| 进程、退出码 `{code}`、不开放任意 Shell、发给终端不是副本沙箱 | **运行**、**状态码 `{code}`**、**结果另存为新文件，不改动原文件**、**在终端中运行会直接读写原文件** |
+| 进程、退出码 `{code}`、不开放任意 Shell | **运行**、**状态码 `{code}`**、**结果另存为新文件，不改动原文件** |
 | 工作区、工作目录（指项目关联文件夹时） | **项目目录、输入目录、输出目录**（Git 内部仍称工作树、暂存区） |
 | `Functions`、动作库、消费场景、`Connectors`、方法（指 Skill 时） | **判断规则**、**能力库**、**用途**、「设置 › 服务连接」、中文写 **技能**（英文 `Skill` / `Skills`，日语 `スキル`） |
 | 中文句内夹杂英文业务词（`新建 Goal`、`这条 Item`、`开 Thread`、`在 Characters 里新建`） | 顺为自然中文：**新建目标**、**这条消息**、**发起话题**、**在「设置 › 角色」里新建**（插件独立品牌名如 `Pages`、`Jelly`、`Coding` 除外） |
@@ -92,7 +92,7 @@
 背景说明默认收起、按需展开；做决定必需的事实直接留在操作前，不藏进帮助：
 
 - **声明按需帮助**：原生与外部插件在 Manifest 的 `ui.help` 声明主题（`default_topic` 与 `topics[].{ id, title, first_visit_tip?, sections[] }`），全部文案用本插件语言键（`TextRef`），宿主自动在插件页右上挂载统一的 `「帮助」` 入口（关闭回到入口、按 `Esc` 归还焦点、可点「在右栏继续看」移入右侧栏不挡正文）。可用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `uiHelpDeclarationProblems(manifest)` 校验声明，或用 `renderHelpButton` / `renderHelpContent` / `renderHelpFirstVisitTip` 放置自定义入口与可跳过一次的首访提示。
-- **创作台生成与外部插件**：第 `113-5` 批起插件创作台重塑为特化 Coding Agent，与官方及外部插件统一写标准 `PluginDefinition` 与 `manifest.ui.help`（过渡期仍沿用现役声明式合同包的插件暂在 `contract.json` 的 `help` 声明同样结构）；未单独声明时，渲染器只从已声明的能力推导真实范围，绝不虚构未声明的能力。
+- **创作台生成与外部插件**：与官方插件同为代码包，统一写标准 `PluginDefinition` 与 `manifest.ui.help`；未单独声明时，渲染器只从已声明的能力推导真实范围，绝不虚构未声明的能力。
 - **执行前事实常驻可见**：涉及外部发送、模型/生图计费、权限范围扩大或不可逆删除的操作，用 SDK 的 `renderPreActionFacts`（`.mw-facts`）把事实直接写在按钮之前；合上帮助时这些事实依然可见。生成插件的宿主渲染器也会按操作声明的 `effects` 自动补齐执行前事实。
 - **状态沿用七义与语义令牌**：公开状态对齐平台七义（`可开始`、`进行中`、`等你`、`等别人`、`走不通`、`已完成`、`歇着`），颜色与图标由设计系统语义令牌成对给出，不靠纯色或自造缩写表达状态。
 
@@ -111,7 +111,7 @@
 }
 ```
 
-- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。用 npm 或 pnpm 发布项目时，把 `locales` 放进 `package.json` 的 `files`。[打包与分发](authoring.md#打包与签名)
+- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。[打包与分发](authoring.md#打包与签名)
 - 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有 `default`、`available` 与可选的 `text_prefix` 三个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
 - 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
@@ -221,7 +221,7 @@ plugin_state="$(mktemp -d)"
 开发预览只有在渲染时提供语言。正式运行的请求、动作和后台入口由宿主给上下文：页面随当前调用，后台工作开始时读同一 Home 最近用的语言。请求结束后的 promise 或定时器不能继续用原页面的语言。
 
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
-- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。
+- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>` 与 `common.scene-mismatch.<code>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
 
 测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，键不以主人名开头的那份词包会被直接拒绝，并说明要传 `owners: [pluginTextOwner(manifest)]`。
 
@@ -231,7 +231,7 @@ plugin_state="$(mktemp -d)"
 
 - **禁写二元 `zh`/`en` 语言分支**：不读 `navigator.language`、`currentLocale === "en"` 或 `locale.startsWith("zh")` 来分支；语言目录可扩展至 N 种语言，格式化统一走 SDK 的 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，HTML 文档壳统一走 `htmlLang()`，不得写死 `Intl.DateTimeFormat("zh-CN")`、`.toLocaleString("en-US")`、`<html lang="zh-CN">` 或中文顿号 `.join("、")`。
 - **不拿译文做判断**：不比较 `t(...)` 的结果，不按显示的字找按钮、选状态或剥离中文前缀；用键、错误码、结构化类型或对象原值。
-- **不闭包缓存译文、不裸拼接半句**：不要把 `t.text(...)` 缓存在模块/闭包变量里反复复用，也不要写 `t("prefix") + kind` 这类半句拼接（改用带 `{kind}` 占位符的整句键）。浏览器客户端动态渲染的文本必须监听 `molis-work:language-changed` 事件并重绘，确保切换简体中文 / English / 日本語时原地换字无残留。
+- **不闭包缓存译文、不裸拼接半句**：不要把 `t.text(...)` 缓存在模块/闭包变量里反复复用，也不要写 `t("prefix") + kind` 这类半句拼接（改用带 `{kind}` 占位符的整句键）。切换简体中文 / English / 日本語时平台先存草稿、再整页重新加载，插件按新语言从头渲染，不需要监听语言变化；提交前要写的正文、标题、名称、回复与规则文字接 `host.drafts`，重新加载后取回（提交才存的表单用 SDK `/page-drafts` 的 `formDraft`，见 `ui.en.md`）；插件自己逐字存下的字段写 `data-draft-kept`，切语言不再为它问一次；停手一会儿才存的输入在 `document` 上听 `molis-work:draft-flush`，收到立即存，并把这次保存交给 `event.detail.waitUntil(...)`（截止时间只由顶层页面定，最多 10 秒，过时按没存下处理：切语言、切换账号与退出登录都先问一次，取消就不离开；自己不设计时器；插件框里的 `host.drafts` 在框回话前一直开着、回话后拒写，等计时器或另发请求之后才写的交给 `waitUntil`，写失败或 `compareAndSwap` 碰上别的视图的字时这次切换不进行、可重试：切换账号与退出登录提示「草稿保存未完成」，切语言提示「界面语言未能切换」）；存失败就去掉 `data-draft-kept`（统一输入框已自带）。
 - **不把译文存进业务数据**：存键和参数，或原值。存了译文，换语言以后旧数据还是那种语言。
 - **用户自己的字原样存、原样显示，不翻译**。
 
@@ -249,7 +249,7 @@ plugin_state="$(mktemp -d)"
 
 集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
-**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并在 `packages/plugin-sdk` 与 `SandboxPluginContract`（`permission_reasons`、`read_groups[].{title_text,description_text}`、`operations[].{title_text,description_text}`）中对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
+**权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并经 Manifest 与 `packages/plugin-sdk` 对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
 
 ## 给模型的内容
 
@@ -261,7 +261,7 @@ Skill、方法和提示词的长正文每种语言一个文件，缺译文时用
 
 一个只画一页的 Integration 插件，支持中 / 英 / 日三语，参数带 `'` 和 `&`。上面第 2 步的 `locales/en.json`、`locales/zh.json`、`locales/ja.json` 放在同一目录。
 
-插件代码在 `molis-work` 的进程里运行，Node 版本跟它走。当前 npm 安装包要求 Node 24.15.x，源码树也锁定这个系列。源码树的 `.nvmrc` 写 24.15.0，根 `package.json` 的 `engines` 写 `>=24.15.0 <24.16.0`。contracts 和 SDK 两包自己声明 `>=24`。`import … with { type: "json" }` 在 24.15 能用。入口写成 `.mjs` 时按 ES 模块读，与 `package.json` 的 `"type"` 无关。`validate` 和 `dev` 无需手写 `package.json`，离线安装两包时 npm 会建一个。打包时用 `files` 列出分发文件，Manifest 声明的语言文件自动带上。[离线安装两包](authoring.md#安装版开发入口)
+插件代码在 `molis-work` 的进程里运行，Node 版本跟它走。当前 npm 安装包要求 Node 24.15.x，源码树也锁定这个系列。源码树的 `.nvmrc` 写 24.15.0，根 `package.json` 的 `engines` 写 `>=24.15.0 <24.16.0`。contracts 和 SDK 两包自己声明 `>=24`。`import … with { type: "json" }` 在 24.15 能用。入口写成 `.mjs` 时按 ES 模块读，与 `package.json` 的 `"type"` 无关。`validate` 和 `dev` 无需手写 `package.json`，离线安装两包时 npm 会建一个。打包只取安装格式的文件（`manifest.json`、`index.mjs`、可选 `client.mjs`），Manifest 声明的语言文件和方法文件自动带上。[离线安装两包](authoring.md#安装版开发入口)
 
 `manifest.json`（按决定 70 目标形态：唯一 `plugin_uuid` 身份，无 `schema_version` / `host_api_version` / 插件 `version` / `publisher.signature` 与 `consumes` 二次白名单；同分区跨能力默认按 `scope_default` 放行）：
 

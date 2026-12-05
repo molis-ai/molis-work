@@ -1,5 +1,6 @@
 import type { BoundActionClient } from "./actions.js";
 import type { UiContribution } from "./ui.js";
+import type { InvalidateTarget } from "./refresh.js";
 import type { PluginArtifactClient, PluginProcessItemClient } from "./plugin-artifacts.js";
 import type { PluginEventsClient } from "./plugin-events.js";
 import type { PluginInputsClient, PluginOutputsClient } from "./plugin-wiring.js";
@@ -25,12 +26,10 @@ export interface PluginUiClient {
   register<TModel>(contribution: UiContribution<TModel>): void;
   unregister(contributionId: string): void;
   /**
-   * This installation's open views may show something stale: the pages watching it (`scope.watchRevision`) read again, under
-   * their reader's own authority. Only its own views, for a Manifest that declares `ui.views`; no permission. From any code of
-   * this activation, inside an action or not. A hint, never a receipt: nothing is recorded, and before the activation runs it
-   * does nothing. Refused (`ui_host.plugin_denied`) without declared views, and from the moment this activation stops (PG-061).
+   * Ask receiving surfaces to reread under their own authority in this installation's partition. Omitting the target means
+   * { topics: ["self"] }. With no receiving surface this is a silent no-op. Calls after deactivation are still refused (C-09).
    */
-  invalidate(): void;
+  invalidate(target?: InvalidateTarget): void;
 }
 
 /**
@@ -106,18 +105,6 @@ export interface PluginHostServices {
    * idempotency records, for a plugin granted `PROJECT_JOURNAL_PERMISSION` (PG-094 S9-0).
    */
   readonly project_database?: import("./plugin-database.js").PluginProjectDatabase;
-  /**
-   * The same tables for a plugin the Host runs outside its own process (`execution: "sandbox"`): the host entry that carries the
-   * plugin's code gets this in place of `project_database`, so its statements run in a process the controller can kill.
-   */
-  readonly project_statements?: import("./plugin-database.js").PluginProjectStatements;
-  /**
-   * The plugin's own library in its partition for a plugin the Host runs outside its own process (`execution: "sandbox"`), present when its
-   * Manifest declares `databases.partition` and the per-partition assembly runs it: `<partition root>/libraries/<store_name>.db` of the
-   * partition the instance runs in, the same file a built-in gets as `database`, with the same statements and killable process as
-   * `project_statements` (S-partition-isolation, batch 109-3). The host entry that carries the plugin's code gets this in place of `database`.
-   */
-  readonly database_statements?: import("./plugin-database.js").PluginProjectStatements;
   /** The keys the Manifest declares in `person_settings`, for the person and this plugin's own background (S-person-settings-private). */
   readonly personSettings?: import("./plugin-due.js").PluginPersonSettingsClient;
   /** A per-partition instance's own due entries (`databases.partition`): handed back to `onDue` at their time, waking only this instance. */

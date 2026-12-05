@@ -10,9 +10,9 @@ import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_SCENE_ID, SYS
 import {
   functionsErrors,
   createFunctionsService,
-  publishedFunctionAction,
-  publishedFunctionReference,
-  publishedFunctionKey,
+  ruleFunctionAction,
+  ruleFunctionReference,
+  ruleFunctionKey,
   type TypeSafeProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
@@ -26,14 +26,11 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
-test("FI-1 RAC-482 published rule references keep their owner, key and exact version without a full definition", () => {
-  const identity = { function_key: "next_step_v7", status: "published" as const, version: 7 };
-  const reference = publishedFunctionReference(identity);
-  assert.deepEqual(reference, { capability_id: "functions.published.next_step_v7", version: 7, provider_id: "system.functions" });
-  assert.equal(publishedFunctionKey(reference), "next_step_v7");
-  for (const record of [{ ...identity, status: "draft" as const }, { ...identity, version: null }, { ...identity, version: 0 }]) {
-    assert.throws(() => publishedFunctionReference(record), { code: "actions.function_unpublished" });
-  }
+// D-16: a rule has no versions of its own, so its action version is the action contract's and the reference is the key alone.
+test("FI-1 RAC-482 rule references keep their owner and key without a full definition", () => {
+  const reference = ruleFunctionReference({ function_key: "next_step_v7" });
+  assert.deepEqual(reference, { capability_id: "functions.rule.next_step_v7", version: 1, provider_id: "system.functions" });
+  assert.equal(ruleFunctionKey(reference), "next_step_v7");
 });
 
 function fixtureProvider(choice: string | null): TypeSafeProvider {
@@ -74,12 +71,12 @@ async function publishChoice(
   });
   const created = service.createChoice({ name: input.name, function_key: input.function_key });
   const criteria = input.keys.map((key) => ({ key, description: key }));
-  service.updateDraft(created.id, {
+  service.update(created.id, {
     instructions: "挑一个已登记行为",
     criteria,
-  }, service.get(created.id).updated_at);
-  await service.preview(created.id, "样例", service.get(created.id).updated_at);
-  const published = service.publish(created.id, service.get(created.id).updated_at);
+  });
+  await service.preview(created.id, "样例");
+  const published = service.get(created.id);
   return { service, published };
 }
 
@@ -135,7 +132,7 @@ test("historical judgments retain original object, project and scene scope", asy
   await withHome(async home => {
     const functions = createFunctionsService({ home, credential: () => null });
     try {
-      const write = (scene: string, project: string, result: string) => functions.recordSceneJudgment({ function_key: "old-rule", function_version: 1,
+      const write = (scene: string, project: string, result: string) => functions.recordSceneJudgment({ function_key: "old-rule",
         subject: { kind: "inbox_entry", id: "same-object", project_id: project }, scene_id: scene, outcome: "ok", suggested_behavior_ids: [result], error_code: null });
       const inbox = write(INBOX_NEXT_SCENE_ID, "first", INBOX_DONE_OPTION_ID);
       const home = write(HOME_DOCK_SCENE_ID, "first", HOME_CONTINUE_OPTION_ID);
@@ -148,7 +145,7 @@ test("historical judgments retain original object, project and scene scope", asy
   });
 });
 
-test("system module can publish using the existing rule store", async () => {
+test("system module offers a saved rule from the existing rule store, tried or not", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
@@ -158,17 +155,16 @@ test("system module can publish using the existing rule store", async () => {
     });
     try {
       const created = service.createChoice({ name: "账单", function_key: "billing_route" });
-      service.updateDraft(created.id, {
+      service.update(created.id, {
         instructions: "是账单吗",
         criteria: [
           { key: "yes", description: "账单" },
           { key: "no", description: "其他" },
         ],
-      }, service.get(created.id).updated_at);
-      await service.preview(created.id, "请退款", service.get(created.id).updated_at);
-      const published = service.publish(created.id, service.get(created.id).updated_at);
-      assert.equal(published.status, "published");
-      assert.equal(published.version, 1);
+      });
+      assert.ok(service.summaries().some(row => row.function_key === "billing_route"));
+      const tried = await service.preview(created.id, "请退款");
+      assert.deepEqual(service.get(created.id), tried);
     } finally {
       service.close();
     }
@@ -253,7 +249,7 @@ test("built-in function keys exist in the Module store once the scenes that decl
     assert.ok(keys.includes(SYSTEM_INBOX_ADMIT_FUNCTION_KEY));
     assert.ok(keys.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
     const homeDock = functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!;
-    assert.equal(homeDock.status, "published");
+    assert.ok(functions.summaries().some(row => row.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY), "a declared rule is in effect");
     assert.ok(
       Array.isArray(homeDock.criteria)
       && homeDock.criteria.some((row) => "key" in row && row.key === INBOX_DISMISS_OPTION_ID),
@@ -300,7 +296,7 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
     });
     try {
       const created = service.createChoice({ name: "挑工具", function_key: "pick_tool" });
-      service.updateDraft(created.id, {
+      service.update(created.id, {
         instructions: "Agent 该调哪个工具",
         criteria: [
           { key: "molis_work_v1_form_create", description: "建问卷" },
@@ -308,10 +304,10 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
         ],
         scene_id: "agent.mcp",
         subject_kinds: ["mcp_invoke"],
-      }, service.get(created.id).updated_at);
-      await service.preview(created.id, "样例", service.get(created.id).updated_at);
-      const published = service.publish(created.id, service.get(created.id).updated_at);
-      assert.equal(publishedFunctionAction(published).action.output_type, "molis.judgment.v1");
+      });
+      await service.preview(created.id, "样例");
+      const published = service.get(created.id);
+      assert.equal(ruleFunctionAction(published).action.output_type, "molis.judgment.v1");
     } finally {
       service.close();
     }
@@ -447,7 +443,7 @@ test("home dock HTTP binds a published function at the scene without executing w
   assert.doesNotMatch(functionsClient, /\/api\/home\/dock-judgment|\/api\/inbox\/judgment/, "the generic editor must not keep native scene dispatch branches");
   const now = new Date();
   const eventResult = await localHost.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })).invoke(
-    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: LOCAL_OWNER_PERMISSIONS },
+    { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: LOCAL_OWNER_PERMISSIONS },
     { capability_id: "home.events.read", version: 1 }, {
       from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString(),
     }) as { events: Array<{ suggested_behavior_ids: string[] }> };

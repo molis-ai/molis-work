@@ -28,9 +28,9 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     });
     check();
     const caller: ActionCallContext = { actor_id: options.pluginCaller.actor_id, project_id: scope!.caller.project_id,
-      audience: "plugin", permissions: context.grants, plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
       host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
-      signal: scope!.caller.signal && control?.signal ? AbortSignal.any([scope!.caller.signal, control.signal]) : control?.signal ?? scope!.caller.signal,
+      signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,
       validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),
       validate_permissions: async permissions => { check(undefined, permissions); }, assert_authority_current: check };

@@ -13,6 +13,7 @@ import { LocalProjectDatabase, openProjectVersionStores, type ProjectVersionStor
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // Who a personal 成果 belongs to (specs/artifact-positioning, 2026-10-07): in a Home it is the person, whoever produced it.
 // The producing workflow, Agent or MCP client is provenance in `created_by`.
 const person = LOCAL_PERSON_ACTOR_ID;
@@ -162,7 +163,7 @@ test("subject.read, read and export answer the same for every actor of the Home:
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({ projectId: "p", artifacts, ledger: ledger.query, importSources: () => ({}),
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file") } }) });
-  const caller = (actor_id: string, audience: "user" | "mcp" | "workflow") => ({ actor_id, audience, project_id: "p", permissions: ["artifacts:read"] });
+  const caller = (actor_id: string, audience: "user" | "mcp" | "workflow") => ({ actor_id, audience, principal: simulatedPrincipal(audience, actor_id), project_id: "p", permissions: ["artifacts:read"] });
   for (const who of [caller("claude-code", "mcp"), caller("workflow-events", "workflow"), caller(person, "user")]) {
     for (const id of ["person-notes", "workflow-import"]) {
       const reference = { artifact_id: id, version: 1 };

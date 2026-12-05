@@ -4,18 +4,17 @@ import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
-import { packPluginProject, packSandboxProject, runPluginCli, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { packPluginProject, runPluginCli, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { assertPluginLocales, inspectPluginLocales, loadDevelopmentLocalePacks, parsePluginPackage, pluginLocaleFilePaths, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPluginLocales as validateAuthorLocales, createTextReader, inspectLocaleSet, parseLocalePack, pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scanTree } from "../scripts/gates/translations.mjs";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
-import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // A plugin's language files: one reading function for every source (specs/font-and-skin-system/a-section-contract.md §6.2). `T7` in §10.
@@ -140,9 +139,10 @@ function withProject(run: (directory: string) => void | Promise<void>): () => Pr
 }
 
 function writeProject(directory: string, manifest: PluginManifest, files: Record<string, string> = GOOD): void {
-  writeFileSync(path.join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
-  writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name: "notes", files: ["manifest.json", "entry.mjs"] }));
-  writeFileSync(path.join(directory, "entry.mjs"), "export default {};\n");
+  // The install format's entry is `index.mjs` (`PLUGIN_PACKAGE_FILES.entry`); the project's Manifest names it.
+  const entrypoints = [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }];
+  writeFileSync(path.join(directory, "manifest.json"), JSON.stringify({ ...manifest, entrypoints }, null, 2));
+  writeFileSync(path.join(directory, PLUGIN_PACKAGE_FILES.entry), "export default {};\n");
   mkdirSync(path.join(directory, "locales"), { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(path.join(directory, name), text);
 }
@@ -158,11 +158,12 @@ test("FSS-53 pack brings the declared language files without the author listing 
   assert.throws(() => parsePluginPackage({ payload: withoutOne, signature: null, publisher_key: null }), { code: "plugin.package_invalid", message: /locales\/zh\.json/u });
 }));
 
-test("FSS-53 pack listing a language file in files as well packs it once", withProject(async (directory) => {
+test("FSS-53 pack reads only the install format's files: a package.json or any other file beside them is not packed", withProject(async (directory) => {
   writeProject(directory, manifestOf());
-  writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name: "notes", files: ["manifest.json", "entry.mjs", "locales/en.json"] }));
+  writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name: "notes", files: ["manifest.json", "index.mjs", "secret.txt"] }));
+  writeFileSync(path.join(directory, "secret.txt"), "not for the package");
   const bundle = await packPluginProject(directory, path.join(directory, "out.json"));
-  assert.equal(bundle.payload.files.filter((file) => file.path === "locales/en.json").length, 1);
+  assert.deepEqual(bundle.payload.files.map((file) => file.path).sort(), ["index.mjs", "locales/en.json", "locales/zh.json", "manifest.json"]);
 }));
 
 test("FSS-53 pack refuses a missing file, a wrong owner and a wrong language, and writes nothing", withProject(async (directory) => {
@@ -237,74 +238,46 @@ test("FSS-53 a development project's language file that is a symbolic link out o
 }));
 
 function bilingualPackage(files: PackageFiles, manifest: PluginManifest): void {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales: LOCALES } });
   manifest.ui = { ...manifest.ui, locales: LOCALES };
   Object.assign(files, GOOD);
 }
 
-test("FSS-53 FSS-70 pack-sandbox signs the declared words and the Host refuses mismatched, missing or out-of-package words", withProject(async directory => {
+const unsigned = (payload: ReturnType<typeof payloadOf>) => ({ payload, signature: null, publisher_key: null });
+
+test("FSS-53 FSS-70 a code package signs the declared words and the Host refuses mismatched, missing or out-of-package words", () => {
   const publisher = newPublisher();
   const { files, manifest } = packageFiles(publisher.identity, bilingualPackage, { pluginId: PLUGIN_ID });
   files["locales/en.json"] = packText("en", { "notes.main.saved": "Saved {count}", "notes.main.title": "Notes" });
   files["locales/zh.json"] = packText("zh", { "notes.main.saved": "已保存 {count}", "notes.main.title": "笔记" });
-  mkdirSync(path.join(directory, "locales"));
-  for (const [name, body] of Object.entries(files)) writeFileSync(path.join(directory, name), body!);
-  const packOptions = { name: manifest.name, version: manifest.version, publisherId: manifest.publisher.publisher_id, publisherKeyId: publisher.identity };
-  await assert.rejects(packSandboxProject(directory, path.join(directory, "wrong-name.json"), { ...packOptions, nameText: { key: "notes.main.saved" } }), /无参短句/u);
-  const bundle = await packSandboxProject(directory, path.join(directory, "unsigned.json"), { ...packOptions, nameText: { key: "notes.main.title" } });
-  const signed = signPluginPackage(bundle, publisher.signer);
-  const read = readSandboxPackage(verifyPluginPackageSignature(signed).bundle.payload);
+  assert.throws(() => readKeptPackage(payloadOf({ ...manifest, name_text: { key: "notes.main.saved" } }, files)), /无参短句/u);
+  const named: PluginManifest = { ...manifest, name_text: { key: "notes.main.title" } };
+  const signed = signPluginPackage(unsigned(payloadOf(named, files)), publisher.signer);
+  const read = readKeptPackage(verifyPluginPackageSignature(signed).bundle.payload);
   assert.deepEqual(read.manifest.name_text, { key: "notes.main.title" });
   assert.equal(read.localePacks?.pack("en")?.messages["notes.main.saved"], "Saved {count}");
   assert.equal(read.localePacks?.pack("zh")?.messages["notes.main.saved"], "已保存 {count}");
   const tampered = structuredClone(signed);
   tampered.payload.files.find(item => item.path === "locales/zh.json")!.content_base64 = Buffer.from("changed").toString("base64");
   assert.throws(() => verifyPluginPackageSignature(tampered), { code: "plugin.signature_invalid" });
-  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/zh.json": undefined })), /locales\/zh\.json/u);
-  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/zh.json": packText("zh", { "notes.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) })), /owner/u);
-  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "R&D" }) })), /不许有/u);
-  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "../zh.json": "{}" })), {
-    code: "plugin.declaration_invalid", message: '"../zh.json"：沙箱包的格式里没有这个文件',
-  });
-  assert.throws(() => readSandboxPackage(payloadOf({ ...manifest, ui: { ...manifest.ui, locales: { ...LOCALES, default: "zh" } } }, files)), /清单不是沙箱插件/u);
-  const artifactPreview = defineArtifactPreviewAction("notes.artifacts.preview", 1, "Preview", []);
-  const altered = { ...manifest, actions: [...manifest.actions ?? [], artifactPreview], artifacts: { consumes: [], produces: [{
-    artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key: "notes.main.title" },
-    preview: { capability_id: artifactPreview.capability_id, version: artifactPreview.version },
-  }] } };
-  const issued = signPluginPackage({ ...bundle, payload: payloadOf(altered, files) }, publisher.signer);
-  assert.throws(() => readSandboxPackage(verifyPluginPackageSignature(issued).bundle.payload), /清单不是沙箱插件/u);
-}));
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/zh.json": undefined })), /locales\/zh\.json/u);
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/zh.json": packText("zh", { "notes.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) })), /owner/u);
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "R&D" }) })), /不许有/u);
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "../zh.json": "{}" })), { code: "plugin.declaration_invalid", message: /"\.\.\/zh\.json"：插件包的格式里没有这个文件/u });
+  // The Manifest the package is read by is the one its manifest.json says, word for word: an altered one is refused.
+  const altered: PluginManifest = { ...named, ui: { ...named.ui, locales: { ...LOCALES, default: "zh" } } };
+  assert.throws(() => readKeptPackage({ ...payloadOf(named, files), manifest: altered }), /与包的清单不一致/u);
+});
 
-test("FSS-53 FSS-60 a real signed installation binds words to its authorized page and operation", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("FSS-53 FSS-60 a real signed installation serves its words to its own authorized page", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Signed bilingual package");
   const prefix = `/projects/${project.project_id}`;
   const bundle = signedPackage(newPublisher(), (files, manifest) => {
     bilingualPackage(files, manifest);
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = `
-      let finish, old;
-      export const operations = {
-        'notes.list': async (_input, sdk) => {
-          const title = sdk.t.text('notes.main.saved', { count: 2 });
-          const common = sdk.t.text('common.text.unavailable');
-          const foreign = sdk.say.text({ owner: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', key: 'other.stage.title', fallback: 'Other owner unavailable' });
-          if (!old) {
-            const wait = new Promise(resolve => { finish = resolve; });
-            old = wait.then(() => sdk.t.text('notes.main.saved', { count: 3 }));
-            return [{ id: 'title', text: title }, { id: 'common', text: common }, { id: 'foreign', text: foreign }];
-          }
-          finish();
-          return [{ id: 'title', text: title }, { id: 'common', text: common }, { id: 'late', text: await old }];
-        },
-        'notes.add': async () => true,
-      };
-    `;
   }, { pluginId: PLUGIN_ID });
   const client = f.host.actionClient(project.reference);
   const caller = { ...person(PLUGIN_INSTALL_PERMISSIONS, project.project_id), user_action: { source: "management" as const, conversation_ref: "locale:install", message_ref: "locale:confirm" } };
   const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
-  await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Locale test" });
+  await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   const shell = await fetch(f.origin + prefix + "/");
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
   const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await shell.text())?.[1];
@@ -320,15 +293,6 @@ test("FSS-53 FSS-60 a real signed installation binds words to its authorized pag
     assert.equal(response.owners[0].owner, PLUGIN_ID);
     assert.equal(response.owners[0].packs.find((item: { locale: string }) => item.locale === locale).messages["notes.main.saved"], text);
   }
-  const operation = (await client.discover(caller)).find(item => item.provider.plugin_id === PLUGIN_ID && item.action.local_id === "notes.list");
-  assert.ok(operation);
-  const reference = { capability_id: operation.capability_id, version: operation.version, provider_id: operation.provider.provider_id };
-  assert.deepEqual(await client.invoke({ ...caller, locale: "en" }, reference, {}), [
-    { id: "title", text: "Saved 2" }, { id: "common", text: "This text cannot be shown right now" }, { id: "foreign", text: "Other owner unavailable" },
-  ]);
-  assert.deepEqual(await client.invoke({ ...caller, locale: "zh" }, reference, {}), [
-    { id: "title", text: "已保存 2" }, { id: "common", text: "这句话暂时显示不了" }, { id: "late", text: "…" },
-  ], "a promise left behind by the English call cannot borrow the later Chinese scope");
 });
 
 test("FSS-53 built-in registrations use the same declared language files as a plugin project", () => {
@@ -351,7 +315,7 @@ test("FSS-53 a package with no ui.locales is what it always was: no language fil
   const manifest = declarationManifest({ plugin_uuid: PLUGIN_ID }) as PluginManifest;
   writeProject(directory, manifest, {});
   const bundle = await packPluginProject(directory, path.join(directory, "out.json"));
-  assert.deepEqual(bundle.payload.files.map((one) => one.path).sort(), ["entry.mjs", "manifest.json", "package.json"]);
+  assert.deepEqual(bundle.payload.files.map((one) => one.path).sort(), ["index.mjs", "manifest.json"]);
   assert.equal(readFileSync(path.join(directory, "out.json"), "utf8").includes("locales/"), false);
 }));
 
@@ -424,41 +388,27 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
   }
 }));
 
-test("readSandboxPackage validates contract.permission_reasons for projected permissions against default locale pack", withProject(async (directory) => {
+test("readKeptPackage validates each declared permission's reason_text against the default locale pack", () => {
   const publisher = newPublisher();
   const { files, manifest } = packageFiles(publisher.identity, (pkgFiles, pkgManifest) => {
-    const contract = JSON.parse(pkgFiles[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const nextContract: SandboxPluginContract = {
-      ...contract,
-      ui: { locales: LOCALES },
-      permission_reasons: {
-        "storage:private": { key: "notes.perm.storage" },
-        "network:request": { key: "notes.perm.network" },
-      },
-      operations: contract.operations.map(op => op.id === "notes.list"
-        ? { ...op, effects: { storage: ["read"], networkDomains: ["api.example.com"] } }
-        : op),
-    };
-    pkgFiles[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(nextContract);
     pkgFiles["locales/en.json"] = packText("en", { "notes.main.saved": "Saved {count}", "notes.perm.storage": "Save notes", "notes.perm.network": "Reach api.example.com" });
     pkgFiles["locales/zh.json"] = packText("zh", { "notes.main.saved": "已保存 {count}", "notes.perm.storage": "保存笔记", "notes.perm.network": "访问 api.example.com" });
     return {
       ...pkgManifest,
-      permissions: pkgManifest.permissions.map(row => row.permission === "storage:private" ? { ...row, reason_text: { key: "notes.perm.storage" } } : row),
+      permissions: [
+        ...pkgManifest.permissions.map(row => row.permission === "storage:private" ? { ...row, reason_text: { key: "notes.perm.storage" } } : row),
+        { permission: "network:api.example.com", reason: "Reach api.example.com", reason_text: { key: "notes.perm.network" } },
+      ],
       ui: { ...pkgManifest.ui, locales: LOCALES },
     };
   }, { pluginId: PLUGIN_ID });
-  mkdirSync(path.join(directory, "locales"));
-  for (const [name, body] of Object.entries(files)) writeFileSync(path.join(directory, name), body!);
-  const packOptions = { name: manifest.name, version: manifest.version, publisherId: manifest.publisher.publisher_id, publisherKeyId: publisher.identity };
-  const bundle = await packSandboxProject(directory, path.join(directory, "localized-sandbox.json"), packOptions);
-  const signed = signPluginPackage(bundle, publisher.signer);
-  const loaded = readSandboxPackage(verifyPluginPackageSignature(signed).bundle.payload);
+  const signed = signPluginPackage(unsigned(payloadOf(manifest, files)), publisher.signer);
+  const loaded = readKeptPackage(verifyPluginPackageSignature(signed).bundle.payload);
   assert.deepEqual(loaded.manifest.permissions[0]?.reason_text, { key: "notes.perm.storage" });
-  // Dropping the projected permission key from default locale is refused by readSandboxPackage.
-  const missingProjected = { ...files, "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}", "notes.perm.storage": "Save notes" }) };
-  assert.throws(() => readSandboxPackage(payloadOf(loaded.manifest, missingProjected)), /notes\.perm\.network/u);
-}));
+  // Dropping a declared permission's key from the default locale is refused.
+  const missingDeclared = { ...files, "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}", "notes.perm.storage": "Save notes" }) };
+  assert.throws(() => readKeptPackage(payloadOf(loaded.manifest, missingDeclared)), /notes\.perm\.network/u);
+});
 
 test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, plural forms, placeholders and markup", () => {
   const trilingualManifest = manifestOf({}, { default: "zh", available: ["zh", "en", "ja"], text_prefix: "notes" });

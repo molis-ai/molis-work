@@ -8,7 +8,6 @@ import { declaredStageContributionId, stageDataAction } from "./declared-stages.
 import type { MolisWorkWebView } from "./page-view.js";
 import { createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
 import { createArtifactReferenceRenderer, mountContributionsOf, renderWorkbenchContribution } from "./ui-composition.js";
-import { renderTerminalPane } from "./terminal/pane.js";
 import { creatableKinds, pluginDirectoryFor } from "./plugin-catalog.js";
 import { shownPagePlugins } from "./page-plugin-visibility.js";
 
@@ -47,7 +46,7 @@ export function createWorkbenchStageRenderers(ports: {
     drawing: { mount: mountContributionsOf(pluginId), currentLocale, listJoin, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
       renderReference: createArtifactReferenceRenderer({ escape: escapeHtml, icon, text: readText }),
       creatableKinds: creatableKinds(view ? shownPagePlugins(view) : [], pluginDirectoryFor(view?.plugin_directory)),
-      renderTerminalPane, withDesktopQuery: ports.withDesktopQuery, settingsContextHref: ports.settingsContextHref,
+      withDesktopQuery: ports.withDesktopQuery, settingsContextHref: ports.settingsContextHref,
       renderHint: options => renderHint({ ...options, iconName: options.iconName as PluginIconName | undefined }) },
   } satisfies StagePageModel;
   };

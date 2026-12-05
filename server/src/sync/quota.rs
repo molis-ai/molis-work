@@ -1,104 +1,19 @@
-use super::protocol::{ApiResult, Failure, require};
+use crate::error::{ApiResult, Failure};
 use serde_json::{Value, json};
-use std::cell::Cell;
-use std::sync::OnceLock;
-use worker::{D1Database, Date};
+use worker::D1Database;
 
-const SCHEMA_TTL_MS: u64 = 30_000;
-const SCHEMA: &str = include_str!("../../migrations/0001_sync.sql");
-
-fn schema_guards() -> &'static (Vec<(String, String)>, String) {
-    static GUARDS: OnceLock<(Vec<(String, String)>, String)> = OnceLock::new();
-    GUARDS.get_or_init(|| {
-        let normalized = SCHEMA.replace("\r\n", "\n");
-        let guards: Vec<_> = normalized
-            .split("\nCREATE TRIGGER ")
-            .skip(1)
-            .map(|trigger| {
-                let (body, _) = trigger
-                    .split_once("\nEND;")
-                    .expect("sync trigger must end with END;");
-                let name = body
-                    .split_whitespace()
-                    .next()
-                    .expect("sync trigger needs a name")
-                    .to_owned();
-                (name, format!("CREATE TRIGGER {body}\nEND"))
-            })
-            .collect();
-        let names = json!(
-            guards
-                .iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<Vec<_>>()
-        )
-        .to_string();
-        (guards, names)
-    })
-}
-thread_local! {
-    // An isolate belongs to one deployment with a fixed DB binding.
-    static VALID_UNTIL: Cell<u64> = const { Cell::new(0) };
-}
-
-pub(crate) async fn check_schema(db: &D1Database) -> ApiResult<()> {
-    let now = Date::now().as_millis();
-    if now >= VALID_UNTIL.get() {
-        validate_schema(db).await?;
-        VALID_UNTIL.set(now + SCHEMA_TTL_MS);
-    }
-    Ok(())
-}
-
-pub(crate) fn invalidate_schema() {
-    VALID_UNTIL.set(0);
-}
-
-pub(crate) async fn validate_schema(db: &D1Database) -> ApiResult<()> {
-    let version = db
-        .prepare("SELECT version FROM sync_schema")
-        .first::<Value>(None)
-        .await
-        .map_err(|_| Failure(503, "SYNC_SCHEMA_MISMATCH"))?;
-    require(
-        version.as_ref().is_some_and(|row| row["version"] == 1),
-        503,
-        "SYNC_SCHEMA_MISMATCH",
-    )?;
-    // Validate the current quota and event guards before modifying data.
-    let (guards, names) = schema_guards();
-    let rows = db
-        .prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (SELECT value FROM json_each(?))")
-        .bind(&[names.as_str().into()])
-        .map_err(|_| Failure(503, "SYNC_SCHEMA_MISMATCH"))?
-        .all()
-        .await
-        .map_err(|_| Failure(503, "SYNC_SCHEMA_MISMATCH"))?
-        .results::<Value>()
-        .map_err(|_| Failure(503, "SYNC_SCHEMA_MISMATCH"))?;
-    require(
-        rows.len() == guards.len()
-            && guards.iter().all(|(name, sql)| {
-                rows.iter().any(|row| {
-                    row["name"] == name.as_str()
-                        && row["sql"]
-                            .as_str()
-                            .map(|value| value.replace("\r\n", "\n"))
-                            .as_deref()
-                            == Some(sql.as_str())
-                })
-            }),
-        503,
-        "SYNC_SCHEMA_MISMATCH",
-    )
-}
+pub(super) const READ: &str = "SELECT used_bytes FROM sync_usage WHERE space=?";
 
 pub(crate) async fn read(db: &D1Database, space: &str) -> ApiResult<Value> {
     let row = db
-        .prepare("SELECT used_bytes FROM sync_usage WHERE space=?")
+        .prepare(READ)
         .bind(&[space.into()])?
         .first::<Value>(None)
         .await?;
+    decode(row.as_ref())
+}
+
+pub(super) fn decode(row: Option<&Value>) -> ApiResult<Value> {
     let used = match row {
         Some(row) => row["used_bytes"]
             .as_i64()
@@ -114,22 +29,22 @@ pub(crate) async fn breakdown(db: &D1Database, space: &str) -> ApiResult<Value> 
     let space = wasm_bindgen::JsValue::from_str(space);
     let row = db
         .prepare(
-            "WITH events AS (
-            SELECT e.content_bytes,e.attachments,CASE
+            "WITH events AS NOT MATERIALIZED (
+            SELECT e.revision,e.content_bytes,CASE
                 WHEN e.revision=h.revision AND h.deleted_at IS NULL THEN 3
                 WHEN h.deleted_at IS NOT NULL THEN 2
                 ELSE 1 END AS category
             FROM sync_events e LEFT JOIN sync_heads h
               ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key
             WHERE e.space=?1
-        ), references_by_digest AS (
-            SELECT json_extract(ref.value,'$.digest') AS digest,MAX(events.category) AS category
-            FROM events,json_each(events.attachments) ref GROUP BY 1
         ), billed AS (
             SELECT content_bytes AS bytes,category FROM events
             UNION ALL
-            SELECT b.size,COALESCE(r.category,0) FROM sync_blobs b
-            LEFT JOIN references_by_digest r ON r.digest=b.digest WHERE b.space=?1
+            SELECT b.size,COALESCE((
+                SELECT MAX(e.category) FROM sync_event_blobs ref
+                CROSS JOIN events e ON e.revision=ref.revision
+                WHERE ref.space=b.space AND ref.digest=b.digest
+            ),0) FROM sync_blobs b WHERE b.space=?1
         )
         SELECT COALESCE((SELECT used_bytes FROM sync_usage WHERE space=?1),0) AS usedBytes,
                COALESCE(SUM(CASE WHEN category=3 THEN bytes END),0) AS currentBytes,

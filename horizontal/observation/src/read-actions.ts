@@ -153,9 +153,11 @@ export async function handleRecordsQuery(
   caller: ActionCallContext,
   input: ObservationQueryInput,
 ): Promise<ObservationQueryOutput> {
-  const { db } = deps.writer.databaseForAction();
-  const stored = readStoredSettings(db);
-  const effectiveUse = authorizeObservationUse(caller, input.use, stored);
+  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
+  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
+  });
   const scope = await authorizeObservationScope(deps.env, caller, input);
   const projFilter = recordsProjectFilter(scope);
 
@@ -218,47 +220,50 @@ export async function handleRecordsQuery(
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 
-  let maxSeenOccurredAt: string | null = null;
-  if (input.after_seq !== undefined && input.after_seq > 0) {
-    const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
-    maxSeenOccurredAt = (db.prepare(`SELECT MAX(occurred_at) AS latest FROM records ${prevWhere}`)
-      .get(input.after_seq, ...projFilter.params) as { latest: string | null } | undefined)?.latest ?? null;
-  }
-
-  const collected: Array<{ row: StoredRecordRow; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
-  if (!emptyKinds) {
-    let cursor = input.after_seq ?? 0;
-    const batchSize = kindFilter ? Math.max(limit * 2, 200) : limit + 1;
-    while (collected.length <= limit) {
-      const stepWhere = ["seq > ?", ...baseWhere];
-      const rows = rowsAs<StoredRecordRow>(
-        db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq LIMIT ?`).all(cursor, ...baseParams, batchSize),
-      );
-      if (rows.length === 0) break;
-      for (const row of rows) {
-        cursor = row.seq;
-        const base = toObservationRecord(row);
-        const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
-        const kind = classifyRecordKind({
-          owner_kind: row.owner_kind,
-          owner_id: row.owner_id,
-          fact: row.fact,
-          entry: row.entry,
-          audience: row.audience,
-          source_class: row.source_class,
-          provider_id: row.provider_id,
-          ...(operation ? { operation } : {}),
-        }, deps.flowOwners);
-        const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
-        const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
-        if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
-        if (kindFilter && !kindFilter.has(kind)) continue;
-        collected.push({ row, base, kind, late: lagLate || outOfOrderLate });
-        if (collected.length > limit) break;
-      }
-      if (rows.length < batchSize) break;
+  const { collected, recording } = deps.writer.withDatabaseForAction(db => {
+    let maxSeenOccurredAt: string | null = null;
+    if (input.after_seq !== undefined && input.after_seq > 0) {
+      const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
+      maxSeenOccurredAt = (db.prepare(`SELECT MAX(occurred_at) AS latest FROM records ${prevWhere}`)
+        .get(input.after_seq, ...projFilter.params) as { latest: string | null } | undefined)?.latest ?? null;
     }
-  }
+
+    const collected: Array<{ row: StoredRecordRow; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
+    if (!emptyKinds) {
+      let cursor = input.after_seq ?? 0;
+      const batchSize = kindFilter ? Math.max(limit * 2, 200) : limit + 1;
+      while (collected.length <= limit) {
+        const stepWhere = ["seq > ?", ...baseWhere];
+        const rows = rowsAs<StoredRecordRow>(
+          db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq LIMIT ?`).all(cursor, ...baseParams, batchSize),
+        );
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          cursor = row.seq;
+          const base = toObservationRecord(row);
+          const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
+          const kind = classifyRecordKind({
+            owner_kind: row.owner_kind,
+            owner_id: row.owner_id,
+            fact: row.fact,
+            entry: row.entry,
+            audience: row.audience,
+            source_class: row.source_class,
+            provider_id: row.provider_id,
+            ...(operation ? { operation } : {}),
+          }, deps.flowOwners);
+          const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
+          const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
+          if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
+          if (kindFilter && !kindFilter.has(kind)) continue;
+          collected.push({ row, base, kind, late: lagLate || outOfOrderLate });
+          if (collected.length > limit) break;
+        }
+        if (rows.length < batchSize) break;
+      }
+    }
+    return { collected, recording: recordingStateOf(db, stored, projFilter) };
+  }, { flushPending: false });
 
   const has_more = collected.length > limit;
   const page = has_more ? collected.slice(0, limit) : collected;
@@ -288,7 +293,7 @@ export async function handleRecordsQuery(
     records,
     next_seq,
     has_more,
-    recording: recordingStateOf(db, stored, projFilter),
+    recording,
   };
 }
 
@@ -297,19 +302,21 @@ export async function handleEvidenceGet(
   caller: ActionCallContext,
   input: ObservationEvidenceGetInput,
 ): Promise<ObservationEvidenceGetOutput> {
-  const { db, keys } = deps.writer.databaseForAction();
-  const stored = readStoredSettings(db);
-  const effectiveUse = authorizeObservationUse(caller, input.use, stored);
-  const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
-  if (!isPerson && caller.project_id === null) {
-    throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
-  }
-
-  const row = db.prepare("SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id = ?")
-    .get(input.record_id) as { record_id: string; project_id: string | null; source_class: ObservationSourceClass; evidence: string } | undefined;
-  if (!row) {
-    throw observationErrors.not_found("找不到这条工作记录");
-  }
+  // Check the use and read the record in one borrow, wait for the project check and the owners outside it, then borrow again for the snapshots.
+  const { effectiveUse, row } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    const effectiveUse = authorizeObservationUse(caller, input.use, stored);
+    const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
+    if (!isPerson && caller.project_id === null) {
+      throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
+    }
+    const row = db.prepare("SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id = ?")
+      .get(input.record_id) as { record_id: string; project_id: string | null; source_class: ObservationSourceClass; evidence: string } | undefined;
+    if (!row) {
+      throw observationErrors.not_found("找不到这条工作记录");
+    }
+    return { effectiveUse, row };
+  });
   await authorizeRecordProject(deps.env, caller, row.project_id);
 
   if (effectiveUse === "assistant" && (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class)) {
@@ -318,44 +325,34 @@ export async function handleEvidenceGet(
 
   const parsed = JSON.parse(row.evidence) as readonly ObservationEvidence[];
   const filtered = input.role !== undefined ? parsed.filter((item) => item.role === input.role) : parsed;
-  const items: ObservationEvidenceItemView[] = [];
   const resolve = subjectResolver(deps, caller);
+  const owners = new Map<number, Awaited<ReturnType<typeof resolve>>>();
+  for (const [index, item] of filtered.entries()) {
+    if (item.ref.kind === "owner") owners.set(index, await resolve(row.project_id, { kind: item.ref.owner, id: item.ref.id, version: item.ref.version }));
+  }
 
-  for (const item of filtered) {
-    if (item.ref.kind === "missing") {
-      items.push({ role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref });
-      continue;
-    }
-    if (item.ref.kind === "owner") {
-      const owner_resolvable = await resolve(row.project_id, { kind: item.ref.owner, id: item.ref.id, version: item.ref.version });
-      items.push({ role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable });
-      continue;
-    }
+  const items = deps.writer.withDatabaseForAction((db, keys) => filtered.map((item, index): ObservationEvidenceItemView => {
+    if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
+    if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(index)! };
     // `snapshot`:
     const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
-    if (!hasBlob) {
-      items.push({ role: item.role, status: "missing", reason: "expired", ref: item.ref });
-      continue;
-    }
+    if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
     try {
       const text = snapshotText(db, keys, item.ref.digest);
-      if (text === undefined) {
-        items.push({ role: item.role, status: "missing", reason: "expired", ref: item.ref });
-      } else {
-        items.push({
-          role: item.role,
-          status: "available",
-          ref: item.ref,
-          text,
-          media_type: item.ref.media_type,
-          bytes: item.ref.bytes,
-          ...(item.ref.redacted ? { redacted: true as const } : {}),
-        });
-      }
+      if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+      return {
+        role: item.role,
+        status: "available",
+        ref: item.ref,
+        text,
+        media_type: item.ref.media_type,
+        bytes: item.ref.bytes,
+        ...(item.ref.redacted ? { redacted: true as const } : {}),
+      };
     } catch {
-      items.push({ role: item.role, status: "missing", reason: "not_obtained", ref: item.ref });
+      return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
     }
-  }
+  }), { flushPending: false });
 
   return {
     record_id: row.record_id,
@@ -427,116 +424,120 @@ export async function handleCoverageGet(
   caller: ActionCallContext,
   input: ObservationCoverageGetInput,
 ): Promise<ObservationCoverageGetOutput> {
-  const { db } = deps.writer.databaseForAction();
-  const stored = readStoredSettings(db);
-  authorizeObservationUse(caller, input.use, stored);
+  const stored = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, input.use, stored);
+    return stored;
+  });
   const scope = await authorizeObservationScope(deps.env, caller, input);
-  const covFilter = coverageProjectFilter(scope);
-  const recFilter = recordsProjectFilter(scope);
+  return deps.writer.withDatabaseForAction(db => {
+    const covFilter = coverageProjectFilter(scope);
+    const recFilter = recordsProjectFilter(scope);
 
-  const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
-  const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
-  if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-    throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
-  }
+    const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
+    const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
+    if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
+      throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
+    }
 
-  const covWhere: string[] = [];
-  const covParams: (string | number)[] = [];
-  if (covFilter.sql) { covWhere.push(covFilter.sql); covParams.push(...covFilter.params); }
-  if (input.platform_version !== undefined) { covWhere.push("since_version = ?"); covParams.push(input.platform_version); }
+    const covWhere: string[] = [];
+    const covParams: (string | number)[] = [];
+    if (covFilter.sql) { covWhere.push(covFilter.sql); covParams.push(...covFilter.params); }
+    if (input.platform_version !== undefined) { covWhere.push("since_version = ?"); covParams.push(input.platform_version); }
 
-  const measuredRows = rowsAs<CoverageRow & { updated_at: string }>(
-    db.prepare(`
-      SELECT owner, fact, entry, project_id, state, since, since_version, reason, truncated, redacted, by_rule, updated_at
-      FROM coverage
-      ${covWhere.length ? `WHERE ${covWhere.join(" AND ")}` : ""}
-      ORDER BY owner, fact, entry, project_id
-    `).all(...covParams),
-  );
+    const measuredRows = rowsAs<CoverageRow & { updated_at: string }>(
+      db.prepare(`
+        SELECT owner, fact, entry, project_id, state, since, since_version, reason, truncated, redacted, by_rule, updated_at
+        FROM coverage
+        ${covWhere.length ? `WHERE ${covWhere.join(" AND ")}` : ""}
+        ORDER BY owner, fact, entry, project_id
+      `).all(...covParams),
+    );
 
-  const recording = recordingStateOf(db, stored, recFilter);
-  const nowIso = deps.env.now().toISOString();
-  const baselineSince = recording.complete_since ?? recording.earliest_record_at ?? nowIso;
-  const defaultProjectId = scope.kind === "single" ? scope.project_id : "";
-  const entries = mergeCoverageEntries(
-    measuredRows,
-    input.platform_version,
-    deps.env.platformVersion,
-    baselineSince,
-    defaultProjectId,
-    deps.extraCoverage,
-    deps.flowOwners,
-  );
+    const recording = recordingStateOf(db, stored, recFilter);
+    const nowIso = deps.env.now().toISOString();
+    const baselineSince = recording.complete_since ?? recording.earliest_record_at ?? nowIso;
+    const defaultProjectId = scope.kind === "single" ? scope.project_id : "";
+    const entries = mergeCoverageEntries(
+      measuredRows,
+      input.platform_version,
+      deps.env.platformVersion,
+      baselineSince,
+      defaultProjectId,
+      deps.extraCoverage,
+      deps.flowOwners,
+    );
 
-  const gapWhere: string[] = [];
-  const gapParams: (string | number)[] = [];
-  if (covFilter.sql) { gapWhere.push(covFilter.sql); gapParams.push(...covFilter.params); }
-  if (sinceIso !== undefined) { gapWhere.push("ended_at >= ?"); gapParams.push(sinceIso); }
-  if (untilIso !== undefined) { gapWhere.push("started_at <= ?"); gapParams.push(untilIso); }
+    const gapWhere: string[] = [];
+    const gapParams: (string | number)[] = [];
+    if (covFilter.sql) { gapWhere.push(covFilter.sql); gapParams.push(...covFilter.params); }
+    if (sinceIso !== undefined) { gapWhere.push("ended_at >= ?"); gapParams.push(sinceIso); }
+    if (untilIso !== undefined) { gapWhere.push("started_at <= ?"); gapParams.push(untilIso); }
 
-  const gapRows = rowsAs<CoverageGapRow & { gap_id: number }>(
-    db.prepare(`
-      SELECT gap_id, owner, fact, entry, project_id, state, started_at, ended_at, count, reason
-      FROM coverage_gaps
-      ${gapWhere.length ? `WHERE ${gapWhere.join(" AND ")}` : ""}
-      ORDER BY gap_id DESC
-    `).all(...gapParams),
-  );
+    const gapRows = rowsAs<CoverageGapRow & { gap_id: number }>(
+      db.prepare(`
+        SELECT gap_id, owner, fact, entry, project_id, state, started_at, ended_at, count, reason
+        FROM coverage_gaps
+        ${gapWhere.length ? `WHERE ${gapWhere.join(" AND ")}` : ""}
+        ORDER BY gap_id DESC
+      `).all(...gapParams),
+    );
 
-  const allGaps: ObservationCoverageGapView[] = gapRows.map((row) => ({
-    gap_id: row.gap_id,
-    owner: row.owner,
-    fact: row.fact,
-    entry: row.entry,
-    project_id: row.project_id,
-    kind: classifyCoverageKind(row.owner, row.fact, row.entry, deps.flowOwners),
-    scope_group: classifyScopeGroup(row.owner, row.entry, deps.flowOwners),
-    state: row.state,
-    started_at: row.started_at,
-    ended_at: row.ended_at,
-    count: row.count,
-    reason: row.reason,
-  }));
+    const allGaps: ObservationCoverageGapView[] = gapRows.map((row) => ({
+      gap_id: row.gap_id,
+      owner: row.owner,
+      fact: row.fact,
+      entry: row.entry,
+      project_id: row.project_id,
+      kind: classifyCoverageKind(row.owner, row.fact, row.entry, deps.flowOwners),
+      scope_group: classifyScopeGroup(row.owner, row.entry, deps.flowOwners),
+      state: row.state,
+      started_at: row.started_at,
+      ended_at: row.ended_at,
+      count: row.count,
+      reason: row.reason,
+    }));
 
-  const scopeFilter = input.scope_filter && input.scope_filter !== "all" ? input.scope_filter : undefined;
-  const filteredEntries = scopeFilter ? entries.filter((item) => item.scope_group === scopeFilter) : entries;
-  const filteredGaps = scopeFilter
-    ? allGaps.filter((item) => item.owner === "observation" && item.fact === "*" || item.scope_group === scopeFilter)
-    : allGaps;
+    const scopeFilter = input.scope_filter && input.scope_filter !== "all" ? input.scope_filter : undefined;
+    const filteredEntries = scopeFilter ? entries.filter((item) => item.scope_group === scopeFilter) : entries;
+    const filteredGaps = scopeFilter
+      ? allGaps.filter((item) => item.owner === "observation" && item.fact === "*" || item.scope_group === scopeFilter)
+      : allGaps;
 
-  const actWhere: string[] = [];
-  const actParams: (string | number)[] = [];
-  if (recFilter.sql) { actWhere.push(recFilter.sql); actParams.push(...recFilter.params); }
-  if (sinceIso !== undefined) { actWhere.push("occurred_at >= ?"); actParams.push(sinceIso); }
-  if (untilIso !== undefined) { actWhere.push("occurred_at <= ?"); actParams.push(untilIso); }
-  if (input.platform_version !== undefined) {
-    actWhere.push("json_extract(conditions, '$.platform_version') = ?");
-    actParams.push(input.platform_version);
-  }
-  const totalRecords = (db.prepare(`SELECT COUNT(*) AS count FROM records ${actWhere.length ? `WHERE ${actWhere.join(" AND ")}` : ""}`)
-    .get(...actParams) as { count: number } | undefined)?.count ?? 0;
+    const actWhere: string[] = [];
+    const actParams: (string | number)[] = [];
+    if (recFilter.sql) { actWhere.push(recFilter.sql); actParams.push(...recFilter.params); }
+    if (sinceIso !== undefined) { actWhere.push("occurred_at >= ?"); actParams.push(sinceIso); }
+    if (untilIso !== undefined) { actWhere.push("occurred_at <= ?"); actParams.push(untilIso); }
+    if (input.platform_version !== undefined) {
+      actWhere.push("json_extract(conditions, '$.platform_version') = ?");
+      actParams.push(input.platform_version);
+    }
+    const totalRecords = (db.prepare(`SELECT COUNT(*) AS count FROM records ${actWhere.length ? `WHERE ${actWhere.join(" AND ")}` : ""}`)
+      .get(...actParams) as { count: number } | undefined)?.count ?? 0;
 
-  const recCountSql = recFilter.sql ? `WHERE ${recFilter.sql}` : "";
-  const covVersionFilter = scope.kind === "single" ? { sql: "project_id = ?", params: [scope.project_id] } : covFilter;
-  const covVersionRows = rowsAs<{ v: string | null }>(
-    db.prepare(`SELECT DISTINCT since_version AS v FROM coverage ${covVersionFilter.sql ? `WHERE ${covVersionFilter.sql}` : ""}`).all(...covVersionFilter.params),
-  );
-  const recVersionRows = rowsAs<{ v: string | null }>(
-    db.prepare(`SELECT DISTINCT json_extract(conditions, '$.platform_version') AS v FROM records ${recCountSql}`).all(...recFilter.params),
-  );
-  const versionSet = new Set<string>();
-  for (const row of [...covVersionRows, ...recVersionRows]) if (row.v) versionSet.add(row.v);
-  if (versionSet.size === 0 || scope.kind !== "single") versionSet.add(deps.env.platformVersion);
+    const recCountSql = recFilter.sql ? `WHERE ${recFilter.sql}` : "";
+    const covVersionFilter = scope.kind === "single" ? { sql: "project_id = ?", params: [scope.project_id] } : covFilter;
+    const covVersionRows = rowsAs<{ v: string | null }>(
+      db.prepare(`SELECT DISTINCT since_version AS v FROM coverage ${covVersionFilter.sql ? `WHERE ${covVersionFilter.sql}` : ""}`).all(...covVersionFilter.params),
+    );
+    const recVersionRows = rowsAs<{ v: string | null }>(
+      db.prepare(`SELECT DISTINCT json_extract(conditions, '$.platform_version') AS v FROM records ${recCountSql}`).all(...recFilter.params),
+    );
+    const versionSet = new Set<string>();
+    for (const row of [...covVersionRows, ...recVersionRows]) if (row.v) versionSet.add(row.v);
+    if (versionSet.size === 0 || scope.kind !== "single") versionSet.add(deps.env.platformVersion);
 
-  return {
-    recording,
-    entries: filteredEntries,
-    gaps: filteredGaps,
-    versions: [...versionSet].sort(),
-    activity_summary: {
-      has_records: totalRecords > 0,
-      total_records: totalRecords,
-      has_gaps: filteredGaps.length > 0,
-    },
-  };
+    return {
+      recording,
+      entries: filteredEntries,
+      gaps: filteredGaps,
+      versions: [...versionSet].sort(),
+      activity_summary: {
+        has_records: totalRecords > 0,
+        total_records: totalRecords,
+        has_gaps: filteredGaps.length > 0,
+      },
+    };
+  }, { flushPending: false });
 }

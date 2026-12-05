@@ -7,7 +7,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition, PluginInputsClient, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { createDiffPlugin, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -69,8 +69,8 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
   const report = await project.platform.start([
     { definition: source }, { definition: probe(PROBE, true), grants: ["artifact:read"] },
     { definition: probe(PROCESS_ONLY, false), grants: ["artifact:read"] },
-    { definition: { ...diff, async start(context) { assert.ok(context.services?.inputs); clients.set(DIFF_PLUGIN_ID, context.services.inputs);
-      return await diff.start(context); } }, trust: { level: "host" } },
+    { definition: registerHostCode({ ...diff, async start(context) { assert.ok(context.services?.inputs); clients.set(DIFF_PLUGIN_ID, context.services.inputs);
+      return await diff.start(context); } }) },
   ]);
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
   return { clients, get outputs() { return outputs; } };
@@ -85,7 +85,7 @@ function pinSnapshot(project: ReturnType<typeof openProject>, artifactId: string
 }
 
 async function readDiff(project: ReturnType<typeof openProject>) {
-  const result = await project.actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:read"] },
+  const result = await project.actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read"] },
     { ...diffActions.state, provider_id: DIFF_PLUGIN_ID }, {}) as { view: DiffView };
   return result.view;
 }

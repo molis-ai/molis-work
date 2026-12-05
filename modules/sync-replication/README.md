@@ -40,7 +40,8 @@
 - 可信 `SyncRegistration.protection` 保护该集合的本机下载分块与延迟事件；模式在新库固定，端口被移除或改变即拒绝。分块按 namespace 隔离，完整摘要验证和 owner 接收后只释放该集合缓存；密文绑定集合、digest、长度、分块位置和校验和。私密失败原因只留固定诊断，密钥不可用不前移失败游标。`hasProtectedSyncPayloads` 是供可信密钥 owner 使用的只读技术检查，不创建缺失库；并不表示 Work owner 已接线。
 - 成功上传和幂等重放均带已提交 revision；`replica.acknowledge` 只确认匹配的冻结操作前缀，不前移共同下载游标，不清掉之后的新编辑。永久校验失败持久隔离；临时不可用的键只在本轮跳过，下轮再试，不能让同集合健康资产饥饿。
 - 公开入口：`@molis-ai/molis-work-module-sync-replication`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`。
+- 测试入口：`@molis-ai/molis-work-module-sync-replication/testing`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
 - 不变量：
   - 每次网络等待后、落地前复核账号租约；只由可信 Host 注入空间和 endpoint。
   - 只同步策略里精确身份/集合/版本，不因发现新插件自动勾选。

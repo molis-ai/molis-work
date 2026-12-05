@@ -48,7 +48,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
   const take = async (_home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
     const project = await withCatalog({ homeDirectory: dir }, catalog => catalog.getProject(projectId));
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [...definition.action.permissions], ...(signal ? { signal } : {}) }));
+    return bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...definition.action.permissions], ...(signal ? { signal } : {}) }));
   };
   const ports = {
     withCatalog,
@@ -56,14 +56,14 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
     actions: async (_home: string, projectId: string, original_file?: { path: string; install_id: string }) => {
       const project = await withCatalog({ homeDirectory: dir }, catalog => catalog.getProject(projectId));
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-      return bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: ["pages:read", "pages:write", "artifacts:read", "artifacts:write", "todo:read", "todo:write"], ...original_file ? { original_file } : {} }));
+      return bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write", "artifacts:read", "artifacts:write", "todo:read", "todo:write"], ...original_file ? { original_file } : {} }));
     },
     // Onboarding's drafts go to the plugin that declares it takes them (contract-design §2.5), each action called with its own permissions.
     takers: onboardingTakers,
     take,
     // The platform's move of each batch into the new project, as the person.
     move: async (_home: string, object: PlacedObject, to: string) => {
-      await bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...placementActions.move.action.permissions] }))
+      await bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...placementActions.move.action.permissions] }))
         .invoke(placementActions.move, { object, to_project_id: to });
     },
     /** Todo's own batches in a partition (the personal space unless named), as its page reads them. */

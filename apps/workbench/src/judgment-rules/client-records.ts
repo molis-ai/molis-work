@@ -1,34 +1,59 @@
-/** Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the editor, the list, loading and saving of rules. */
-export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
+/**
+ * Functions workbench, part of FUNCTIONS_CLIENT_FACTORY_SCRIPT joined in place: the editor, the list, loading and saving of rules.
+ * A rule is live once saved (D-16): there is no draft, version or lock, and a save is not checked against an earlier read.
+ */
+export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last filled from, or saved to, the selected rule: a save sends only what differs from it, so an edit made elsewhere to another field stays. */
+  let savedBody = null;
+  /** What the usages panel last drew from: the rule as saved, not the form being edited. */
+  let savedUses = null;
+  const SCENE_FIELDS = ["scene_id", "scene_version", "scene_provider_id"];
+  /** The save status. Saving and saved are said quietly; an edit that was not saved wears the attention mark, so the two never look alike. */
+  const sayStatus = (key, unsaved = false) => {
+    saveStatus.classList.toggle("mw-status", unsaved);
+    saveStatus.classList.toggle("mw-status--attention", unsaved);
+    const label = document.createElement("span");
+    label.textContent = globalThis.t.text(key);
+    saveStatus.replaceChildren(label);
+  };
+  /** The inputs a rule needs before it can decide (saysWhatItDecides): the instructions, and each option's description or level. */
+  const neededInputs = () => [promptInput, ...critEl.querySelectorAll("[data-choice-description], [data-score-level]")];
+  const clearUnfilled = () => neededInputs().forEach((input) => input.removeAttribute("aria-invalid"));
+  /** Marks what the form still lacks and says which part, for a save refused because the rule would no longer decide anything. */
+  const unfilledNote = () => {
+    const empty = neededInputs().filter((input) => !input.value.trim());
+    clearUnfilled();
+    empty.forEach((input) => input.setAttribute("aria-invalid", "true"));
+    return globalThis.t.text(empty.includes(promptInput) ? "workbench.client-records.unfilled-instructions"
+      : prim(sel) === "score" ? "workbench.client-records.unfilled-levels" : "workbench.client-records.unfilled-option-descriptions");
+  };
+  const fillEditor = (rec) => {
     const switching = sel?.id !== rec.id;
-    sel = rec; base = rec;
+    sel = rec;
     if (switching) {
-      dirty = false; reset(); show("");
+      dirty = false;
       bench.querySelector("[data-functions-subject-details]").open = Boolean(rec.subject_kinds?.length);
       paletteInfo.open = false;
-      setStep(rec.status === "published" ? "use" : "look");
+      setStep("look");
       paletteFind.value = "";
     }
-    saveStatus.textContent = rec.status === "published" ? globalThis.t.text("workbench.client-records.published-read-only-rules") : globalThis.t.text("workbench.client-records.drafts-save-automatically");
+    const fixed = Boolean(rec.declared_by);
+    sayStatus(fixed ? "workbench.client-records.plugin-rule-read-only" : "workbench.client-records.saves-automatically");
+    clearUnfilled();
     bench.querySelector("[data-functions-kind-description]").textContent = prim(rec) === "noul"
       ? globalThis.t.text("workbench.client-records.yes-no-returns-probability-statement-such-whether-material")
       : prim(rec) === "score" ? globalThis.t.text("workbench.client-records.rating-returns-score-scale-such-urgency")
       : globalThis.t.text("workbench.client-records.choice-picks-one-results-such-follow-up-save");
-    releaseHint.textContent = rec.status === "published" ? globalThis.t.text("workbench.client-records.rules-locked-can-still-test-manage-usage") : globalThis.t.text("workbench.client-records.publishing-locks-name-rules-use-check-test-result");
     bench.setAttribute("data-expanded", "true");
     workspace.hidden = false;
     titleEl.textContent = rec.name;
-    statusEl.textContent = rec.status === "published" ? "v" + (rec.version || 1) : globalThis.t.text("workbench.client-records.draft");
     nameInput.value = rec.name;
     keyInput.value = rec.function_key;
-    const locked = rec.status === "published";
-    nameInput.disabled = locked;
-    keyInput.disabled = locked;
-    promptInput.disabled = locked;
     promptInput.value = rec.instructions;
-    deleteBtn.hidden = locked;
-    pubBtn.hidden = locked;
-    if (pubActivateBtn) pubActivateBtn.hidden = locked;
+    nameInput.disabled = fixed;
+    keyInput.disabled = fixed;
+    promptInput.disabled = fixed;
+    deleteBtn.hidden = fixed;
+    copyBtn.hidden = !fixed;
     if (switching) sampleText.value = rec.last_preview?.input || "";
     renderRoute(rec);
     renderCriteria(rec);
@@ -36,13 +61,14 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     renderPreview(rec);
     renderReleaseFacts(rec);
     void paintUses(rec);
-    showNote(locked ? globalThis.t.text("workbench.client-records.published") : "", false);
+    showNote(fixed ? globalThis.t.text("workbench.client-records.plugin-rule-save-own-copy") : "", false);
     list.querySelectorAll("[data-function-id]").forEach((row) => {
       const on = row.dataset.functionId === rec.id;
       row.classList.toggle("is-selected", on);
       row.setAttribute("aria-selected", String(on));
     });
-    if (switching) restore(rec);
+    savedBody = draftBody();
+    savedUses = usageShape(rec);
   };
   const closeEditor = () => {
     sel = null;
@@ -81,16 +107,11 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       title.textContent = rec.name;
       leading.append(title);
       const primitive = rec.primitive === "noul" ? globalThis.t.text("workbench.client-records.yes-no") : rec.primitive === "score" ? globalThis.t.text("workbench.client-records.rating") : globalThis.t.text("workbench.client-records.choice");
-      const published = rec.status === "published";
-      const status = document.createElement("span");
-      status.className = "mw-status mw-status--" + (published ? "done" : "quiet") + " mw-entry-status";
-      status.dataset.mwState = published ? "ready" : "draft"; status.textContent = published ? "v" + (rec.version || 1) : globalThis.t.text("workbench.client-records.draft");
       row.append(
         leading,
         kindChip(rec.primitive || "choice", primitive),
         textCell("plugin-stage-fact", destTitle(rec)),
         textCell("plugin-stage-meta", functionMeta(rec)),
-        status,
       );
       item.append(row);
       rowsEl.append(item);
@@ -126,21 +147,15 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     renderList();
     if (!sel) return;
     const next = records.find((item) => item.id === sel.id);
-    // Gone from the list: unsaved input keeps the editor open (client-keep); otherwise it closes and says why.
-    if (opts.preserveForm) {
-      if (!next) gone();
-      return;
-    }
     if (next) {
       if (opts.remount) fillEditor(next);
-      else {
-        sel = next; base = next;
-        titleEl.textContent = next.name;
-      }
+      else if (!opts.preserveForm) { sel = next; titleEl.textContent = next.name; }
+      return;
     }
-    else gone();
+    // Deleted elsewhere. A save that just failed keeps what you wrote on the page, with its note; otherwise the editor closes and says why.
+    if (opts.preserveForm) return;
+    closeEditor(); showNote(globalThis.t.text("workbench.client-records.rule-was-deleted"), false);
   };
-  const revisionOf = (rec) => ({ expected_updated_at: rec.updated_at });
   const draftBody = () => ({
     name: nameInput.value,
     function_key: keyInput.value,
@@ -150,22 +165,22 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
     subject_kinds: readKinds(),
     scene_map: sceneMap(),
     action_map: actionMap(),
-    ...revisionOf(sel),
   });
   const savingById = new Map();
   let saving = null;
+  /** Saves what the form holds; saves of one rule go one after another, so the last one written is the last one made. */
   const saveDraft = async () => {
     clearTimeout(saveTick); saveTick = 0;
     const rec = sel, revision = editRevision;
-    if (!rec || rec.status === "published") return rec;
-    const body = draftBody();
+    if (!rec) return rec;
+    const form = draftBody();
+    const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(savedBody?.[field]);
+    // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
+    const sceneChanged = SCENE_FIELDS.some(changed);
+    const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
-      if (prev) {
-        const prior = await prev.catch(() => null);
-        if (prior?.id === rec.id) Object.assign(body, revisionOf(prior));
-        else if (sel?.id === rec.id) Object.assign(body, revisionOf(sel));
-      }
+      if (prev) await prev.catch(() => null);
       return persistDraft(rec.id, body, revision);
     })();
     savingById.set(rec.id, operation);
@@ -176,52 +191,53 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  const fillEditor = (rec) => {
       if (saving === operation) saving = savingById.values().next().value || null;
     }
   };
-  const persistDraft = async (savingId, body, revision, again = true) => {
-    if (sel?.id === savingId) saveStatus.textContent = globalThis.t.text("workbench.client-records.saving");
+  /** What "where it is used" depends on: whether the rule is in effect, its key, its use and what it can answer. Wording alone does not. */
+  const usageShape = (rec) => JSON.stringify(rec && [saysWhatItDecides(rec), rec.function_key, rec.scene_id, rec.scene_version, rec.scene_provider_id,
+    rec.primitive, rec.subject_kinds, rec.scene_map, rec.action_map, rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria]);
+  const persistDraft = async (savingId, body, revision) => {
+    if (sel?.id === savingId) sayStatus("workbench.client-records.saving");
     try {
-      const payload = await req("POST", "/api/functions/" + encodeURIComponent(savingId), body);
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(savingId), body);
       const saved = payload.function;
       rememberRecord(saved);
       if (sel?.id !== savingId) return saved;
-      sel = saved; base = saved;
+      const usesChanged = savedUses !== usageShape(saved);
+      savedUses = usageShape(saved);
+      sel = saved;
+      savedBody = { ...savedBody, ...body };
       if (revision === editRevision) dirty = false;
-      saveStatus.textContent = dirty ? globalThis.t.text("workbench.client-records.changes-waiting-save") : globalThis.t.text("workbench.client-records.saved");
+      sayStatus(dirty ? "workbench.client-records.changes-waiting-save" : "workbench.client-records.saved");
+      clearUnfilled();
       titleEl.textContent = sel.name;
+      // What the rule can now be used for follows what was saved: the save that finishes a rule is the one that makes it usable.
+      renderPreview(sel); paintTrial(sel);
+      if (usesChanged) void paintUses(sel);
       showNote("", false);
       return sel;
     } catch (error) {
       if (sel?.id === savingId) {
-        const outcome = await recover(error);
-        // Changed elsewhere and back again: the same content goes onto the new version, once.
-        if (outcome === "retry" && again && sel?.id === savingId) return persistDraft(savingId, { ...body, ...revisionOf(sel) }, revision, false);
-        if (outcome) throw answered(error);
-        saveStatus.textContent = globalThis.t.text("workbench.client-records.not-saved-fix-issue-retry");
+        sayStatus(error?.code === "functions.would_become_incomplete" ? "workbench.client-records.not-saved-unfilled" : "workbench.client-records.not-saved-fix-issue-retry", true);
         await loadList({ preserveForm: true }).catch(() => {});
       }
       throw error;
     }
   };
-  const queueSave = (quiet = false) => {
-    if (!sel || sel.status === "published") return;
+  const queueSave = () => {
+    if (!sel) return;
     const savingId = sel.id;
     dirty = true;
     editRevision++;
-    // While a change elsewhere waits on you, auto-save rests and what you write is kept for this tab (client-keep).
-    if (owes()) { mineDef = formDef(); store(); return; }
-    if (!quiet && ["clean", "settled", "saved-new", "loaded"].includes(phase)) enter("");
-    saveStatus.textContent = globalThis.t.text("workbench.client-records.changes-waiting-save");
+    sayStatus("workbench.client-records.changes-waiting-save");
     clearTimeout(saveTick);
     saveTick = setTimeout(() => {
-      void saveDraft().catch((error) => {
-        if (sel?.id === savingId) showNote(error, true);
-      });
+      void saveDraft().catch((error) => { if (sel?.id === savingId) showNote(error, true); });
     }, 280);
   };
   const remember = (rec, origin) => {
     rememberRecord(rec);
     if (origin && sel?.id !== origin.id) return;
     if (origin && editRevision !== origin.revision) {
-      sel = { ...sel, updated_at: rec.updated_at, samples: rec.samples };
+      sel = { ...sel, samples: rec.samples };
       renderSamples(sel); return;
     }
     const next = page.address(); next.searchParams.set("rule", rec.id); next.searchParams.delete("key");

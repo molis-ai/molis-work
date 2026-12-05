@@ -39,7 +39,7 @@ export function createPagesPlugin(): PluginDefinition {
     const ports: PagesActionPorts = { ...stores,
       readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
       ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string, expectedVersion?: number, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, expectedVersion, goalId),
+        promote: (id: string, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, goalId),
       } : {}),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),

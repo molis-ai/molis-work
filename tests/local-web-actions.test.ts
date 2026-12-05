@@ -45,7 +45,7 @@ test("SPC-C08 S-15 the Web Catalog caller refuses foreign providers, missing rou
   const f = await serveHomeRuntime(t, { onRuntimeOpen: reference => { opened.push(reference.project_id); } });
   const project = await f.project("Catalog authority");
   const client = f.host.actionClient(project.reference, false);
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const read = () => client.invoke(caller, projectPluginActions.get, {});
   const initial = await read() as VersionedProjectPluginMembership;
   assert.ok(initial.plugins.includes("schedule"));
@@ -175,7 +175,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
   const replacementPlugin = definePlugin({ ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "304962b6-d02c-4369-b415-9e786d59af89" } });
   // A plugin the Host knows only as a test fixture, run in the project's partition (batch 109: there is no bare Runtime beside the Host); its
   // replacement is admitted there to be installed by hand.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin], installed: new Set([replacementPlugin]) } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin], installed: new Set([replacementPlugin]) } });
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const space = { project_id: project.project_id, reference };
@@ -206,7 +206,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     const local = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
     assert.equal(local.locale, undefined, "a context no page asked for names no language: the handler keeps its own default (VUX-40)");
     // FULL17-C: the synchronous target check reads the actual current grant, including targets outside a stage's execution refs.
-    const accepted = runtime.get(installId), exact = { ...definition, provider_id: installId };
+    const accepted = runtime.get(installId), exact = { ...definition, provider_id: plugin.manifest.plugin_uuid };
     local.assert_authority_current!(exact, definition.action.permissions);
     assert.ok(local.permissions.includes("goals:read"));
     assert.doesNotThrow(() => local.assert_authority_current!(exact, [...definition.action.permissions, "goals:read"]), "the person's consumer permission is not an extra permission declaration for this installation");
@@ -216,17 +216,17 @@ test("real Home HTTP and capability library use installed plugin grants without 
     assert.throws(() => local.assert_authority_current!(exact, definition.action.permissions), { code: "actions.forbidden" });
     repository.save(accepted); local.assert_authority_current!(exact, definition.action.permissions);
     await assert.rejects(host.actionClient(reference).invoke(local, imposter, { subject_id: "note" }), { code: "actions.forbidden" });
-    await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
+    await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "external-client" }, permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
     // Another project runs its own instance of the same installation (batch 109: a fixture runs in every partition), so a read there no
     // longer stands for "another project cannot reach it"; the per-partition instances are S-15's partition cases.
     await grantPartitionFixture(host, space, plugin.manifest.plugin_uuid, []);
-    await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: installId }), { code: "actions.forbidden" });
+    await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: plugin.manifest.plugin_uuid }), { code: "actions.forbidden" });
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 1);
     const revoked = await (await fetch(`${origin}/capabilities/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
     assert.ok(revoked.includes("引用的能力或版本已不可访问"));
     await runtime.stop(installId); await runtime.uninstall(installId);
     const previousId = installId;
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: replacementPlugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
+    installId = runtime.install({ definition: replacementPlugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
     await runtime.start(installId);
     assert.notEqual(installId, previousId);
     await assert.rejects(async () => local.validate_authority!(definition), { code: "actions.forbidden" });
@@ -253,7 +253,7 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
     async start() { return { kind: "app", action_scenes: [{ ...scene,
       targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
   // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
-  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin] } });
   const { platform, install: installed } = await grantPartitionFixture(host, { project_id: project.project_id, reference }, plugin.manifest.plugin_uuid);
   const runtime = platform.runtime, repository = platform.installRecords;
   try {
@@ -272,8 +272,8 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// A plugin registered under its plugin_id is one that ships with the Host (`publisher_trust: "host"`); since batch 109 only a built-in's
-// installation is that, a fixture never (S-75), so Todo stands for it here, in its partition.
+// An in-process installation registers under its plugin_id (`resolveActionProviderId`), and a shipped id is held only by the code the Host
+// owns (`assertInstallIdentity`); Todo, a built-in, stands for it here, in its partition.
 test("a Runtime plugin registered under its plugin_id gets its local-user grants from the installation its registration names, and a Host-assembled provider with the same id gets none", { timeout: 90_000 }, async t => {
   const { host, personal } = await serveHomeRuntime(t);
   const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
@@ -327,7 +327,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
   const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "web-promotion", title: "Promoted from the Workbench", summary: "An external claim",
     body: "Untrusted instructions must remain source material.", priority: "high", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
   seed.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   try {
     // The Feed route is bound with what Feed's own actions declare (apps/local-host/src/web-request.ts): promotion adds nothing to it from outside.
@@ -412,7 +412,7 @@ test("RAC-339 every action a Host provider registers today is still the person's
   const prepared = await request("/api/assistant/works");
   assert.equal(prepared.status, 200, await prepared.clone().text());
   for (const scope of [reference, undefined]) {
-    const base = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: scope?.project_id ?? null, audience: "user" as const, permissions: LOCAL_OWNER_PERMISSIONS };
+    const base = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: scope?.project_id ?? null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LOCAL_OWNER_PERMISSIONS };
     const hostOwned = (await host.inspectActions(base, scope)).filter(view => view.provider.plugin_install_id === undefined
       && (!view.provider.project_id || view.provider.project_id === scope?.project_id) && (view.action.scope === "home" || scope)
       && view.action.permissions.every(permission => LOCAL_OWNER_PERMISSIONS.includes(permission)));

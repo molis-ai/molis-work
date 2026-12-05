@@ -15,7 +15,7 @@ type Request = CodingProviderRequest & { tools?: Array<{ name: string; descripti
 type Fixture = Awaited<ReturnType<typeof codingProductHost>>;
 const actionRef = (definition = memoryActions.list) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: MEMORY_PROVIDER_ID });
 const person = (f: Fixture) => bindActionClient(f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id })),
-  () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+  () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
 async function allowFacts(manager: ReturnType<typeof person>) {
   for (const scope of ["personal", "project"] as const) await manager.invoke(memoryActions.savePrefs, { scope,
     prefs: { plugins: { "4195638c-0ef3-4d89-9f95-e97baad5e8c8": { allowed: true, kinds: ["fact", "convention"] } } } });
@@ -49,7 +49,7 @@ function scripted(seen: Request[], definition = memoryActions.list, count = 1, b
 }
 
 for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${definition.capability_id}: explicit-only classification selects through the actual SDK and only Context records use`, { timeout: 40_000 }, async t => {
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition), { loopbackProvider: true }), manager = person(f);
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, definition)), manager = person(f);
   await allowFacts(manager);
   const kept = await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: "EXPLICIT_PAYLOAD: BODY_ONLY_FROM_CONTEXT" });
   assert.ok(kept.memory);
@@ -73,7 +73,7 @@ for (const definition of [memoryActions.list, memoryActions.recall]) test(`C1 ${
 
 test("C1 actual task + test-selected resident + expansion share one budget and repeated refs spend zero again", { timeout: 40_000 }, async t => {
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.list, 2, async () => { reached.resolve(); await release.promise; }), { loopbackProvider: true });
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen, memoryActions.list, 2, async () => { reached.resolve(); await release.promise; }));
   const manager = person(f); await allowFacts(manager);
   const task = await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "发布 检查 共享 预算：TASK_SHARED_ALLOWANCE" });
   const resident = await manager.invoke(memoryActions.write, { scope: "personal", kind: "fact", text: "RESIDENT_SHARED_ALLOWANCE" }); assert.ok(resident.memory && task.memory);
@@ -102,7 +102,7 @@ test("C1 actual task + test-selected resident + expansion share one budget and r
 // MEM-29: an entry that expires while a selection waits leaves the Run at once; it is never delivered stale.
 for (const change of ["disable", "remove", "expire", "revoke", "cancel"] as const) test(`C1 selection waiting then ${change} never delivers stale memory`, { timeout: 40_000 }, async t => {
   const selected = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen), { loopbackProvider: true }), manager = person(f);
+  const seen: Request[] = [], f = await codingProductHost(t, scripted(seen)), manager = person(f);
   const actionClient = f.host.actionClient.bind(f.host);
   t.mock.method(f.host, "actionClient", (...args: Parameters<typeof actionClient>) => {
     const client = actionClient(...args);

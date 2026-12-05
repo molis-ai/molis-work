@@ -7,6 +7,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡" }];
 const connection = { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "frozen-model", credentialRef: { kind: "credential", id: "ref-only", revision: 1 } } as const;
@@ -15,7 +17,7 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-growth-"));
   await writeFile(join(root, "sample.txt"), "Original file evidence.\n");
   let requests = 0, reads = 0, compactions = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const compact = JSON.stringify(body.system).includes("SELECT_ONLY");
@@ -35,8 +37,8 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const make = () => createPrologueNodeAdapter({ app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
@@ -211,7 +213,7 @@ test("Node file observations include the tail of ordinary source files beyond 20
   const sentinel = "TAIL_RULE_308_KEEP_NAVIGATION_CLICKABLE";
   await writeFile(join(root, "layout.ts"), Array.from({length:307},(_,i)=>`// source line ${i+1}`).join('\n')+'\n'+sentinel);
   let requests=0;
-  t.mock.method(globalThis,"fetch",async (_url:unknown,init:RequestInit)=>{
+  const modelEndpoint = await loopbackModel(t,async (_url:unknown,init:RequestInit)=>{
     requests++;
     const raw=typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array);
     if(requests===2)assert.ok(raw.includes(sentinel),"the actual follow-up model request must contain the tail");
@@ -223,8 +225,8 @@ test("Node file observations include the tail of ordinary source files beyond 20
     emit("content_block_stop",{index:0});emit("message_delta",{delta:{stop_reason:requests===1?"tool_use":"end_turn"},usage:{output_tokens:8}});emit("message_stop",{});
     return new Response(events.join(''),{headers:{"content-type":"text/event-stream"}});
   });
-  const adapter=await createPrologueNodeAdapter({app:{appId:"io.molis.tail-test",appVersion:"1.0.0"},storageRoot:join(root,"runtime"),
-    modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:"https://1.1.1.1/v1/messages",model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
+  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:"io.molis.tail-test",appVersion:"1.0.0"},storageRoot:join(root,"runtime"),
+    modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:modelEndpoint,model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
   try {
     const directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
@@ -263,7 +265,7 @@ test("a round whose early compaction fails goes on while its history still fits 
   }
   let compactions = 0;
   let calls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init);
     if (!body.tools?.length) {
       compactions++;
@@ -275,11 +277,11 @@ test("a round whose early compaction fails goes on while its history still fits 
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   const host = new AgentHost({ reviews: queue });

@@ -1,4 +1,4 @@
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   ObservationCleanupPreview,
   ObservationCleanupResult,
@@ -180,7 +180,6 @@ export function mountWorkRecords(root: HTMLElement): () => void {
   const panel = root.querySelector<HTMLElement>("[data-wr-panel]");
   const errBox = root.querySelector<HTMLElement>("[data-wr-error]");
   const dlg = root.querySelector<HTMLDialogElement>("[data-wr-dialog]");
-  const live = root.querySelector<HTMLElement>("[data-wr-live]");
   const projects = parseProjects(root.dataset.wrProjects);
 
   const S: WorkRecordsState = {
@@ -207,7 +206,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     previewSeq: 0,
   };
 
-  const announce = (msg: string) => { if (live) live.textContent = msg; };
+  const announce = (msg: string) => { window.molisAnnounce?.(msg); };
   const showError = (err: unknown) => {
     if (!errBox) return;
     if (!err) { errBox.hidden = true; errBox.innerHTML = ""; return; }
@@ -281,7 +280,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     if (S.busy) return;
     S.busy = true; showError(null); render();
     try {
-      const preference: { key: string; value: SandboxJson } | undefined = patch.retention_mode !== undefined ? { key: "observation.retention", value: patch.retention_mode }
+      const preference: { key: string; value: JsonValue } | undefined = patch.retention_mode !== undefined ? { key: "observation.retention", value: patch.retention_mode }
         : patch.space_reminder_bytes !== undefined ? { key: "observation.space_reminder", value: patch.space_reminder_bytes === null ? {} : { bytes: patch.space_reminder_bytes } }
         : undefined;
       if (preference) {

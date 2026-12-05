@@ -348,9 +348,9 @@ fn admit_folder(path: &Path) -> Result<AdmitReceipt, String> {
     post_json(&format!("{SHELF_API}/folders"), &body).and_then(parse_admit_receipt)
 }
 
-/// The wheel's 发给终端 hands the link itself over; it does not fetch the page.
-pub fn admit_text_capturing(text: &str, capture_pages: bool) -> Result<String, String> {
-    let body = serde_json::json!({ "text": text, "capture_pages": capture_pages });
+/// A dropped link is captured as a page; other text lands as text.
+pub fn admit_text(text: &str) -> Result<String, String> {
+    let body = serde_json::json!({ "text": text });
     post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_item_id)
 }
 
@@ -380,16 +380,16 @@ pub fn set_drop_wheel_enabled(value: bool) {
     DROP_WHEEL_ENABLED.store(value, std::sync::atomic::Ordering::Release);
 }
 
-/// Whether the Send petal and the four recipe petals should light up.
+/// Whether the four recipe petals should light up.
 /// Never hits the network on the caller thread: a drag uses the last cache,
 /// and a stale cache is refreshed in the background.
-pub fn wheel_gates() -> (bool, bool) {
+pub fn wheel_gates() -> bool {
     let now = gate_now();
-    let (age_ok, agent, recipe) = read_gate_cache(now);
+    let (age_ok, recipe) = read_gate_cache(now);
     if !age_ok {
         refresh_wheel_gates();
     }
-    (agent, recipe)
+    recipe
 }
 
 pub fn refresh_wheel_gates() {
@@ -402,10 +402,9 @@ pub fn refresh_wheel_gates() {
         let parsed = get_json(&format!("{SHELF_API}/"))
             .ok()
             .and_then(|payload| parse_wheel_gates(&payload));
-        // A temporarily unavailable host should not grey out a working agent.
-        let (_, agent, recipe) = read_gate_cache(gate_now());
-        let (agent, recipe) = parsed.unwrap_or((agent, recipe));
-        write_gate_cache(gate_now(), agent, recipe);
+        // A temporarily unavailable host should not grey out working recipes.
+        let (_, recipe) = read_gate_cache(gate_now());
+        write_gate_cache(gate_now(), parsed.unwrap_or(recipe));
         REFRESHING.store(false, Ordering::Release);
     });
 }
@@ -417,42 +416,38 @@ fn gate_now() -> u64 {
         .unwrap_or(0)
 }
 
-fn gate_cache() -> &'static Mutex<(u64, bool, bool)> {
+fn gate_cache() -> &'static Mutex<(u64, bool)> {
     use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<(u64, bool, bool)>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((0, false, false)))
+    static CACHE: OnceLock<Mutex<(u64, bool)>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((0, false)))
 }
 
-fn read_gate_cache(now: u64) -> (bool, bool, bool) {
+fn read_gate_cache(now: u64) -> (bool, bool) {
     match gate_cache().lock() {
-        Ok(guard) => (
-            guard.0 != 0 && now.saturating_sub(guard.0) < 1_500,
-            guard.1,
-            guard.2,
-        ),
-        Err(_) => (true, false, false),
+        Ok(guard) => (guard.0 != 0 && now.saturating_sub(guard.0) < 1_500, guard.1),
+        Err(_) => (true, false),
     }
 }
 
-fn write_gate_cache(now: u64, agent: bool, recipe: bool) {
+fn write_gate_cache(now: u64, recipe: bool) {
     if let Ok(mut guard) = gate_cache().lock() {
-        *guard = (now, agent, recipe);
+        *guard = (now, recipe);
     }
 }
 
-pub fn parse_wheel_gates(payload: &str) -> Option<(bool, bool)> {
+/// The recipes the wheel's petals run, read from the shelf snapshot's `recipes` table.
+const WHEEL_RECIPES: [&str; 4] = ["summarize", "extract_structure", "translate", "to_markdown"];
+
+pub fn parse_wheel_gates(payload: &str) -> Option<bool> {
     let value: serde_json::Value = serde_json::from_str(payload).ok()?;
-    let runtime = value.get("runtime")?;
-    let executable = runtime
-        .get("executable")
-        .and_then(|item| item.as_str())
-        .unwrap_or("")
-        .trim();
-    let can_run = runtime
-        .get("can_run_job")
-        .and_then(|item| item.as_bool())
-        .unwrap_or(false);
-    Some((!executable.is_empty(), can_run))
+    let recipes = value.get("recipes")?.as_array()?;
+    Some(recipes.iter().any(|entry| {
+        let named = entry
+            .get("recipe")
+            .and_then(|item| item.as_str())
+            .is_some_and(|recipe| WHEEL_RECIPES.contains(&recipe));
+        named && entry.get("available").and_then(|item| item.as_bool()) == Some(true)
+    }))
 }
 
 fn recipe_action_failed() -> String {
@@ -1132,43 +1127,43 @@ mod tests {
     }
 
     #[test]
-    fn wheel_gates_follow_runtime_executable_and_job_entry() {
-        assert_eq!(
-            parse_wheel_gates(r#"{"runtime":{"executable":"/opt/grok","can_run_job":true}}"#),
-            Some((true, true))
-        );
-        assert_eq!(
-            parse_wheel_gates(r#"{"runtime":{"executable":"","can_run_job":false}}"#),
-            Some((false, false))
-        );
+    fn wheel_gates_follow_the_wheel_recipes_availability() {
         assert_eq!(
             parse_wheel_gates(
-                r#"{"runtime":{"executable":"/usr/bin/claude","can_run_job":false}}"#
+                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"summarize","available":true}]}"#
             ),
-            Some((true, false))
+            Some(true)
         );
+        // Only a wheel recipe counts: extract_text has no petal.
+        assert_eq!(
+            parse_wheel_gates(
+                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"translate","available":false}]}"#
+            ),
+            Some(false)
+        );
+        assert_eq!(parse_wheel_gates(r#"{"recipes":[]}"#), Some(false));
         assert_eq!(parse_wheel_gates("{}"), None);
     }
 
     #[test]
-    fn chunked_shelf_snapshot_still_reads_runtime() {
-        let json = r#"{"runtime":{"executable":"/opt/grok","can_run_job":true}}"#;
+    fn chunked_shelf_snapshot_still_reads_recipes() {
+        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
         let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", json.len(), json);
         let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}");
         let body = http_payload(raw.as_bytes()).expect("decode chunked shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some((true, true)));
+        assert_eq!(parse_wheel_gates(&body), Some(true));
         assert!(parse_wheel_gates(&chunk).is_none());
     }
 
     #[test]
-    fn identity_shelf_snapshot_still_reads_runtime() {
-        let json = r#"{"runtime":{"executable":"/opt/grok","can_run_job":true}}"#;
+    fn identity_shelf_snapshot_still_reads_recipes() {
+        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
         let raw = format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
             json.len()
         );
         let body = http_payload(raw.as_bytes()).expect("read identity shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some((true, true)));
+        assert_eq!(parse_wheel_gates(&body), Some(true));
     }
 
     #[test]

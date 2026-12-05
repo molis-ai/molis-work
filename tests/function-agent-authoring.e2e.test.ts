@@ -11,7 +11,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
-import { functionAuthoringActions, functionContextActions, functionsActions, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionAuthoringActions, functionContextActions, functionsActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
@@ -58,7 +58,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
   const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(install.install_id); };
   const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
-  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.install_id });
+  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.plugin_id });
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "给 Agent 推荐原笔记动作", function_key: "agent_notes" }), functions);
   const record = () => withFunctionsService(homeDirectory, service => service.get(draft.id), functions);
   const history = () => withFunctionsService(homeDirectory, service => service.listJudgments().filter(row => row.function_key === draft.function_key), functions);
@@ -66,7 +66,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const saved = () => waitFor("document.querySelector('[data-functions-save-status]')?.textContent === '已保存'");
   const captures = reviewEvidenceUrl("function-agent/");
   let external: LocalMcpServer | undefined;
-  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
+  const owner: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write", "functions:manage", "functions:invoke"] };
   const actions = bindActionClient(localHost.actionClient(reference), () => owner);
   try {
     const catalog = (await actions.invoke(functionContextActions.catalog, {})).catalog;
@@ -103,11 +103,12 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     const narrow = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(new URL("recommendations-narrow.png", captures), Buffer.from(narrow.data, "base64"));
     await click('[data-functions-step="use"]'); await fill('[data-functions-preview-input]', note().content); await click('[data-functions-preview]');
-    await waitFor("document.querySelector('[data-functions-publish]')?.disabled === false"); await click('[data-functions-publish]');
-    await waitFor("document.querySelector('[data-functions-editor-status]')?.textContent === 'v1'");
-    const published = record(), judgment = publishedFunctionAction(published);
+    // D-16: the saved rule is already in effect; the trial is optional and only shows what the rule would answer.
+    await waitFor("document.querySelector('[data-functions-last-preview]')?.hidden === false");
+    const published = record(), judgment = ruleFunctionAction(published);
+    assert.ok(published.last_preview);
     assert.deepEqual(judgment.action.required_actions, [ref(write)]);
-    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", permissions: [] };
+    const caller: ActionCallContext = { actor_id: "runtime:agent-notes", project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:agent-notes" }, permissions: [] };
     const views = await localHost.inspectActions(caller, reference);
     const viewOf = (definition: ActionDefinition) => {
       const view = views.find(row => row.capability_id === definition.capability_id && row.version === definition.version)!;
@@ -164,21 +165,22 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await restore();
     assert.deepEqual(record().action_map, { true: ref(write) });
     assert.deepEqual((await result(judgment, { content: "Restarted source" })).recommended_actions, [ref(write)]);
-    const version = async (id: string) => (await actions.invoke(functionAuthoringActions.get, { id })).function.updated_at;
     const other = (await actions.invoke(functionAuthoringActions.create, { primitive: "noul" })).function;
     const patch = { scene_id: "agent.mcp", instructions: "Choose", criteria: { true_description: "Yes", false_description: "No" }, action_map: { true: { ...ref(write), version: 1 } } };
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch });
-    await actions.invoke(functionAuthoringActions.preview, { id: other.id, expected_updated_at: await version(other.id), input: "Example" });
+    // D-16: saving never asks whether the recommendation is reachable; where the rule is used, one it cannot offer is refused before the
+    // model is asked, and the rule keeps what it was saved with.
+    await actions.invoke(functionAuthoringActions.update, { id: other.id, patch });
+    const use = () => actions.invoke(functionsActions.invoke, { function_key: other.function_key, input: "Example" });
     const evaluatedBefore = evaluated;
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_missing" });
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch: { action_map: { true: { ...ref(write), provider_id: "replacement" } } } });
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_missing" });
-    await actions.invoke(functionAuthoringActions.update, { id: other.id, expected_updated_at: await version(other.id), patch: { subject_kinds: ["different-object"], action_map: { true: ref(write) } } });
-    await assert.rejects(actions.invoke(functionAuthoringActions.publish, { id: other.id, expected_updated_at: await version(other.id) }), { code: "actions.recommendation_incompatible" });
+    await assert.rejects(use(), { code: "actions.recommendation_missing" });
+    await actions.invoke(functionAuthoringActions.update, { id: other.id, patch: { action_map: { true: { ...ref(write), provider_id: "replacement" } } } });
+    await assert.rejects(use(), { code: "actions.recommendation_missing" });
+    const incompatible = (await actions.invoke(functionAuthoringActions.update, { id: other.id, patch: { subject_kinds: ["different-object"], action_map: { true: ref(write) } } })).function;
+    await assert.rejects(use(), { code: "actions.recommendation_incompatible" });
     assert.equal(evaluated, evaluatedBefore);
-    assert.equal((await actions.invoke(functionAuthoringActions.get, { id: other.id })).function.status, "draft");
+    assert.deepEqual((await actions.invoke(functionAuthoringActions.get, { id: other.id })).function, incompatible);
     const choice = (await actions.invoke(functionAuthoringActions.create, { primitive: "choice", name: "Agent 选项" })).function;
-    await actions.invoke(functionAuthoringActions.update, { id: choice.id, expected_updated_at: await version(choice.id), patch: { scene_id: "agent.mcp", criteria: [
+    await actions.invoke(functionAuthoringActions.update, { id: choice.id, patch: { scene_id: "agent.mcp", criteria: [
       { key: "molis_work_v1_legacy_tool", description: "原结果保留" }, { key: "skip", description: "无需动作" },
     ] } });
     await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + choice.id }, sessionId));

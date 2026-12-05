@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "node:net";
 import { after, type TestContext } from "node:test";
-import { ChromeHarness, locateTestChrome, type CdpListener, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
+import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
-import { seedDemoGoals } from "./demo-seed.js";
-import { acquireUpgradedHomeOwner, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { boardSnapshot } from "./goal-application.js";
 
@@ -193,19 +193,16 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       await rm(`${databasePath}-shm`, { force: true });
       await seed(databasePath, projectId);
     }
-  } else {
+  } else if (catalogMode === "empty") {
     await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
     await seed(databasePath);
-  }
+  } else databasePath = await catalogFixtureBoard(directory, seed);
   // T405-FULL-01: initial setup owns the Home only before the serving Host is created.
   const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, ...serverOptions } = webOptions;
   await prepareHome?.(directory);
-  // The catalog fixture's observer must use the managed mode before it can hold a SQLite connection open.
-  if (projectId) {
-    const owner = acquireUpgradedHomeOwner(directory);
-    try { store = new LocalProjectDatabase(databasePath, { homeStorage: { home: directory, owner } }); }
-    finally { owner.release(); }
-  } else store = new LocalProjectDatabase(databasePath);
+  // The observer of a project the catalog lists (the fixture board is one too) must use the managed mode before it can hold a SQLite connection open.
+  if (catalogMode !== "empty") store = openFixtureBoard(directory, databasePath);
+  else store = new LocalProjectDatabase(databasePath);
   if (completion !== undefined || functions || workspaceFor || pluginFixtures) {
     localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: completion, functions, workspaceFor, pluginFixtures,
       ...(projectId ? { actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), directory) } : {}) });
@@ -318,10 +315,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       });
       return to ? to[1] : ${JSON.stringify(selector)}; })()`);
     // The page may still move between measuring and pressing (a line that shows and hides above the target, a row sliding in): right
-    // before pressing, the target must still be what is under the point; otherwise measure again.
-    let point: { x: number; y: number; covered: boolean };
+    // before pressing, the target must still be where it was measured and what is under the point (`armPress`); otherwise measure again.
+    let box: PressBox & { covered: boolean };
     for (let attempt = 1; ; attempt++) {
-      point = await evaluate<{ x: number; y: number; covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
+      box = await evaluate<PressBox & { covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
         if (!element) throw new Error('Missing click target: ' + ${JSON.stringify(selector)});
         // Reach an entry the way a person would: the side panel, the full plugin list, a collapsed source drawer, or the menu it sits in.
         // Each step looks at the current state, so it is safe to repeat (a list closing from the previous choice, say).
@@ -349,10 +346,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
           }
           const rail = element.closest('.plugin-rail-items');
           if (rail && !element.getClientRects().length && !rail.classList.contains('is-tools-open')) rail.querySelector('[data-rail-tools-toggle]')?.click();
-          // A Goal tab opens on its Frame; its workspace (directory, records, timeline) is behind 打开工作区.
-          const goalWork = element.closest('[data-goal-node-workspace], [data-goal-event-document], [data-goal-stage-list]');
-          const workEntry = [...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length);
-          if (goalWork && !element.getClientRects().length && workEntry) workEntry.click();
           const sourceRail = element.closest('[data-feed-source-rail]');
           if (sourceRail && !sourceRail.getClientRects().length) sourceRail.parentElement?.querySelector('[data-feed-rail-toggle]')?.click();
           const menu = element.closest('details:not([open])');
@@ -375,13 +368,14 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
             const rect = element.getBoundingClientRect();
             if (rect.width && rect.height && (${options.allowDisabled === true} || !element.matches(':disabled'))) {
               const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-              return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,covered:!element.contains(hit)};
+              return {x:rect.x,y:rect.y,width:rect.width,height:rect.height,covered:!element.contains(hit)};
             }
           }
           if (performance.now() >= deadline) throw new Error((element.matches(':disabled') ? 'Disabled' : 'Hidden') + ' click target: ' + ${JSON.stringify(selector)});
           await new Promise(resolve => setTimeout(resolve, 33));
         } })()`);
-      if (point.covered) {
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      if (box.covered) {
         // What shows only while the pointer is on its row (a row's own buttons) shows once the pointer is there, as for a person;
         // what is still covered then really is.
         await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
@@ -396,16 +390,21 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
                 const box_style = getComputedStyle(box); boxes.push(String(box.className || box.tagName).split(' ')[0] + '[overflow-y ' + box_style.overflowY + ', client ' + box.clientHeight + ', scroll ' + box.scrollHeight + ', top ' + Math.round(box.scrollTop) + ']'); }
               return boxes.join(' > '); })() + ')'; })()`);
         // Something sliding in can cover the target for a moment: measure again, and only a target still covered at the last try is.
-        if (hit !== null) { if (attempt === 5) throw new Error("Click target " + selector + " is covered by " + hit); continue; }
+        if (hit !== null) { if (attempt === PRESS_ATTEMPTS) throw new Error("Click target " + selector + " is covered by " + hit); continue; }
       }
-      // Null when the target is under the point; otherwise what is there now, so a target that keeps moving says what it was mistaken for.
-      const elsewhere = await evaluate<string | null>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}), hit = document.elementFromPoint(${point.x}, ${point.y});
-        return element?.contains(hit) ? null : (hit?.outerHTML.slice(0, 300) ?? 'nothing'); })()`);
-      if (elsewhere === null) break;
-      if (attempt === 5) throw new Error(`Click target ${selector} kept moving away from where it was measured: at (${point.x}, ${point.y}) is ${elsewhere}`);
+      // Null when the target has not moved and is under the point; otherwise what is there now, so a target that keeps moving says
+      // what it was mistaken for.
+      const elsewhere = await evaluate<string | null>(armPress(selector, box));
+      if (elsewhere === null) {
+        await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
+        await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+        // A press that reached another element has already acted on it: fail now, naming it, not at a later wait.
+        const landed = await evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
+        if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
+        return;
+      }
+      if (attempt === PRESS_ATTEMPTS) throw new Error(`Click target ${selector} kept moving away from where it was measured: ${elsewhere}`);
     }
-    await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
-    await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
   }
   async function navigate(action: () => Promise<unknown>, targetSessionId = sessionId) {
     const timeoutError = new Error("Navigation did not finish");
@@ -443,9 +442,27 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 2 }));
     })()`);
   }
-  /** Open the current Goal tab's workspace view, the way a person clicks 打开工作区 on its Frame. */
-  async function openGoalWork() {
-    await evaluate(`[...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length)?.click()`);
+  /** Open a Goal's work view (its directory, records and timeline): a Goal tab opens on its Frame, and the work view is that tab's
+   * `work` view, reached by a link that names it (`openView=work`) as placement's and the Feed's links do. Without an id it is the
+   * Goal shown now (its Frame, its document, or the `/goals/<id>` page); a Goal already showing its work view stays as it is. */
+  async function openGoalWork(goalId?: string) {
+    const target = await evaluate<string | null>(`(() => {
+      const shown = [...document.querySelectorAll('[data-goal-frame-surface]')].find(surface => !surface.hidden && surface.dataset.frameGoal);
+      const id = ${JSON.stringify(goalId ?? "")} || shown?.dataset.frameGoal || document.querySelector('[data-goal-event-document]')?.dataset.goalView
+        || decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)/)?.[1] ?? '');
+      if (!id) throw new Error('No Goal is shown to open the work view of');
+      const workspace = document.querySelector('[data-goal-node-workspace]');
+      if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
+      // The link keeps the Goal's own page address (/goals/<id>, or its archive or trash page when it is shown there) and that
+      // page's own parameters (desktop=1, the hash), so its history and address read as they do when a person follows such a link.
+      // Before any page is open (about:blank) the link goes to the Host's root, which serves the default project.
+      const http = location.protocol.startsWith('http');
+      const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;
+      const path = own ? location.pathname : http ? (location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/') + 'goals/' + encodeURIComponent(id) : '/';
+      const params = new URLSearchParams(http ? location.search : '');
+      Object.entries({ openPlugin: 'goals', openItem: id, openView: 'work' }).forEach(([name, value]) => params.set(name, value));
+      return path + '?' + params.toString() + (own ? location.hash : ''); })()`);
+    if (target) await navigate(() => command("Page.navigate", { url: origin + target }, sessionId));
     await waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {

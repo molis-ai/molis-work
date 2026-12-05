@@ -44,7 +44,7 @@ const P = "[data-assistant-panel] .assistant-round";
 const LINES = `${P} [data-entry^="a:"]`;
 const GROUP = `${P} > details.assistant-steps`;
 
-// FSS-35/36/39: another real Settings document commits the language while this conversation keeps its reading state.
+// FSS-35/36/39: another real Settings document commits the language; this conversation loads again in it and reads the same work.
 async function checkStepLanguageRoundTrip(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
   // Finish the bell's ordinary acknowledgement of the completed work before observing writes caused by the language switch.
   await b.evaluate(`(async () => {
@@ -63,20 +63,16 @@ async function checkStepLanguageRoundTrip(b: NonNullable<Awaited<ReturnType<type
     document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'));
   })()`);
   await b.waitFor("window.stepNoticeSettled === true", 15_000);
-  const before = await b.evaluate(`fetch('/api/assistant/works/' + ${CURRENT_WORK}).then(r => r.json()).then(v => v.rounds.flatMap(r => r.activity))`);
-  await b.evaluate(`void (() => {
-    const group = window.__group, raw = window.__failed.querySelector('.assistant-activity-raw'); raw.open = true;
-    raw.querySelector('summary').focus();
-    window.__stepLanguage = { body: document.body, group, summary: group.firstElementChild, steps: [...group.querySelectorAll('[data-entry^="a:"]')],
-      raw, diagnostic: raw.lastElementChild, text: raw.lastElementChild.textContent, focused: document.activeElement };
-  })()`);
+  const work = await b.evaluate<string>(CURRENT_WORK);
+  const before = await b.evaluate(`fetch('/api/assistant/works/' + ${JSON.stringify(work)}).then(r => r.json()).then(v => v.rounds.flatMap(r => r.activity))`);
   const businessWrites: string[] = [];
   let preferences = 0;
   const observe = (request: IncomingMessage) => {
     if (request.method !== "POST") return;
     const path = new URL(request.url ?? "/", b.origin).pathname;
     if (path === "/api/ui/locale") preferences++;
-    if (/\/api\/(?:assistant|actions)\//u.test(path)) businessWrites.push(path);
+    // Each conversation mounted again reads its objects by POST (\`positionRead\`); that read writes nothing.
+    if (/\/api\/(?:assistant|actions)\//u.test(path) && !/\/api\/assistant\/works\/[^/]+\/surfaces$/u.test(path)) businessWrites.push(path);
   };
   b.server.on("request", observe);
   const { targetId } = await b.command<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
@@ -85,27 +81,28 @@ async function checkStepLanguageRoundTrip(b: NonNullable<Awaited<ReturnType<type
     await b.command("Page.enable", {}, sessionId);
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/appearance" }, sessionId), sessionId);
     for (const locale of ["en", "zh"] as const) {
-      const clicked = await b.command<{ result: { value: boolean }; exceptionDetails?: unknown }>("Runtime.evaluate", { awaitPromise: true, returnByValue: true,
-        expression: `(async () => { const until = Date.now() + 15000; while (Date.now() < until) {
-          const link = document.querySelector('a[data-ui-language=${locale}]'); if (link && link.getClientRects().length) { link.click(); return true; }
-          await new Promise(resolve => setTimeout(resolve, 40)); } return false; })()` }, sessionId);
-      assert.equal(clicked.exceptionDetails, undefined); assert.equal(clicked.result.value, true);
-      await b.waitFor(`document.documentElement.lang === '${locale === "en" ? "en" : "zh-CN"}'`, 25000);
-      assert.deepEqual(await b.evaluate(`(() => { const old = window.__stepLanguage;
-        return [old.body === document.body, old.group === document.querySelector('${GROUP}'), old.summary === old.group.firstElementChild,
-          old.steps.every((step, index) => step === old.group.querySelectorAll('[data-entry^="a:"]')[index]),
-          old.raw === window.__failed.querySelector('.assistant-activity-raw'), old.diagnostic === old.raw.lastElementChild,
-          old.raw.lastElementChild.textContent === old.text, document.activeElement === old.focused,
-          old.group.open, window.__first.open, window.__failed.open, old.raw.open, old.diagnostic.matches('[translate=no]'),
-          window.__first.querySelector('.assistant-activity-detail > p > span:last-child').matches('[translate=no]')]; })()`), Array(14).fill(true));
-      assert.equal(await b.evaluate("window.__stepLanguage.summary.textContent"), locale === "en"
+      // Both documents load again: Settings in the language it chose, this conversation because it follows.
+      await b.navigate(() => b.navigate(async () => {
+        const clicked = await b.command<{ result: { value: boolean }; exceptionDetails?: unknown }>("Runtime.evaluate", { awaitPromise: true, returnByValue: true,
+          expression: `(async () => { const until = Date.now() + 15000; while (Date.now() < until) {
+            const link = document.querySelector('a[data-ui-language=${locale}]'); if (link && link.getClientRects().length) { setTimeout(() => link.click()); return true; }
+            await new Promise(resolve => setTimeout(resolve, 40)); } return false; })()` }, sessionId);
+        assert.equal(clicked.exceptionDetails, undefined); assert.equal(clicked.result.value, true);
+      }, sessionId));
+      await b.waitFor(`document.documentElement.lang === '${locale === "en" ? "en" : "zh-CN"}' && Boolean(document.querySelector('[data-assistant-composer] .mw-composer__input'))`, 25000);
+      await b.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: ${JSON.stringify(work)} } }))`);
+      await b.waitFor(`document.querySelectorAll(${JSON.stringify(LINES)}).length === 4 && Boolean(document.querySelector('${GROUP} > summary')?.textContent)`, 15_000);
+      assert.equal(await b.evaluate(`document.querySelector('${GROUP} > summary').textContent`), locale === "en"
         ? "Read Goals, look up capabilities · 4 steps · 1 did not finish" : "读取 Goals、查找能力 · 4 步 · 1 步没有完成");
       assert.deepEqual(await b.evaluate(`[...document.querySelectorAll(${JSON.stringify(LINES)})].map(node => (node.matches('details') ? node.firstElementChild : node).textContent)`), locale === "en"
         ? ["Read Goals · 读取回收站", "Read Goals · 读取目标正文 — Not finished", "Looked up capabilities Goal", "Looked up capabilities Todo"]
         : ["已读取 Goals · 读取回收站", "读取 Goals · 读取目标正文 — 没有完成", "已查找能力 Goal", "已查找能力 Todo"]);
-      assert.equal(await b.evaluate("window.__stepLanguage.raw.firstElementChild.textContent"), locale === "en" ? "Original message" : "原始说明");
+      // The step's original message stays as the tool wrote it, kept from translation, under a label in the chosen language.
+      assert.deepEqual(await b.evaluate(`(() => { const failed = document.querySelector('${GROUP} [data-entry^="a:"][data-state="failed"]'); failed.open = true;
+        const raw = failed.querySelector('.assistant-activity-raw'); return [raw.firstElementChild.textContent, raw.lastElementChild.matches('[translate=no]')]; })()`),
+        [locale === "en" ? "Original message" : "原始说明", true]);
     }
-    assert.deepEqual(await b.evaluate(`fetch('/api/assistant/works/' + ${CURRENT_WORK}).then(r => r.json()).then(v => v.rounds.flatMap(r => r.activity))`), before);
+    assert.deepEqual(await b.evaluate(`fetch('/api/assistant/works/' + ${JSON.stringify(work)}).then(r => r.json()).then(v => v.rounds.flatMap(r => r.activity))`), before);
     assert.equal(preferences, 2, "the Host observed both actual language writes");
     assert.deepEqual(businessWrites, []);
   } finally { b.server.off("request", observe); await b.command("Target.closeTarget", { targetId }).catch(() => undefined); }
@@ -164,7 +161,7 @@ test("VUX-13: a round's steps say what they did to what, open to where they came
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(text ? { text } : {}) }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers }, sessionId);
   };
-  // K3 (UIC-05): the unified composer sends on ⌘↵ / Ctrl+↵; Enter is a new line.
+  // K3 (UIC-05): the unified composer sends on Enter, and on ⌘↵ / Ctrl+↵ too; Shift+Enter is a new line.
   await enter(undefined, 2);
   const texts = () => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(LINES)})].map(node => (node.matches('details') ? node.querySelector(':scope > summary') : node).textContent)`);
 
@@ -344,7 +341,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   assert.ok(browser.localHost && browser.projectId);
   const { localHost, projectId, web, command, sessionId, click, evaluate, waitFor, navigate, origin } = browser;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const,
+  const manager = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: projectId, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write"], user_action: { source: "management" as const, conversation_ref: "test://receipt-browser", message_ref: randomUUID() } }));
   await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
   const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
@@ -355,7 +352,7 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   revoke = () => manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...prefs.consumers, assistant: false } } }).then(() => {});
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // The unified composer (UIC-05): its input is the composer's, and it sends on ⌘↵ / Ctrl+↵ (Enter is a new line).
+  // The unified composer (UIC-05): its input is the composer's, and it sends on Enter or ⌘↵ / Ctrl+↵ (Shift+Enter is a new line).
   const send = async (text: string) => { await waitFor("Boolean(document.querySelector('[data-assistant-composer] .mw-composer__input'))"); await click("[data-assistant-composer] .mw-composer__input");
     await command("Input.insertText", { text }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

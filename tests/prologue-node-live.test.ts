@@ -6,6 +6,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const key = process.env.MINIMAX_API_KEY;
 
@@ -20,7 +21,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
   await mkdir(workspace);
   const marker = `export const retryLimit = ${1000 + Number.parseInt(randomUUID().slice(0, 4), 16)};`;
   await writeFile(join(workspace, "sample.ts"), marker);
-  const adapter = await createPrologueNodeAdapter({
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
     app: { appId: "225ae6e4-d8f3-4564-aff7-d300de67312d", appVersion: "0.2.0" },
     storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({

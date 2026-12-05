@@ -1,27 +1,21 @@
 import { pluginInteraction } from "./plugin-interaction.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
-import { installedComponentSubmit } from "./installed-action-registration.js";
+import { isInstalledDefinition } from "./installed-plugin-definition.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { pluginPageFiles } from "./plugin-page-files.js";
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDatabaseVersionSwitch, type PluginDefinition, type PluginExecutor, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginOwnerFilesClient, StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger } from "./home-plugin-store.js";
-import { publisherStanding } from "./installed-publisher-standing.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
-import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
-import { removeInstallationFiles, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
+import { pluginOwnerFilesFor, removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
 import { readHolders } from "./plugin-holders.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
-import { commitInstalledDatabaseUpgrade, withInstalledHomeSnapshot } from "./plugin-sandbox-database-upgrade.js";
-import { installedHomeUpgradeBlocked } from "./installed-home-upgrade-recovery.js";
-import { openSandboxHomeLibrary } from "./plugin-sandbox-home-library.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { openInstalledPluginLibrary, removeInstalledPluginLibrary } from "./installed-plugin-libraries.js";
 import { pluginSyncDatabaseDeclaration } from "./plugin-sync-database.js";
@@ -30,22 +24,19 @@ import { declaresProjectHalf } from "./plugin-project-coordination.js";
 import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-home-artifacts.js";
 import { copyOutTypes } from "./artifact-type-registry.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
-import { givenService } from "./plugin-declared-services.js";
 import { forgetPluginAgentDefinitions, registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginConnectionsFor } from "./plugin-connections-service.js";
 import { pluginInstallationsFor, type InstallationDirectoryClient } from "./plugin-installation-directory.js";
 import { pluginBackgroundFor } from "./plugin-background-service.js";
-import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
-import { forgetSandboxImageBindings, sandboxImageDeclaration, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
-import { withSandboxModelSettings } from "./sandbox-model-settings.js";
+import { forgetPluginImageBindings, pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginProjectsFor } from "./plugin-projects-service.js";
-import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { ownerFilesGiven, type PluginOwnerFilesBinding } from "./plugin-owner-files-entries.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
-import { disposeWorkTerminalsForOwner, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
@@ -59,15 +50,12 @@ import { join } from "node:path";
 export class HomePluginExecutor implements PluginExecutor {
   private readonly sessions = new Map<string, { context: PluginStartContext; execution: PluginStopExecution; revoke(): void; dispose(): void;
     background?: ReturnType<typeof pluginBackgroundFor> }>();
-  /** A stopped sandbox library's process exit, by installation: what an uninstall waits for before it removes the library (BL-915). */
-  private readonly libraryExits = new Map<string, Promise<void>>();
   /** Service calls each instance's code made after it stopped, each doing nothing (BL-411). */
   private readonly stoppedCalls = new StoppedServiceCalls();
   constructor(private readonly options: {
     home: string; actorId: string; client: ActionClient; registry: ActionRegistryPort;
     database(definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined;
     ownerFiles(definition: PluginDefinition): PluginOwnerFilesBinding | undefined;
-    imageGeneration(definition: PluginDefinition): import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationDeclaration | undefined;
     storage: SqlitePluginPrivateStorage;
     active(): boolean;
     record(installId: string): PluginInstanceRecord | null;
@@ -83,8 +71,6 @@ export class HomePluginExecutor implements PluginExecutor {
   }) {}
 
   async start(definition: PluginDefinition, context: PluginStartContext) {
-    // Before anything is built: a package the sandbox cannot serve does not start here either (S-60).
-    refuseUngivenSandboxServices(definition);
     const manifest = definition.manifest, execution = definition.execution;
     if (declaresProjectHalf(manifest)) {
       throw pluginErrors.state_invalid("Home 级插件不往项目里固定成果，也不给端口和事件：需要它们的插件按分区运行");
@@ -108,7 +94,6 @@ export class HomePluginExecutor implements PluginExecutor {
     const ui = createPluginUiClient(new UiHost(), context, manifest,
       { invalidate: () => this.options.invalidateView(manifest.plugin_uuid), active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });
     let database: ReturnType<typeof openPluginDatabase> | undefined;
-    let sandboxLibrary: Awaited<ReturnType<typeof openSandboxHomeLibrary>> | undefined;
     let background: ReturnType<typeof pluginBackgroundFor>;
     let terminal: ReturnType<typeof pluginTerminalFor>;
     let withdrawAgentDefinitions: (() => void) | undefined;
@@ -118,9 +103,9 @@ export class HomePluginExecutor implements PluginExecutor {
     const dispose = () => {
       active = false; stopped = true;
       const failures: unknown[] = [];
-      try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } catch (error) { failures.push(error); }
+      try { terminal?.dispose(); } catch (error) { failures.push(error); }
       withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.();
-      for (const release of [() => database?.close(), () => { if (sandboxLibrary) { sandboxLibrary.close(); this.libraryExits.set(context.install_id, sandboxLibrary.exited()); } }, () => withdrawAgentDefinitions?.(), () => ui.dispose(), () => withdrawText?.()]) {
+      for (const release of [() => database?.close(), () => withdrawAgentDefinitions?.(), () => ui.dispose(), () => withdrawText?.()]) {
         try { release(); } catch (error) { failures.push(error); }
       }
       if (failures.length) throw new AggregateError(failures, "Home 插件服务释放失败");
@@ -128,22 +113,19 @@ export class HomePluginExecutor implements PluginExecutor {
     try {
       withdrawText = pluginTextFor(this.options, definition, context);
       const home = pluginHomeFor(this.options.home);
-      if (record && installedHomeUpgradeBlocked(this.options.home, record)) throw pluginErrors.upgrade_validation_failed("等待 Home 插件库完成恢复");
       const library = homeLibraryFor(definition, this.options.database(definition), record);
 
-      if (library && definition.execution === "sandbox") {
-        // The package's code is not in this process: its statements run in a process the Host can kill, over a library the ledger made for it (BL-490).
-        sandboxLibrary = await openSandboxHomeLibrary(this.options.home, library.installed!, library.declaration, home.stores, authorize, context);
-      }
-      else if (library) {
+      if (library) {
         const open = () => openPluginDatabase(this.options.home, library.declaration, authorize, context, manifest);
         database = library.installed ? openInstalledPluginLibrary(this.options.home, library.installed, library.declaration, home.stores, open) : open();
       }
-      // A sandboxed package is installed, not on the start list: its files are its installation's folder of the Home (S-64), the same client over the same port.
-      const owned = definition.execution === "sandbox" ? undefined : ownerFilesGiven(definition, this.options.ownerFiles(definition));
+      // A plugin on the Home's start list keeps its files in the store its registry holds for it; an installed one, in its installation's folder
+      // of the Home (S-64). Either way the same client over the same port, given by the Manifest's `owner_files`.
+      const listedFiles = this.options.ownerFiles(definition);
+      const owned = listedFiles ? ownerFilesGiven(definition, listedFiles) : undefined;
       const ownerFiles = owned ? createPluginOwnerFilesClient(manifest, owned.declaration, openPluginOwnerFiles(this.options.home, owned.declaration),
         { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: authorize }, join(realpathSync(this.options.home), owned.declaration.store_name))
-        : sandboxOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
+        : pluginOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
       withdrawAgentDefinitions = registerPluginAgentDefinitions(home, definition, context.install_id);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: this.options.actorId, project_id: null,
         declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
@@ -151,10 +133,9 @@ export class HomePluginExecutor implements PluginExecutor {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
       });
       const authorized = { ...context, requireGrant: authorize };
-      // A sandboxed package has no `image_generation` block: its model settings and image connections are derived from its contract's effects (BL-491).
-      const model = withSandboxModelSettings(pluginModelFor(home, definition, authorized, assertActive), home, definition, authorized, assertActive);
-      const imageGeneration = sandboxImageGenerationFor(home, definition, authorized, assertActive)
-        ?? pluginImageGenerationFor(home, definition, authorized, givenService(definition, manifest.image_generation, this.options.imageGeneration(definition), "图片生成"), assertActive);
+      const model = pluginModelFor(home, definition, authorized, assertActive);
+      // Image connections under the namespace derived from the plugin's UUID, for every plugin alike (RAC-2631, RAC-2632).
+      const imageGeneration = pluginImageGenerationFor(home, definition, authorized, manifest.image_generation, assertActive);
       const localTools = pluginLocalToolsFor(definition, authorized, assertActive);
       const projects = pluginProjectsFor(definition, authorized, this.options.home, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
@@ -169,34 +150,21 @@ export class HomePluginExecutor implements PluginExecutor {
       background = pluginBackgroundFor(definition, authorized, assertActive, { actor_id: this.options.actorId, activation: context, home: this.options.home, record: activeRecord });
       const storage = manifest.permissions.some(item => item.permission === "storage:private")
         ? this.options.storage.forPlugin(authorized, manifest) : undefined;
-      terminal = pluginTerminalFor({ home: this.options.home, manifest, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
+      terminal = pluginTerminalFor({ home: this.options.home, manifest, execution: definition.execution, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: this.options.actorId, sync: syncActivation(this.options.home, manifest, authorized, assertActive), copy: copyActivation(this.options.home, manifest, authorized, assertActive), services: Object.freeze({
-        ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(sandboxLibrary ? { database_statements: sandboxLibrary.statements } : {}), ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
+        ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
         actions: pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: this.options.actorId, assertActive, pluginCaller: caller }),
       }) });
       // What a connection card binds an image target under (§13.5 C2): the namespace this instance's own image service binds under, nothing when it has none.
-      const image_generation = !imageGeneration ? undefined : definition.execution === "sandbox" ? sandboxImageDeclaration(context.install_id) : manifest.image_generation;
-      const submit = installedComponentSubmit(definition, { registry: this.options.registry, project_id: null }, () => this.options.record(context.install_id));
+      const image_generation = imageGeneration ? manifest.image_generation : undefined;
       withdrawPages = pluginPagesFor(this.options.home).connect({ manifest, install_id: context.install_id, instance: context, project_id: null, actor_id: this.options.actorId, image_generation,
-        release: record && submit ? installedPageRelease(record) : undefined, componentForm: submit?.form,
+        release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
         resolveFiles: owned ? pluginPageFiles(this.options.home, owned.declaration, authorize) : undefined,
-        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id, submit }),
+        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id }),
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
-      const homeStanding = record?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(this.options.home)) : undefined;
-      registerWorkTerminalOwner({
-        home: this.options.home, install_id: context.install_id, project_id: null,
-        installation_generation: context.installation_generation, plugin_id: manifest.plugin_uuid,
-        publisher_key_id: record?.publisher_trust === "pinned" ? record.publisher_signature : null,
-        assertActive: () => {
-          assertActive();
-          if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-          if (homeStanding && record && !homeStanding.trusted(record)) throw new ActionError("actions.forbidden", "此插件发布者已被撤销信任");
-        },
-        requireGrant: permission => authorize(permission),
-      });
-      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); disposeWorkTerminalsForOwner({ home: this.options.home, install_id: context.install_id, project_id: null }); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
+      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; this.options.wakeView(manifest.plugin_uuid); withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
       return { contribution: pluginTextViews(contribution, context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }
@@ -238,13 +206,11 @@ export class HomePluginExecutor implements PluginExecutor {
     forgetPluginAgentDefinitions(pluginHomeFor(this.options.home), record.install_id);
     // A Home-level installation's directory grants, in every project, go with it (PG-049); kept data does not keep them.
     directoryForHome(this.options.home).forgetInstallation(record.install_id, null);
-    // A following install can discard even a retained library. Its statement process must have exited.
-    await this.libraryExits.get(record.install_id); this.libraryExits.delete(record.install_id);
-    if (record.execution === "sandbox" && !record.retain_private_data) {
+    if (!record.retain_private_data) {
       removeInstallationFiles(this.options.home, null, record.install_id);
-      forgetSandboxImageBindings(this.options.home, record.install_id);
-      // Its own library goes too, once its statement process has exited, and only the one the ledger and its verified Manifest agree on (BL-915 A).
-      const manifest = new SandboxPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
+      forgetPluginImageBindings(this.options.home, record.plugin_id);
+      // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
+      const manifest = new PluginPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
       const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined, pluginHomeFor(this.options.home).stores);
       if (kept) noteRetained(null, record.install_id, { kind: "home_library", reason: kept.reason });
     }
@@ -265,16 +231,6 @@ export class HomePluginExecutor implements PluginExecutor {
   }
   restorePrivateData(installId: string, snapshot: unknown): void {
     this.options.storage.restoreInstallationData(installId, snapshot as ReturnType<SqlitePluginPrivateStorage["snapshotInstallationData"]>);
-  }
-
-  async commitDatabaseUpgrade(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void> {
-    const { assertCurrent, ...expected } = change, home = pluginHomeFor(this.options.home);
-    await this.libraryExits.get(change.current.install_id);
-    this.libraryExits.delete(change.current.install_id);
-    await withInstalledHomeSnapshot(home, change, () => commitInstalledDatabaseUpgrade({
-      op: "upgrade-home-database", home: home.directory, target: definition.manifest, change: expected,
-      reserved: home.stores.stores.map(({ path, owner }) => ({ path, owner })),
-    }, () => { assertCurrent(); home.assertStorageOwner(); }));
   }
 
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {

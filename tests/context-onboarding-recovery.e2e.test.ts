@@ -60,7 +60,7 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
   const output = reviewEvidenceUrl("batch33-recovery-catalog/");
   await mkdir(output, { recursive: true });
 
-  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=zh#recovery-closures` }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=zh#recovery-closures` }, sessionId));
   await waitFor("Boolean(document.getElementById('recovery-closures')) && Boolean(document.querySelector('[data-primitive=\"round-materials\"]'))");
   await evaluate("document.getElementById('recovery-closures').setAttribute('data-audit-scope', '')");
 
@@ -79,7 +79,7 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
   }
 
   // B6: English catalog #recovery-closures renders with zero Han characters and clean layout.
-  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=en#recovery-closures` }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en#recovery-closures` }, sessionId));
   await waitFor("Boolean(document.getElementById('recovery-closures')) && Boolean(document.querySelector('[data-primitive=\"round-materials\"]'))");
   await evaluate("document.getElementById('recovery-closures').setAttribute('data-audit-scope', '')");
   const enHan = await evaluate<string[]>(`(() => {
@@ -119,7 +119,7 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
     ];
     const progress_summary = { weighted_percent: 31.3, completed_points: 2.5, total_points: 8, estimated_leaves: 2, unestimated_leaves: 0, completed_unestimated_leaves: 0, removed_scope_leaves: 0, removed_scope_points: 0 };
     const run = { ref: { run_id: 'r1' }, phase: 'reconcile-required', started_at: new Date(0).toISOString(), frozen: { role_id: 'builder' }, turns: [] };
-    const entry = { run_id: 'r1', revision: 1, plan, board: { project_id: 'p1', version: 2, terminal: false, nodes, progress_summary }, verdicts: {} };
+    const entry = { run_id: 'r1', revision: 1, plan, board: { taskboard_id: 'p1', plan: 1, version: 2, terminal: false, nodes, progress_summary }, verdicts: {} };
     const shown = card.render(run, entry, false, true);
     document.body.append(shown);
     taskboard.update('s', { session: { title: '会话' }, plan: { ...plan, confirmed: { artifact_id: 'x', version: 1 } }, runs: [run], taskboard_plans: [entry] });

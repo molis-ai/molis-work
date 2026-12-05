@@ -129,7 +129,7 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
           method: 'POST', fallback: globalThis.t.text("workbench.onboarding-model-slide.model-settings-operation-failed"),
           body: {
             check_connection: true, display_name: provider.display_name, base_url: base, api_format: provider.api_format,
-            enabled: true, prompt_cache: provider.prompt_cache || 'off', thinking: provider.thinking || 'off',
+            enabled: true, prompt_cache: provider.prompt_cache || 'off', ...(provider.thinking ? { thinking: provider.thinking } : {}),
             models: (provider.models.length ? provider.models : [{ model_id: '', enabled: true }]).map((row, index) => ({
               model_id: index === 0 ? modelId : row.model_id, enabled: row.enabled !== false,
             })),

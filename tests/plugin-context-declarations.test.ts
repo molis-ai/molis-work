@@ -52,6 +52,17 @@ test("W1-04: a creation entry is a stable id, a kind, words with limits and one 
   assert.deepEqual(problems(writing({ intake: null })), [notShaped]);
 });
 
+test("PEQ-06 a creation entry's start has a name and a hint and nothing else, and sits only on a command", () => {
+  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限`;
+  const START = { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } };
+  assert.deepEqual(problems(writing({ intake: intake({ start: START }) })), [], "a command's start is its blank intake");
+  for (const start of [{ title: "New note" }, { ...START, verb: "Add" }, "New note", { ...START, title: "N".repeat(81) }, { ...START, open: { view_id: "app" } }]) {
+    assert.deepEqual(problems(writing({ intake: intake({ start }) })), [wrong], JSON.stringify(start));
+  }
+  assert.deepEqual(problems(writing({ intake: intake({ start: START }), kind: "query", effect: "read" }, { operation: "query" })),
+    [`能力 ${KEY} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`], "a start on a query is refused");
+});
+
 test("W1-04: an entry is declared on a command that can be taken back or confirmed; its material goes to a field the input has", () => {
   const needsWrite = `能力 ${KEY} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`;
   assert.deepEqual(problems(writing({ intake: intake(), effect: "destructive" })), [needsWrite]);
@@ -66,7 +77,7 @@ test("W1-04: an append names its positions, needs a version for the ones that si
     assert.deepEqual(problems(writing({ attach: attach(over) })), [wrong], JSON.stringify(over));
   }
   const noVersion = { type: "object", properties: { text: { type: "string" } } };
-  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version，文档变了就拒绝写入`]);
+  assert.deepEqual(problems(writing({ attach: attach(), input_schema: noVersion })), [`能力 ${KEY} 的追加到光标或选区必须在输入里带 expected_version（落点所属的版本），文档之后被改过就不按旧位置写`]);
   assert.deepEqual(problems(writing({ attach: attach({ positions: ["end"] }), input_schema: noVersion })), [], "the end of a document needs no cursor");
   assert.deepEqual(problems(writing({ attach: attach({ positions: undefined }), input_schema: noVersion })), []);
   assert.deepEqual(problems(writing({ attach: attach(), effect: "destructive" })), [`能力 ${KEY} 的追加必须声明在写入动作（command）上，且不能是不可撤回的`]);

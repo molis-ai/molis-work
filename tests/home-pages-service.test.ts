@@ -38,7 +38,6 @@ import {
   approveHomePage,
   homePageActionHandlers,
   inspectHomePageDesign,
-  purgeHomePagesProject,
   type HomePagesPorts,
 } from "@molis-ai/molis-work-service-home";
 import { openHomeDatabase, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
@@ -402,7 +401,7 @@ test("SPC-10 ONB-25 ONB-26 ONB-27 WBR-26: home page lifecycle — draft save, bl
   const hooks = projectDeletedHooksFor(f.home);
   const owner = hooks.owners().find(item => item.id === "home-pages");
   assert.ok(owner, "home-pages is registered in project-deleted-owners");
-  withHomeDatabase(f.home, HOME_PAGES_HOME_TABLES, ({ writer }) => purgeHomePagesProject(writer, project.project_id));
+  await owner.clear(project.project_id);
   const afterClear = (await (await post(project.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;
   assert.deepEqual(afterClear.versions, []);
   const otherStill = (await (await post(other.project_id, "/api/home-pages/read", {})).json()) as HomePageOverview;
@@ -477,7 +476,7 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
   const riskView = (await f.host.inspectActions({
     actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project.project_id,
-    audience: "user",
+    audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["risk:read", "risk:write"],
   }, project.reference)).find(v => v.capability_id === "risk.create");
   assert.ok(riskView, "risk.create@1 should be registered on project with risk plugin");
@@ -684,7 +683,7 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     handlers: homePageActionHandlers(ports),
   });
 
-  const userCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p-inflight", audience: "user", permissions: ["home:read", "home:write"] };
+  const userCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p-inflight", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write"] };
   const saved = (await actions.invoke(userCaller, homePageActions.saveDraft, {
     draft: sampleDraft("在途取消页", "", [slowRef]),
   })) as { version: HomePageVersion };
@@ -770,14 +769,14 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
     handlers: [bindActionHandler(nestedWrapperDef, async (input, ctx) => {
       const target = input.op === "adopt" ? homePageActions.adopt : homePageActions.restore;
       return actions.invoke(
-        { actor_id: ctx.actor_id, project_id: ctx.project_id, audience: "user", permissions: ["home:read", "home:write"] },
+        { actor_id: ctx.actor_id, project_id: ctx.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write"] },
         target,
         { page_id: input.page_id, version: 1, approved_actions: [], request_id: `nested-${input.op}`, expected_revision: input.expected_revision },
       );
     })],
   });
 
-  const userCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p-approval", audience: "user", permissions: ["home:read", "home:write"] };
+  const userCaller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p-approval", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write"] };
   const saved = (await actions.invoke(userCaller, homePageActions.saveDraft, {
     draft: sampleDraft("需顶层批准页", "", []),
   })) as { version: HomePageVersion };
@@ -956,7 +955,7 @@ test("SPC-11 113-4② adopting reads, waits outside the borrow, then writes agai
   const ports: HomePagesPorts = { withStore: (partition, work) => work(new HomePagesStore(db, partition)), discover: async () => [],
     openPreviewSession: () => { throw new Error("not used"); } };
   // While this adoption waits in beforeEffect() (outside the borrow), another call adopts a different page.
-  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["home:read", "home:write"],
+  const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "home:write"],
     beforeEffect: async () => {
       assert.equal(db.isTransaction, false, "nothing is borrowed in a transaction while the adoption waits");
       store().approveAndSelect({ operation: "adopt", actor_id: LOCAL_PERSON_ACTOR_ID, page_id: theirs.page_id, version: 1, approved_actions: [],

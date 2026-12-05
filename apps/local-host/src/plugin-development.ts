@@ -2,12 +2,10 @@ import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { definitionOrigin, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, UNSIGNED_TRUST, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { developmentDeclarationOwners } from "./declaration-owners.js";
-import { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
-import { hostReservedRuleKeys } from "./scene-rule-admission.js";
-import { PLATFORM_TEXT_PREFIXES } from "./ui-text-provider.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import type { InstalledArtifactView } from "./artifact-type-registry.js";
 import { runDevelopmentText } from "./web-locale.js";
 
@@ -71,8 +69,8 @@ function refuseBrokenLocaleFiles(words: PluginLocaleReader, locale: string): voi
 
 async function developPlugin(input: PluginDevelopmentInput, options: Parameters<typeof runPluginDevelopment>[1], definition: Awaited<ReturnType<typeof loadDevelopmentPlugin>>,
   words: PluginLocaleReader | null, locale: string | null): Promise<PluginDevelopmentResult> {
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, hostIds: HOST_PLUGIN_IDS, inProcess: { admit: new Set([definition]) }, reservedRuleKeys: hostReservedRuleKeys, reservedTextPrefixes: () => PLATFORM_TEXT_PREFIXES });
-  const installed = runtime.install({ definition, deployment: "local", trust: UNSIGNED_TRUST, grants: input.grants, retain_private_data: true });
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
+  const installed = runtime.install({ definition, deployment: "local", grants: input.grants, retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };
   let release: (() => void) | undefined;
@@ -89,7 +87,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
       throw new Error("本开发入口只运行 Integration Plugin，app Plugin 请用项目 Host 装配");
     }
     // One source with no account: the run shows what the plugin does with nothing bound to it.
-    const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, config: {} });
+    const { connector_driver } = contribution.bind({ source_id: "development", connection_id: null, credential_ref: null, has_account: false, config: {} });
     const health = await connector_driver.health(control);
     const poll = await connector_driver.poll({ cursor: null }, control);
     const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)

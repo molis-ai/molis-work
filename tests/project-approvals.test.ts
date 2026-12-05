@@ -14,7 +14,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -158,7 +158,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
   const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
-  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;
@@ -370,7 +370,7 @@ function permissionLibrary(t: TestContext) {
   t.after(() => db.close());
   const stale = new Set<() => void>(), ended = new Set<(callId: string) => void>();
   // The Host's records: plugins are on unless turned off; an outside MCP server or client only once the person enabled it here.
-  const off = new Set<string>(), on = new Set<string>();
+  const off = new Set<string>(), on = new Set<string>(), held = new Map<string, Set<string>>();
   const host: PermissionHost = {
     enabled: subject => {
       const key = subjectKeyOf(subject);
@@ -379,6 +379,7 @@ function permissionLibrary(t: TestContext) {
     },
     // A stand-in for the one path floor (`isPathInsideRoot` on the resolved path), here only so the order around it is tested.
     pathFloor: request => (/(^|\/)\.\.(\/|$)/u.test(request.resourcePath ?? "") ? "C-03" : undefined),
+    holdsPermission: (subject, _scope, permission) => held.get(subjectKeyOf(subject))?.has(permission) === true,
   };
   let reads = 0;
   const open = () => createPermissionService({ database: work => { reads += 1; return work(db); }, host,
@@ -390,6 +391,8 @@ function permissionLibrary(t: TestContext) {
       const key = subjectKeyOf(subject);
       if (enabled) { on.add(key); off.delete(key); } else { on.delete(key); off.add(key); }
     },
+    /** What the Host's record says the subject's installation holds now. */
+    hold: (subject: PermissionSubject, permissions: readonly string[]) => { held.set(subjectKeyOf(subject), new Set(permissions)); },
     rows: () => Number((db.prepare("SELECT COUNT(*) AS n FROM permission_grants").get() as { n: number }).n) };
 }
 const forbiddenBy = (floor: string) => (error: ActionError) => error.code === "actions.forbidden" && error.details?.floor === floor;
@@ -424,6 +427,37 @@ test("权限服务 C-05：本人与确认只认签名调用方，请求里自称
   assert.equal(saved?.grantId, grantId);
   assert.equal(saved?.origin, "action_as_grant");
   assert.equal(rows(), 1);
+});
+
+// User decision 103: a plugin granted a kind's manage permission may change or delete any asset of that kind, decided in the one service
+// (`manage_permission`) after a disabled plugin (C-09) and an explicit deny, and only for a kind `ASSET_MANAGE_PERMISSIONS` names.
+test("权限服务：持有判断规则管理许可的已启用插件能改任何一条规则；没有许可、别的资产种类、别的主体、停用或明确拒绝仍拒", async (t) => {
+  const library = permissionLibrary(t), service = library.open();
+  const rule = capability.assetEdit("judgment-rule", "r1");
+  const edit = (subject: PermissionSubject, cap: string = rule) => service.check(ask(p1, subject, cap, "local_write"));
+  assert.deepEqual(edit(plugin), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" }, "没有许可");
+  library.hold(plugin, ["functions:invoke"]);
+  assert.equal(edit(plugin).verdict, "deny", "只有调用许可不算");
+  library.hold(plugin, ["functions:manage"]);
+  assert.deepEqual(edit(plugin), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(edit(plugin, capability.assetEdit("judgment-rule", "someone-elses")), { verdict: "allow", via: "manage_permission" }, "任何一条规则");
+  assert.equal(edit(plugin, capability.assetEdit("skill", "s1")).verdict, "deny", "管理许可只管它那一种资产");
+  assert.equal(edit(plugin, capability.assetEdit("character", "c1")).verdict, "deny");
+  // Only a plugin holds a Manifest permission: the assistant, an outside client and the system are refused whatever the Host's record says.
+  for (const subject of [{ kind: "assistant" }, { kind: "mcp_client", clientId: "codex" }, { kind: "system" }] as PermissionSubject[]) {
+    library.hold(subject, ["functions:manage"]);
+    library.enable(subject, true);
+    assert.equal(edit(subject).verdict, "deny", subject.kind);
+  }
+  // Disabled (C-09) or explicitly denied this rule: refused before the manage permission is looked at.
+  library.enable(plugin, false);
+  assert.deepEqual(edit(plugin), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+  library.enable(plugin, true);
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: rule, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  assert.deepEqual(edit(plugin), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" });
+  // Its permission withdrawn: the very next check refuses.
+  library.hold(plugin, []);
+  assert.equal(edit(plugin, capability.assetEdit("judgment-rule", "r2")).verdict, "deny");
 });
 
 test("权限服务 C-05：七个写方法只认本人直接操作，Agent、插件、MCP 客户端、定时任务、system、插件转交与场景代跑一律拒，什么都不落", async (t) => {
@@ -854,9 +888,12 @@ test("权限服务：库文件被换成没有某条授权的那份（如恢复�
 // ---- The Host's one instance (apps/local-host/src/permission-host.ts) -----------------------------------------------------------------
 
 /** What the Host composition hands the permission host: its open project runtimes and the Home plugin host, here as plain stand-ins. */
-function hostSources(input: { open?: readonly string[]; home?: readonly string[] | "not started" } = {}) {
+function hostSources(input: { open?: readonly string[]; home?: readonly string[] | "not started"; manifest?: readonly string[]; grants?: readonly string[] } = {}) {
   const runtimes = (input.open ?? []).map(project_id => ({ project_id, store: {} as never }));
-  const home = input.home === "not started" ? undefined : { enabledPluginIds: () => input.home === undefined ? [] : input.home as readonly string[] };
+  const enabledIds = () => input.home === undefined || input.home === "not started" ? [] : input.home;
+  const home = input.home === "not started" ? undefined : { enabledPluginIds: enabledIds,
+    manifest: (id: string) => enabledIds().includes(id) ? { permissions: (input.manifest ?? []).map(permission => ({ permission, reason: "" })) } : undefined,
+    grantsOf: (id: string) => enabledIds().includes(id) ? input.grants ?? [] : undefined };
   return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, homePlugins: () => ({ surfacePlatform: () => home && { supervisor: home } }) });
 }
 function hostHome(t: TestContext) {
@@ -887,6 +924,41 @@ test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到
   assert.deepEqual(service.check(ask(p1, plugin, capability.action("notes.read"), "read")), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
 });
 
+// User decision 103: what a plugin holds is what the supervisor serving it in this scope says its installation was granted (`heldPermissions`:
+// declared in its Manifest and granted), nothing stored beside it.
+test("权限宿主：插件持有某许可只看为该分区服务的监督器里它的 Manifest 与安装授权；项目插件只在自己的分区，停用、卸载或非插件一律不持有", (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const supervisor = (input: { enabled: boolean; declared: readonly string[]; granted: readonly string[] }) => ({
+    enabledPluginIds: () => input.enabled ? [uuid] : [],
+    manifest: (id: string) => input.enabled && id === uuid ? { permissions: input.declared.map(permission => ({ permission, reason: "" })) } : undefined,
+    grantsOf: (id: string) => input.enabled && id === uuid ? input.granted : undefined,
+  });
+  const holds = (sources: HostEnabledPlugins, scope: PermissionScope, subject: PermissionSubject = plugin) =>
+    hostPermissionAnswers(sources).holdsPermission(subject, scope, "functions:manage");
+  const project = (set: ReturnType<typeof supervisor>): HostEnabledPlugins => ({ partition: id => id === "p1" ? [set] : [], home: () => undefined });
+  const granted = supervisor({ enabled: true, declared: ["functions:manage"], granted: ["functions:manage"] });
+  assert.equal(holds(project(granted), p1), true, "项目插件在自己的分区持有");
+  assert.equal(holds(project(granted), { kind: "partition", partitionId: "p2" }), false, "别的分区没有为它服务的监督器");
+  assert.equal(holds(project(granted), homeScope), false, "项目插件在 Home 不持有");
+  assert.equal(holds(project(supervisor({ enabled: true, declared: ["functions:manage"], granted: [] })), p1), false, "声明了没授予");
+  assert.equal(holds(project(supervisor({ enabled: true, declared: [], granted: ["functions:manage"] })), p1), false, "授予了却没声明");
+  assert.equal(holds(project(supervisor({ enabled: false, declared: ["functions:manage"], granted: ["functions:manage"] })), p1), false, "停用或卸载后不持有");
+  assert.equal(holds({ partition: () => [], home: () => granted }, p1), true, "Home 级插件为每个分区服务");
+  assert.equal(holds(project(granted), p1, { kind: "assistant" }), false, "只有插件持有 Manifest 许可");
+  assert.equal(holds(project(granted), p1, { kind: "mcp_client", clientId: "codex" }), false);
+  // Through the one service: a project plugin granted the permission edits a rule in its partition; disabled, its next check is refused.
+  let on = true;
+  const live = supervisor({ enabled: true, declared: ["functions:manage"], granted: ["functions:manage"] });
+  const sources: HostEnabledPlugins = { partition: id => id === "p1" && on ? [live] : [], home: () => undefined };
+  const { service, close } = createHostPermissions(hostHome(t), sources);
+  t.after(close);
+  const edit = (scope: PermissionScope) => service.check(ask(scope, plugin, capability.assetEdit("judgment-rule", "r1"), "local_write"));
+  assert.deepEqual(edit(p1), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(edit(homeScope), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "项目插件不在 Home 改规则");
+  on = false;
+  assert.deepEqual(edit(p1), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+});
+
 test("权限宿主 C-03：路径地板只认已解析的真实路径——相对、带 ..、经过链接的一律拒，本人也挡", (t) => {
   const home = hostHome(t), folder = join(home, "folder"), linked = join(home, "linked");
   mkdirSync(folder);
@@ -913,4 +985,34 @@ test("权限宿主：恢复 Home 释放连接后，库里已没有的授权不�
   assert.equal(service.check(send).verdict, "prompt");
   assert.equal(service.check(ask(p1, plugin, capability.action("notes.read"), "read", { caller: { principal: { kind: "plugin", plugin_uuid: uuid }, project_id: "p2" } })).verdict,
     "deny", "没勾选的跨空间照旧拒");
+});
+
+test("对话板规则 P3：只问宿主唯一的权限服务——同空间启用插件可读写，跨空间、停用、个人空间没勾选的一律拒，问不出来也拒", async (t) => {
+  const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
+  const enabledAtHome = [uuid];
+  const { service, close } = createHostPermissions(hostHome(t), hostSources({ open: ["p1", "p2"], home: enabledAtHome }));
+  t.after(close);
+  const board = hostBoardPermission(service);
+  const ask = (caller: { project_id: string; plugin_id: string }, project: string, action: "read" | "write") => board({ caller, target: { project }, action });
+  const notes = { project_id: "p1", plugin_id: uuid };
+  assert.equal(ask(notes, "p1", "read"), true, "同空间、已启用：读按同域默认放行");
+  assert.equal(ask(notes, "p1", "write"), true, "同空间、已启用：写按同域默认放行");
+  assert.equal(ask(notes, "p2", "read"), false, "两个普通空间互不相通（C-11）");
+  assert.equal(ask({ project_id: "p1", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" }, "p1", "read"), false, "没启用的插件（C-09）");
+  // Disabling the plugin is heard at the next call, with nothing cached in the rule (C-09).
+  enabledAtHome.length = 0;
+  assert.equal(ask(notes, "p1", "read"), false, "停用以后即时拒");
+  enabledAtHome.push(uuid);
+  // The Assistant's personal work (`home`) is the personal space: another space's board only once the person ticks it there.
+  const assistant = { project_id: "home", plugin_id: "system.assistant" };
+  assert.equal(ask(assistant, "home", "write"), true, "助理在自己的个人对话板上照常读写");
+  assert.equal(ask(assistant, "p2", "read"), false, "个人空间没勾选 p2");
+  const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p2"), enabled: true });
+  assert.equal(ask(assistant, "p2", "read"), true, "勾选以后可读");
+  // No answer is a refusal: no service in this process, or a check that throws.
+  assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
+  const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
+  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
 });

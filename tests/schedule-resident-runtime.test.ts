@@ -43,13 +43,13 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   t.mock.timers.enable({ apis: ["setInterval"] });
   const home = await mkdtemp(join(tmpdir(), "schedule-resident-")), previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  const owner = residentOwner(), options = { homeDirectory: home, completeText: null, pluginFixtures: { project: [owner.definition] } };
+  const owner = residentOwner(), options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
     // A reminder reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
     const project = await served.createProject("Resident public jobs", ["feed", "inbox"]), actor = "runtime:periodic";
     await served.grant(actor, project.project_id, [automaticSchedule]);
-    const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, permissions: [] };
+    const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });
     let client = gateway(); await client.discover(caller);
     const at = new Date(Date.now() + 300).toISOString();
@@ -96,11 +96,11 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
     catch (error) { revoked = caller.signal?.aborted === true; throw error; }
     finally { late.resolve(); }
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [owner.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [owner.definition] } });
   let served = await serveTestHost(null, { home, host });
   try {
     const project = await served.createProject("Waiting public job");
-    await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] }, project.reference);
+    await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
     const at = new Date(Date.now() + 100).toISOString();
     const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, inbox: true });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
@@ -145,8 +145,8 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
 <item><guid>https://example.com/posts/one</guid><title>One update</title><link>https://example.com/posts/one</link><description>Summary.</description></item></channel></rss>`,
     { headers: { "content-type": "application/rss+xml" } });
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
-  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
+  const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
   try {
     await host.actionClient(reference).discover(caller);
     const clock = await host.withProject(reference, runtime => scheduleServiceFor(runtime.store.db));

@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +19,8 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -37,7 +38,6 @@ import {
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { managedCliLaunch } from "./connector-cli-launch.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { refreshRefused } from "./connector-refresh-refusals.js";
@@ -82,7 +82,6 @@ interface CliProtocolRecord extends ConnectorProtocolConfiguration {
   protocol: "cli";
   fingerprint: string;
   binary: string;
-  installation_id?: string;
 }
 
 export interface HostSessionsOptions {
@@ -129,23 +128,6 @@ export function assertReadOnlyToolArgv(tool: ExternalToolEntry, argv: readonly s
   }
 }
 
-function findExecutableOnPath(commands: readonly string[], searchPath: string): string | null {
-  for (const name of commands) {
-    if (!name || name.includes("/") || name.includes("\\") || name.includes("\0")) continue;
-    for (const dir of searchPath.split(path.delimiter)) {
-      if (!dir) continue;
-      const candidate = path.join(dir, name);
-      try {
-        accessSync(candidate, constants.X_OK);
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // Continue PATH scan.
-      }
-    }
-  }
-  return null;
-}
-
 function declaredEnvKeysForTool(tool: ExternalToolEntry): string[] {
   const keys = new Set<string>();
   const collect = (spec: ExternalToolPath | null | undefined): void => {
@@ -169,12 +151,13 @@ function minimalToolEnv(
   sourceEnv: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { PATH: searchPath, HOME: homeRoot, NO_COLOR: "1" };
+  const inherited = inheritableEnvironment(sourceEnv, LOCAL_SEARCH_PATH_SYNTAX);
   for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) {
-    const val = sourceEnv[safeKey];
+    const val = inherited[safeKey];
     if (typeof val === "string" && !val.includes("\0")) out[safeKey] = val;
   }
   for (const toolKey of declaredEnvKeysForTool(tool)) {
-    const val = sourceEnv[toolKey];
+    const val = inherited[toolKey];
     if (typeof val === "string" && !val.includes("\0")) out[toolKey] = val;
   }
   return out;
@@ -192,7 +175,7 @@ async function resolveVerifiedToolBinary(
   const candidates = explicitCommand
     ? [explicitCommand]
     : (tool.detect?.commands?.length ? tool.detect.commands : tool.terminal ? [tool.terminal.command] : []);
-  const found = findExecutableOnPath(candidates, searchPath);
+  const found = candidates.map(name => resolveLocalExecutable(name, searchPath)).find(Boolean);
   if (!found) {
     throw sessionSourceFailure("tool_missing", `本机未找到 ${tool.display_name} 可执行文件`, false);
   }
@@ -283,7 +266,7 @@ function computeCliFingerprint(serviceId: string, parsedIdentity: unknown): stri
 function createHostConnectionsPort(
   homeDirectory: string,
   homeRoot: string,
-  searchPath: string,
+  searchPath: () => Promise<string>,
   sourceEnv: NodeJS.ProcessEnv,
 ): SessionsPorts["connections"] {
   return {
@@ -334,11 +317,8 @@ function createHostConnectionsPort(
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
 
-      const launch = config.installation_id ? managedCliLaunch(homeDirectory, config.installation_id) : undefined;
-      const effectiveSearchPath = launch?.executable ? `${path.dirname(launch.executable)}${path.delimiter}${searchPath}` : searchPath;
-      const effectiveEnv = launch?.environment ? { ...sourceEnv, ...launch.environment } : sourceEnv;
-      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, effectiveSearchPath, effectiveEnv, signal);
-      const cwd = launch?.cwd ?? homeRoot;
+      const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, await searchPath(), sourceEnv, signal);
+      const cwd = homeRoot;
 
       const verifyIdentityFingerprint = async (): Promise<void> => {
         const currentConn = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);
@@ -449,7 +429,12 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  const searchPath = options.commandPath ?? sourceEnv.PATH ?? "";
+  // The Host's search path for the clients it starts (`hostSearchPath`), unless the caller handed in the environment it stands for.
+  const searchPath = async (): Promise<string> => {
+    if (options.commandPath !== undefined) return options.commandPath;
+    if (options.env) return sourceEnv.PATH ?? "";
+    return hostSearchPath(sourceEnv.PATH ?? "");
+  };
 
   const defaultPorts: SessionsPorts = {
     files: createHostSessionFilesPort(homeRoot, sourceEnv),
@@ -458,16 +443,15 @@ export function createHostSessionsPorts(
         const tool = findTool(entry);
         if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${entry}`);
         assertReadOnlyToolArgv(tool, argv);
-        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, sourceEnv, signal);
+        const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
         return runExecFileCapture(binary, argv, homeRoot, env, signal);
       },
     },
     protocols: createHostCodexProtocolsPort({
       homeRoot,
-      searchPath,
       sourceEnv,
-      resolveBinary: (tool, envWithRoot, signal) =>
-        resolveVerifiedToolBinary(tool, undefined, homeRoot, searchPath, envWithRoot, signal),
+      resolveBinary: async (tool, envWithRoot, signal) =>
+        resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
     }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),
     projects: {

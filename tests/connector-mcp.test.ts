@@ -1,47 +1,52 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { createConnectorMcpHost, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
-import { ActionError, actionReachesAudience, bindActionClient, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connector-mcp.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { CallPrincipal, PermissionRevokedEvent, PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
+import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
-import { MolisWorkLocalHost, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
+import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
+import { MolisWorkLocalHost, connectLocalMcp, connectorDirectory, homeIntegrationRegistry, connectorSetupAction, connectorSetupExecuteAction, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
-import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
-import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 async function body(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -49,6 +54,7 @@ async function body(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 function home() { return mkdtempSync(join(tmpdir(), "molis-mcp-test-")); }
+async function waitFor(check: () => boolean) { const end = Date.now() + 5000; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
 const callbackOrigin = "http://localhost:19357";
 
 // RAC2878: frozen T395 input, independently retained before the Host table was removed.
@@ -97,6 +103,12 @@ type FixtureTool = { name: string; description?: string; inputSchema: { type: "o
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean } };
 async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
   beforeList?(): void | Promise<void>; beforeInitialize?(): void | Promise<void>; tools?(): FixtureTool[];
+  /** The server says it announces tool changes (`tools.listChanged`). */
+  listChanged?: boolean;
+  /** Streamable HTTP with sessions: an id on initialize, an event stream on GET, and 404 for a session it no longer has. */
+  stateful?: boolean;
+  /** Runs when a known session's event stream is asked for, before the server answers it. */
+  beforeStream?(): void | Promise<void>;
   /** How a tool call is answered instead of its result: a JSON-RPC error from the server, or an HTTP 503 for the call's request. */
   callFailure?(): "jsonrpc" | 503 | undefined } = {}) {
   let enterCall!: () => void, releaseCall!: () => void;
@@ -110,14 +122,18 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
   let callCount = 0;
   let readCount = 0;
   let initializationCount = 0;
+  let listCount = 0;
+  let latestSession = "";
+  const streamedSessions = new Set<string>();
   let authClient = "";
   let authClientSecret = "";
   const authorizationHeaders: string[] = [];
   const sessions = new Set<Server>();
   const sseTransports = new Map<string, SSEServerTransport>();
+  const statefulSessions = new Map<string, StreamableHTTPServerTransport>(), forgottenSessions: StreamableHTTPServerTransport[] = [];
   const makeServer = () => {
-    const server = new Server({ name: "fixture-mcp", version: "1.0.0" }, { capabilities: { tools: {}, resources: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => { await options.beforeList?.(); return { tools: options.tools?.() ?? [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] }; });
+    const server = new Server({ name: "fixture-mcp", version: "1.0.0" }, { capabilities: { tools: options.listChanged ? { listChanged: true } : {}, resources: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, async () => { listCount++; await options.beforeList?.(); return { tools: options.tools?.() ?? [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] }; });
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [{ uri: "fixture://readme", name: "Readme" }] }));
     server.setRequestHandler(CallToolRequestSchema, async request => { callCount++; enterCall();
       if (options.callFailure?.() === "jsonrpc") throw new McpError(ErrorCode.InvalidParams, "fixture refused the arguments"); if (options.slow) await release; return { ...(options.toolError ? { isError: true } : {}), content: [{ type: "text", text: String(request.params.arguments?.message) }] }; });
@@ -170,6 +186,19 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
         }
         response.writeHead(405); response.end(); return;
       }
+      if (options.stateful) {
+        const sessionId = request.headers["mcp-session-id"];
+        const known = typeof sessionId === "string" ? statefulSessions.get(sessionId) : undefined;
+        if (typeof sessionId === "string" && !known) return json(404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
+        const parsed = request.method === "POST" ? JSON.parse(await body(request)) : undefined;
+        if (parsed?.method === "initialize") { initializationCount++; await options.beforeInitialize?.(); }
+        if (known) { if (request.method === "GET") { streamedSessions.add(sessionId as string); await options.beforeStream?.(); } await known.handleRequest(request, response, parsed); return; }
+        if (parsed?.method !== "initialize") return json(400, { error: "no-session" });
+        const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), enableJsonResponse: true,
+          onsessioninitialized: id => { statefulSessions.set(id, transport); latestSession = id; } });
+        await makeServer().connect(transport);
+        await transport.handleRequest(request, response, parsed); return;
+      }
       if (request.method !== "POST") { response.writeHead(405); response.end(); return; }
       const parsed = JSON.parse(await body(request));
       if (parsed.method === "initialize") { initializationCount++; await options.beforeInitialize?.(); }
@@ -191,8 +220,10 @@ async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer";
     endpoint: `${origin}/mcp`, localOrigin, called, releaseCall,
     authorize(url: string) { const params = new URL(url).searchParams; challenge = params.get("code_challenge") ?? ""; assert.equal(params.get("code_challenge_method"), "S256"); return params.get("state")!; },
     rejectCurrentToken() { expectedToken = "server-invalidated-token"; },
-    stats: () => ({ refreshCount, tokenRequestCount, callCount, readCount, initializationCount, authClient, authClientSecret, authorizationHeaders }),
-    async close() { await Promise.all([...sessions].map(session => session.close())); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },
+    stats: () => ({ refreshCount, tokenRequestCount, callCount, readCount, initializationCount, listCount, latestSessionStreaming: streamedSessions.has(latestSession), authClient, authClientSecret, authorizationHeaders }),
+    /** The server forgets its sessions (as after a restart) but leaves their event streams open: a request with an old id gets 404. */
+    forgetSessions() { forgottenSessions.push(...statefulSessions.values()); statefulSessions.clear(); },
+    async close() { await Promise.all([...statefulSessions.values(), ...forgottenSessions].map(transport => transport.close())); await Promise.all([...sessions].map(session => session.close())); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },
   };
 }
 
@@ -309,12 +340,16 @@ test("RAC2884 MCP OAuth DCR and PKCE survive a new host instance; refresh and 40
     assert.equal(complete.tools[0]?.name, "echo");
     assert.equal(remote.stats().authClient, "dynamic-test-client");
     await assert.rejects(restarted.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin }), /已使用/);
+    await restarted.inspectMcpConnection(temp, complete.connectionId);
+    // A refresh on the open connection writes its tokens (and discovery) only: an edit made since it opened is kept.
+    withConnectorProtocols(temp, store => { const edited: McpConfiguration = { ...store.get<McpConfiguration>(complete.connectionId)!, displayName: "Edited while open" }; store.save(edited); });
     clock += 3_600_000;
     await restarted.inspectMcpConnection(temp, complete.connectionId);
     assert.equal(remote.stats().refreshCount, 1);
     remote.rejectCurrentToken();
     await restarted.inspectMcpConnection(temp, complete.connectionId);
     assert.equal(remote.stats().refreshCount, 2);
+    assert.equal(withConnectorProtocols(temp, store => store.get<McpConfiguration>(complete.connectionId)?.displayName), "Edited while open");
     assert.equal(await restarted.resolveMcpConnectionToken(temp, complete.connectionId, remote.endpoint), "oauth-access-2");
     const serialized = withConnectorProtocols(temp, store => JSON.stringify(store.get(complete.connectionId)));
     assert.equal(serialized.includes("oauth-refresh"), false);
@@ -322,6 +357,31 @@ test("RAC2884 MCP OAuth DCR and PKCE survive a new host instance; refresh and 40
     withConnectorConnections(temp, store => store.disconnect(complete.connectionId));
     assert.equal(connectorProtocolSecrets(temp, complete.connectionId).get("oauth"), null);
     await assert.rejects(restarted.inspectMcpConnection(temp, complete.connectionId), /已断开/);
+  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01 a refresh that discovers the authorization server again on an open MCP connection writes back its discovery only: an edit made since it opened is kept", async () => {
+  const temp = home(); const remote = await fixture({ oauth: true });
+  let clock = Date.now();
+  const options = { testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock };
+  try {
+    const host = createConnectorMcpHost(options);
+    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
+    const saved = () => withConnectorProtocols(temp, store => store.get<McpConfiguration>(connectionId)!);
+    assert.ok(saved().discovery, "authorizing saved where the authorization server is");
+    // Without a saved discovery, the connection a new Host opens has to discover again on its next refresh (the SDK's `saveDiscoveryState`).
+    withConnectorProtocols(temp, store => { const { discovery: _, ...rest } = store.get<McpConfiguration>(connectionId)!; store.save(rest); });
+    const restarted = createConnectorMcpHost(options);
+    await restarted.inspectMcpConnection(temp, connectionId);
+    withConnectorProtocols(temp, store => { const edited: McpConfiguration = { ...store.get<McpConfiguration>(connectionId)!, displayName: "Edited while open" }; store.save(edited); });
+    clock += 3_600_000;
+    await restarted.inspectMcpConnection(temp, connectionId);
+    assert.equal(remote.stats().refreshCount, 1);
+    assert.ok(saved().discovery, "the refresh wrote back what it discovered");
+    assert.equal(saved().displayName, "Edited while open", "and nothing else: the edit made while the connection was open is kept");
+    assert.equal(await restarted.resolveMcpConnectionToken(temp, connectionId, remote.endpoint), "oauth-access-1");
+    await restarted.closeMcpConnections(temp);
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -441,7 +501,7 @@ for (const mode of ["callback", "manual"] as const) test(`ASC-09 MCP ${mode} pub
     const response = mode === "callback" ? await originalFetch(returnedUrl, { redirect: "manual" }) : await post(`${prefix}/complete`, { returned_url: returnedUrl });
     assert.equal(response.status, mode === "callback" ? 302 : 200);
     assert.equal(connectorAuthorizationStatus(temp, started.authorization_id)?.status, "connected");
-    const caller: ActionCallContext = { actor_id: "assistant:asc", project_id: null, audience: "agent", permissions: ["mcp:external"] };
+    const caller: ActionCallContext = { actor_id: "assistant:asc", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["mcp:external"] };
     const actions = localHost.homeActionClient(), discovered = await actions.discover(caller);
     const echo = discovered.find(row => row.capability_id === connectorMcpCapabilityId(started.connection_id, "echo"));
     const resource = discovered.find(row => row.capability_id === connectorMcpResourceCapabilityId(started.connection_id));
@@ -515,7 +575,7 @@ test("MCP falls back to real legacy SSE only when HTTP transport is unsupported"
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "sse-result" });
     assert.deepEqual(result.content, [{ type: "text", text: "sse-result" }]);
     assert.ok(remote.stats().authorizationHeaders.every(header => header === "Bearer sse-bearer-secret"));
-  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("MCP failure never registers a connection or exposes server error text", async () => {
@@ -534,24 +594,452 @@ test("MCP failure never registers a connection or exposes server error text", as
 });
 
 
-test("MCP cancels an in-flight tool on caller abort and on connection disconnect", async () => {
-  for (const reason of ["caller", "disconnect"]) {
+test("MCP cancels an in-flight tool on caller abort, on connection disconnect and when its session is withdrawn, and an HTTP call already sent says why", async () => {
+  for (const reason of ["caller", "disconnect", "withdrawn"] as const) {
     const temp = home(), remote = await fixture({ slow: true });
     const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
     try {
       const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Cancellable", origin: callbackOrigin });
       const abort = new AbortController();
       const call = host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "wait" }, { signal: abort.signal });
-      const rejected = assert.rejects(call);
+      const rejected = call.then(() => assert.fail("the call was cancelled"), (error: unknown) => error);
       await remote.called;
       if (reason === "caller") abort.abort();
-      else withConnectorConnections(temp, store => store.disconnect(connection.connectionId));
-      await rejected;
+      else if (reason === "disconnect") withConnectorConnections(temp, store => store.disconnect(connection.connectionId));
+      else await host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销"));
+      const error = await rejected as ActionError;
       remote.releaseCall();
+      // S-mcp-session-pool: a sent call closed by the person's disconnect or a withdrawal may have taken effect; it says so, with the reason.
+      if (reason !== "caller") assert.equal(error.code, "actions.outcome_unknown");
+      if (reason === "withdrawn") assert.equal(error.details?.cause, "actions.forbidden");
+      if (reason === "disconnect") assert.equal(typeof error.details?.cause, "string");
     } finally { remote.releaseCall(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   }
 });
 
+
+test("D5-01: an HTTP connection opens once for the calls after it, per project, and is released after a quiet spell", async () => {
+  const temp = home(), remote = await fixture();
+  const releases: (() => void)[] = [];
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } }, idleRelease: release => { releases.push(release); return () => {}; } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Pooled", origin: callbackOrigin });
+    const opened = remote.stats().initializationCount;
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "first" });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "second" });
+    await host.readMcpConnectionResource(temp, connection.connectionId, "fixture://readme");
+    assert.equal(remote.stats().initializationCount, opened + 1, "one initialize serves both calls and the read");
+    assert.equal(remote.stats().callCount, 2);
+    // Projects stay apart: a call made in a project opens a session of its own there, which that project's later calls share.
+    const inProject = (project: string) => ({ project, subject: MCP_PERSON_SUBJECT });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a" }, { session: inProject("project-a") });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project b" }, { session: inProject("project-b") });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "project a again" }, { session: inProject("project-a") });
+    assert.equal(remote.stats().initializationCount, opened + 3, "one session outside any project, one for each project");
+    assert.deepEqual(host.openMcpConnections(temp), [connection.connectionId]);
+    for (const release of releases) release();
+    assert.deepEqual(host.openMcpConnections(temp), [], "after a quiet spell each is let go");
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the quiet spell" });
+    assert.equal(remote.stats().initializationCount, opened + 4, "a call after release opens a new connection");
+    // C-09 reaches the open connection however the Home's path is spelled (a link to it, /var against /private/var).
+    symlinkSync(temp, `${temp}-alias`);
+    withConnectorConnections(`${temp}-alias`, store => store.disconnect(connection.connectionId));
+    assert.deepEqual(host.openMcpConnections(temp), [], "a change made through another spelling of the Home closes it at once");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(`${temp}-alias`, { force: true }); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: tools listed over HTTP are kept only while the server's event stream is open to announce a change", async () => {
+  const temp = home(), stateless = await fixture({ listChanged: true }), stateful = await fixture({ listChanged: true, stateful: true });
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: stateless.endpoint, auth: "none" }, linear: { endpoint: stateful.endpoint, auth: "none" } } });
+  try {
+    const quiet = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "No stream", origin: callbackOrigin });
+    let listed = stateless.stats().listCount;
+    for (const message of ["one", "two", "three"]) await host.callMcpConnectionTool(temp, quiet.connectionId, "echo", { message });
+    assert.equal(stateless.stats().listCount, listed + 3, "a server with no event stream (405) cannot announce a change, so every call lists first");
+    const live = await host.startMcpConnection(temp, { serviceId: "linear", displayName: "Event stream", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "opens it" });
+    await waitFor(() => stateful.stats().latestSessionStreaming);
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "lists with the stream open" });
+    listed = stateful.stats().listCount;
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "kept" });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "still kept" });
+    assert.equal(stateful.stats().listCount, listed, "with the stream open, a listing is kept until a change is announced");
+  } finally { await host.closeMcpConnections(temp); await stateless.close(); await stateful.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: the event stream is the connection's own, so one the server answers after the operation that opened it has ended still carries change notices", async () => {
+  const temp = home();
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  const remote = await fixture({ listChanged: true, stateful: true, beforeStream: () => answered });
+  const host = createConnectorMcpHost({ testServers: { linear: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const live = await host.startMcpConnection(temp, { serviceId: "linear", displayName: "Late stream", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "opens it" });
+    await waitFor(() => remote.stats().latestSessionStreaming);
+    // The call that opened the stream has ended; the server answers its GET only now, and the next call is the one using the connection.
+    answer();
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "the stream opens during this one" });
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "lists with the stream open" });
+    const listed = remote.stats().listCount;
+    await host.callMcpConnectionTool(temp, live.connectionId, "echo", { message: "kept" });
+    assert.equal(remote.stats().listCount, listed, "the stream was not refused for belonging to an ended call, so the listing is kept");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: a kept listing is relied on for at most MCP_LISTING_MAX_AGE_MS, however long its channel stays open", async () => {
+  let clock = 1_000_000;
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {}, now: () => clock });
+  const temp = home(), client = new Client({ name: "pool-test", version: "1" });
+  client.getServerCapabilities = () => ({ tools: { listChanged: true } });
+  const listing = { tools: [], resources: [] };
+  const on = <T>(run: (connection: Parameters<Parameters<typeof pool.use>[3]>[0]) => T) => pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" },
+    () => ({}), async () => ({ client, close: async () => {}, pushChannel: () => 1 }), async connection => run(connection), () => true, () => false);
+  try {
+    await on(connection => connection.remember(listing, connection.listing()));
+    assert.equal(await on(connection => connection.inspection), listing, "kept while its channel is open");
+    clock += MCP_LISTING_MAX_AGE_MS - 1;
+    assert.equal(await on(connection => connection.inspection), listing);
+    clock += 1;
+    assert.equal(await on(connection => connection.inspection), undefined, "past the age a silent channel is not trusted: the next call lists again");
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("BL-mcp-event-stream-request-timeout: each MCP message over HTTP is held to MCP_MESSAGE_MAX_BYTES: an event stream's events one by one, however long it runs; any other answer whole", async () => {
+  const read = (chunks: string[], type: string) => limitMcpMessages(new Response(new ReadableStream<Uint8Array>({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)); controller.close(); },
+  }), { headers: { "content-type": type } }), 8).text();
+  // Events within the bound pass however many there are, split across chunks and ended by LF, CRLF or CR alike.
+  const events = ["data: 1\n\n", "data: 2\r\n", "\r\n", "data: 3\r\rdata: 4\n", "\n", ...Array.from({ length: 50 }, () => "data: x\n\n")];
+  assert.equal(await read(events, "text/event-stream"), events.join(""), "the stream as a whole is not limited");
+  await assert.rejects(read(["data: 1\n", "data: 2\n\n"], "text/event-stream"), { code: "connector.mcp.provider" }, "one event's lines count together");
+  await assert.rejects(read(["data: 123456789\n\n"], "text/event-stream"), { code: "connector.mcp.provider" });
+  assert.equal(await read(["{\"a\":1}"], "application/json"), "{\"a\":1}");
+  await assert.rejects(read(["{\"a\":", "12345}"], "application/json"), { code: "connector.mcp.provider" }, "any other answer counts whole");
+  // On a local server's connection too, an answer past the bound ends that request; the next one goes through.
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Large", origin: callbackOrigin });
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "x".repeat(MCP_MESSAGE_MAX_BYTES) }, { readOnly: true }));
+    assert.match(JSON.stringify(await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "small" })), /small/u);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: when the server has dropped the session, a read it did not handle is sent once more on a new session; a write is reported as of unknown outcome", async () => {
+  const temp = home(), remote = await fixture({ listChanged: true, stateful: true });
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Sessions", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "first" });
+    let opened = remote.stats().initializationCount, called = remote.stats().callCount;
+    remote.forgetSessions();
+    const result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the restart" }, { readOnly: true });
+    assert.match(JSON.stringify(result), /after the restart/u, "the read goes through instead of being reported as of unknown outcome");
+    assert.equal(remote.stats().initializationCount, opened + 1, "on one new session");
+    assert.equal(remote.stats().callCount, called + 1, "and the server handled it exactly once");
+    // A write already sent is never sent twice: a server or proxy that answers 404 may have done it anyway. Once the new session's
+    // event stream is open the listing is kept, so the write itself is the request that meets the 404.
+    await waitFor(() => remote.stats().latestSessionStreaming);
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "lists with the stream open" });
+    opened = remote.stats().initializationCount; called = remote.stats().callCount;
+    remote.forgetSessions();
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "a write" }), { code: "actions.outcome_unknown" });
+    assert.equal(remote.stats().initializationCount, opened, "no new session was opened to send it again");
+    assert.equal(remote.stats().callCount, called);
+    // The unknown session was let go: the next write opens a new one and is sent once.
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next write" });
+    assert.equal(remote.stats().callCount, called + 1);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01: a new bearer token opens a new connection, and a connection that failed to open is opened afresh next time", async () => {
+  const temp = home();
+  let failInitialize = false;
+  const remote = await fixture({ token: "first-token", beforeInitialize() { if (failInitialize) { failInitialize = false; throw new Error("fixture down"); } } });
+  const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "github", displayName: "Token", token: "first-token", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "with the first token" });
+    remote.rejectCurrentToken();
+    connectorProtocolSecrets(temp, connection.connectionId).put("access", "server-invalidated-token");
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "with the new token" });
+    assert.equal(remote.stats().authorizationHeaders.at(-1), "Bearer server-invalidated-token", "the open connection is not reused with the old token");
+    await host.closeMcpConnections(temp);
+    failInitialize = true;
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server down" }));
+    let result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "server back" });
+    assert.match(JSON.stringify(result), /server back/u, "the failed opening is not kept");
+    // Nor is one refused by the Host itself while it opened (an authority that ended): the next caller opens it afresh.
+    await host.closeMcpConnections(temp);
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+    result = await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "next caller" });
+    assert.match(JSON.stringify(result), /next caller/u);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01 S-mcp-session-pool: operations on one pooled connection run one after another; each project, each subject and each plugin relaying for one opens its own, and withdrawing one closes only it", async () => {
+  const opens: string[] = [], closed: string[] = [];
+  let running = 0, overlapped = false;
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
+  const temp = home();
+  const use = (project: string | null, subject = "person", delegator?: string) => pool.use({ home: temp, id: "connection", project, subject, delegator, fingerprint: "f" }, () => ({}),
+    async () => { const key = `${project}/${subject}${delegator ? ` via ${delegator}` : ""}`; opens.push(key); await delay(10);
+      return { client: new Client({ name: "pool-test", version: "1" }), close: async () => { closed.push(key); } }; },
+    async () => { running++; overlapped ||= running > 1; await delay(10); running--; return project; }, () => true, () => false);
+  try {
+    assert.deepEqual(await Promise.all([use("a"), use("a"), use("b")]), ["a", "a", "b"]);
+    assert.deepEqual(opens.sort(), ["a/person", "b/person"], "two first uses at once in one project open it once; another project opens its own");
+    assert.equal(overlapped, true, "the two projects ran side by side");
+    running = 0; overlapped = false;
+    await Promise.all([use("a"), use("a")]);
+    assert.equal(overlapped, false, "while two operations on one connection never overlap");
+    await Promise.all([use(null), use(null, "plugin:plugin-one"), use(null, "plugin:plugin-two"), use(null, "mcp_client:client-one"), use(null, "person", "plugin-two")]);
+    assert.deepEqual(opens.filter(key => key.startsWith("null/")).sort(),
+      ["null/mcp_client:client-one", "null/person", "null/person via plugin-two", "null/plugin:plugin-one", "null/plugin:plugin-two"],
+      "outside any project, the person, each plugin, each MCP client and a plugin relaying for the person open their own");
+    await pool.withdraw(temp, owner => owner.subject === "plugin:plugin-one", new ActionError("actions.unavailable", "已关闭"));
+    assert.deepEqual(closed, ["null/plugin:plugin-one"], "withdrawing one plugin closes its session only");
+    await pool.withdraw(temp, owner => owner.delegator === "plugin-two", new ActionError("actions.unavailable", "已关闭"));
+    assert.deepEqual(closed, ["null/plugin:plugin-one", "null/person via plugin-two"], "and matching the relaying plugin's field closes only what it relayed");
+    await pool.withdraw(temp, owner => owner.project === "a", new ActionError("actions.unavailable", "已关闭"));
+    assert.deepEqual(closed.sort(), ["a/person", "null/person via plugin-two", "null/plugin:plugin-one"]);
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool: a withdrawal that lands between an operation's last wait and its write is refused at the write, before the connection's close has run, so nothing leaves", { timeout: 30_000 }, async () => {
+  const pool = createMcpConnectionPool({ idleRelease: () => () => {} });
+  const temp = home(), sent: string[] = [], refusal = new ActionError("actions.forbidden", "授权已撤销");
+  let binding!: McpConnectionBinding, closing!: () => void, withdrawn!: Promise<void>, refused!: (error: unknown) => void;
+  const refusedAtWrite = new Promise<unknown>(resolve => { refused = resolve; });
+  try {
+    const call = pool.use({ home: temp, id: "connection", project: null, subject: "person", fingerprint: "f" }, () => ({}),
+      async opened => { binding = opened;
+        // A close that has not finished yet: what the transport reads in the meantime decides whether a write still leaves.
+        return { client: new Client({ name: "pool-test", version: "1" }), close: () => new Promise<void>(resolve => { closing = resolve; }) }; },
+      async () => {
+        // The transport's last wait before it writes (the caller's own check), and the revocation lands during it.
+        await binding.control.beforeDispatch?.();
+        withdrawn = pool.withdraw(temp, () => true, refusal);
+        await Promise.resolve();
+        // The check the transport makes right before the write reads the control the connection has now.
+        try { binding.control.assertCurrent?.(); } catch (error) { refused(error); throw error; }
+        sent.push("tools/call");
+      }, () => true, () => false);
+    // The failed operation waits for the close it set off, so the close is let finish only once the write has been refused.
+    assert.equal(await refusedAtWrite, refusal, "the write's own check refuses with why the connection was withdrawn");
+    assert.deepEqual(sent, [], "zero sends after the revocation, though the connection was not closed yet");
+    await assert.rejects(Promise.resolve().then(() => binding.control.beforeDispatch?.()), (error: unknown) => error === refusal, "every later check on it refuses with why it was closed");
+    closing(); await withdrawn;
+    await assert.rejects(call, (error: unknown) => error === refusal);
+  } finally { await pool.closeHome(temp); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool: an HTTP call whose session is withdrawn while it waits on its last check before sending never reaches the server, and says why", { timeout: 30_000 }, async () => {
+  const temp = home(), remote = await fixture();
+  const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
+  try {
+    const connection = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Withdrawn while waiting", origin: callbackOrigin });
+    await host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "opens the pooled session" });
+    const calls = remote.stats().callCount;
+    let armed = true;
+    const beforeDispatch = () => {
+      if (!armed) return;
+      armed = false;
+      // Not awaited: the session's close follows on a later turn; the request resumes first.
+      void host.withdrawMcpSessions(temp, () => true, new ActionError("actions.forbidden", "授权已撤销"));
+    };
+    await assert.rejects(host.callMcpConnectionTool(temp, connection.connectionId, "echo", { message: "after the revocation" }, { beforeDispatch }),
+      (error: ActionError) => error.code === "actions.forbidden", "refused before it was sent: not an outcome that may have taken effect");
+    assert.equal(armed, false);
+    assert.equal(remote.stats().callCount, calls, "zero sends after the revocation");
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("S-mcp-session-pool S-43: a call a plugin hands in through its action directory opens its session as the original caller with the plugin as delegator: the person's, and another plugin's own", { timeout: 60_000 }, async t => {
+  /** A project plugin whose one action runs `handle`: the relaying one calls the tool through `services.actions.directory`, the asking one calls the relaying one. */
+  // Both only read (the tool below does): what sends out of the Home or deletes is asked of the person first, and a relayed call is not.
+  const probe = (name: string, permissions: readonly string[], consumes: string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
+    const id = testPluginUuid(`com.example.${name}`);
+    const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
+      effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `relay-${name}` },
+      entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
+      capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+    async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
+    return { id, action, definition };
+  };
+  const target: { tool?: ActionReference } = {};
+  const relay = probe("relay", ["actions:delegate"], [], context => context.services!.actions!.directory!.invoke(target.tool!, { message: "relayed" }));
+  // The asking plugin's Manifest names the tool it reaches; the tool's id is the connection's, known once the connection is made below.
+  const askerConsumes = [relay.action.capability_id];
+  const asker = probe("asker", ["mcp:external"], askerConsumes, (context, caller) => context.services!.actions!.invoke(relay.action, {}, caller));
+  const local = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [relay.definition, asker.definition] } } });
+  // The tool only reads: a call a plugin relays runs as a step of a flow, where one that deletes or sends out of the Home is refused before it is sent.
+  const remote = await fixture({ tools: () => [{ name: "echo", description: "Echo an explicit input", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
+    annotations: { readOnlyHint: true } }] });
+  t.after(() => remote.close());
+  const started = await createConnectorMcpHost().startMcpConnection(local.home, { serviceId: "mcp-bearer", displayName: "Relayed", endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
+  const manager: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  await local.host.homeActionClient().invoke(manager, connectorManagementActions.check, { connection_id: started.connectionId });
+  target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
+  assert.ok(target.tool, "the connection's tool is in the directory");
+  askerConsumes.push(target.tool.capability_id);
+  const project = await local.createProject("Relay", []);
+  await grantPartitionFixture(local.host, project, relay.id, ["actions:delegate"]);
+  await grantPartitionFixture(local.host, project, asker.id, ["mcp:external"]);
+  const sessions = async () => {
+    const opened: McpSessionView[] = [];
+    await withdrawMcpSessions(local.home, ({ id, project: owner, subject, delegator }) => {
+      // The connection check above opened the person's own Home-level session; this project's are the relayed calls'.
+      if (owner === project.project_id) opened.push({ id, project: owner, subject, ...(delegator ? { delegator } : {}) });
+      return false;
+    },
+      new ActionError("actions.forbidden", "unused"));
+    return opened.sort((left, right) => left.subject.localeCompare(right.subject));
+  };
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["mcp:external"] };
+  const client = local.host.actionClient(project.reference), echoed = { content: [{ type: "text", text: "relayed" }] };
+  // The person asks the relaying plugin: the call reaches the server as the person's, relayed by that plugin, in this project.
+  assert.deepEqual(await client.invoke(person, relay.action, {}), echoed);
+  assert.deepEqual(await sessions(), [{ id: started.connectionId, project: project.project_id, subject: MCP_PERSON_SUBJECT, delegator: relay.id }]);
+  // Another plugin asks it, as itself (its own call keeps the plugin audience and principal, option A): a session of its own, the relaying plugin beside it.
+  assert.deepEqual(await client.invoke(person, asker.action, {}), echoed);
+  assert.deepEqual(await sessions(), [
+    { id: started.connectionId, project: project.project_id, subject: MCP_PERSON_SUBJECT, delegator: relay.id },
+    { id: started.connectionId, project: project.project_id, subject: `plugin:${asker.id}`, delegator: relay.id },
+  ]);
+  assert.equal(remote.stats().callCount, 2);
+  // Revocations in the permission service close them (C-09): the relaying plugin's closes both, the person's and the asking plugin's each its own.
+  const service = local.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  const revoke = async (subjectKey: string) => service.revoke(me, (await service.recordGrant(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey,
+    capability: "mcp:external", origin: "explicit_grant" })).grantId);
+  const both = async () => { await client.invoke(person, relay.action, {}); await client.invoke(person, asker.action, {}); assert.equal((await sessions()).length, 2); };
+  await revoke(`plugin:${relay.id}`);
+  assert.deepEqual(await sessions(), [], "revoking the relaying plugin closes every session it relayed");
+  await both();
+  await revoke("assistant");
+  assert.deepEqual(await sessions(), [{ id: started.connectionId, project: project.project_id, subject: `plugin:${asker.id}`, delegator: relay.id }],
+    "revoking the person closes what was relayed for them, and leaves what was relayed for the other plugin");
+  await revoke(`plugin:${asker.id}`);
+  assert.deepEqual(await sessions(), [], "revoking the asking plugin closes what was relayed for it");
+});
+
+test("S-mcp-session-pool: a caller's session owner is its project, its subject and the plugin relaying for it, and the directory closes on a revocation only the sessions of the subject and scope it named, relayed ones included", async () => {
+  const human: CallPrincipal = { kind: "human", entry: "workbench" }, client1: CallPrincipal = { kind: "mcp_client", client_id: "client-1" };
+  const owner = (principal: CallPrincipal, extra: { project_id?: string | null; delegated_by?: string } = {}) => mcpSessionOwner({ project_id: null, principal, ...extra });
+  assert.deepEqual(owner(human), { project: null, subject: "person" });
+  for (const own of [{ kind: "human", entry: "cli" }, { kind: "assistant" }, { kind: "scheduled_task", task_id: "task-1" }, { kind: "workflow", workflow_id: "flow-1" }, { kind: "system" }] satisfies CallPrincipal[])
+    assert.deepEqual(owner(own), owner(human), `${own.kind} is the person's own principal, whatever entry it came by (user decision 2026-12-03)`);
+  assert.deepEqual(owner(human, { project_id: "project-a" }), { project: "project-a", subject: "person" });
+  assert.deepEqual(owner({ kind: "plugin", plugin_uuid: "plugin-1" }), { project: null, subject: "plugin:plugin-1" });
+  assert.notDeepEqual(owner({ kind: "plugin", plugin_uuid: "plugin-2" }), owner({ kind: "plugin", plugin_uuid: "plugin-1" }), "two plugins are two owners");
+  assert.deepEqual(owner(human, { delegated_by: "plugin-1" }), { project: null, subject: "person", delegator: "plugin-1" });
+  assert.notDeepEqual(owner(human, { delegated_by: "plugin-1" }), owner(human), "what a plugin relays for the person keeps a session apart from the person's own");
+  assert.deepEqual(owner(client1, { delegated_by: "plugin-1" }), { project: null, subject: "mcp_client:client-1", delegator: "plugin-1" },
+    "an outside client a plugin relays for keeps a session apart from the person's");
+  assert.deepEqual(owner(client1), { project: null, subject: "mcp_client:client-1" });
+  assert.notDeepEqual(owner({ kind: "mcp_client", client_id: "client-2" }), owner(client1), "two outside clients are two owners");
+  // Only the signed principal counts: what the call says its audience and actor are moves no one into another's session.
+  const personCalledAsClient = { project_id: null, principal: human, audience: "mcp" as const, actor_id: "client-1" };
+  assert.deepEqual(mcpSessionOwner(personCalledAsClient), owner(human), "an audience and actor id do not make the person a client");
+  const clientCalledAsPerson = { project_id: null, principal: client1, audience: "user" as const, actor_id: "web-user" };
+  assert.deepEqual(mcpSessionOwner(clientCalledAsPerson), owner(client1), "nor a client the person");
+  const temp = home(), localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
+  let listener: ((event: PermissionRevokedEvent) => void) | undefined, unsubscribed = false;
+  const withdrawn: { home: string; match: (session: McpSessionView) => boolean; code: string }[] = [];
+  const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, permissions: { onRevoked(next) { listener = next; return () => { unsubscribed = true; }; } },
+    withdraw: async (target, match, reason) => { withdrawn.push({ home: target, match, code: reason.code }); } });
+  const sessions: McpSessionView[] = [
+    { id: "conn", project: "project-a", subject: "person" }, { id: "conn", project: "project-b", subject: "person" },
+    { id: "conn", project: "project-a", subject: "mcp_client:client-1" }, { id: "conn", project: "project-a", subject: "mcp_client:client-2" },
+    { id: "conn", project: "project-a", subject: "plugin:plugin-1" },
+    { id: "conn", project: "project-a", subject: "person", delegator: "plugin-1" },
+    { id: "conn", project: "project-a", subject: "mcp_client:client-1", delegator: "plugin-2" },
+    { id: "conn", project: "project-a", subject: "plugin:plugin-1", delegator: "plugin-2" }, { id: "other", project: "project-a", subject: "person" }];
+  const closedBy = (event: Omit<PermissionRevokedEvent, "grantId">) => {
+    withdrawn.length = 0; listener!({ ...event, grantId: "grant" });
+    return withdrawn.flatMap(entry => sessions.filter(entry.match).map(session => `${session.id}/${session.project}/${session.subject}${session.delegator ? ` via ${session.delegator}` : ""}`));
+  };
+  try {
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "assistant", capability: "dir:read:notes" }), [], "a capability no MCP session uses closes nothing");
+    assert.equal(withdrawn.length, 0);
+    assert.deepEqual(closedBy({ scopeKey: "partition:project-a", subjectKey: "assistant", capability: "mcp:external" }), ["conn/project-a/person", "conn/project-a/person via plugin-1", "other/project-a/person"],
+      "the person's sessions in the project named, what a plugin relays for the person included");
+    assert.equal(withdrawn[0]?.home, temp); assert.equal(withdrawn[0]?.code, "actions.forbidden");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "plugin:plugin-1", capability: "action:mcp.connector.conn.echo" }),
+      ["conn/project-a/plugin:plugin-1", "conn/project-a/person via plugin-1", "conn/project-a/plugin:plugin-1 via plugin-2"],
+      "a plugin's own sessions, those it relayed and those another plugin relayed for it, in every project");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "plugin:plugin-2", capability: "action:mcp.connector.conn.echo" }),
+      ["conn/project-a/mcp_client:client-1 via plugin-2", "conn/project-a/plugin:plugin-1 via plugin-2"], "a relaying plugin's grant closes what it relayed, whoever for");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp_client:client-1", capability: "mcp-tool:conn:echo" }),
+      ["conn/project-a/mcp_client:client-1", "conn/project-a/mcp_client:client-1 via plugin-2"], "the client named, what a plugin relays for it included, not another client");
+    assert.deepEqual(closedBy({ scopeKey: "home", subjectKey: "mcp:other", capability: "mcp:external" }), ["other/project-a/person"], "a server's grant closes that connection's sessions");
+    // A scope key the event carries but this Host cannot read, as it would arrive from a stored grant record.
+    const unreadableScope: PermissionScopeKey = JSON.parse('"space:unknown"');
+    assert.deepEqual(closedBy({ scopeKey: unreadableScope, subjectKey: "assistant", capability: "mcp:external" }),
+      ["conn/project-a/person", "conn/project-b/person", "conn/project-a/person via plugin-1", "other/project-a/person"], "a scope it cannot read closes the subject's sessions in every project");
+    directory.close();
+    assert.equal(unsubscribed, true, "and closing the directory stops listening");
+  } finally { directory.close(); await localHost.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("D5-01 C-09: a local program is started once, re-lists its tools only when it announces a change, and stops at once when disabled", async t => {
+  const local = await openTestHome(t), dir = realpathSync(local.home);
+  const caller: ActionCallContext = { actor_id: "pool-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
+  // A server that says it announces tool changes (tools.listChanged), and announces one when asked to grow.
+  writeFileSync(join(dir, "pooled.mjs"), `import {createInterface} from 'node:readline';
+import {appendFileSync} from 'node:fs';
+appendFileSync('pids.log',process.pid+'\\n');
+let grown=false,race=false;const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\\n');
+for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
+if(m.method==='initialize')send({id:m.id,result:{protocolVersion:m.params.protocolVersion,capabilities:{tools:{listChanged:true}},serverInfo:{name:'pooled',version:'1'}}});
+else if(m.method==='tools/list'){appendFileSync('lists.log','x\\n');if(race){race=false;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{tools:[{name:'record',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}},...(grown?[{name:'extra',inputSchema:{type:'object'}}]:[])]}});}
+else if(m.method==='tools/call'){appendFileSync('calls.log',m.params.arguments.text+'\\n');if(m.params.arguments.text==='grow'){grown=true;send({method:'notifications/tools/list_changed'});}if(m.params.arguments.text==='race'){race=true;send({method:'notifications/tools/list_changed'});}send({id:m.id,result:{content:[{type:'text',text:'ok'}]}});}
+else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
+`);
+  const lines = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n") : [];
+  const result = await connectLocalMcp(dir, { displayName: "Pooled program", launch: { executable: realpathSync(process.execPath), args: ["pooled.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  assert.equal(result.status, "connected");
+  assert.equal(lines("pids.log").length, 1, "setting up ran the program once");
+  const record = { capability_id: connectorMcpCapabilityId(result.connectionId, "record"), version: 1, provider_id: `system.connectors#mcp:${result.connectionId}` };
+  const call = (text: string) => local.host.homeActionClient().invoke(caller, record, { text });
+  await local.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
+  await call("one"); await call("two");
+  assert.equal(lines("pids.log").length, 2, "the check and both calls ran on one started program");
+  assert.equal(lines("lists.log").length, 2, "its tools were listed when the check started it, not again for the calls");
+  await call("grow");
+  assert.equal(lines("lists.log").length, 2, "the call that made the change went by the tools as listed");
+  await call("three");
+  assert.equal(lines("lists.log").length, 3, "the announced change is listed before the next call");
+  assert.ok((await local.host.homeActionClient().discover(caller)).some((row: { capability_id: string }) => row.capability_id === connectorMcpCapabilityId(result.connectionId, "extra")), "and the new tool joins the directory");
+  // A change announced while a listing is under way leaves that listing unkept: the next call lists again.
+  const settled = lines("lists.log").length;
+  await call("race");
+  await call("listed while a change arrives");
+  assert.equal(lines("lists.log").length, settled + 1);
+  await call("after it");
+  assert.equal(lines("lists.log").length, settled + 2, "the listing that a change overtook was not kept");
+  // A call that goes by a kept listing writes no check: only a listing made now confirms the connection.
+  const checkedAt = () => withConnectorObservations(dir, store => store.read(result.connectionId).check?.at);
+  const before = checkedAt();
+  await waitFor(() => Date.now() > Date.parse(before!));
+  await call("kept listing");
+  assert.equal(checkedAt(), before);
+  // Each operation is checked as itself on the shared program: another caller whose authority has ended sends nothing.
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "ended caller" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+  assert.equal(lines("pids.log").length, 2);
+  const pid = Number(lines("pids.log")[1]);
+  withConnectorConnections(dir, store => store.setEnabled(result.connectionId, false));
+  await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+  await assert.rejects(call("late"));
+  assert.deepEqual(lines("calls.log"), ["one", "two", "grow", "three", "race", "listed while a change arrives", "after it", "kept listing"], "nothing is sent after the connection is disabled, nor for a caller whose authority ended");
+  assert.equal(lines("pids.log").length, 2, "and the program is not started again");
+  // A caller whose authority has already ended does not get the program started at all.
+  withConnectorConnections(dir, store => store.setEnabled(result.connectionId, true));
+  await assert.rejects(callOnDefaultHost(dir, result.connectionId, "record", { text: "never started" }, { assertCurrent() { throw new ActionError("actions.forbidden", "ended"); } }));
+  assert.equal(lines("pids.log").length, 2, "checked before the program is started");
+});
 
 test("MCP explicit new authorization cannot replace an existing account binding", async () => {
   const temp = home(), remote = await fixture({ token: "original-account-token" });
@@ -561,7 +1049,7 @@ test("MCP explicit new authorization cannot replace an existing account binding"
     await assert.rejects(host.startMcpConnection(temp, { serviceId: "github", displayName: "Replacement", token: "other-account-token", connectionId: original.connectionId, origin: callbackOrigin }), /新建连接/u);
     assert.equal(connectorProtocolSecrets(temp, original.connectionId).get("access"), "original-account-token");
     await host.inspectMcpConnection(temp, original.connectionId);
-  } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
 // The Host starts the Feishu/Lark child through `stdioTransport` here: the same parameters the real transport gets, with
@@ -584,12 +1072,18 @@ test("official Lark MCP stdio transport discovers and calls tools with environme
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
     assert.match(JSON.stringify(result), /actual stdio response/u);
     assert.doesNotMatch(JSON.stringify(connected), /fixture-secret/u);
-    assert.ok(started.length >= 2, "the Host started the child for each use of the connection");
+    // D5-01: setting up started one child and ended it; the calls after it share one child, kept open for the next use.
+    await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
+    assert.equal(started.length, 2, "two calls on the connection start one child");
+    assert.deepEqual(host.openMcpConnections(temp), [connected.connectionId]);
     assert.equal(new Set(started.map(parameters => parameters.cwd)).size, started.length, "every start has a working directory of its own");
     assert.deepEqual(directories.flat(), [], "each one was empty when the child started, so there was no .env for it to read");
-    assert.deepEqual(started.filter(parameters => existsSync(parameters.cwd!)), [], "and each is removed once the Host is done with that child");
+    assert.deepEqual(started.filter(parameters => existsSync(parameters.cwd!)), [started[1]], "the setup child's directory is gone; the open one's stays while it runs");
     withConnectorConnections(temp, store => store.disconnect(connected.connectionId));
+    assert.deepEqual(host.openMcpConnections(temp), [], "disconnecting closes the open child at once");
+    await waitFor(() => !existsSync(started[1]!.cwd!));
     await assert.rejects(host.inspectMcpConnection(temp, connected.connectionId), /断开/u);
+    assert.equal(started.length, 2, "and nothing starts it again");
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -599,8 +1093,8 @@ test("the Host starts the Feishu/Lark child with the launch it built, and the ch
   Object.assign(process.env, hostSecrets);
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   const temp = home(), started: StdioServerParameters[] = [];
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const host = createConnectorMcpHost({ stdioTransport: larkChild(started) });
+  t.after(async () => { await host.closeMcpConnections(temp); rmSync(temp, { recursive: true, force: true }); });
   const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
   const parameters = started.at(-1)!;
   const expected = stdioMcpLaunch(CATALOG_LOCAL_MCP_SERVERS.feishu!.stdio!, { client_id: "fixture-app", client_secret: "fixture-secret", origin: "https://open.feishu.cn" });
@@ -627,7 +1121,7 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     assert.equal(connectorAuthorizationStatus(temp, started.authorizationId)?.status, "connected");
     const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
     await assert.rejects(ports.resolveMcpConnection(started.connectionId, remote.endpoint + "?other=1"), /完整服务地址/);
-    adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
+    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
       reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential, subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "review", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
@@ -662,7 +1156,7 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin });
@@ -713,7 +1207,7 @@ test("W5-13-07 a connection the directory cannot register after a restart is wri
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const open = () => createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
   const directory = open();
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   let again: ReturnType<typeof open> | undefined;
@@ -749,7 +1243,7 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const caller: ActionCallContext = { actor_id: "runtime:boundary", project_id: null, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "runtime:boundary", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:boundary" }, permissions: [] };
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Grant fixture", origin: callbackOrigin });
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
@@ -785,7 +1279,7 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Hints fixture", origin: callbackOrigin });
     assert.ok("tools" in started, "a server without authorization connects at once");
@@ -818,7 +1312,7 @@ test("online MCP contract changes replace the directory snapshot and require a n
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   let directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "runtime:shape", project_id: null, audience: "mcp", permissions: [] };
+  const caller: ActionCallContext = { actor_id: "runtime:shape", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:shape" }, permissions: [] };
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Shape fixture", origin: callbackOrigin });
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
@@ -865,7 +1359,7 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Parameter annotations", origin: callbackOrigin });
@@ -900,7 +1394,7 @@ test("an unsupported MCP contract stays unavailable beside healthy tools and rec
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Mixed contracts", origin: callbackOrigin });
@@ -934,7 +1428,7 @@ test("a server that lists another tool while one tool is being called does not f
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external"] };
   const actions = localHost.homeActionClient();
   try {
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Growing server", origin: callbackOrigin });
@@ -960,18 +1454,17 @@ for (const configuration of [{ authentication: "none", transport: "http" }, { au
   test(`ASC-05 custom MCP ${configuration.transport}/${configuration.authentication} discovers and calls without a preset`, async () => {
     const temp = home(), remote = await fixture({ oauth: configuration.authentication === "oauth", sse: configuration.transport === "sse",
       ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
-    const host = createConnectorMcpHost();
+    const host = createConnectorMcpHost(), restarted = createConnectorMcpHost();
     try {
       const started = await host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Company knowledge", endpoint: remote.endpoint, origin: callbackOrigin,
         ...configuration, ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
       const connected = started.authorizationUrl ? await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin }) : started;
       assert.equal(connected.tools?.[0]?.name, "echo");
-      const restarted = createConnectorMcpHost();
       const answer = await restarted.callMcpConnectionTool(temp, started.connectionId, "echo", { message: "custom-result" });
       assert.deepEqual(answer.content, [{ type: "text", text: "custom-result" }]);
       assert.equal(remote.stats().callCount, 1);
       await assert.rejects(restarted.resolveMcpConnectionToken(temp, started.connectionId, remote.endpoint + "?other=1"), /完整服务地址/);
-    } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+    } finally { await restarted.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
 }
 
@@ -993,7 +1486,7 @@ test("ASC-12 ASC-14: enabling a Home MCP checks the server and refreshes changed
     ...(extra ? [{ name: "new_tool", inputSchema: { type: "object" as const, properties: {} } }] : []),
   ] });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
-  const caller: ActionCallContext = { actor_id: "assistant:check", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
   try {
     const started = await createConnectorMcpHost().startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Refresh fixture",
@@ -1016,7 +1509,7 @@ for (const authentication of ["none", "oauth"] as const) test(`S-37 ASC-34: ${au
   const local = await openTestHome(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const remote = await fixture({ oauth: authentication === "oauth", beforeList: async () => { entered.resolve(); await release.promise; } });
   try {
-    const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "mcp-intent", audience: "agent", project_id: null,
+    const caller: ActionCallContext = { actor_id: "intent-user", runtime_session_id: "mcp-intent", audience: "agent", principal: { kind: "assistant" }, project_id: null,
       permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
     const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Held MCP", endpoint: remote.endpoint, authentication, transport: "http" };
     const client = local.host.homeActionClient();
@@ -1046,7 +1539,7 @@ test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authenticat
     await t.test(authentication, async t => {
       const local = await openTestHome(t), remote = await fixture({ oauth: authentication === "oauth", ...(authentication === "bearer" ? { token: "fixture-private-mcp" } : {}) });
       try {
-        const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-mcp", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+        const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-mcp", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
         const input = { service_id: "mcp-bearer", method: "mcp", display_name: "Custom knowledge", endpoint: remote.endpoint, authentication, transport: "http" };
         const prepared = await local.host.homeActionClient().invoke(caller, connectorSetupAction, input) as { authorization_id: string; url: string };
         const html = await (await fetch(local.origin + prepared.url)).text();
@@ -1086,7 +1579,7 @@ test("ASC-05 ASC-08 ASC-09: protected prepared MCP requests preserve authenticat
 test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a deleted tool sends no new call", async t => {
   const local = await openTestHome(t); let present = true;
   const remote = await fixture({ toolError: true, tools: () => present ? [{ name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } }] : [] });
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
   try {
     const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Status MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
     const status = async () => {
@@ -1108,7 +1601,7 @@ test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a de
 test("ASC-58: an MCP call's run of failures counts only what the server did not answer, and only a call that goes through ends it", async t => {
   const local = await openTestHome(t); let failure: "jsonrpc" | 503 | undefined;
   const remote = await fixture({ callFailure: () => failure });
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
   try {
     const started = await local.web.post<{ connection_id: string }>("/api/settings/connectors/methods/mcp/start", { service_id: "mcp-bearer", display_name: "Counted MCP", endpoint: remote.endpoint, authentication: "none", transport: "http" });
     const lastCall = async () => {
@@ -1146,7 +1639,7 @@ test("APR-11: a real MCP write without its required structured result stays unkn
     service_id: "mcp-bearer", display_name: "Unconfirmed write", endpoint: remote.endpoint, authentication: "none", transport: "http",
   });
   const ref = local.host.connectorMcp!.reference(started.connection_id, connectorMcpCapabilityId(started.connection_id, "echo"))!;
-  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
+  const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
   const actions = local.host.homeActionClient();
   await assert.rejects(actions.invoke(caller, ref, { message: "The server accepted this" }), { code: "actions.outcome_unknown" });
   const connections = await actions.invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; status: { last_call?: { outcome: string } } }> };
@@ -1157,7 +1650,7 @@ test("APR-11: a real MCP write without its required structured result stays unkn
 for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous ${sse ? "SSE" : "HTTP"} executes once without a form and leaves the external service running`, async t => {
   const local = await openTestHome(t), remote = await fixture({ sse });
   t.after(() => remote.close());
-  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
   const client = local.host.homeActionClient();
   const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Existing service", endpoint: remote.endpoint, authentication: "none", transport: sse ? "sse" : "http" }) as { authorization_id: string }).authorization_id };
@@ -1194,7 +1687,7 @@ for (const interruption of ["cancel", "revoke", "close", "hold"] as const) test(
   const remote = await fixture({ beforeList: async () => { entered.resolve(); await release.promise; } });
   t.after(() => remote.close());
   let granted = true;
-  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ], assert_authority_current: () => { if (!granted) throw new Error("test grant revoked"); } };
   const client = local.host.homeActionClient();
   const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Interrupted service", endpoint: remote.endpoint, authentication: "none", transport: "http" }) as { authorization_id: string }).authorization_id };
@@ -1223,7 +1716,7 @@ for (const interruption of ["cancel", "revoke", "close", "hold"] as const) test(
 test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials or release a held plan", async t => {
   const local = await openTestHome(t), remote = await fixture();
   t.after(() => remote.close());
-  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", project_id: null,
+  const caller: ActionCallContext = { actor_id: "assistant:anonymous", runtime_session_id: "anonymous-setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
     permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
   const client = local.host.homeActionClient();
   for (const method of ["token", "oauth", "cli", "mcp"] as const) {
@@ -1316,11 +1809,10 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
     const remote = await fixture(mode === "sentry"
       ? { publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" }
       : { publicOrigin: "https://declared-sse.example.test", sse: true });
-    const destinations = routeDeclaredMcp(t, remote);
+    const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
     try {
       const registry = await homeIntegrationRegistry(temp), serviceId = mode === "sentry" ? "sentry" : "declared-sse";
       if (mode === "sse") await registry.enable(declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "none" }));
-      const host = createConnectorMcpHost();
       if (mode === "sse") {
         await assert.rejects(host.startMcpConnection(temp, { serviceId, displayName: "None cannot take a token", token: "fixture-not-used", origin: callbackOrigin }),
           { code: "connector.mcp.configuration", message: /不使用 Bearer/ });
@@ -1336,7 +1828,7 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
       await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), /原生传输/);
       await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), /原生传输/);
       assert.equal(destinations.length, before);
-    } finally { restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+    } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
 });
 
@@ -1394,7 +1886,7 @@ test("RAC2885 stable pins survive process restart while old pending and held gen
     await host.completeMcpAuthorization(local.home, { state: remote.authorize(active.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
     const pending = await host.startMcpConnection(local.home, { serviceId: "notion", displayName: "Pending before restart", origin: callbackOrigin });
     const state = remote.authorize(pending.authorizationUrl!);
-    const caller: ActionCallContext = { actor_id: "assistant:t068-restart", runtime_session_id: "t068-restart", audience: "agent",
+    const caller: ActionCallContext = { actor_id: "assistant:t068-restart", runtime_session_id: "t068-restart", audience: "agent", principal: { kind: "assistant" },
       project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
     const client = local.host.homeActionClient();
     const plan = await client.invoke(caller, connectorSetupAction, { service_id: "notion", method: "mcp", display_name: "Held before restart" }) as { authorization_id: string };
@@ -1479,7 +1971,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     const card = connectorDirectory(registry).find(row => row.connector_id === serviceId)!;
     assert.equal(card.method_options?.[0]?.mcp?.endpoint, remote.endpoint);
     assert.equal(card.method_options?.[0]?.support, "in_app");
-    const caller: ActionCallContext = { actor_id: "assistant:t068", runtime_session_id: "t068-declared", audience: "agent",
+    const caller: ActionCallContext = { actor_id: "assistant:t068", runtime_session_id: "t068-declared", audience: "agent", principal: { kind: "assistant" },
       project_id: null, permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
     const client = local.host.homeActionClient();
     const prepared = await client.invoke(caller, connectorSetupAction, { service_id: serviceId, method: "mcp", display_name: "New declared service",
@@ -1642,7 +2134,7 @@ test("RAC2882 held MCP results recheck their source at release; an unchanged res
       const definition = declaredMcpPlugin("held-source", method);
       try {
         const registry = await homeIntegrationRegistry(local.home); await registry.enable(definition);
-        const caller: ActionCallContext = { actor_id: "assistant:t068-held", runtime_session_id: "t068-held", audience: "agent", project_id: null,
+        const caller: ActionCallContext = { actor_id: "assistant:t068-held", runtime_session_id: "t068-held", audience: "agent", principal: { kind: "assistant" }, project_id: null,
           permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ, "mcp:external"] };
         const client = local.host.homeActionClient();
         const plan = await client.invoke(caller, connectorSetupAction, { service_id: "held-source", method: "mcp", display_name: "Held source" }) as { authorization_id: string };
@@ -1855,7 +2347,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
       await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
       const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
       const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
-      adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.t068-agent-source-tail", appVersion: "1.0.0" },
+      adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-tail", appVersion: "1.0.0" },
         reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
         resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
         subscribeMcpConnections: ports.subscribeMcpConnections });
@@ -1916,7 +2408,7 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
     await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
     const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
     const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
-    adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.t068-agent-source-flight", appVersion: "1.0.0" },
+    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-flight", appVersion: "1.0.0" },
       reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
       subscribeMcpConnections: ports.subscribeMcpConnections });
@@ -1946,7 +2438,7 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: ["mcp:external", KIT_READ_PERMISSION] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", KIT_READ_PERMISSION] };
   const seenFile = join(temp, "config", "connector-mcp-tools.json");
   type Seen = Record<string, { tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }>;
     change?: { added: number; removed: number; changed: number; at: string } }>;

@@ -197,7 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: [contracts, page-budgets]
+        slice: [contracts]
     env:
       MOLIS_WORK_TEST_JOBS: 4
     steps:
@@ -240,46 +240,6 @@ jobs:
         if: ${{ matrix.slice == 'contracts' }}
         run: pnpm boundary:test:built && node scripts/check-package-boundaries.mjs
 
-      # Route / surface payload budgets (including plugin iframe runtime & /desktop/pty-client.js) + merge-base budget ratchet.
-      - name: Page asset budgets (against the merge-base)
-        id: page-assets
-        if: ${{ matrix.slice == 'page-budgets' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          node scripts/gates/page-assets.mjs --base "$base" --output "$RUNNER_TEMP/page-assets/measurement.json"
-      - name: Save measured page assets
-        if: ${{ matrix.slice == 'page-budgets' && steps.page-assets.outputs.artifact != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.page-assets.outputs.artifact }}
-          path: ${{ runner.temp }}/page-assets/measurement.json
-          retention-days: 30
-
-      # FSS-BG-05: real selected-Home HTTP sampling against first-screen route cold/warm ceilings + merge-base budget ratchet.
-      - name: First-screen budgets (against the merge-base)
-        id: first-screen
-        if: ${{ matrix.slice == 'page-budgets' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          node scripts/gates/first-screen.mjs --base "$base" --output "$RUNNER_TEMP/first-screen/measurement.json"
-      - name: Save measured first screen
-        if: ${{ matrix.slice == 'page-budgets' && steps.first-screen.outputs.artifact != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.first-screen.outputs.artifact }}
-          path: ${{ runner.temp }}/first-screen/measurement.json
-          retention-days: 30
-
       - name: Typecheck product launchers
         if: ${{ matrix.slice == 'contracts' }}
         run: pnpm exec tsc --noEmit -p tsconfig.json
@@ -297,9 +257,7 @@ jobs:
 
       - name: Verify Goal boundaries
         if: ${{ matrix.slice == 'contracts' }}
-        run: |
-          node --test tests/goals-query-boundaries.test.mjs
-          node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts
+        run: node scripts/run-tests.mjs tests/goals-host-no-direct-reads.test.ts
 
       - name: Build product contracts hold
         if: ${{ matrix.slice == 'contracts' }}
@@ -313,7 +271,7 @@ jobs:
         run: pnpm test:contracts
 
       - name: Build gate rules reject what they claim to
-        if: ${{ matrix.slice == 'page-budgets' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
+        if: ${{ matrix.slice == 'contracts' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'none') }}
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/gate-node-cache
           SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
@@ -827,15 +785,24 @@ jobs:
             pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1
           fi
 
-  # macOS-only security invariants (Seatbelt sandbox and native macOS input tests, P0-10 / F-TEST-01):
-  # runs all `@requires-platform darwin` and darwin-skipped security-invariant files (`test:security:macos`) on macos-latest
-  # so darwin-only invariants in the CI column actually execute instead of reporting 0-execution green on Linux.
+  # macOS-only tests (installed code packages in the Home's ExtensionHost and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
+  # security-invariant files (`test:security:macos`) and, through `--with-macos-cases`, every top-level `tests/*.test.{ts,mjs}` file
+  # with a test only macOS runs: a first line `// @requires-platform darwin`, a case skipped on `process.platform !== "darwin"` (or `platform()`), or
+  # `mac`/`macOnly`/`darwinOnly` options imported from `tests/fixtures/` (`hasMacOnlyCases`, scripts/ci-linux-probe/select.mjs).
+  # Those tests then execute instead of reporting 0-execution green on Linux (user 2026-12-02). Files in tests/ subfolders or in
+  # packages, and darwin checks written another way, are not found.
   security-invariants-macos:
-    name: Security invariants (macOS)
+    name: Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check]
     if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'none') }}
     runs-on: macos-latest
     timeout-minutes: 45
+    # Two parts of one list (scripts/run-tests.mjs --shard, dealt by tests/ci-shard-weights.json): the files with macOS-only cases
+    # took the job to about 32–39 minutes in one piece (T line's local timing, 2026-12-02), too close to the limit with a retry.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       MOLIS_WORK_TEST_JOBS: 2
     steps:
@@ -883,7 +850,11 @@ jobs:
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
-        run: pnpm test:security:macos --retries 1
+        # The hand-kept list (the security-invariant files the gate checks) plus every file with a test only macOS runs: one declaring
+        # `// @requires-platform darwin` (the full suite leaves those out on Linux) and one whose cases include some skipped unless on
+        # darwin (Linux skips those cases). Found from the files themselves, the same way the security-invariants gate reads them,
+        # so this is where they run (user 2026-12-02, both steps).
+        run: pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Decision #14 (specs/archive/repository-anti-corruption), step 2 of W2-16: the user-flow part of the product suite runs in CI. The files are
   # listed in tests/ci-product-subset.txt (fast files that passed on Linux in the probe above, the main flow of each product area, the

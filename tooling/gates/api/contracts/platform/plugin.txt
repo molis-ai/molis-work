@@ -14,6 +14,7 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.unauthenticated": "forbidden";
     readonly "actions.missing": "not_found";
     readonly "actions.binding_missing": "not_found";
+    readonly "actions.judgment_deleted": "not_found";
     readonly "actions.scene_missing": "not_found";
     readonly "actions.recommendation_missing": "not_found";
     readonly "actions.subject_unavailable": "not_found";
@@ -32,10 +33,8 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.event_changed": "conflict";
     readonly "actions.event_invalid": "conflict";
     readonly "actions.event_source_changed": "conflict";
-    readonly "actions.mcp_name_conflict": "conflict";
     readonly "actions.scene_duplicate": "conflict";
     readonly "actions.input_invalid": "invalid";
-    readonly "actions.version_required": "invalid";
     readonly "actions.project_required": "invalid";
     readonly "actions.reference_invalid": "invalid";
     readonly "actions.binding_invalid": "invalid";
@@ -54,7 +53,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.gateway_mismatch": "invalid";
     readonly "actions.home_required": "invalid";
     readonly "actions.dependency_cycle": "invalid";
-    readonly "actions.function_unpublished": "invalid";
     readonly "actions.provider_ambiguous": "invalid";
     readonly "actions.input_too_large": "too_large";
     readonly "actions.rate_limited": "rate_limited";
@@ -114,6 +112,8 @@ export declare const ACTION_REFERENCE_SCHEMA: {
     };
     readonly required: readonly ["capability_id", "version"];
 };
+
+export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
 
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
     readonly type: "object";
@@ -388,11 +388,14 @@ export type ActionAvailability = {
     readonly code: string;
     readonly reason: string;
     readonly kind?: ActionErrorKind;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
 };
 
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
     readonly subject_state_capture?: import("platform/action-subjects").SubjectStateCapture;
     readonly actor_id: string;
+    readonly principal: CallPrincipal;
     readonly stage_scene_metadata?: StageSceneMetadataAuthority;
     readonly memory_read_mode?: "explicit" | "task";
     readonly memory_operation_id?: string;
@@ -584,6 +587,7 @@ export interface ActionInvokeTransport {
 export type ActionLocale = UiLanguageTag;
 
 export interface ActionMetadata {
+    readonly invalidates?: readonly InvalidateTopic[];
     readonly agent_scenario?: AgentActionScenario;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -689,6 +693,7 @@ export interface ActionProviderRegistration {
     readonly scenes?: readonly ActionSceneDefinition[];
     readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
     availability?(context: ActionCallContext): ActionAvailability;
+    deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 export interface ActionReference {
@@ -733,6 +738,7 @@ export interface ActionSceneBinding {
     readonly binding_id: string;
     readonly scene_id: string;
     readonly scene_version: number;
+    readonly scene_provider_id?: string;
     readonly project_id: string | null;
     readonly function: ActionReference;
     readonly enabled: boolean;
@@ -750,6 +756,7 @@ export interface ActionSceneClient {
     runScene(context: ActionCallContext, scene: {
         scene_id: string;
         version: number;
+        provider_id?: string;
     }, bindingId: string, event: unknown): Promise<unknown>;
 }
 
@@ -820,6 +827,13 @@ export interface ActionSceneHandlerBinding {
     configuration_availability?(context: ActionCallContext): ActionAvailability;
 }
 
+export interface ActionSceneMismatch {
+    readonly code: ActionSceneMismatchCode;
+    readonly choice?: string;
+}
+
+export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
+
 export interface ActionSceneReference {
     readonly scene_id: string;
     readonly version: number;
@@ -865,7 +879,7 @@ export interface ActionSceneView {
     readonly provider: ActionProvider;
     readonly availability: ActionAvailability;
     readonly compatible: boolean;
-    readonly reason?: string;
+    readonly mismatch?: ActionSceneMismatch;
 }
 
 export type ActionSchema = Readonly<Record<string, unknown>>;
@@ -2179,7 +2193,7 @@ export declare const BACKGROUND_TASK_SCHEMA: {
     required: string[];
 };
 
-export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export declare const BUSINESS_SUBAGENT_HOST_TOOLS: readonly ["dispatch-subagent", "await-subagents", "steer-subagent"];
 
@@ -3229,20 +3243,20 @@ export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generat
 
 export declare const IMAGE_GENERATION_SCHEMAS: {
     readonly "services.list": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly generate: {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "generations.get": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
     readonly "image.read": {
-        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
-        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly input: JsonSchema;
+        readonly output: JsonSchema;
     };
 };
 
@@ -4001,6 +4015,13 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
     readonly required: readonly ["item_id", "created"];
 };
 
+export declare const PLUGIN_PACKAGE_FILES: {
+    readonly manifest: "manifest.json";
+    readonly entry: "index.mjs";
+    readonly client: "client.mjs";
+    readonly locales: "locales";
+};
+
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
     ids: 200;
     id_length: 200;
@@ -4200,6 +4221,14 @@ export interface PluginActionDirectory {
     check(reference: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference, input: unknown): Promise<void>;
 }
 
+export interface PluginAgentBody {
+    entry_id: string;
+    name: string;
+    purpose: string;
+    body: string;
+    body_by_locale?: Readonly<Record<string, string>>;
+}
+
 export interface PluginAgentClient {
     run(input: PluginAgentRunInput): Promise<PluginAgentRunResult>;
 }
@@ -4393,12 +4422,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
     transactionProjectRow?<T>(id: string, write: (transaction: PluginProjectRowTransaction) => T): Promise<T>;
 }
 
-export interface PluginDatabaseApproval {
-    readonly installId: string;
-    readonly key: string;
-    readonly value: string;
-}
-
 export interface PluginDatabaseDeclaration {
     readonly store_name: string;
     readonly version: number;
@@ -4433,7 +4456,6 @@ export interface PluginDatabaseVersionSwitch {
     readonly previous: PluginManifest;
     readonly current: PluginInstanceRecord;
     readonly next: PluginInstanceRecord;
-    readonly approval?: PluginDatabaseApproval;
     assertCurrent(): void;
 }
 
@@ -4751,8 +4773,6 @@ export interface PluginHostServices {
     readonly storage?: PluginPrivateStorage;
     readonly database?: import("platform/plugin-database").PluginDatabase;
     readonly project_database?: import("platform/plugin-database").PluginProjectDatabase;
-    readonly project_statements?: import("platform/plugin-database").PluginProjectStatements;
-    readonly database_statements?: import("platform/plugin-database").PluginProjectStatements;
     readonly personSettings?: import("platform/plugin-due").PluginPersonSettingsClient;
     readonly due?: import("platform/plugin-due").PluginDueClient;
     readonly scheduler?: import("platform/plugin-scheduler").PluginScheduleClient;
@@ -4816,7 +4836,6 @@ export interface PluginImageGenerationClient {
 }
 
 export interface PluginImageGenerationDeclaration {
-    readonly store_name: string;
     readonly read_permission: string;
     readonly write_permission: string;
     readonly generate_permission: string;
@@ -5186,6 +5205,21 @@ export interface PluginManifest {
     upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
     databases?: import("platform/plugin-database").PluginManifestDatabases;
     overview_projection?: import("platform/plugin-overview").PluginOverviewProjectionDeclaration;
+    home?: {
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    search?: {
+        readonly sources: readonly SearchSourceDeclaration[];
+    };
+    mainline?: {
+        readonly events_action?: string;
+        readonly tasks_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    badges?: {
+        readonly query_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
@@ -5217,7 +5251,6 @@ export interface PluginManifest {
     read_groups?: readonly import("platform/plugin-read-groups").PluginReadGroupDeclaration[];
     task_subjects?: import("platform/plugin-task-subjects").PluginTaskSubjectsDeclaration;
     presentation?: import("@molis-ai/molis-work-contracts/platform/presentation").PresentationDeclaration;
-    work_terminals?: readonly import("platform/work-terminal").WorkTerminalObjectDeclaration[];
     memory_scene?: string;
 }
 
@@ -5276,21 +5309,10 @@ export interface PluginModelChoice extends PluginModelSelection {
 }
 
 export interface PluginModelClient {
-    readonly configuration?: import("platform/plugin-model-configuration").PluginModelConfigurationClient;
     choices(): readonly PluginModelChoice[];
     availability(selection?: PluginModelSelection): PluginModelAvailability;
     complete(prompt: InstructedPrompt, request?: PluginModelRequest): Promise<PluginModelResult>;
 }
-
-export interface PluginModelConfigurationClient {
-    selection(): PluginModelSelection | undefined;
-    read(): Promise<PluginModelConfigurationView>;
-    save(input: PluginModelConfigurationInput): Promise<PluginModelConfigurationView>;
-}
-
-export type PluginModelConfigurationInput = PluginModelSelection;
-
-export type PluginModelConfigurationView = SandboxModelSettingsView;
 
 export type PluginModelFailure = ActionError & {
     readonly execution?: BoundedInferenceReceipt;
@@ -5415,6 +5437,7 @@ export interface PluginOverviewClient {
 
 export interface PluginOverviewProjectionDeclaration {
     readonly kinds: readonly OverviewKind[];
+    readonly refresh?: PluginRefreshPolicy;
     readonly rolling_window?: true;
     readonly title_text?: TextRef;
 }
@@ -5439,7 +5462,7 @@ export type PluginOwnerFileInfo = {
 
 export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
     rootPath(): string;
-    write<Result>(run: (writer: PluginOwnerFilesWriter) => Result): Promise<Result>;
+    write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result>;
 }
 
 export interface PluginOwnerFilesDeclaration {
@@ -5481,10 +5504,8 @@ export interface PluginPackageFile {
     content_base64: string;
 }
 
-export type PluginPackageManifest = PluginManifest | SandboxPackageManifest;
-
 export interface PluginPackagePayload {
-    manifest: PluginPackageManifest;
+    manifest: PluginManifest;
     files: PluginPackageFile[];
 }
 
@@ -5643,30 +5664,9 @@ export interface PluginProjectDatabaseTransaction extends PluginDatabaseTransact
     readonly decision?: ProjectTrustedDecision;
 }
 
-export type PluginProjectRow = Record<string, null | number | string>;
-
 export interface PluginProjectRowTransaction {
     read(): PluginSqlRow | null;
     compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
-}
-
-export interface PluginProjectStatement {
-    readonly sql: string;
-    readonly parameters: readonly (null | number | string)[];
-    readonly expected_changes?: number;
-}
-
-export interface PluginProjectStatements {
-    get(sql: string, parameters: readonly (null | number | string)[], limits: {
-        readonly bytes: number;
-    }, signal: AbortSignal): Promise<PluginProjectRow | null>;
-    all(sql: string, parameters: readonly (null | number | string)[], limits: {
-        readonly rows: number;
-        readonly bytes: number;
-    }, signal: AbortSignal): Promise<PluginProjectRow[]>;
-    transaction(beforeEffect: () => Promise<void>, statements: readonly PluginProjectStatement[], signal: AbortSignal): Promise<Array<{
-        changes: number;
-    }>>;
 }
 
 export interface PluginProjectsClient {
@@ -5774,7 +5774,6 @@ export interface PluginRuntimeApi {
         assertCurrent?: () => void;
         assertCommitted?: () => void;
         previousManifest?: PluginManifest;
-        persistApproval?: PluginDatabaseApproval;
     }): Promise<PluginLifecycleReceipt>;
     rollback(input: {
         install_id: string;
@@ -5932,6 +5931,8 @@ export interface PluginSyncCollectionCopy {
 }
 
 export interface PluginSyncCollectionDefinition {
+    readonly statusScope?: 'library';
+    statusRevision?(): string | null;
     readonly copy?: PluginSyncCollectionCopy;
     readonly tracking: readonly SyncTrackedTable[];
     create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
@@ -6040,7 +6041,7 @@ export type PluginTerminalProgram = {
 export interface PluginUiClient {
     register<TModel>(contribution: UiContribution<TModel>): void;
     unregister(contributionId: string): void;
-    invalidate(): void;
+    invalidate(target?: InvalidateTarget): void;
 }
 
 export interface PluginUpgradeCompatibilityDeclaration {
@@ -6050,7 +6051,7 @@ export interface PluginUpgradeCompatibilityDeclaration {
 
 export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
     readonly assertCurrent?: () => void;
-    readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "project_statements" | "database_statements" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
+    readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
         readonly storage?: Pick<PluginPrivateStorage, "get">;
     };
 };
@@ -6547,9 +6548,7 @@ export interface ResumeSummary {
     };
 }
 
-export interface ResumeSummaryInput {
-    focus?: ActionSubject;
-}
+export type ResumeSummaryInput = Record<string, never>;
 
 export interface RetainedActionAuthority {
     (): Promise<void>;
@@ -6597,14 +6596,6 @@ export interface RunsWindow {
     upcoming_until: string;
     expired_after: string | null;
 }
-
-export declare const SANDBOX_PACKAGE_FILES: {
-    readonly manifest: "manifest.json";
-    readonly entrypoint: "plugin.mjs";
-    readonly contract: "contract.json";
-    readonly interface: "interface.json";
-    readonly prompts: "prompts.json";
-};
 
 export declare const SCENE_NAME_PATTERN = "^[a-z][a-z0-9-]{0,39}$";
 
@@ -6890,7 +6881,7 @@ export declare const SKILL_RESOURCE_FOLDERS: {
     readonly asset: "assets";
 };
 
-export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
+export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capability", "change-capability", "suggest-action", "ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"];
 
 export declare const STATE_MACHINES_PROVIDER_ID = "system.state-machines";
 
@@ -7280,40 +7271,6 @@ export declare const SUBJECT_STATE_TYPE = "molis.subject-state.v1";
 
 export declare const SURFACE_BROWSER_PERMISSION = "surface:browser";
 
-export interface SandboxAgentBody {
-    kind: "role" | "method";
-    entry_id: string;
-    prompt_id?: string;
-    name: string;
-    purpose: string;
-    body: string;
-    body_by_locale?: Readonly<Record<string, string>>;
-}
-
-export interface SandboxAgentBodyDeclaration {
-    name: string;
-    purpose: string;
-    body: string;
-}
-
-export interface SandboxPackageInterface {
-    parts: SandboxJson[];
-    nodes: SandboxJson[];
-    presentation?: SandboxJson;
-    acceptance?: SandboxJson[];
-}
-
-export type SandboxPackageManifest = Omit<PluginManifest, "agent"> & {
-    agent?: SandboxAgentBodyDeclaration[];
-};
-
-export interface SandboxPackagePrompt {
-    id: string;
-    title: string;
-    purpose: string;
-    body: string;
-}
-
 export type SceneConfigurationInput = {
     binding_id: string;
     expected_revision: string | null;
@@ -7362,6 +7319,9 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
+    readonly list_action?: string;
+    readonly query_action?: string;
+    readonly refresh?: PluginRefreshPolicy;
 }
 
 export interface SearchSourceKind {
@@ -8471,27 +8431,6 @@ export declare const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressConti
 
 export declare const WORK_PROGRESS_CONTINUITY_ROLES: readonly ["states.read", "progress.record", "progress.receipt"];
 
-export declare const WORK_TERMINAL_ACTIONS: readonly ActionDefinition[];
-
-export declare const WORK_TERMINAL_PATH = "/api/work-terminals";
-
-export declare const WORK_TERMINAL_PERMISSIONS: readonly string[];
-
-export declare const WORK_TERMINAL_PROMPT_INPUT_TYPE = "molis.work-terminal.prompt.query.v1";
-
-export declare const WORK_TERMINAL_PROMPT_OUTPUT_TYPE = "molis.work-terminal.prompt.view.v1";
-
-export declare const WORK_TERMINAL_PROMPT_SCHEMAS: {
-    readonly input: Readonly<Record<string, unknown>>;
-    readonly output: ActionSchema;
-};
-
-export declare const WORK_TERMINAL_PROVIDER_ID = "system.work-terminal";
-
-export declare const WORK_TERMINAL_READ_PERMISSION = "work_terminals:read";
-
-export declare const WORK_TERMINAL_WRITE_PERMISSION = "work_terminals:write";
-
 export interface WorkEvent {
     event_id: string;
     subject: ActionSubject;
@@ -8702,85 +8641,6 @@ export interface WorkItemRelatedResult {
 }
 
 export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)[number];
-
-export interface WorkTerminalCloseInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key: string;
-}
-
-export interface WorkTerminalListInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-}
-
-export interface WorkTerminalListResult {
-    readonly panels: WorkTerminalPanelRow[];
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-}
-
-export interface WorkTerminalObjectDeclaration {
-    readonly subject_kind: string;
-    readonly prompt_action: string;
-}
-
-export interface WorkTerminalOpenInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key?: string;
-    readonly runtime?: string;
-    readonly resume_session_id?: string;
-    readonly command?: string;
-    readonly args?: string[];
-    readonly workspace_id?: string;
-}
-
-export interface WorkTerminalOpenResult {
-    readonly panel_id: string;
-    readonly key: string;
-    readonly started: boolean;
-    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
-}
-
-export interface WorkTerminalPanelRow {
-    readonly key: string;
-    readonly panel_id: string;
-    readonly title: string;
-    readonly runtime: string;
-    readonly program: PluginTerminalProgram;
-    readonly running: boolean;
-    readonly created_at: string;
-}
-
-export interface WorkTerminalPromptActionInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly onboarding?: boolean;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-}
-
-export interface WorkTerminalPromptActionResult {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly prompt: string;
-}
-
-export interface WorkTerminalPromptInput {
-    readonly subject_id: string;
-    readonly onboarding?: boolean;
-}
-
-export interface WorkTerminalPromptView {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-}
 
 export interface WorkflowContentActions {
     readonly list: ActionDefinition<Record<string, never>, readonly WorkflowStartItem[]>;
@@ -9012,8 +8872,6 @@ export declare function defineWorkExecutorActions(options: Readonly<Record<WorkE
     readonly [R in WorkExecutorRole]: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>;
 };
 
-export declare function defineWorkTerminalPromptAction(capability_id: string, version: number, kind: string, title: string, permissions: string[]): ActionDefinition<WorkTerminalPromptInput, WorkTerminalPromptView>;
-
 export declare function defineWorkflowContentActions(station: WorkflowStationSpec & {
     receive: false;
 }): WorkflowSourceContentActions;
@@ -9170,6 +9028,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare const isSkillAppliesTo: (value: unknown) => value is SkillAppliesTo;
 
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
@@ -9181,11 +9041,6 @@ export declare function isValidEventTypeId(value: unknown): value is string;
 export declare function isValidEventTypeVersion(value: unknown): value is number;
 
 export declare function isValidPortName(value: unknown): value is string;
-
-export declare const isWorkTerminalPromptAction: (action: {
-    input_type?: string;
-    output_type?: string;
-}) => boolean;
 
 export declare function linkedArtifactVersion(href: string): ArtifactReference | null;
 
@@ -9224,6 +9079,12 @@ export declare function parseItemPartReference(value: unknown): {
 } | null;
 
 export declare function pinActionSubject(client: ActionClient, caller: ActionExecutionContext, subject: ActionSubject): Promise<ArtifactPinResult>;
+
+export declare function pinProvider<T extends Readonly<Record<string, ActionReference>>>(actions: T, provider_id: string): {
+    readonly [K in keyof T]: T[K] & {
+        readonly provider_id: string;
+    };
+};
 
 export declare function pinnableSubjectKinds(client: ActionClient, caller: ActionCallContext): Promise<string[]>;
 
@@ -9329,6 +9190,8 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly upgrade_validation_missing: "invalid";
 }>;
 
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
+
 export declare function pluginRouteBase(pluginId: string): string;
 
 export declare function portTypeKey(artifactTypeId: string, schemaVersion: number): string;
@@ -9383,6 +9246,8 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
     }>;
 };
 
+export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
+
 export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
@@ -9427,15 +9292,6 @@ export declare function workExecutorRoleOf(action: {
 export declare function workItemPromotionRoleOf(action: TypedActionShape): WorkItemPromotionRole | null;
 
 export declare function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null;
-
-export declare const workTerminalActions: {
-    readonly list: ActionDefinition<WorkTerminalListInput, WorkTerminalListResult>;
-    readonly open: ActionDefinition<WorkTerminalOpenInput, WorkTerminalOpenResult>;
-    readonly close: ActionDefinition<WorkTerminalCloseInput, {
-        closed: true;
-    }>;
-    readonly prompt: ActionDefinition<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>;
-};
 
 // Declarations the exports above refer to, which no entry exports itself:
 

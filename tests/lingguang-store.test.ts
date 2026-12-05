@@ -28,7 +28,7 @@ test("a request id names one save: the same input repeats, another input under i
   assert.equal(store.create({ title: " A idea ", body: "A body", request_id: "req-1" }).id, first.id, "the title is compared as it is stored");
   assert.throws(() => store.create({ title: "B idea", body: "B body", request_id: "req-1" }), { code: "lingguang.request_conflict" });
   assert.throws(() => store.create({ title: "A idea", body: "another body", request_id: "req-1" }), { code: "lingguang.request_conflict" });
-  assert.deepEqual(store.list().map(spark => [spark.id, spark.title, spark.body]), [[first.id, "A idea", "A body"]], "the first save is untouched and no second one appeared");
+  assert.deepEqual(store.list().map(spark => [spark.id, spark.title, spark.summary]), [[first.id, "A idea", "A body"]], "the first save is untouched and no second one appeared");
   // Ids are independent per partition and per request; an id that merely starts with another one is another id.
   const elsewhere = store.in("Q").create({ title: "Q idea", request_id: "req-1" });
   assert.notEqual(elsewhere.id, first.id);
@@ -42,7 +42,7 @@ test("lingguang.create refuses a reused request id for different content, whoeve
   const store = fixture(t);
   const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false }) });
   const handler = handlers.find(handler => handler.capability_id === "lingguang.create")!;
-  const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
+  const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
   const create = async (actor: string, input: Record<string, string>) => (await handler.handle(caller(actor), input)) as { spark: { id: string } };
   const a = await create("mcp:A", { title: "A idea", body: "A body", request_id: "req-1" });
   await assert.rejects(create("mcp:B", { title: "B idea", body: "B body", request_id: "req-1" }), { code: "lingguang.request_conflict" });
@@ -81,7 +81,7 @@ test("a discard that names the copy it was decided on is refused once the spark 
   assert.notEqual(written.updated_at, read);
   assert.throws(() => store.discard([blank.id], { [blank.id]: read }), { code: "lingguang.conflict" });
   assert.throws(() => store.discard([other.id, blank.id], { [other.id]: other.updated_at, [blank.id]: read }), { code: "lingguang.conflict" });
-  assert.deepEqual(store.list().map(spark => [spark.id, spark.status, spark.body]).sort(), [[blank.id, "inbox", "written meanwhile by the Assistant"], [other.id, "inbox", "another idea"]].sort(),
+  assert.deepEqual(store.list().map(spark => [spark.id, spark.status, spark.summary]).sort(), [[blank.id, "inbox", "written meanwhile by the Assistant"], [other.id, "inbox", "another idea"]].sort(),
     "the changed spark stays, and so does the one that had not changed: the batch is all or nothing");
   store.discard([blank.id], { [blank.id]: written.updated_at });
   assert.deepEqual(store.list().map(spark => spark.id), [other.id], "the copy that is current goes");

@@ -16,10 +16,10 @@ async function setup(t: test.TestContext, completeText: HostCompleteText | null 
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
   const release: Array<() => void> = [];
   t.after(async () => { release.forEach(done => done()); await host.close(); await rm(home, { recursive: true, force: true }); });
-  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const,
+  const caller = { actor_id: "owner", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...FORM_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS, "external:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const originalRegistry = LocalHost.prototype.actionRegistry;
@@ -62,7 +62,7 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const local = actions.find(action => action.ref.capability_id === formActions.generate.capability_id)!;
   assert.ok(generate && local);
   const { workflow } = await f.actions.invoke(w.create, { title: "Stop uncommitted Form generation", chain: { stations: [{ plugin: "pages" },
-    { plugin: "action", action: { ref: generate.ref, title: generate.title, mapping: { id: { value: form.id }, prompt: { from: "body" }, expected_version: { value: form.version } } } },
+    { plugin: "action", action: { ref: generate.ref, title: generate.title, mapping: { id: { value: form.id }, prompt: { from: "body" } } } },
     { plugin: "action", action: { ref: local.ref, title: local.title, mapping: { id: { value: later.id }, prompt: { from: "body" } } } }], links: [f.pass, f.pass] } });
   const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
   // S-plugin-read-original-caller: the nested call's fence asks the Workflows run, so the stop refuses it as a cancellation; it is not

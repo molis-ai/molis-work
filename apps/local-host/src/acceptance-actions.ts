@@ -10,9 +10,12 @@ import { attentionChanged } from "./attention-changes.js";
 import { commitProjectReview } from "./project-review-commit.js";
 import { projectReviewForSystemWrite } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { HOST_PROVIDER_ID } from "./local-host.js";
+import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 
-const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", version: 1 } as const;
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
+// Both pinned to their owner (batch 113 W1-f): only the platform judges evidence, and a same-named plugin action never answers it.
+const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", version: 1, provider_id: HOST_PROVIDER_ID } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1, provider_id: ARTIFACTS_PROVIDER_ID } as const;
 
 /**
  * Who is calling, from the call the Host authenticated and from nothing in the input (S-acceptance-person-decides). "The person" is a

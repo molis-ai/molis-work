@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,16 +10,19 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { formActions } from "@molis-ai/molis-work-plugin-form";
+import { FORM_PLUGIN_ID, formActions as formPluginActions } from "@molis-ai/molis-work-plugin-form";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, defineSearchEntriesAction, definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+
+// W1-f: a grant without a provider admits only platform providers, so the Form grants below name Form.
+const formActions = pinProvider(formPluginActions, FORM_PLUGIN_ID);
 
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const ids = (response: SearchQueryResponse) => response.hits.map(hit => `${hit.plugin_id}:${hit.subject.kind}`).sort();
@@ -51,7 +54,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // Content created through the owners' own actions. Nothing here opens a page or asks search to update.
     const page = (await call(refA, pagesActions.create, { title: "第四季度计划要点", body: doc("预算控制在50万以内，上线前完成法务审核。") })).document;
     const form = (await call(refA, formActions.create, { title: "客户满意度回访" })).form;
-    await call(refA, formActions.update, { id: form.id, expected_version: form.version, description: "回访季度OKR执行情况", questions: [{ id: "q1", type: "text", title: "你对交付速度满意吗", required: true, order: 0, options: [] }] });
+    await call(refA, formActions.update, { id: form.id, read_version: form.version, description: "回访季度OKR执行情况", questions: [{ id: "q1", type: "text", title: "你对交付速度满意吗", required: true, order: 0, options: [] }] });
     const spark = (await call(refA, lingguangActions.create, { title: "灵光：搜索用短词", body: "中文两字查询要可靠" })).spark;
     await call(refA, goalsActions.create, { title: "上线系统级搜索", outcome: "用户能搜到未打开页面的内容", why: "工作台搜索只看当前页面", idempotency_key: randomUUID() });
     await call(refB, pagesActions.create, { title: "乙项目的预算", body: doc("乙项目预算只在乙项目里") });
@@ -99,7 +102,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.ok(!JSON.stringify(agentSees).includes("7731"), "not even in a snippet or a source status");
     const agentOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: clipHit.hit_id }) as { state: string };
     assert.notEqual(agentOpen.state, "ok", "a user's clipboard hit does not authorize an Agent to open it");
-    const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", permissions: ["search:read", "shelf:read"],
+    const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
       allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id, version: definition.version })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
 
@@ -117,10 +120,10 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal((await call(refA, searchActions.open, { hit_id: hit.hit_id })).state, "missing");
 
     // An external client sees only what it was granted, through the same action.
-    const mcp = (allowed: ActionDefinition[]): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp",
+    const mcp = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>): ActionCallContext => ({ actor_id: "mcp:test-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:test-client" },
       permissions: [...new Set(allowed.flatMap(definition => definition.action.permissions))],
-      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version })) });
-    const asClient = (allowed: ActionDefinition[], query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
+      allowed_actions: allowed.map(definition => ({ capability_id: definition.capability_id, version: definition.version, ...(definition.provider_id ? { provider_id: definition.provider_id } : {}) })) });
+    const asClient = (allowed: ReadonlyArray<ActionDefinition & { readonly provider_id?: string }>, query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
     await assert.rejects(asClient([], "OKR"), (error: { code?: string }) => ["actions.forbidden", "actions.missing"].includes(error.code ?? ""));
     assert.deepEqual(ids(await asClient([searchActions.query], "OKR")), [], "search itself grants no content");
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries, formActions.subject], "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
@@ -140,8 +143,8 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // The project's own reader of its installations (batch 109): what this Runtime saves is what the project's readers, the person's
     // authority among them, see, as an instance's own records are.
     const repository = await host.withProject(refA, projectRuntime => pluginInstallRecords(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: host.actionRegistry(refA), project_id: refA.project_id } });
-    const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
+    runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(refA), project_id: refA.project_id } });
+    const installId = runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
     await runtime.start(installId);
     const newcomer = await search(refA, "鲸鱼");
     assert.deepEqual(newcomer.hits.map(item => item.title), ["新来的笔记"]);

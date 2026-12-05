@@ -17,8 +17,11 @@ const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, LocalHost, AssistantStore, AssistantService, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -36,6 +39,10 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
+// The text a part is handed keeps the rule for every brought text: past one material's text it brings its beginning and its title says so.
+const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
+
 // PWA-127: explicitly handed-off work runs in the background as a work of its own, with nothing proactive switched on in this fixture.
 test("a work hands an independent part to a work of its own, waits for it, reads back what it did; one level deep and bounded", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delegation-"));
@@ -44,11 +51,11 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const parentTools: string[][] = [], childTools: string[][] = [];
   let parentStep = 0;
   const parentScript = [
-    () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: "用户说每周要手工对账两小时。" }] } }),
+    () => reply({ name: "delegate-work", input: { title: "整理访谈要点", brief: "把给你的访谈记录整理成三条要点。", acceptance: "恰好三条、每条一句话", materials: [{ title: "访谈记录", text: INTERVIEW }] } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
     (body: any) => { assert.match(JSON.stringify(body.messages), /对账/, "the parent reads back the child's reply"); return reply(undefined, "子任务已整理出三条要点。"); },
   ];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
     if (JSON.stringify(body.messages).includes("委托的子任务")) { childTools.push(names); return reply(undefined, "三条要点：1. 每周手工对账两小时。2. 希望自动化。3. 愿意试用。"); }
@@ -56,8 +63,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   // What each round asked the Host for: a delegated work never gets the person's side panel browser.
   const starts: Array<{ task: string; browser?: false; queued?: unknown }> = [];
@@ -76,10 +83,16 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // event of the line is done for that event unless the round placed it elsewhere (a personal work has no line).
     assert.deepEqual([done.delegated![0]!.created_at, done.delegated![0]!.serves, done.delegated![0]!.line_event], [child.work.created_at, sent.work.scope.kind === "project" ? [{ kind: "assistant_work", id: sent.work.work_id }] : undefined, undefined]);
     assert.equal(child.work.state, "completed");
-    assert.deepEqual(child.rounds[0]!.materials.map(material => material.title), ["访谈记录"], "the child gets only the material handed to it");
+    assert.equal(child.rounds[0]!.materials.length, 1, "the child gets only the material handed to it");
+    const handed = store.rounds(child.work.work_id)[0]!.materials[0]! as { title: string; text?: string };
+    assert.ok(handed.title !== "访谈记录" && handed.title.includes("访谈记录"), "its title says only the beginning came along");
+    assert.equal(handed.text, INTERVIEW.slice(0, ONE_TEXT), "a long text brings its beginning, not dropped");
     assert.ok(parentTools[0]!.includes("delegate-work"), "the parent may delegate");
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
-    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check"]);
+    // The handed text (one material's whole text) puts the parent's third call past the round's compaction mark (48k estimated
+    // tokens); Prologue keeps each context item as a record of its own, so the earliest one is older than the kept tail and is
+    // tidied up before that call: the board shows that step after the two hand-offs.
+    assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "delegate-check", "compact"]);
     assert.equal(starts[0]!.browser, undefined, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.browser === false), "the delegated work starts without it");
     assert.ok(starts.every(input => input.queued === "carry"), "RC-06: each round takes the words its session kept from a round that had just ended");
@@ -88,11 +101,11 @@ test("a work hands an independent part to a work of its own, waits for it, reads
 
     // WG-01: the work's own graph — its root held by its session, the part a step under it held by the part's session,
     // ended as the part's round ended; the part keeps only that step, and which work asked is read from the graph.
-    const works = host.adapter("prologue").collaboration!.works!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);
-    const graph = () => works.read(parentStored.graph_id!);
+    const works = host.adapter("prologue").collaboration!.boards!, parentStored = store.get("web-user", sent.work.work_id), childStored = store.get("web-user", child.work.work_id);
+    const graph = () => works.read(parentStored.taskboard_id!);
     assert.deepEqual((await graph()).map(node => [node.node_id, node.parent ?? null, node.session_id, node.state]),
       [["work", null, parentStored.session_id, "running"], [childStored.delegated_by!.node_id, "work", childStored.session_id, "succeeded"]]);
-    assert.equal(childStored.graph_id, undefined, "a part stands on its delegating work's graph, not one of its own");
+    assert.equal(childStored.taskboard_id, undefined, "a part stands on its delegating work's graph, not one of its own");
     const delegation = service.delegation(store.get("web-user", sent.work.work_id))!;
     // WG-02: each follow-up is a step of its own under the part, never the ended step reopened; a third is refused.
     await delegation.follow_up(child.work.work_id, "每条再短一点");
@@ -102,9 +115,18 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // W2-18-A4-LIMITS-01: the limits are the Assistant's own table, in the words the model has always been told.
     await assert.rejects(delegation.follow_up(child.work.work_id, "再改一次"), (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid"
       && error.message === "已经追加过 2 次；仍达不到验收时停止它，并把实际情况告诉用户", "follow-ups are bounded");
+    // More texts than one Send carries: the part does not start, and the round is told so (nothing is dropped in silence).
+    const many = Array.from({ length: MOST_TEXTS + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x" }));
+    await assert.rejects(delegation.start({ title: "太多", brief: "b", acceptance: "a", materials: many }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(MOST_TEXTS)), "too many texts are refused, not cut");
+    // As much text in all as one Send carries, counting each text as far as it is brought: more is refused, not cut.
+    const heavy = Array.from({ length: Math.ceil(ALL_TEXT / ONE_TEXT) + 1 }, (_, index) => ({ title: `段 ${index + 1}`, text: "x".repeat(ONE_TEXT) }));
+    await assert.rejects(delegation.start({ title: "太长", brief: "b", acceptance: "a", materials: heavy }),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message.includes(String(ALL_TEXT)), "too much text in all is refused, not cut");
+    // Each follow-up is a step of its own beside the part, named after it: an ended step takes nothing under it.
     const part = childStored.delegated_by!.node_id;
     assert.deepEqual((await graph()).filter(node => node.node_id !== "work").map(node => [node.node_id, node.parent, node.state]),
-      [[part, "work", "succeeded"], [`${part}.f1`, part, "succeeded"], [`${part}.f2`, part, "succeeded"]]);
+      [[part, "work", "succeeded"], [`${part}.f1`, "work", "succeeded"], [`${part}.f2`, "work", "succeeded"]]);
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 2, "the board counts the follow-ups from the graph");
     const other = await service.send({ text: "别的事", request_id: "req-delegation-2" }, { project_ref: project });
     await assert.rejects(service.delegation(store.get("web-user", other.work.work_id))!.stop(child.work.work_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.scope" && error.kind === "forbidden");
@@ -122,14 +144,14 @@ test("a sub-task reports to the work that handed it over: its report is not held
     () => reply(undefined, "我用 check-delegated-work 看过了。"),
     (body: unknown) => { assert.match(JSON.stringify(body), /internal identifiers \(check-delegated-work\)/, "the person's own work is still held for it"); return reply(undefined, "子任务已经交回结果。"); },
   ];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -150,14 +172,14 @@ test("a sub-task whose session opened under the Assistant's own role carries its
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "board", storage_key: "memory:project" };
   const requests: Array<{ system: string; messages: string }> = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push({ system: JSON.stringify(body.system ?? ""), messages: JSON.stringify(body.messages) });
     return reply(undefined, "这一部分做完了。");
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegated-role-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegated-role-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -170,7 +192,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     assert.match(requests[0]!.system, /## 分工[\s\S]*## 长期内容/, "with its own layer on delegating and memory");
     // A sub-task as works were handed out before the delegated role existed: its session was opened under the Assistant's role.
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
-      delegated_by: { graph_id: store.get("web-user", parent.work.work_id).graph_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
+      delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
       title: child.title, workspace: "business", role_id: "assistant" }, await assistantAuthority(local, child, () => new Set()));
     store.update("web-user", child.work_id, null, { session_id: session.session_id });
@@ -199,7 +221,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
   ];
   let releaseChild!: () => void;
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(body.messages).includes("委托的子任务")) {
       // A model request that takes its time, and gives up when the run is stopped (as a real one does).
@@ -209,8 +231,8 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegation-stop-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-stop-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -243,7 +265,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   ];
   let releaseChild!: () => void;
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const text = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(text);
     if (JSON.stringify(body.messages).includes("委托的子任务")) {
@@ -254,8 +276,8 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -286,7 +308,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     assert.equal((await service.read(sent.work.work_id)).delegated![0]!.follow_ups, 0);
     // WG-03: on the graph the person ended what of the part was not done, as theirs; nothing was handed to the delegating
     // work's session, whose rounds still stand on its own root.
-    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.works!.read(stored.graph_id!);
+    const stored = store.get("web-user", sent.work.work_id), nodes = await host.adapter("prologue").collaboration!.boards!.read(stored.taskboard_id!);
     const step = nodes.find(node => node.node_id === store.get("web-user", childId).delegated_by!.node_id)!;
     assert.equal(step.state, "cancelled");
     assert.equal(step.ended_by_person?.note, "用户把这个子任务收回到这项工作：它已停下，已产出的保留。");
@@ -300,7 +322,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "board", storage_key: "memory:project" };
   let parentStep = 0, childRound = 0; const parentBodies: string[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (isChild ? isChild(body) : JSON.stringify(body.messages).includes("委托的子任务")) return child(childRound++, init.signal);
     parentBodies.push(JSON.stringify(body));
@@ -311,8 +333,8 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   const queue = new AgentReviewQueue();
   const openHost = async () => {
     const host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: hostQuestionTypes(),
-      modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
+    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-fixture-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue, questionTypes: hostQuestionTypes(),
+      modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
     host.register(adapter); return { host, adapter };
   };
   let { host, adapter } = await openHost();
@@ -338,9 +360,12 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
     });
     assert.notEqual(fresh.epoch, state!.epoch);
   };
-  service = openService();
-  return { get service() { return service; }, restart: () => { service.continuations.close(); service = openService(); service.subtaskReports.attach(); },
-    restartHost: async () => { service.continuations.close(); await adapter.close(); ({ host, adapter } = await openHost()); service = openService(); },
+  // As the Host does when it starts (attachSchedule): the Assistant serves the Home's continuation starter, so a parent whose
+  // background subagent comes back after its round ended goes on when the runtime wakes it.
+  const open = () => { service = openService(); service.continuations.attach(); };
+  open();
+  return { get service() { return service; }, restart: () => { service.continuations.close(); open(); service.subtaskReports.attach(); },
+    restartHost: async () => { service.continuations.close(); await adapter.close(); ({ host, adapter } = await openHost()); open(); },
     grantAgain, store, project, flags, get adapter() { return adapter; }, queue, home, parentBodies, close: async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
@@ -371,7 +396,7 @@ test("a sub-task the person put away still counts for the work that handed it ou
     const made = [childId];
     for (let index = 0; index < 5; index++) {
       const extra = f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
-        delegated_by: { graph_id: f.store.get("web-user", sent.work.work_id).graph_id!, node_id: `p-extra-${index}`, title: sent.work.title, acceptance: "完成" } });
+        delegated_by: { taskboard_id: f.store.get("web-user", sent.work.work_id).taskboard_id!, node_id: `p-extra-${index}`, title: sent.work.title, acceptance: "完成" } });
       made.push(extra.work_id);
     }
     for (const id of made.slice(1, 3)) await f.service.archive(id, true);
@@ -408,13 +433,13 @@ test("W2-18-A4-LIMITS-01 five sub-tasks still going leave no room for another on
   try {
     const sent = await f.service.send({ text: "分给子任务起草", request_id: "req-delegation-active" }, { project_ref: f.project });
     await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
-    const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.works!;
+    const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.boards!;
     // Five parts whose step has not ended (the finished one is not going).
     for (let index = 0; index < 5; index++) {
       const node_id = `p-going-${index}`;
-      await works.add({ graph_id: parent.graph_id!, node_id, under: "work", session_id: parent.session_id!, title: `子任务 ${index}` });
+      await works.add({ taskboard_id: parent.taskboard_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
       f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: { kind: "project", project_id: "board" }, origin: null, project_ref: f.project,
-        delegated_by: { graph_id: parent.graph_id!, node_id, title: parent.title, acceptance: "完成" } });
+        delegated_by: { taskboard_id: parent.taskboard_id!, node_id, title: parent.title, acceptance: "完成" } });
     }
     await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "第五个", brief: "再来一个。", acceptance: "完成" }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.message === "已有 5 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托");
@@ -439,14 +464,20 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     f.flags.model = false;
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), /模型/);
     f.flags.model = true;
-    const nodes = await f.adapter.collaboration!.works!.read(parent.graph_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), [], "no step of the part is left open");
     assert.equal(nodes.find(node => /\.r1$/.test(node.node_id))?.state, "cancelled", "the round's own step ended again");
     // Its place is free: the limit's three parts can be handed out, all held running.
     const delegation = f.service.delegation(parent)!;
     for (const title of ["A", "B", "C"]) await delegation.start({ title, brief: "写一段。", acceptance: "一段文字" });
     held.resolve();
-    await handedBack(3);
+    // Its delegating work is handed back to again. A part that lands ahead of the others goes back early (§6.0n), so the
+    // three may come back in one round or more; every one of them comes back, and the work ends with all of them back.
+    await until(async () => {
+      const later = f.store.rounds(sent.work.work_id).slice(2);
+      return later.length >= 1 && ["A", "B", "C"].every(title => later.some(one => one.written_by === "host" && one.text.includes(`「${title}」`)))
+        && later.at(-1)!.text.includes("子任务都已交回") && (await f.service.read(sent.work.work_id)).work.state === "completed";
+    }, "the three parts handed back");
   } finally { held.resolve(); await f.close(); }
 });
 
@@ -462,7 +493,7 @@ test("W2-18-DELEGATION-PLACED-02: a round that does not start leaves alone the s
     const sent = await f.service.send({ text: "委托起草", request_id: "req-placed-shared" }, { project_ref: f.project });
     await until(async () => f.store.rounds(sent.work.work_id).length === 2 && (await f.service.read(sent.work.work_id)).work.state === "completed", "handed back");
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
-    const steps = async () => (await f.adapter.collaboration!.works!.read(parent.graph_id!)).filter(node => /\.r\d+$/.test(node.node_id));
+    const steps = async () => (await f.adapter.collaboration!.boards!.read(parent.taskboard_id!)).filter(node => /\.r\d+$/.test(node.node_id));
     let first = true;
     f.flags.partBeforeStart = async () => { if (!first) return; first = false; stopped.resolve(); await failing.promise; throw new Error("这一轮临时出错"); };
     const a = f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-shared-a" }, { project_ref: f.project });
@@ -493,7 +524,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.
-    const nodes = await f.adapter.collaboration!.works!.read(parent.graph_id!);
+    const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)), []);
     assert.deepEqual(f.store.list("web-user", { archived: true }).concat(f.store.list("web-user")).map(work => work.work_id), [parent.work_id], "nor anywhere else");
     f.flags.model = true;
@@ -506,7 +537,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
 
 /** A work's root on its own graph: what it waits for, and the continuation its next round takes up (§6.0n). */
 const rootOf = async (f: Awaited<ReturnType<typeof delegationFixture>>, workId: string) =>
-  (await f.adapter.collaboration!.works!.read(f.store.get("web-user", workId).graph_id!)).find(node => node.node_id === "work")!;
+  (await f.adapter.collaboration!.boards!.read(f.store.get("web-user", workId).taskboard_id!)).find(node => node.node_id === "work")!;
 
 for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const) test(`W2-18-HANDBACK-CURRENT-01: archive during ${stage} prevents an automatic accepted run`, { timeout: 60_000 }, async t => {
   const childWaiting = Promise.withResolvers<void>(), finishChild = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -554,7 +585,9 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
     assert.equal(parentCalls, 2, "no automatic model inference was dispatched");
-    assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, "eligible", "a rejected hand-back leaves the continuation for the work's next round");
+    // Archiving ends the conversation (§5.9 #32): its open cells, the work's root among them, are cancelled with what they waited for.
+    // A hand-back refused only at the SDK's commit (no archive through the service) leaves the continuation for the work's next round.
+    assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, stage === "sdk-prepared-start" ? "eligible" : "cancelled", "a rejected hand-back starts nothing by itself");
     f.flags.beforeAuthority = undefined; f.flags.beforeStart = undefined; f.flags.assertBeforeStart = undefined;
     await f.service.archive(sent.work.work_id, false);
     if (stage !== "sdk-prepared-start") {
@@ -565,8 +598,9 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     await f.service.send({ work_id: sent.work.work_id, text: "恢复后核对子任务交回的结果", request_id: "handback-resume-" + stage }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "explicit resumed round completes");
     assert.equal(f.store.rounds(sent.work.work_id).length, 2);
-    // Refused once the SDK had committed the start, the continuation's key starts nothing else: held, the round goes on without it.
-    assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, stage === "sdk-prepared-start" ? "blocked" : "started", "the person's round took it up");
+    // Refused once the SDK had committed the start, the continuation's key starts nothing else: set aside, the round goes on without it.
+    // Archived and restored, the work's round goes on without the hand-back the archive ended; what it brought is already in the session.
+    assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, "cancelled", "the person's round goes on without the refused hand-back");
     assert.equal((await f.adapter.readSession({ session_id: before.session_id })).runs.length, 2);
     assert.equal(parentCalls, 3);
   } finally { finishChild.resolve(); release.resolve(); await f.close(); }
@@ -595,7 +629,8 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     await until(() => f.service.notices.notices(null).some(notice => noticeText(notice).includes("没有自动接着做")), "old hand-back refused");
     assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
-      assert.equal((await rootOf(f, parent.work_id)).continuation?.state, "blocked", "the person's stop holds what came back for them");
+      // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).
+      assert.equal((await rootOf(f, parent.work_id)).continuation?.state, "cancelled", "the person's stop takes the hand-back off");
       await assert.rejects(f.service.send({ work_id: parent.work_id, text: "尝试继续", request_id: "stopped-handback-without-grant" }, { project_ref: f.project }), { code: "agent.delegation_ended" });
       assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, 1);
       await f.grantAgain(parent.work_id);
@@ -604,8 +639,8 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     }
     assert.equal(f.store.rounds(parent.work_id).length, 2);
     assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, 2, "only the person's current continuation was accepted");
-    // The new round took the continuation up; one held for the person after the stop stays held (a new wait replaces it).
-    assert.equal((await rootOf(f, parent.work_id)).continuation?.state, change === "stop" ? "blocked" : "started");
+    // The new round took the continuation up; one the stop took off stays off (a new wait replaces it).
+    assert.equal((await rootOf(f, parent.work_id)).continuation?.state, change === "stop" ? "cancelled" : "started");
   } finally { childRelease.resolve(); release.resolve(); await f.close(); }
 });
 
@@ -794,6 +829,9 @@ test("SAI-01/02/04/09: the actual Assistant business role dispatches SDK childre
     assert.equal(childBodies.length, 2);
     const other = f.store.create({ actor_id: "web-user", title: "Other", scope: { kind: "project", project_id: "board" }, project_ref: f.project, origin: null });
     await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id), /原助理会话/);
+    // A parent that ended before its background child reported goes on once the runtime wakes it (the wait fails "back with you
+    // unfinished" and continues anyway): let that round finish before putting the work away.
+    await until(async () => (await f.service.read(parent.work.work_id)).work.state === "completed", "parent settled");
     await f.service.archive(parent.work.work_id, true);
     assert.ok((await f.service.sdkSubtasks.read(parent.work.work_id, child.parent_run.run_id, child.subagent_id)).conversation.input_unavailable);
   } finally { await f.close(); }

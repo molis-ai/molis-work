@@ -46,7 +46,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await evaluate(press(event));
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.getClientRects().length`, 15_000);
   const reference = molisWorkHostProjectReference({ projectId, databasePath });
-  const directory = await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId, permissions: ["homebg:read"] }, reference);
+  const directory = await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["homebg:read"] }, reference);
   const provider = directory.find(action => action.capability_id === "homebg.tasks")?.provider;
   assert.ok(provider?.plugin_id && provider.plugin_install_id);
   const agents = localHost.ensureAgentService(homeDirectory, () => { throw new Error("The web composition owns the Agent service"); });
@@ -93,14 +93,18 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await waitFor(`innerWidth === 1024 && document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "1024px: the event card fits the page");
   await capture("held-review-event-card-1024.png");
-  // The same open card gets its new words from the workbench after a language change in another window.
-  await evaluate(`(async () => {
+  // A language change in another window loads this page again in the window's own layout (rule 93), and the held card is drawn in the new words.
+  await navigate(() => evaluate(`(async () => {
     await molisWorkRequest('/api/ui/locale', { body: { preference: 'en' } });
     const channel = new BroadcastChannel('molis-work-ui-language');
-    channel.postMessage(null);
+    channel.postMessage({ tag: 'en' });
     channel.close();
-  })()`);
-  await waitFor(`document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve'`, 15_000);
+  })()`));
+  // The reloaded page keeps the conversation on this event and its card, with the conversation folded: open it again.
+  const expand = "[data-work-bar] .work-expand[aria-controls=assistant-panel]";
+  await waitFor(`document.readyState === 'complete' && document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve' && document.querySelector(${JSON.stringify(expand)})`, 20_000);
+  if (await evaluate(`document.querySelector(${JSON.stringify(expand)}).getAttribute('aria-expanded') === 'false'`)) await click(expand);
+  await waitFor(`document.querySelector(${JSON.stringify(approval)})?.getClientRects().length`, 15_000);
   await click(approval);
   await waitFor(`!document.querySelector(${JSON.stringify(kept[0])})`, 15_000);
   assert.equal(queue.receipt(ids[0])?.status, "approved");
@@ -600,7 +604,7 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   // A duplicate title chip is hidden in this card. Refresh the owner's actual presentation while the card stays open.
   const owner = openTodoStore(homeDirectory, undefined, projectId!);
   try {
-    owner.update(item.id, { title: "给王总回电话（已确认）" }, item.revision, { actor: "user", actorId: "test" });
+    owner.update(item.id, { title: "给王总回电话（已确认）" }, { actor: "user", actorId: "test" });
   } finally { owner.close(); }
   await evaluate("document.dispatchEvent(new CustomEvent('molis-work:plugins-changed'))");
   await waitFor(`${CARD}?.querySelector('[data-card-body]')?.textContent.includes('给王总回电话（已确认）')`, 15_000);

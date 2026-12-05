@@ -2,8 +2,7 @@ import type { PluginSqlExecution } from '@molis-ai/molis-work-storage';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginSqlRow, PluginSqlValue } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginSyncBusinessDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-import type { PluginDatabaseConnection } from './plugin-database-client.js';
-import { assertReadStatement, assertWriteStatement } from './project-statement-protocol.js';
+import { assertReadStatement, assertWriteStatement, type PluginDatabaseConnection } from './plugin-database-client.js';
 
 function checkStatement(check: (sql: string) => void, sql: string): void {
   try {

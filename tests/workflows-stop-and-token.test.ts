@@ -7,7 +7,7 @@ import { createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as 
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-stop-token";
-const RULE = { capability_id: "functions.published.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
 
 /** A run of the real handlers and store against fake content stations, a fake judgment rule and a receiver that can be made to fail. */
 async function setup() {
@@ -35,13 +35,13 @@ async function setup() {
     ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
       discover: async () => [judgment],
-      invoke: async () => ({ status: "ok", function_key: "worth-handling", version: 1, data: { choice: state.choice }, confidence: 0.9 }),
+      invoke: async () => ({ status: "ok", function_key: "worth-handling", data: { choice: state.choice }, confidence: 0.9 }),
     }),
   } as unknown as WorkflowsActionPorts;
   const handlers = createWorkflowsActionHandlers(PROJECT, ports);
   const call = async (definition: { capability_id: string }, input: unknown) => {
     const handler = handlers.find(item => item.capability_id === definition.capability_id)!;
-    return handler.handle({ actor_id: "agent-1", project_id: PROJECT, audience: "agent", permissions: ["workflows:read", "workflows:write", "model:invoke"], beforeEffect: async () => {} } as never, input) as Promise<any>;
+    return handler.handle({ actor_id: "agent-1", project_id: PROJECT, audience: "agent", principal: { kind: "assistant" }, permissions: ["workflows:read", "workflows:write", "model:invoke"], beforeEffect: async () => {} } as never, input) as Promise<any>;
   };
   return { home, store, state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }

@@ -342,7 +342,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
   });
   try {
     const blocked = definition(blockedId, true);
-    const installed = platform.runtime.install({ definition: blocked, trust: { level: "unsigned" }, deployment: "local" });
+    const installed = platform.runtime.install({ definition: blocked, deployment: "local" });
     assert.equal(platform.runtime.get(installed.install.install_id).state, "installed", "the blocked case has a real installation record");
     const report = await platform.start([{ definition: blocked }, { definition: definition(siblingId) }]);
     assert.deepEqual(report.running, [siblingId]); assert.deepEqual(report.failed, []);

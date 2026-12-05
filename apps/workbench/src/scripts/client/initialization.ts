@@ -32,7 +32,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     pageLifetime = mountPluginClient(document.body);
 
     immersiveNavigation = (${IMMERSIVE_NAVIGATION_FACTORY_SCRIPT})({
-      workspace, treePane, pagePresence: () => pages.forEach((page) => page.immersivePresence?.()), pageSurfaces: () => pages.map((page) => page.surface),
+      workspace, treePane, pageSurfaces: () => pages.map((page) => page.surface),
       getSurface: () => activeDesktopSurface, translate: readText,
       setDirectory: (...args) => setDesktopDirectory(...args),
       setWorkSurface: (...args) => setDesktopWorkSurface(...args),
@@ -275,8 +275,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       const nextCompanionActive = document.body.dataset.desktopShell === "true" && matchMedia("(max-width: 760px)").matches;
       if (nextCompanionActive && !desktopCompanionActive) {
         const mode = workspace.dataset.workspaceMode;
-        if (mode === "runtime") setMobileView("tui");
-        else if (mode === "graph") setMobileView("document");
+        if (mode === "graph") setMobileView("document");
         else if (pages.some((page) => page.selected?.())) setMobileView("document");
       }
       desktopCompanionActive = nextCompanionActive;
@@ -286,7 +285,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     });
 
     setTreeWidth(treePane.getBoundingClientRect().width, false);
-    if (tuiPane) setTuiWidth(tuiPane.getBoundingClientRect().width, false);
     let restoredUi = false;
     let restoredMobileView = "";
     let resetTabLayout = false;
@@ -308,7 +306,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       if (stored) {
         applyUiState(stored);
         restoredUi = true;
-        restoredMobileView = stored.mobileView === "tui" || stored.mobileView === "document" || stored.mobileView === "tree"
+        restoredMobileView = stored.mobileView === "document" || stored.mobileView === "tree"
           ? stored.mobileView
           : "";
         sessionStorage.setItem(storageKey, JSON.stringify(stored));
@@ -365,7 +363,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       if (navigationType !== "reload" && navigationType !== "back_forward" && !tabWorkspace.isEmbedded?.()) tabWorkspace.landAtProjectRoot();
     }
     pages.forEach((page) => page.afterTabs?.(restoredUi));
-    if (!(pageAddressed && !restoredNavigation) && matchMedia("(max-width: 760px)").matches && (restoredMobileView === "tree" || restoredMobileView === "document" || restoredMobileView === "tui")) {
+    if (!(pageAddressed && !restoredNavigation) && matchMedia("(max-width: 760px)").matches && (restoredMobileView === "tree" || restoredMobileView === "document")) {
       setMobileView(restoredMobileView);
     }
     // An address the project does not have opens here (the server sends it with ?missing=): say so, then forget it.
@@ -445,8 +443,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         here.searchParams.set("openSurface", stage.dataset.workSurface);
         location.assign(here.href);
       } catch (error) {
-        note.textContent = say(error?.code === "plugin.publisher_revoked" ? "publisher-no-longer-trusted" :
-          error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
+        note.textContent = say(error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
         note.hidden = false;
         button.disabled = false;
       }

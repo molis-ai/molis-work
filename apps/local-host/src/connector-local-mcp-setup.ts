@@ -11,9 +11,9 @@ import { inspectMcpClient } from "./connector-mcp-inspection.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import type { ConnectorActivation } from "./connector-activation.js";
 
-/** Called by the protected setup/installation owner, after its concrete execution plan is authorized. */
+/** Called by the protected setup owner, after its concrete execution plan is authorized. */
 export async function connectLocalMcp(home: string, input: { displayName: string; launch: LocalMcpLaunch;
-  environment: Record<string, string>; connectionId?: string; expectedRevision?: string; setupId?: string; installationId?: string },
+  environment: Record<string, string>; connectionId?: string; expectedRevision?: string; setupId?: string },
   options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void>; submission?: ReturnType<typeof startConnectorSetupSubmission> }) {
   if (!input.displayName.trim() || input.displayName.trim().length > 100) throw connectorErrors["connector.mcp.configuration"]("请填写最多 100 字的连接名称");
   const launch = validateLocalMcpLaunch(input.launch), environment = localMcpEnvironment(launch, input.environment);
@@ -23,13 +23,13 @@ export async function connectLocalMcp(home: string, input: { displayName: string
   const pending = options.submission ?? startConnectorSetupSubmission(home, input.setupId, { service_id: CUSTOM_MCP_SERVICE, method: "mcp", display_name: input.displayName.trim(),
     ...(input.connectionId ? { connection_id: input.connectionId } : {}), transport: "stdio", local_launch: launch });
   const config: LocalMcpConfiguration = { connectionId: id, serviceId: CUSTOM_MCP_SERVICE, protocol: "mcp", transport: "stdio", displayName: input.displayName.trim(),
-    mode: launch.environment_names.length ? "environment" : "none", launch, ...(input.installationId ? { installation_id: input.installationId } : {}) };
+    mode: launch.environment_names.length ? "environment" : "none", launch };
   const current = async () => {
     await options.beforeDispatch(); options.signal?.throwIfAborted(); pending?.assertCurrent();
     if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("原连接在验证期间已变化，请重新准备接入");
   };
   try {
-    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
+    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
     await current();
     const reference = connectorProtocolSecrets(home, id).reference("environment");
     const completion: ConnectorActivation = { kind: "mcp", target: { connectionId: id, expectedRevision: previous?.updated_at }, protocol: config,

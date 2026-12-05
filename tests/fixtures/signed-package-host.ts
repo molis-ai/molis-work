@@ -7,27 +7,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
+import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
   pluginControlActions, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PACKAGE_PLUGIN_ID, type PackageFiles } from "./sandbox-package.js";
+import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 
 // A project of the demo Home with a Host that installs signed packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
-// upgrade, switch off and on, take off) and S-87 (a publisher taken back).
-
-/** The fixture's adding operation reads before it writes but declares only the write; a package that can really add a note declares both. */
-export function readsAndWrites(files: PackageFiles) {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
-  for (const operation of contract.operations) if (operation.id === "notes.add") operation.effects = { storage: ["read", "write"] };
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-}
+// upgrade, switch off and on, take off).
 
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, permissions: [], project_id: DEMO_PROJECT_ID };
+export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 
 export function projectInstallation({ install_id, installation_generation, version, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {
   return { scope: "project", install_id, installation_generation, version, manifest_digest };
@@ -51,18 +44,18 @@ export function observeSignedPackageLifecycle(t: TestContext) {
 /**
  * `catalog`: the demo project is one the Home's project catalog holds, as every project of a real Home is, and the Host reads the catalog,
  * so what a partition enables and what the person switched off there (`partition_plugins`) is kept across a restart (batch 109-3, user
- * decision 2026-11-28). Without it the project is a library the catalog has no record of: every installation is there and no switch-off is
- * remembered, which is enough for a case that never restarts.
+ * decision 2026-11-28). Without it the Home has no catalog at all and the Host is built with `membersWithoutCatalog`: every installation is
+ * there and no switch-off is remembered, which is enough for a case that never switches one off.
  */
 export async function installedPackageHost(options: { catalog?: boolean } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "publisher-revoke-"));
+  const home = await mkdtemp(join(tmpdir(), "signed-package-host-"));
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try { databasePath = (await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })).project.database_path; } finally { catalog.close(); }
   }
   const open = () => {
-    const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, ...options.catalog ? {} : { membersWithoutCatalog: "every shipped plugin" as const } });
     if (options.catalog) opened.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     return opened;
   };
@@ -73,7 +66,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const install = async (bundle: PluginPackageBundle) => {
     const client = host.actionClient(reference);
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle }) as { preview_id: string };
-    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+    return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
   };
   const rows = async () => (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
     { plugins: ProjectPluginInstalledView[] }).plugins;
@@ -116,14 +109,14 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   };
   const operation = async (name: string) => {
     await host.inspectActions(caller, reference);
-    const view = (await host.actionClient(reference).discover(caller)).find(item => new RegExp(`^generated\\.[0-9a-f]{8}\\.${name.replace(".", "\\.")}$`).test(item.capability_id));
+    const view = (await host.actionClient(reference).discover(caller)).find(item => item.capability_id === `fixture.${name}`);
     return view && { capability_id: view.capability_id, version: view.version, provider_id: view.provider_id };
   };
   const data = (installId: string) => host.withProject(reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(installId));
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
     async reopen() { await host.close(); host = open(); },
-    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
+    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }

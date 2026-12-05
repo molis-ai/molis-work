@@ -8,7 +8,7 @@ const uiText = globalThis.t;
 
 /** Full-screen fill page on this computer: one person after another, each submission counted as a response. */
 export const openFillPage = (page: FormPage, record: FormRecord) => {
-  const { readText, request } = page;
+  const { request } = page;
   const stage = make("div", "form-fill-page");
   stage.setAttribute("role", "dialog");
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + record.title);
@@ -33,7 +33,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     sheet.append(kicker, heading);
     if (record.description) { const lede = make("p", "form-fill-lede", record.description); sheet.append(lede); }
     const fields = make("div", "form-fill-fields");
-    buildFields(readText, fields, record.questions || []);
+    buildFields(fields, record.questions || []);
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
     const actions = make("div", "form-fill-actions");
     const exit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); exit.type = "button"; exit.onclick = leave;
@@ -49,7 +49,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       attempt ||= crypto.randomUUID();
       submit.disabled = true; error.textContent = "";
       try {
-        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, expected_version: record.version, request_id: attempt, source: "fill" });
+        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt, source: "fill" });
         await thanks();
       } catch (failure) { error.textContent = (failure as Error).message || uiText.text("form.fill.failed"); submit.disabled = false; }
     };

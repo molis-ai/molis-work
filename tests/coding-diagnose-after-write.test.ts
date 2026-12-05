@@ -80,7 +80,7 @@ async function savedByThePerson(checkers: readonly AgentWriteChecker[]): Promise
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });
   try {
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
-    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["projects:settings"] };
+    const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
     return ((await client.invoke(person, agentWriteCheckerActions.save, { workspace_id: "app", expected_version: 0, checkers: [...checkers] })) as AgentWriteCheckerList).checkers;
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
@@ -206,7 +206,9 @@ test("PA-32 output past the observation limit reaches the model cut by the SDK's
   }
   await round.ended(handle.ref);
   assert.match(round.result("w1") ?? "", /\n…\(truncated; full output is in resource [^)]+\)$/);
-  assert.doesNotMatch(round.result("w1") ?? "", /line 2999/);
+  // The SDK keeps the head and the tail and leaves the middle out, saying how much.
+  assert.match(round.result("w1") ?? "", /\n…\(\d+ lines, \d+ bytes omitted\)…\n/);
+  assert.doesNotMatch(round.result("w1") ?? "", /\nline 1500\n/);
   const receipt = await round.adapter.readCommandOutput(round.session, { run_id: handle.ref.run_id, call_id: "w1:diagnostics" });
   assert.equal(receipt.stdout.trim().split("\n").length, 3000);
   assert.equal(receipt.exit_code, 0);

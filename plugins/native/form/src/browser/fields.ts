@@ -1,8 +1,6 @@
 import type { FormQuestion, FormRecord } from "../contract.js";
-import { FORM_ANSWER_LIMIT } from "../fillpage.js";
 import { make } from "./dom.js";
 import type { FormPage } from "./page.js";
-import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -41,29 +39,6 @@ const ratingField = (question: FormQuestion) => {
   return box;
 };
 
-/** The limit said in the page's words: "每题回答最多 4000 个字：<题>" / "Keep each answer within 4000 characters: <题>", the same
- * sentence and number the offline fill page uses (fillpage.ts), translated through the plugin's own dictionary (messages.ts). */
-const tooLongText = (_L: Translate, title: string) => uiText.text("form.fill.too-long", { count: FORM_ANSWER_LIMIT, title });
-
-/** Where this page says a field's problem: the full-screen fill page's error line or the preview's note line. */
-const problemSlot = (container: Element) =>
-  container.closest(".form-fill-sheet")?.querySelector<HTMLElement>(".form-fill-error")
-  ?? container.closest("[data-form=workbench]")?.querySelector<HTMLElement>("[data-form-note]")
-  ?? null;
-
-/** The action schema and the store take FORM_ANSWER_LIMIT characters; a maxlength attribute takes UTF-16 units and stopped a
- * two-unit character at half the limit. This cuts the box to whole characters at the same limit and says it in the page's words. */
-const capAnswer = (readText: Translate, input: HTMLInputElement, title: string, container: Element) => {
-  const slot = problemSlot(container);
-  const over = input.value.length > FORM_ANSWER_LIMIT && [...input.value].length > FORM_ANSWER_LIMIT;
-  if (over) input.value = [...input.value].slice(0, FORM_ANSWER_LIMIT).join("");
-  if (!slot) return;
-  if (over) { slot.hidden = false; slot.textContent = tooLongText(readText, title); slot.classList.add("is-error"); }
-  // The preview's note line is hidden when empty; the full-screen fill page's error line is never hidden (its submit writes into it
-  // without un-hiding it), so hiding it here would swallow the next "required is still empty" or "submission failed" line.
-  else if (slot.textContent === tooLongText(readText, title)) { slot.textContent = ""; slot.hidden = slot.matches("[data-form-note]"); slot.classList.remove("is-error"); }
-};
-
 const answerField = (question: FormQuestion) => {
   if (question.type === "singleChoice" || question.type === "multiChoice") return choiceField(question);
   if (question.type === "rating") return ratingField(question);
@@ -80,7 +55,7 @@ const answerField = (question: FormQuestion) => {
   return input;
 };
 
-export const buildFields = (readText: Translate, container: Element, questions: readonly FormQuestion[]) => {
+export const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
   questions.forEach((question) => {
     const field = make("div", "form-field");
     const title = document.createElement(["singleChoice", "multiChoice", "rating"].includes(question.type) ? "span" : "label");
@@ -91,10 +66,16 @@ export const buildFields = (readText: Translate, container: Element, questions: 
     field.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input:not([type=radio]):not([type=checkbox]),select").forEach((input) => {
       input.id = title.id + "-input"; if (title instanceof HTMLLabelElement) title.htmlFor = input.id; input.setAttribute("aria-labelledby", title.id);
       input.setAttribute("aria-required", String(question.required));
-      if (input instanceof HTMLInputElement && input.type === "text") input.addEventListener("input", () => capAnswer(readText, input, question.title, container));
     });
     container.append(field);
   });
+};
+
+/** Whether the questions an answer was filled against differ from the form's questions now, compared by what they ask (not a version). */
+export const questionsDiffer = (shown: readonly FormQuestion[], now: readonly FormQuestion[]) => {
+  const asked = (questions: readonly FormQuestion[]) =>
+    JSON.stringify(questions.map(question => [question.id, question.type, question.title, question.required, (question.options ?? []).map(option => option.label)]));
+  return asked(shown) !== asked(now);
 };
 
 export const collectAnswers = (container: Element) => {
@@ -119,7 +100,6 @@ export const missingRequired = (questions: readonly FormQuestion[], answers: Rec
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
 export const renderPreview = (page: FormPage, record: FormRecord) => {
-  page.previewVersion = record.version;
   page.previewQuestions = record.questions || [];
   page.dirty = false;
   page.submitCall = null;
@@ -131,5 +111,5 @@ export const renderPreview = (page: FormPage, record: FormRecord) => {
     page.previewEl.append(emptyPreview);
     return;
   }
-  buildFields(page.readText, page.previewEl, record.questions || []);
+  buildFields(page.previewEl, record.questions || []);
 };

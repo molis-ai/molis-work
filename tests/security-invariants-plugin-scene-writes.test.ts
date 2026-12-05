@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -93,7 +93,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const probes = Object.fromEntries(Object.entries(scenePermissions).map(([short, permissions]) => [short, sceneProbe(short, permissions)]));
-  const started = await running.start(Object.values(probes).map(item => ({ definition: item.definition, trust: { level: "host" as const } })));
+  const started = await running.start(Object.values(probes).map(item => ({ definition: registerHostCode(item.definition) })));
   assert.deepEqual(started.running.toSorted(), Object.values(probes).map(item => item.id).toSorted(), JSON.stringify(started));
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment],
     handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
@@ -106,7 +106,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
 /** The original caller; `revoke` makes its last authority check fail from then on. */
 function caller() {
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", permissions: [A_WRITE, L_WRITE], assert_authority_current: () => { if (refusal) throw refusal; } };
+  const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [A_WRITE, L_WRITE], assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); } };
 }
 

@@ -30,12 +30,12 @@ export interface PluginPlatformHome {
   completeText(): HostCompleteText | null | undefined;
   /** The Home's stores (W4-11): a plugin is given a library only when the library is registered here as its own. */
   readonly stores: HomeStoreRegistry;
-  /** What a person agreed to for the plugins of this Home, and the publishers they pinned (ac-trust): one answer for every project. */
+  /** What a person agreed to for the plugins of this Home: one answer for every project. */
   readonly consents: PluginConsentLedger;
   assertStorageOwner(): StorageOwner;
 }
 
-type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory">;
+type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory" | "membersWithoutCatalog">;
 
 /**
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
@@ -51,6 +51,12 @@ export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalo
 
 export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefined {
   return sides.get(path.resolve(home))?.catalog;
+}
+
+/** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */
+export function everyShippedPluginWithoutCatalog(home: string): boolean {
+  const side = sides.get(path.resolve(home));
+  return side !== undefined && side.catalog === undefined && side.options.membersWithoutCatalog === "every shipped plugin";
 }
 
 /**
@@ -117,8 +123,8 @@ export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]):
 export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
 
 /**
- * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. Never `host` trust: a
- * fixture is not a plugin the Host ships, so it registers under its installation id and no shipped plugin's id.
+ * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not
+ * code the Host's build owns, so it may take no shipped plugin's id and runs in the Host's process only as the object the Host admitted.
  */
 export function projectFixtureEntries(homeDirectory: string | undefined): PluginPlatformEntry[] {
   return pluginFixtureEntries(fixtureDeclarationsFor(homeDirectory, "project"));
@@ -130,7 +136,7 @@ export function pluginFixtureDeclarations(fixtures: readonly PluginFixture[]): P
 }
 
 /**
- * What a Host given test fixtures admits to its Runtimes' process without `host` trust (S-75 ⑥): the fixtures it starts, and the
+ * What a Host given test fixtures admits to its Runtimes' process without owning them (S-75 ⑥): the fixtures it starts, and the
  * definitions its test installs by hand (`pluginFixtures.installed`, a set the test fills before it installs). Objects, as given.
  */
 export function fixtureAdmission(entries: readonly PluginPlatformEntry[], installed: ReadonlySet<PluginDefinition> | undefined): InProcessAdmission {
@@ -153,11 +159,11 @@ export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope:
   return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
 }
 
-/** Both scopes use the same in-process fixture, without `host` trust, declarations. */
+/** Both scopes use the same in-process fixture declarations, which the Host does not own. */
 export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;
-    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是沙箱执行的；夹具是宿主自己运行的测试插件`);
+    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是装进来的代码包；夹具是宿主自己运行的测试插件`);
     return { ...entry };
   });
 }

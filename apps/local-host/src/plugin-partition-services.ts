@@ -20,9 +20,10 @@ type Instance = Pick<PluginStartContext, "install_id" | "installation_generation
  * Who is asking, as the person settings store checks it (S-person-settings-private): inside one of this instance's own calls, that call's
  * caller; outside every call (`start`, a timer, a due delivery), this plugin's own background. Inside another instance's call, nobody.
  */
-function settingsCaller(instance: Instance): PersonSettingsCaller {
+function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsCaller {
   const scope = currentPluginInvocation();
-  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", actor_kind: "runtime", plugin_install_id: instance.install_id };
+  // The plugin's own background is the plugin's call (113 W1-e), never the Host's.
+  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, actor_kind: "runtime", plugin_install_id: instance.install_id };
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
   return scope.caller;
 }
@@ -51,7 +52,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
   const owner = { install_id: instance.install_id, plugin_id: manifest.plugin_uuid };
   const use = <T>(run: (store: ReturnType<typeof openPersonSettings>, caller: PersonSettingsCaller) => T): T => {
     assertActive();
-    const caller = settingsCaller(instance);
+    const caller = settingsCaller(instance, manifest.plugin_uuid);
     const store = openPersonSettings(home);
     try { return run(store, caller); } finally { store.close(); }
   };

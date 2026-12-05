@@ -8,6 +8,9 @@ import { wireCatalogPresentation } from "./catalog-presentation.js";
 import { wireCatalogSplit } from "./catalog-skill-packs.js";
 import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
 import { wireCatalogLanguage } from "./catalog-language.js";
+import { wireCatalogDisplay } from "./catalog-display.js";
+import { wireCatalogStage } from "./catalog-stage.js";
+import { wireCatalogBudget } from "./catalog-budget.js";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;
@@ -50,21 +53,53 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// An address that names a section by its old place (`/__ui/catalog#id`, before chapters had pages) goes to the page it is on now.
+(() => {
+  const follow = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const link = id && !document.getElementById(id) ? one<HTMLAnchorElement>('[data-catalog-index] a[data-catalog-section="' + CSS.escape(id) + '"]') : null;
+    if (link) location.replace(link.href);
+  };
+  follow();
+  addEventListener("hashchange", follow);
+  // `?section=<id>` names a part without saying which chapter keeps it: the page opens on that part.
+  const named = location.hash ? null : new URLSearchParams(location.search).get("section");
+  const open = () => { if (named) document.getElementById(named)?.scrollIntoView({ block: "start", behavior: "instant" }); };
+  if (document.readyState === "complete") open(); else addEventListener("load", open, { once: true });
+})();
+
+// What a part is called is copied with one press: the class is what a page writes to use it.
+document.addEventListener("click", (event) => {
+  const name = (event.target as Element).closest<HTMLButtonElement>("[data-catalog-name]");
+  if (!name) return;
+  const copy = (globalThis as typeof globalThis & { molisCopy?: (button: HTMLElement, text: string | (() => string | Promise<string>)) => void }).molisCopy;
+  if (copy) copy(name, name.dataset.catalogName!);
+  else void navigator.clipboard?.writeText(name.dataset.catalogName!);
+});
+
 // The index follows the section nearest the top of the board.
 (() => {
   const scroller = one(".mw-catalog");
-  const links = new Map(all("[data-catalog-index] a").map((link) => [link.getAttribute("href")!.slice(1), link]));
+  const links = new Map(all("[data-catalog-index] a[data-catalog-section]").filter((link) => !link.hidden).map((link) => [link.dataset.catalogSection!, link]));
   if (!scroller || !links.size || !("IntersectionObserver" in window)) return;
+  // The directory scrolls on its own when it is taller than the board: the current section's name stays inside it, and the board itself is not moved.
+  const index = one("[data-catalog-index]")!;
+  const keepInView = (link: HTMLElement) => {
+    const box = index.getBoundingClientRect(), row = link.getBoundingClientRect();
+    if (row.top < box.top + 40) index.scrollTop -= box.top + 40 - row.top;
+    else if (row.bottom > box.bottom - 8) index.scrollTop += row.bottom - box.bottom + 8;
+  };
   const mark = (id: string | undefined) => links.forEach((link, key) => {
-    if (key === id) link.setAttribute("aria-current", "true");
+    if (key === id) { link.setAttribute("aria-current", "true"); keepInView(link); }
     else link.removeAttribute("aria-current");
   });
   const observer = new IntersectionObserver((entries) => {
     const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
     if (visible) mark(visible.target.id);
   }, { root: scroller, rootMargin: "0px 0px -72% 0px" });
-  all(".mw-catalog__section[id]").forEach((section) => observer.observe(section));
-  mark(links.keys().next().value);
+  const sections = all(".mw-catalog__section[id]");
+  sections.forEach((section) => observer.observe(section));
+  if (sections[0]) mark(sections[0].id);
 })();
 
 all("[data-catalog-open]").forEach((button) => {
@@ -198,6 +233,9 @@ wireCatalogAppearance();
 wireCatalogSplit();
 wireCatalogCapabilityPacks();
 wireCatalogLanguage();
+wireCatalogDisplay();
+wireCatalogStage();
+wireCatalogBudget();
 wireCatalogOnDemandHelp();
 wireCatalogPlatformFeedback();
 
@@ -273,17 +311,13 @@ function wireCatalogPlatformFeedback(): void {
   const autosaveStatus = one<HTMLElement>("[data-fb-autosave-status]");
   const autosaveRetry = one<HTMLButtonElement>("[data-fb-autosave-retry]");
   if (autosaveBox && autosaveInput && window.molisAutosave) {
-    const readAutosaveLabels = () => ({
+    const autosaveLabels = {
       idle: say("workbench.catalog-board.ex.pat-status-synced"),
       dirty: say("workbench.catalog-board.ex.br-autosave-dirty"),
       saving: say("workbench.catalog-board.ex.br-autosave-saving"),
       saved: say("workbench.catalog-board.ex.br-saved"),
       error: say("workbench.catalog-board.ex.br-autosave-error"),
-    });
-    const autosaveLabels = readAutosaveLabels();
-    document.addEventListener("molis-work:language-changed", () => {
-      Object.assign(autosaveLabels, readAutosaveLabels());
-    });
+    };
     const controller = window.molisAutosave(
       autosaveBox,
       () => new Promise<void>((resolve, reject) => {

@@ -1,8 +1,8 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 
 // S-34 (44B): there is no 常开插件. No declaration makes a plugin one that every project has and nobody can remove: a Manifest that
 // still writes `always_on` is an ordinary plugin, its install asks no consent for it, and the Runtime uninstalls it like any other.
@@ -19,8 +19,8 @@ function definition(extra: Record<string, unknown>): PluginDefinition {
 
 test("RAC-386 S-34 a Manifest that writes always_on installs as an ordinary plugin, asks no consent for it, and is uninstalled", async () => {
   const consents = new MemoryPluginConsentLedger();
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, consents });
-  const { install } = runtime.install({ trust: UNSIGNED_TRUST, definition: definition({ always_on: true }), deployment: "local", grants: [] });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, consents });
+  const { install } = runtime.install({ definition: definition({ always_on: true }), deployment: "local", grants: [] });
   await runtime.start(install.install_id);
   assert.deepEqual(consents.consents(install.plugin_id), [], "nothing is agreed to on its behalf");
   await runtime.uninstall(install.install_id);

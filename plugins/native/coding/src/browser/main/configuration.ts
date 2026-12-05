@@ -66,7 +66,7 @@ export function retitle(page: Page, id: string, before: string | undefined | fal
 }
 
 /** The runtime's roles decide which kinds of round the composer offers. */
-export function drawIntents(page: Page, result: StateRead) {
+function drawIntents(page: Page, result: StateRead) {
   const { readText, s } = page;
   const runtime = result.sessions.find(session => session.session_id === s.current)?.runtime_id || result.project_runtime_id;
   const roles = result.runtimes.find(item => item.runtime_id === runtime)?.roles || [];

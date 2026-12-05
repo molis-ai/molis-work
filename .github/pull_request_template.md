@@ -22,7 +22,7 @@ CI 跑包边界与 workspace 校验、健康门禁（对照 merge-base，含 Bio
 - [ ] 健康门禁对照 merge-base 通过：`node scripts/check-health-gates.mjs --base origin/main`（CI 也这样比，在 PR 里 `--update` 放不过变大的）；数字变小可用 `--update --base origin/main` 更新本工作树的本地快查，不提交快查文件
 - [ ] 公开 API（contracts 各 subpath、插件 SDK）有变化时：已 `pnpm api:update` 刷新 `tooling/gates/api/`，并在「做了什么」写明对插件和调用方的影响
 - [ ] 动作或消费场景（Manifest 声明的，或宿主登记的）的身份、权限、受众、输入输出有变化时：写明对仓库内固定引用的影响并同 PR 改完（开发前阶段原地修改，不升版本、不留旧形状）
-- [ ] 改过样式、客户端脚本、`/desktop/pty-client.js` 或字体：`pnpm build` 后 `node scripts/gates/page-assets.mjs --base origin/main` 通过（按 `tooling/gates/page-asset-budgets.json` 路由与首屏总载荷预算校验；预算内改动无需逐字节许可，上限只许收紧）
+- [ ] 改过样式、客户端脚本、`/desktop/pty-client.js` 或字体（按需）：可用 `node scripts/gates/page-assets.mjs --base origin/main` 对照 `tooling/gates/page-asset-budgets.json`；体积明显变大或调高预算时在「做了什么」写明原因与字节数
 - [ ] 相关用例：`node scripts/affected-tests.mjs` 选出的用例已跑 → 通过 / 失败数（它建议全量时，说明跑了还是按什么理由不跑）：
 - [ ] 全量回归（适用时）：`full-suite.yml` 的运行链接、对应提交、通过 / 失败 / 跳过情况；未运行写明原因。`node scripts/run-tests.mjs` 不带文件参数会包含浏览器用例，不是非浏览器子集：
 - [ ] 本机补验（macOS 专有、定向浏览器或失败复现）：按当前执行安排，经机器槽运行 `node scripts/machine-slot.mjs run browser --label "<任务> tests" -- node scripts/run-tests.mjs --jobs 1 <文件…>`；列出文件与结果，不涉及写明：
@@ -39,7 +39,7 @@ CI 跑包边界与 workspace 校验、健康门禁（对照 merge-base，含 Bio
 
 ## 只许减少的数字
 
-<!-- 巨大单元、测试引用包内部、兼容标记、就地补表、vendored SDK 份数、空 catch、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger`、`biome-ignore`、旧名。通过与否、怎样更新本地快查 看上面「验证」里的健康门禁一项；这里只写变化的数字。变大的放不过；要放宽只能另开 PR 改门禁本身（脚本、limits.json、CI），那个 PR 会请求 @yijunw0212 评审（`.github/CODEOWNERS` 只请求，不强制）。 -->
+<!-- 测试引用包内部、兼容标记、就地补表、vendored SDK 份数、空 catch、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger`、`biome-ignore`、旧名。通过与否、怎样更新本地快查 看上面「验证」里的健康门禁一项；这里只写变化的数字。变大的放不过；要放宽只能另开 PR 改门禁本身（脚本、limits.json、CI），那个 PR 会请求 @yijunw0212 评审（`.github/CODEOWNERS` 只请求，不强制）。 -->
 
 - [ ] 相对 merge-base 变小的项（项目、旧值 → 新值），没有变大的；不涉及就写“无变化”：
 

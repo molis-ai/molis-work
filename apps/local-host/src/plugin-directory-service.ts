@@ -12,7 +12,6 @@ import { recordGrantChanges, type GrantChangedBy } from "./observation-grants.js
 import { directoryGrant, forgetInstallationDirectoryGrants, forgetProjectDirectoryGrants, listDirectoryGrants, matchingDirectoryGrant, recordDirectoryRead,
   revokeDirectoryGrant, revokePluginDirectoryGrants, saveDirectoryGrant, type RemovedDirectoryGrant, type StoredDirectoryGrant } from "./plugin-directory-store.js";
 
-export const DIRECTORY_READ_PERMISSION = "directory:read";
 type Selection = { plugin_id: string; project_id: string | null; actor_id: string };
 /**
  * `person_level`: a plugin that runs once in each partition (`databases.partition`, batch 108). Its grants are the person's, like its person
@@ -150,7 +149,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       const earlier = matchingDirectoryGrant(key, identity);
       if (earlier && earlier.root === root) return { grant_id: earlier.grant_id, root, granted_at: earlier.granted_at };
       // The person's choice at the chooser: a folder chosen again in place of the one held replaces it.
-      const person: ActionCallContext = { actor_id: owner.actor_id, project_id: owner.project_id, audience: "user", permissions: [] };
+      const person: ActionCallContext = { actor_id: owner.actor_id, project_id: owner.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
       if (earlier) removed(revokeDirectoryGrant(key, earlier.grant_id), person);
       const grant = { ...identity, grant_id: randomUUID(), plugin_name: binding.name, root, granted_at: new Date().toISOString() };
       saveDirectoryGrant(key, grant);

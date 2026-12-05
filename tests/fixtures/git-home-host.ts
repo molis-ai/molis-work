@@ -64,7 +64,7 @@ export async function gitHomeHost(t: TestContext, options: {
     });
     const projectId = created.project_id;
     const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId });
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, permissions: ["projects:settings"] };
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["projects:settings"] };
     const client = host.actionClient(reference);
     const read = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
     const directories = projectOptions.output === false ? read

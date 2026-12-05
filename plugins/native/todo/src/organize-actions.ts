@@ -1,7 +1,7 @@
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, subjectContext, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TODO_PROJECT_PLUGIN_ID, type TodoBatch } from "./contract.js";
+import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
@@ -33,7 +33,7 @@ const candidate = object({
   decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text })),
 });
 const material = object({ index: { type: "integer", minimum: 1 }, title: text, subject: nullable(subject), open: nullable(open), received_at: nullable(text),
-  read: { enum: ["read", "truncated", "failed"] }, note: text });
+  read: { enum: ["read", "truncated", "failed"] }, note: text, failure: nullable({ enum: ["quota", "permission", "other"] }) });
 const batch = object({ batch_id: id, title: text, origin: { enum: ["assistant", "onboarding", "manual"] }, method: text,
   materials: array(material), candidates: array(candidate), reference_only: array(object({ summary: text, material: { type: "integer", minimum: 1 } })),
   notes: array(text), status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } });
@@ -68,8 +68,8 @@ export const todoOrganizeActions = {
     object({ status: choices([["open", "等你确认的"], ["all", "全部最近的"]], "列哪些") }, []), object({ batches: array(batch) }), READ),
   get: define<{ id: string }, { batch: TodoBatch }>("organize.get", 1, "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
     object({ id }), object({ batch }), READ),
-  apply: define<{ id: string; expected_revision?: number; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
-    object({ id, expected_revision: { type: "integer", minimum: 1 }, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
+  apply: define<{ id: string; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
+    object({ id, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
     { result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "change_batch_id" } } }),
   close: define<{ id: string }, { batch: TodoBatch }>("organize.close", 1, "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
@@ -97,6 +97,12 @@ export function batchText(batch: TodoBatch): string {
   return lines.join("\n");
 }
 
+/** Why a model call failed, as the page names it: a used-up quota, a model this caller may not use, or anything else. */
+function materialFailure(error: unknown): TodoMaterialFailure {
+  const kind = actionErrorKind(error);
+  return kind === "rate_limited" ? "quota" : kind === "forbidden" ? "permission" : "other";
+}
+
 export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHandlerBinding[] {
   const reading = <T>(run: (value: TodoOrganizer) => T) => ports.read(store => run(new TodoOrganizer(store)));
   const writing = <T>(caller: ActionExecutionContext, run: (value: TodoOrganizer) => T) => ports.write(caller, store => run(new TodoOrganizer(store)));
@@ -122,22 +128,39 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const chars = [...prompt.data].length;
         if (chars > TODO_ORGANIZE_DATA_MAX_CHARS) throw todoErrors.invalid(`这批材料与已有待办转成提示后 ${chars} 字，超过数据位 ${TODO_ORGANIZE_DATA_MAX_CHARS} 字，多 ${chars - TODO_ORGANIZE_DATA_MAX_CHARS} 个字；请减少材料，或先整理、归档一些已有待办后重试`);
       }
+      // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked, with why, to organize again (Q4).
+      const unorganized = new Map<number, TodoMaterialFailure>();
+      let failure: unknown;
       for (const [part] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
-        let parsed;
-        // A reply that is not the requested JSON is asked for once more before giving up.
-        for (let attempt = 0; !parsed; attempt += 1) {
-          const raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
-          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); }
-          catch { if (attempt >= 1) throw todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次"); }
+        let parsed, reason: TodoMaterialFailure = "other";
+        // A reply that is not the requested JSON is asked for once more before giving up on this part; a model call that fails (not a
+        // cancel) gives up on this part too, so the parts already organized are still kept.
+        for (let attempt = 0; !parsed && attempt < 2; attempt += 1) {
+          let raw: string;
+          try {
+            raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
+          } catch (error) {
+            caller.signal?.throwIfAborted();
+            failure = error;
+            reason = materialFailure(error);
+            break;
+          }
+          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { /* asked once more, then this part is marked */ }
+        }
+        if (!parsed) {
+          for (const index of parts[part]!) unorganized.set(index, reason);
+          continue;
         }
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
         reference.push(...parsed.reference_only);
         unverified += parsed.unverified;
       }
+      if (unorganized.size && parts.every(indexes => indexes.every(index => unorganized.has(index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
-        materials: input.materials, candidates: drafts, reference_only: reference, unverified, request_id: input.request_id }, access));
+        materials, candidates: drafts, reference_only: reference, unverified, request_id: input.request_id }, access));
   };
   return [
     bind(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),
@@ -147,15 +170,14 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     bind(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(id => onboardingDraftBatch(value.get(id, ports.access(caller)))) }))),
     bind(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
       const access = ports.access(caller), batch = value.get(input.id, access);
-      if (batch.revision !== input.expected_revision) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
       const decisions = keepDecisions(batch, input.keep);
-      return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, input.expected_revision, access).batch : batch) };
+      return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, access).batch : batch) };
     })),
     bind(todoOrganizeActions.list, (input, caller) => reading(value => ({ batches: value.list(ports.access(caller), input.status ?? "open") }))),
     bind(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
     bind(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("日期或时间写法不对");
-      return value.apply(input.id, input.decisions, input.expected_revision, ports.access(caller));
+      return value.apply(input.id, input.decisions, ports.access(caller));
     })),
     bind(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
     { ...todoOrganizeActions.subject, handle: (caller, input) => reading(value => {

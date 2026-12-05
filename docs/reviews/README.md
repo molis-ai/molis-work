@@ -18,6 +18,7 @@
 | [main-review-2026-11-21](main-review-2026-11-21.md) | 三天合入与按批次复核（2026-11-21） | 复核 11-18～11-21 的 75 个 PR 与全部已合入批次；修复见 [三天复核修复](../../specs/archive/main-review-1121/spec.md)。 |
 | [page-asset-allowances-review-2026-11-11](page-asset-allowances-review-2026-11-11.md) | 已采用页面资源许可的评审记录（2026-11-11 审查修复） | — |
 | [performance-fix-review-2026-10-01](performance-fix-review-2026-10-01.md) | 性能修复复查（2026-10-01） | — |
+| [personal-sync-performance-baseline-2026-12-03](personal-sync-performance-baseline-2026-12-03.md) | 个人同步链路盘点与性能基线 | T1 的本地与宿主基线、复测命令和验收目标。 |
 | [platform-capability-audit-2026-11-14](platform-capability-audit-2026-11-14.md) | 平台能力通用化审查 | 只读审查报告（2026-11-14）。10 处该是平台能力、现在各写一份的地方，已分进批次（决定 44），去处见路线书依赖图 11-14 一节。 |
 | [pr-review-2026-10-17-to-20-checklist](pr-review-2026-10-17-to-20-checklist.md) | 最近三天 PR 复审 checklist（227 个已合入 PR） | — |
 | [pr-review-2026-10-17-to-20](pr-review-2026-10-17-to-20.md) | 最近三天 PR 复审（2026-10-17 至 2026-10-20） | 报告完成；只审不改。审计基线为 `origin/main` `3ba9185d7`（2026-10-20 16:07 UTC，含 16:25Z 合入的 #828）。共 227 个已 |

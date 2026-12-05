@@ -17,9 +17,8 @@ export interface AgentMemoryEntry {
   version: number;
   /** Bounded structured facts kept on the entry (Prologue validates the shape and size). */
   meta: AgentMemoryMeta;
-  /** Kept but never recalled (switched off, or what it rests on is gone). */
-  paused?: { reason: string; at_ms: number };
-  disabled?: { reason: string; at_ms: number };
+  /** Kept but never recalled. Work writes one of `MEMORY_DISABLED_REASONS` (`services/memory`); the runtime may carry none. */
+  disabled?: { reason?: string; at_ms: number };
   tombstoned: boolean;
   key?: { domain: string; key: string };
   /** 0 for entries written before the runtime kept times. */
@@ -56,10 +55,7 @@ export interface AgentMemoryCandidateEntry {
   origin: string;
   tags: string[];
   meta: AgentMemoryMeta;
-  state: "pending" | "accepted" | "promoted" | "discarded" | "expired" | "cancelled";
   created_at_ms: number;
-  settled_at_ms?: number;
-  memory_id?: string;
 }
 
 /** A memory the Host chose for one run, by the Prologue scope and owner it lives in. */
@@ -87,6 +83,8 @@ export interface AgentRecalledMemory {
   budget_chars: number;
   /** Trusted applicability facts, independently of model/search query input. */
   facts?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }> };
+  /** The namespaces this Run reads (`null`: entries without one), narrowing its opening recall and in-Run expansion. */
+  namespaces?: Array<string | null>;
   /** Host display provenance, persisted with the attempt and never sent as model input. */
   usage?: { title: string; work_id?: string };
   /** App ledger correlation only; SDK per-retrieval/per-request receipts remain distinct. */
@@ -98,7 +96,7 @@ export interface AgentMemoryRecallFact {
   method: "pinned" | "recall";
   injected: Array<{ memory_id: string; version: number }>;
   omitted: Array<{ memory_id: string; version: number }>;
-  /** Named, but deleted, paused or expired by the time the run started. */
+  /** Named, but deleted, switched off or expired by the time the run started. */
   unavailable: string[];
   /** Retrieved/prepared references are not proof that a Provider received them. Older records may lack these facts. */
   selected?: Array<{ memory_id: string; version: number }>;
@@ -168,34 +166,14 @@ export interface AgentMemoryPromotionRequest extends AgentMemoryPromotionIdentit
   desired: { kind: "create" | "replace"; change: AgentMemoryChange; target?: { memory_id: string; expected_version: number } };
   signal?: AbortSignal;
 }
-export interface AgentMemoryPromotionPreparation extends AgentMemoryPromotionIdentity {
-  before?: AgentMemoryEntry;
-  after: AgentMemoryEntry;
-  signal?: AbortSignal;
-}
-export interface AgentMemoryPromotionApplied extends AgentMemoryPromotionIdentity {
-  entry: AgentMemoryEntry;
-  signal?: AbortSignal;
-}
-export interface AgentMemoryPromotionReceipt extends AgentMemoryPromotionIdentity {
-  entry: { memory_id: string; version: number };
-  change_id: string;
-}
-/** Current App policy plus its existing durable history/undo owner; no SDK-side journal. */
+/**
+ * The App's automatic-approval policy. The SDK commits a promotion in one step once `decide` says "promote"; the memory
+ * owner that asked for it records its own history of the change when that call returns.
+ */
 export interface AgentMemoryPromotion {
   policy: string;
   version: number;
   decide(caller: AgentMemoryCaller, request: AgentMemoryPromotionRequest): "promote" | "hold" | Promise<"promote" | "hold">;
-  undo: {
-    prepare(caller: AgentMemoryCaller, request: AgentMemoryPromotionPreparation): Promise<void>;
-    record(caller: AgentMemoryCaller, request: AgentMemoryPromotionApplied): Promise<AgentMemoryPromotionReceipt>;
-  };
-}
-/** Formal storage has committed; complete the original operation instead of starting another one. */
-export interface AgentMemoryPromotionPendingError extends Error {
-  readonly code: "agent.memory_promotion_record_pending";
-  readonly operation_id: string;
-  readonly committed: { memory_id: string; version: number };
 }
 
 /** Version and operation identity are conditions, never authority. Retry keeps the complete original command. */
@@ -208,7 +186,7 @@ export interface AgentMemoryChange { text: string; origin?: string; meta?: Agent
 /** The actual maintenance command, checked before preparing App history; execution still rechecks authority. */
 export type AgentMemoryPreviewMutation = { kind: "update"; change: AgentMemoryChange }
   | { kind: "restore"; version: number; note?: string }
-  | { kind: "pause" | "disable"; reason: string } | { kind: "resume" | "remove" };
+  | { kind: "disable"; reason: string } | { kind: "resume" | "remove" };
 /** Supplied only by trusted App/Host code, independently of business/model input. */
 export interface AgentMemoryCaller {
   /** Protected person's business binding only. Never a model or plugin input. */
@@ -219,6 +197,11 @@ export interface AgentMemoryCaller {
   readonly class_restrictions?: AgentMemoryClassPolicy;
   /** Original Run binding permits SDK explicit tools, without changing automatic task reads. */
   readonly run_explicit?: boolean;
+  /**
+   * Set only by the memory owner's own code when this save switches a memory off: turning a memory off narrows its use and
+   * is allowed while forming memories is off (user 2026-11-12). Never a model or plugin input.
+   */
+  readonly change?: "disable";
   actor_id: string;
   character_id?: string;
   project_id: string | null;
@@ -232,15 +215,6 @@ export interface AgentMemoryCaller {
   /** Host-frozen applicability identifiers; never taken from a recall query. */
   facts?: AgentRecalledMemory["facts"];
   purpose: "management" | "task";
-}
-export interface AgentMemoryDecisionReceipt {
-  outcome: "closed" | "needs-reconcile";
-  future_commit: "blocked" | "unknown";
-  past_commit: "committed" | "not-committed" | "unknown";
-  candidate: { candidate_id: string; version: number };
-  target: { memory_id: string; observed_version?: number; state: "present" | "cleared" | "unknown" };
-  operation_id: string;
-  decision_operation_id: string;
 }
 export interface AgentMemoryScopePreview {
   count: number;
@@ -270,7 +244,7 @@ export interface AgentMemoryPageQuery {
   scope: AgentMemoryEntry["scope"];
   owner: string;
   filter?: { namespace?: string | null; scenes?: readonly string[]; kinds?: readonly string[]; lifecycles?: readonly string[];
-    extra?: Readonly<Record<string, readonly string[]>>; sources?: readonly string[]; states?: readonly ("active" | "paused" | "disabled")[];
+    extra?: Readonly<Record<string, readonly string[]>>; sources?: readonly string[]; states?: readonly ("active" | "disabled")[];
     expired?: boolean; tombstone?: boolean };
   limit?: number;
   scan_limit?: number;
@@ -283,14 +257,15 @@ export interface AgentMemoryPage {
   exhausted: boolean;
   stopped: "end" | "limit" | "scan-limit" | "unknown";
   total: { kind: "exact"; value: number } | { kind: "unknown" };
-  scanned: number | "unknown";
+  /** Records looked at; always counted. Only the storage's physical directory costs may be hidden. */
+  scanned: number;
   cost: { directory_entries: number | "unknown"; directory_enumerations: number | "unknown";
-    directory_traversal: "full" | "bounded" | "unknown"; metadata_reads: number | "unknown"; body_reads: number | "unknown" };
+    directory_traversal: "full" | "bounded" | "unknown"; metadata_reads: number | "unknown"; body_reads: number };
 }
 
 /** One SDK owner, with an immutable caller binding and current Host authority before effects. */
 export interface AgentMemoryCapability {
-  previewSessionPurge?(input: { kind: "memory" | "memory-candidate"; selection: import("./memory-session.js").MemorySessionPurgeSelection;
+  previewSessionPurge?(input: { selection: import("./memory-session.js").MemorySessionPurgeSelection;
     cursor?: string; limit?: number; signal?: AbortSignal }): Promise<import("./memory-session.js").MemorySessionPurgePage<string>>;
   purgeSessionTarget?(input: import("./memory-session.js").MemorySessionPurgeTarget<AgentMemoryEntry["scope"]> & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: AgentMemoryCaller): AgentMemoryCapability;
@@ -324,7 +299,6 @@ export interface AgentMemoryCapability {
   restore(input: AgentMemoryLocation & AgentMemoryMutation & { version: number; note?: string }): Promise<AgentMemoryEntry>;
   renew(input: AgentMemoryLocation & AgentMemoryMutation & { expires_at_ms: number }): Promise<AgentMemoryEntry>;
   setMeta(input: AgentMemoryLocation & AgentMemoryMutation & { meta: AgentMemoryMeta }): Promise<AgentMemoryEntry>;
-  pause(input: AgentMemoryLocation & AgentMemoryMutation & { reason: string }): Promise<AgentMemoryEntry>;
   disable(input: AgentMemoryLocation & AgentMemoryMutation & { reason: string }): Promise<AgentMemoryEntry>;
   resume(input: AgentMemoryLocation & AgentMemoryMutation): Promise<AgentMemoryEntry>;
   previewMutation(input: AgentMemoryLocation & AgentMemoryMutation & { mutation: AgentMemoryPreviewMutation }): Promise<void>;
@@ -353,8 +327,6 @@ export interface AgentMemoryCandidateCapability {
   settleInto(input: AgentCandidateLocation & { candidate_expected_version: number; operation_id: string; signal?: AbortSignal;
     target: { memory_id: string; expected_version: number; change: AgentMemoryChange };
     by: { by: "person" } | { by: "policy"; policy: string; version: number } }): Promise<AgentMemoryEntry>;
-  discard(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-  expire(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryCandidateEntry>;
-  reconcileDecision(input: AgentCandidateLocation & AgentMemoryMutation): Promise<AgentMemoryDecisionReceipt>;
-  purge(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
+  /** Gives the suggestion up (or lets it lapse): a tombstone with no body. Permanent removal is the formal `remove` on the same id. */
+  close(input: AgentCandidateLocation & AgentMemoryMutation): Promise<void>;
 }

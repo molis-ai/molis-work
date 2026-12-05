@@ -6,11 +6,15 @@ export declare const DATASET_ARTIFACT_SCHEMA_VERSION = 1;
 
 export declare const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
 
+export declare const DATASET_BODY_BYTES = 1000000;
+
 export declare const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
 
 export declare const DATASET_PROJECT_PLUGIN_ID = "dataset";
 
-export interface DatasetColumn {
+export declare const DATASET_TABLE_BODY_BYTES = 8000000;
+
+export interface DatasetColumn extends DatasetStamps {
     readonly id: string;
     readonly name: string;
     readonly type: DatasetColumnType;
@@ -20,6 +24,11 @@ export interface DatasetColumn {
 export type DatasetColumnInput = Partial<DatasetColumn>;
 
 export type DatasetColumnType = "text" | "number" | "date";
+
+export interface DatasetEditedCell {
+    readonly row_id: string;
+    readonly column_id: string;
+}
 
 export interface DatasetRecord {
     readonly id: string;
@@ -40,7 +49,7 @@ export interface DatasetRecord {
     };
 }
 
-export interface DatasetRow {
+export interface DatasetRow extends DatasetStamps {
     readonly id: string;
     readonly cells: Readonly<Record<string, string>>;
 }
@@ -49,10 +58,29 @@ export type DatasetRowInput = Partial<DatasetRow>;
 
 export type DatasetStatus = "draft" | "ready";
 
+export interface DatasetSummary extends Omit<DatasetRecord, "columns" | "rows"> {
+    readonly column_count: number;
+    readonly row_count: number;
+}
+
 export interface DatasetVersionRecord {
     readonly id: string;
     readonly dataset_id: string;
     readonly note: string;
     readonly snapshot: DatasetRecord;
     readonly created_at: string;
+}
+
+export declare function datasetContent<T extends {
+    readonly columns: readonly DatasetColumn[];
+    readonly rows: readonly DatasetRow[];
+}>(table: T): T;
+
+export declare function datasetSaveBodyBytes(table: Pick<DatasetRecord, "project_id" | "title" | "description" | "columns" | "rows" | "version">): number;
+
+// Declarations the exports above refer to, which no entry exports itself:
+
+interface DatasetStamps {
+    readonly added_at_version?: number;
+    readonly changed_at_version?: number;
 }

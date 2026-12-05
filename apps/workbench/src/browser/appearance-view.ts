@@ -10,7 +10,7 @@ export function readDocumentAppearance(): WorkbenchAppearance | null {
   const node = document.getElementById("ui-environment");
   if (!node?.dataset.selection) return null;
   return { snapshot: JSON.parse(node.textContent ?? ""), stylesheet: node.dataset.stylesheet || null,
-    selection: JSON.parse(node.dataset.selection), selection_revision: node.dataset.selectionRevision ? Number(node.dataset.selectionRevision) : null };
+    selection: JSON.parse(node.dataset.selection) };
 }
 
 export function setAppearanceScope(root: HTMLElement, snapshot: UiEnvironmentSnapshot): void {
@@ -71,7 +71,6 @@ export function mountDocumentAppearance(initial: WorkbenchAppearance, report: (p
         data.textContent = JSON.stringify(snapshot);
         data.dataset.stylesheet = next.stylesheet ?? "";
         data.dataset.selection = JSON.stringify(next.selection);
-        data.dataset.selectionRevision = String(next.selection_revision ?? "");
         const previous = rendered;
         rendered = snapshot;
         announceAppearance(snapshot, previous);

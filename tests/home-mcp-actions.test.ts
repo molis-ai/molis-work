@@ -61,7 +61,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "bind-home-mcp",
     }, body: JSON.stringify({ function_key: "system_pick_home_dock" }) });
     assert.equal(configured.status, 200, await configured.clone().text());
-    const rulePage = `${origin}/capabilities/library?project=${project.project_id}&action=functions.published.system_pick_home_dock&version=1`;
+    const rulePage = `${origin}/capabilities/library?project=${project.project_id}&action=functions.rule.system_pick_home_dock&version=1`;
     const usagePage = await (await fetch(rulePage)).text();
     assert.ok(usagePage.includes(`href="/projects/${project.project_id}/">首页下一步</a>`), "system rule details expose the real Home binding");
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
@@ -75,9 +75,9 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await sdk.connect(transport).catch(error => { throw new Error(String(error) + errors); });
     const name = molisWorkActionToolName(homeActions.evaluate);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), false);
-    const directory = await host.inspectActions({ actor_id: clientId, project_id: project.project_id, audience: "mcp", permissions: [] }, reference);
+    const directory = await host.inspectActions({ actor_id: clientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }, reference);
     const required = [homeActions.evaluate.capability_id, homeActions.recommendations.capability_id, homeActions.readJudgment.capability_id,
-      feedSubjectAction.capability_id, inboxSubjectAction.capability_id, inboxActions.list.capability_id, homeActions.offers.capability_id, inboxActions.offers.capability_id, inboxActions.setStatus.capability_id, "functions.published.system_pick_home_dock"];
+      feedSubjectAction.capability_id, inboxSubjectAction.capability_id, inboxActions.list.capability_id, homeActions.offers.capability_id, inboxActions.offers.capability_id, inboxActions.setStatus.capability_id, "functions.rule.system_pick_home_dock"];
     // Granting is the person's: the Host saves each grant only if the action is then usable, so a judgment goes after the rule it is bound to.
     const views = (ids: readonly string[]) => ids.map(id => { const view = directory.find(view => view.capability_id === id)!; assert.ok(view, id); return view; });
     await served.grant(clientId, project.project_id, views(required));
@@ -121,7 +121,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const navigation = { window, source: homeItem.source, event_id: homeItem.event_id, target: homeItem.open };
     assert.deepEqual(await call(homeActions.openEvent.capability_id, navigation), { target: homeItem.open });
     // QEA-93: the retired HTTP adapter has no caller; use the public Host client for the independent local person.
-    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: LOCAL_OWNER_PERMISSIONS };
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LOCAL_OWNER_PERMISSIONS };
     const readPersonEvents = () => host.actionClient(reference).invoke(person, homeActions.events, window) as Promise<HomeEventsResult>;
     assert.deepEqual((await readPersonEvents()).events.find(event => event.id === homeItem.id), homeItem);
     const eventGrant = views(["inbox.events"]);
@@ -139,7 +139,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal(history.length, 1); assert.equal(history[0]!.judgment_id, result.judgments[0]!.judgment_id);
     const readHome = async () => (await readPersonEvents()).events.find(event => event.id === homeItem.id)!;
     assert.deepEqual((await readHome()).suggested_behavior_ids, [recommendation], "Home reads the same current recommendation as MCP");
-    await served.revoke(clientId, project.project_id, views(["functions.published.system_pick_home_dock"]));
+    await served.revoke(clientId, project.project_id, views(["functions.rule.system_pick_home_dock"]));
     assert.equal((await sdk.callTool({ name, arguments: { subjects: [{ kind: "inbox_entry", id: entry.entry_id }] } })).isError, true);
     assert.deepEqual((await call(homeActions.recommendations.capability_id, {})).judgments, []);
     assert.equal(inputs.length, 1, "revoked caller cannot execute, and retains no recommendation derived from an unavailable judgment");
@@ -168,7 +168,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const actual = web.entries.find(row => row.entry_id === entry.entry_id)!;
     assert.equal(actual.status, "done"); assert.equal(actual.revision, entry.revision + 1);
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(homeActions.execute), arguments: execution })).isError, true, "the expired offer cannot execute twice");
-    const [captureJudgment] = views(["functions.published.system_admit_inbox"]);
+    const [captureJudgment] = views(["functions.rule.system_admit_inbox"]);
     await served.grant(clientId, project.project_id, [captureJudgment!]);
     const captureSourceId = item.source_id; assert.ok(captureSourceId);
     const captureItem = await host.withProject(reference, runtime => {
@@ -196,7 +196,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     // takes to bind the rule, binds it below, and is granted the evaluation after.
     await served.grant(clientId, project.project_id, views([inboxActions.readJudgment.capability_id, inboxActions.writeJudgment.capability_id,
       inboxActions.recommendations.capability_id, functionContextActions.targets.capability_id,
-      functionContextActions.configure.capability_id, ...Object.values(sceneConfigurationActions(inboxNextScene)).map(action => action.capability_id), "functions.published.system_pick_inbox_next"]));
+      functionContextActions.configure.capability_id, ...Object.values(sceneConfigurationActions(inboxNextScene)).map(action => action.capability_id), "functions.rule.system_pick_inbox_next"]));
     const inboxRule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!);
     const inboxTarget = async () => (await call<{ targets: ActionSceneTarget[] }>(functionContextActions.targets.capability_id, { id: inboxRule.id })).targets.find(row => row.scene_id === "inbox.next")!;
     const configureInbox = (target: ActionSceneTarget, enabled: boolean) => ({ id: inboxRule.id, scene_id: target.scene_id, scene_version: target.scene_version,
@@ -218,7 +218,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       return stage.judgments.find(record => record.subject.id === inboxEntry.entry_id) ?? null;
     };
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id);
-    await served.revoke(clientId, project.project_id, views(["functions.published.system_pick_inbox_next"]));
+    await served.revoke(clientId, project.project_id, views(["functions.rule.system_pick_inbox_next"]));
     assert.deepEqual((await call(inboxActions.recommendations.capability_id, {})).judgments, []);
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id, "the local user keeps independent authority");
     const unavailableInbox = await inboxTarget();

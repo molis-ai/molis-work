@@ -19,7 +19,7 @@ import { createImObjects } from "./objects.js";
 import { installImLanguage } from "./locale.js";
 import { IM_MESSAGE_SUBJECT_LIMIT } from "@molis-ai/molis-work-contracts/services/im";
 
-Object.assign(document, { molisImLanguage: installImLanguage() });
+installImLanguage();
 startIm({
   createViews, createMessageFormat, createHistory, createDrafts, createTransport, createInvitations,
   createImShell, createImComposer, createImSync, createImRooms, createImTopics,

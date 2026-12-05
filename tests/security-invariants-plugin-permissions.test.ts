@@ -1,12 +1,11 @@
-import { sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 
 // PG-002, S-94 (docs/system/SECURITY-INVARIANTS.md), install means grant (user decision 2026-11-28): the one consent given at install allows every
 // permission the Manifest declares. RAC-946 there is no per-permission switch, for a project's plugin or the Home's own, behind any door or for any
@@ -21,18 +20,18 @@ const record = (grants: string[]): PluginInstanceRecord => ({
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
 function fixture() {
-  const manifest = sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false });
+  const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: NETWORK, reason: "查询天气" }];
-  // An ordinary Host plugin declaring a permission of its own. Signed sandbox saved-package projection has its real-package tests.
+  // An ordinary Host plugin declaring a permission of its own. The installed code package has its real-package tests.
   const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host", publisher_trust: "host", publisher_signature: "host" };
   manifest.publisher.signature = "host";
   const calls: unknown[][] = [];
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async () => [{ record: ordinary, manifest }],
-    homeControl: async (...args) => { calls.push(args); return { state: "disabled" }; } });
+    control: async (...args) => { calls.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
   return { actions, calls, caller, service };
 }
 
@@ -65,7 +64,7 @@ test("RAC-949 S-94 the installed list shows each permission the plugin asked for
 });
 
 test("RAC-949 S-94 the helper the list uses shows every Manifest permission the same way, whatever the record's grants say", () => {
-  const manifest = sandboxPluginManifest({ pluginId: PACKAGE_PLUGIN_ID, version: "1.0.0", name: "Example notes", publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" }, presentation: false });
+  const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: NETWORK, reason: "查询天气" }];
   for (const grants of [["storage:private"], ["storage:private", NETWORK]]) {
     const [view] = installedPluginViews([{ record: record(grants), manifest }], new MemoryPluginConsentLedger());

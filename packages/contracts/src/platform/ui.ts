@@ -1,7 +1,8 @@
 import type { ContractDescriptor } from "./package.js";
+import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
-import type { AgentInputImpact, AgentInputKind, AgentInputQuestion, AgentInputTarget, AgentInputTreatment, AgentTurnSteer } from "../services/agent-inputs.js";
+import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-connections.js";
 export * from "./ui-connections.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-installs.js";
@@ -22,8 +23,6 @@ export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDec
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
-/** A renderer contract requirement, not a callable business capability. */
-export const PLUGIN_PRESENTATION_CAPABILITY = { capability_id: "ui.plugin-presentation", version: 1 } as const;
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
@@ -312,8 +311,6 @@ export interface UiPageRouteDeclaration {
 export interface StagePagePresentation {
   readonly title?: string;
   readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
-  readonly workspace_classes?: readonly string[];
-  readonly terminal_client?: boolean;
   readonly open_stage?: boolean;
   readonly bootstrap?: { readonly id: string; readonly value: unknown };
   /** Surface ids of this same contribution, both targeting workbench.overlay. */
@@ -323,36 +320,6 @@ export interface StagePagePresentation {
 export interface StagePagePublisher {
   /** Only effective during this main render; failed renders publish nothing. Never passed to another owner. */
   publish(parts: StagePagePresentation): void;
-}
-
-/** One navigation choice shown inside the terminal pane's read-only notice (e.g. a child item to open instead). */
-export interface StageTerminalChoice {
-  readonly href: string;
-  readonly title: string;
-  readonly subtitle: string;
-  readonly action_label: string;
-}
-
-/** Why the currently selected object cannot drive a terminal directly, in the owning plugin's words. */
-export interface StageTerminalReadOnlyGuard {
-  readonly reason: string;
-  readonly heading: string;
-  readonly summary: string;
-  readonly empty_summary: string;
-  readonly add_disabled_title: string;
-  readonly empty_choices_text: string;
-  readonly choices: readonly StageTerminalChoice[];
-}
-
-/** The platform work terminal pane's presentation model; routes are the platform's own `/api/work-terminals/:pluginId/:kind/:id`. */
-export interface StageTerminalPaneModel {
-  readonly plugin_id: string;
-  readonly subject_kind: string;
-  readonly selected?: { readonly id: string; readonly title: string; readonly status_html?: string };
-  readonly read_only?: StageTerminalReadOnlyGuard;
-  readonly cliAvailability: Record<string, boolean>;
-  readonly text: (value: string, vars?: Record<string, string | number>) => string;
-  readonly icon: (name: "chevron-right" | "target" | "plus" | "tree" | "play" | "copy" | "refresh" | "terminal") => string;
 }
 
 /** Existing shell drawing services, bound to this stage's owner and the current page. No execution authority. */
@@ -365,7 +332,6 @@ export interface StagePageDrawing {
   prefixLocalLinks: (html: string, routePrefix: string, desktopShell?: boolean) => string;
   renderReference: (value: string, label?: string) => string;
   creatableKinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
-  renderTerminalPane: (model: StageTerminalPaneModel) => string;
   renderHint: (options: { id: string; label: string; text?: string; html?: string; iconName?: string }) => string;
   withDesktopQuery: (path: string) => string;
   settingsContextHref: (path: string, project: { project_id: string } | null, desktop: boolean) => string;
@@ -593,6 +559,10 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly search?: string;
   readonly view: UiPageView<Element>;
   openView(selection: UiViewSelection): void;
+  /** Subscribe to refreshes for this surface. Returns the unsubscribe function. */
+  onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+  /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
+  invalidate?(target?: InvalidateTarget): void;
   invalidateView(): void;
   connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
   /**
@@ -756,15 +726,11 @@ export type UiRequest = UiRequestCall & UiFailureView;
 export interface InteractionNextStep { id: string; label: string; source: string; primary?: boolean; busy?: boolean; disabled?: boolean; waiting?: boolean; waitingLabel?: string }
 
 /**
- * The words for the values on the ledger and in the model's statement, one table for every place that says them: the receipt
+ * The words for the values on the ledger, one table for every place that says them: the receipt
  * (handed to the page program with it) and Coding's report (BL-158). Each set is the contract's closed set, read as it is.
  */
 export const RECEIPT_WORDS = {
   FACT: { received: "已送达", applied: "AI 已收到，等它回应", read: "AI 已读到", unread: "这一轮结束时 AI 没读到，留给下一轮", withdrawn: "已撤回" },
-  TREATMENT: { "apply-now": "立即影响当前这一步", "later-step": "留到后面某一步", "new-task": "作为新任务", "needs-clarification": "需要你澄清", "not-adopted": "暂不采纳", answered: "已在回复里回答", noted: "记下，不改变执行", merged: "与另一条一起处理" },
-  KIND: { supplement: "补充", correction: "纠正", constraint: "约束", request: "新需求", question: "提问" },
-  IMPACT: { objective: "目标", scope: "范围", priority: "优先级", approach: "实现方案", acceptance: "验收条件", outputs: "已有成果", constraint: "约束" },
-  TARGET: { input: "另一条补充", "app-ref": "应用里的对象", todo: "这一轮的待办", pending: "一个问题", "board-node": "计划的一步" },
   QUESTION: { open: "等你回答", settled: "已回答", expired: "已过期", cancelled: "已取消", unresolved: "这一轮结束时还没回答" },
   // A step's state as the plan card says it: the model's report of done or failed is its report, not a check.
   STEP: { "not-started": "等待前一步", ready: "可以开始", running: "进行中", waiting: "在等别的步骤", succeeded: "模型报告完成", failed: "模型报告失败", cancelled: "已取消", blocked: "受阻，等你决定", "needs-reconciliation": "重启后需要核对" },
@@ -772,8 +738,7 @@ export const RECEIPT_WORDS = {
   MARK: { succeeded: "你标记完成", failed: "你标记失败" },
 } satisfies ReceiptWords;
 export type ReceiptWords = {
-  FACT: Record<AgentTurnSteer["state"], string>; TREATMENT: Record<AgentInputTreatment, string>; KIND: Record<AgentInputKind, string>;
-  IMPACT: Record<AgentInputImpact, string>; TARGET: Record<AgentInputTarget["kind"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
+  FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
   STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;
 };
 

@@ -21,7 +21,7 @@ const LINES = Array.from({ length: 1000 }, (_, index) => index % 7 === 0 ? `/** 
 test("VUX-33: a streamed code block grows in place through its owner, and what it costs either way", { timeout: 120_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("typeof window.molisStreamText === 'function'");
   // The tokenizer and its growth go to the page as source, as Coding's script carries them.
   await evaluate(`window.__name = (fn) => fn; window.tokensOf = ${codeTokens.toString()}; window.growTokens = ${growCodeTokens.toString()};`);

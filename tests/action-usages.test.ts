@@ -25,7 +25,7 @@ test("where a capability is used comes from each owner of saved references: work
   // The Home is served so that the client's grant is saved the way a person saves it; this file keeps its own host (it needs `src` imports of the usage action).
   const served = await serveTestHost(t, { home, host });
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user",
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...new Set(["artifact:read", "artifact:write", ...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...INBOX_ACTION_PERMISSIONS])] };
   const client = host.actionClient(ref), actions = bindActionClient(client, () => owner);
   try {
@@ -37,7 +37,7 @@ test("where a capability is used comes from each owner of saved references: work
     // A workflow step, a Character scope and a client grant each save a reference to the same version.
     const step = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === target.capability_id)!;
     const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_id: { from: "title" }, status: { value: "done" }, expected_revision: { value: 1 } } } }],
+      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_id: { from: "title" }, status: { value: "done" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
     // Saving a role is a version that runs, so the action it is limited to must be granted to the built-in Agent first (as the access page grants it).
     await served.grant("agent:prologue", project.project_id, [status]);

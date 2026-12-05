@@ -8,8 +8,8 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 const COLUMNS = ["rule_id", "name", "enabled", "match_json", "created_at", "updated_at", "admission", "judgment_json", "revision"] as const;
 type Row = Record<string, unknown>;
 
-function invalid(message = "Feed 捕捉规则同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, message);
+function invalid(message = "Feed 捕捉规则同步数据不合法"): never {
+  throw syncError("invalid", message);
 }
 function object(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
@@ -19,21 +19,18 @@ function exact(value: Row, columns: readonly string[]): void {
   if (Object.keys(value).length !== columns.length || columns.some(column => !Object.hasOwn(value, column))) invalid();
 }
 function timestamp(value: unknown): boolean { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
-function size(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) invalid("捕捉规则超过账号容量上限（100 MB）", "limit");
-}
 function validateRule(value: unknown, ruleId: string): Row {
   const row = object(value);
   exact(row, COLUMNS);
   if (row.rule_id !== ruleId || typeof row.name !== "string" ||
-    !row.name.trim() || row.name !== row.name.trim() || row.name.length > 80 ||
+    !row.name.trim() || row.name !== row.name.trim() ||
     (row.enabled !== 0 && row.enabled !== 1) || !timestamp(row.created_at) || !timestamp(row.updated_at) ||
     (row.admission !== "suggest" && row.admission !== "inbox") ||
     typeof row.revision !== "string" || !row.revision || row.revision.length > 100) invalid();
   let match: Row;
   try { match = object(JSON.parse(String(row.match_json))); } catch { return invalid(); }
   if (Object.keys(match).some(key => !["contains", "source_id", "source_kind"].includes(key)) ||
-    (match.contains !== undefined && (typeof match.contains !== "string" || !match.contains.trim() || match.contains.length > 200)) ||
+    (match.contains !== undefined && (typeof match.contains !== "string" || !match.contains.trim())) ||
     (match.source_id !== undefined && (typeof match.source_id !== "string" || !match.source_id.trim() || match.source_id.length > 200)) ||
     (match.source_kind !== undefined && (typeof match.source_kind !== "string" || !match.source_kind.trim() || match.source_kind.length > 200)) ||
     !Object.keys(match).length) invalid();
@@ -52,7 +49,7 @@ export const feedRuleTracking: PluginSyncCollectionDefinition["tracking"] = [
  {table:"feed_out_rules",key:[{scope:"projectId"},{literal:"feed_rule"},{column:"rule_id"}]},
 ];
 export function feedRuleCollection(projectId: string): PluginSyncCollectionDefinition {
- return {tracking:feedRuleTracking,create(db,context) {
+ return {statusScope: "library", tracking:feedRuleTracking,create(db,context) {
   const keyId = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }
@@ -70,7 +67,6 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
       if (!row) return null;
       validateRule(row, id);
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, rule: row };
-      size(value);
       return value;
     },
     apply(key, value) {
@@ -82,7 +78,6 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
         db.prepare("DELETE FROM feed_out_rules WHERE rule_id=?").run(id);
         return;
       }
-      size(value);
       const wire = object(value);
       exact(wire, ["format", "spaceId", "project", "rule"]);
       const project = object(wire.project);

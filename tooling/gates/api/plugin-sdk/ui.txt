@@ -4,6 +4,12 @@
 
 export type AttrValue = string | number | boolean | undefined | null;
 
+export type ChartSeries = {
+    name: string;
+    values: readonly number[];
+    summary: string;
+};
+
 export type ComposerFill = (text: string, values: Readonly<Record<string, string>>) => string;
 
 export interface ComposerStripItem {
@@ -75,6 +81,19 @@ export declare const FIRST_PAGE_STYLES = "\n.mw-first-page{container-type:inline
 
 export type FirstPageTurn = "idle" | "changed" | "waiting" | "blocked";
 
+export type ListDetailStageOptions = {
+    label: string;
+    list: string;
+    detail: string;
+    mode?: "focus" | "split";
+    listWidth?: "standard" | "wide";
+    view?: "list" | "detail";
+    listOpen?: boolean;
+    collapsed?: boolean;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+};
+
 export interface LocalePackOptions {
     readonly owner: TextOwner;
     readonly file?: string;
@@ -96,6 +115,10 @@ export interface LocaleSetProblem {
     readonly fix: string;
     readonly blocking: boolean;
 }
+
+export type ManifestTextResolver = (reference: Extract<OwnedTextRef, {
+    key: string;
+}>, original: string) => string;
 
 export interface MessageFormatOptions {
     readonly now?: number;
@@ -562,6 +585,8 @@ export type MwTone = "neutral" | "info" | "success" | "warning" | "danger";
 
 export declare const NO_FAVICON_LINK = "<link rel=\"icon\" href=\"data:,\">";
 
+export type NoticeLevel = "strong" | "gentle";
+
 export declare const PLUGIN_ICON_NAMES: readonly ["presentation", "flask", "status-todo", "status-progress", "status-waiting", "status-needs-you", "status-blocked", "status-done", "status-cancelled", "accepted", "activity", "alert", "archive", "arrow", "back", "bell", "blocked", "board", "book", "bookmark", "brand", "bug", "calendar", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "circle-alert", "circle", "claim", "clipboard", "clock", "cloud", "code", "columns", "completed", "copy", "database", "dot", "download", "edit", "evidence", "external", "eye", "eye-off", "file", "filter", "flag", "folder", "folder-open", "folder-tree", "git-branch", "git-compare", "frame", "globe", "grid", "grip", "hash", "history", "home", "idea", "image", "impact", "inbox", "info", "input", "key", "library", "link", "list", "list-ordered", "lock", "logout", "mail", "maximize", "message", "mic", "minus", "moon", "more", "network", "note", "output", "package", "panel", "paperclip", "pause", "pin", "pin-off", "play", "plus", "question", "ready", "redo", "refresh", "rejected", "review", "risk", "rows", "rss", "save", "search", "send", "settings", "share", "shield", "sidebar", "sparkles", "star", "sun", "switch", "system", "tag", "target", "terminal", "text", "timer", "trash", "tree", "tune", "undo", "upload", "user", "waiting", "wand", "workflow", "x", "zap"];
 
 export type PluginIconName = typeof PLUGIN_ICON_NAMES[number];
@@ -598,6 +623,29 @@ export interface PresentationFormValues {
     }[];
     readonly compactTime?: boolean;
 }
+
+export type RailGroup = {
+    label: string;
+    count?: number;
+    tone?: "waiting";
+    rows: readonly RailRow[];
+};
+
+export type RailRow = {
+    state: StateRingState;
+    name: string;
+    fact?: string;
+    agent?: "holding" | "working";
+    progress?: number;
+    end?: string;
+    soon?: boolean;
+    current?: boolean;
+    lead?: {
+        note: string;
+        action: string;
+    };
+    attrs?: Record<string, AttrValue>;
+};
 
 export type ReturnBarState = "waiting" | "look" | "ready" | "gone";
 
@@ -759,11 +807,6 @@ export declare function assertPluginLocales(manifest: PluginLocaleManifest, read
 
 export declare function calendarTitle(year: number, month: number): string;
 
-export declare const contractTextOwner: (contract: {
-    readonly pluginId: string;
-    readonly ui?: unknown;
-}) => TextOwner;
-
 export declare function createTextReader(input: TextReaderInput): UiSayTool;
 
 export declare function cx(...parts: Array<string | false | null | undefined>): string;
@@ -866,11 +909,15 @@ export declare const providerTextOwner: (provider: {
     readonly text_prefix?: string;
 }) => TextOwner | null;
 
-export declare function redrawInPlace(target: Element, html: string): void;
-
 export declare function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): void;
 
 export declare function refuseSharedTextPrefix(taken: string | null | undefined, owner: TextOwner): void;
+
+export declare function renderAgentDot(options?: {
+    working?: boolean;
+    label?: string;
+    className?: string;
+}): string;
 
 export declare function renderAlert(options: {
     title: string;
@@ -972,6 +1019,22 @@ export declare function renderCollapsible(options: {
     attrs?: Record<string, AttrValue>;
 }): string;
 
+export declare function renderColumnChart(options: {
+    caption: string;
+    series: string;
+    compare?: string;
+    columns: ReadonlyArray<{
+        label: string;
+        value: number;
+        valueLabel: string;
+        compare?: number;
+        compareLabel?: string;
+        current?: boolean;
+    }>;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function renderCommandChip(options: MwCommandChipOptions): string;
 
 export declare function renderCommandPrompt(options: {
@@ -1039,6 +1102,18 @@ export declare function renderFieldset(options: {
     className?: string;
 }): string;
 
+export declare function renderFigure(options: {
+    value: string;
+    unit: string;
+    change?: {
+        direction: "up" | "down";
+        good: boolean;
+        label: string;
+    };
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function renderFileKind(name: string): string;
 
 export declare function renderFirstPageMargin(options: {
@@ -1103,6 +1178,19 @@ export declare function renderGroup(options: {
     className?: string;
 }): string;
 
+export declare function renderHeatGrid(options: {
+    caption: string;
+    rows: ReadonlyArray<{
+        label: string;
+        cells: ReadonlyArray<{
+            level: 0 | 1 | 2 | 3 | 4;
+            label: string;
+        }>;
+    }>;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function renderHelpButton(options: MwHelpButtonOptions): string;
 
 export declare function renderHelpContent(options: MwHelpContentOptions): string;
@@ -1151,6 +1239,8 @@ export declare function renderListColumns(labels: readonly string[], options?: {
     className?: string;
     attrs?: string;
 }): string;
+
+export declare function renderListDetailStage(options: ListDetailStageOptions): string;
 
 export declare function renderListToolbar(options: {
     label: string;
@@ -1212,6 +1302,34 @@ export declare function renderNote(options: {
     attrs?: Record<string, AttrValue>;
 }): string;
 
+export declare function renderNotice(options: {
+    title: string;
+    body?: string;
+    meta: string;
+    icon?: PluginIconName;
+    unread?: boolean;
+    dimmed?: boolean;
+    actions?: string;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
+export declare function renderNoticeBell(options: {
+    label: string;
+    count?: number;
+    level?: NoticeLevel;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
+export declare function renderNoticeList(options: {
+    title: string;
+    tools?: string;
+    items: string;
+    empty?: string;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function renderNumberField(options: {
     name?: string;
     value?: number | string;
@@ -1246,6 +1364,14 @@ export declare function renderOtpField(options?: {
     name?: string;
     digitLabel?: (index: number, length: number) => string;
     className?: string;
+}): string;
+
+export declare function renderPageHead(options: {
+    title: string;
+    count?: string;
+    actions?: string;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
 }): string;
 
 export declare function renderPluginStageShell(input: {
@@ -1317,6 +1443,13 @@ export declare function renderRadioGroup(options: {
     className?: string;
 }): string;
 
+export declare function renderRails(options: {
+    label: string;
+    groups: readonly RailGroup[];
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function renderResumePrompt(options: {
     title: string;
     body?: string;
@@ -1345,6 +1478,15 @@ export declare function renderScrollArea(options: {
 
 export declare function renderSelect(options?: MwInputOptions & {
     optionsHtml?: string;
+}): string;
+
+export declare function renderSelectionBar(options: {
+    count: string;
+    actions: string;
+    clearLabel: string;
+    label: string;
+    hidden?: boolean;
+    attrs?: Record<string, AttrValue>;
 }): string;
 
 export declare function renderSeparator(options?: {
@@ -1394,6 +1536,19 @@ export declare function renderSeverityGrid(options: {
     rowLabel?: string;
     columnLabel?: string;
     className?: string;
+}): string;
+
+export declare function renderShareBar(options: {
+    caption: string;
+    total: string;
+    parts: ReadonlyArray<{
+        name: string;
+        value: string;
+        share: number;
+        shareLabel: string;
+    }>;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
 }): string;
 
 export declare function renderSheet(options: {
@@ -1457,9 +1612,23 @@ export declare function renderSourceLadder(options: {
     attrs?: Record<string, AttrValue>;
 }): string;
 
+export declare function renderSparkline(options: {
+    values: readonly number[];
+    label: string;
+    className?: string;
+}): string;
+
 export declare function renderSpinner(options?: {
     label?: string;
     className?: string;
+}): string;
+
+export declare function renderStageDetailBar(options: {
+    title: string;
+    backLabel: string;
+    actions?: string;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
 }): string;
 
 export declare function renderStateRing(options: StateRingOptions): string;
@@ -1524,15 +1693,39 @@ export declare function renderToggle(options: {
     attrs?: Record<string, AttrValue>;
 }): string;
 
+export declare function renderTrendChart(options: {
+    caption: string;
+    series: readonly [ChartSeries] | readonly [ChartSeries, ChartSeries];
+    start: string;
+    end: string;
+    reference?: {
+        value: number;
+        label: string;
+    };
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
+export declare function renderWell(options: {
+    label: string;
+    rows: ReadonlyArray<{
+        name: string;
+        value: string;
+        attrs?: Record<string, AttrValue>;
+    }>;
+    className?: string;
+    attrs?: Record<string, AttrValue>;
+}): string;
+
 export declare function resolveFontScheme(spec: UiSpecFile, baseline: UiFontSchemeFile, scheme?: UiFontSchemeFile): UiFileResult<UiResolvedFont>;
+
+export declare function resolveManifestText(owner: TextOwner | null, original: string, ref: TextRef | undefined, resolve?: ManifestTextResolver): string;
 
 export declare function resolveSkin(spec: UiSpecFile, baseline: UiSkinFile, skin?: UiSkinFile): UiFileResult<UiResolvedSkin>;
 
 export declare function resolveUiEnvironment(input: UiEnvironmentInput): UiEnvironmentSnapshot;
 
 export declare function ringSegmentPath(points: number[][]): string;
-
-export declare function sandboxHelpDeclarationProblems(contract: Pick<SandboxPluginContract, "pluginId" | "help" | "ui">): string[];
 
 export declare const say: UiSayTool;
 
@@ -1547,8 +1740,6 @@ export declare function stateRingGeometry(id: StateRingFamily, t: number, progre
 export declare function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | null;
 
 export declare const t: UiTextTool;
-
-export declare function takeWordsInPlace(current: Element, next: Element): Element;
 
 export declare function textArgs(args: TextArgs): TextArg[];
 

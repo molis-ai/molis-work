@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { manifestAdvisories, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { build, type Message, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
 
 // Building a draft (specs/slimming-and-unified-permissions/spec.md §5.5, pillar one). Input and output are plain data, so the
 // Studio's action and the Agent's build tool call the same function. One refusal only, the C-03 floor (row S-studio-build-contained):
 // any file, link or import that leaves the draft's real directory. C-10 holds because nothing the draft declares is ever run (see
-// packageNotes). Nothing else is checked here: quality and style are the Agent's soft standards.
+// packageNotes). Authoring notes share the warnings list and have no effect on the build outcome.
 //
 // The draft stays writable while it builds (the Agent's tools and anything it started keep running), so the build never reads the
 // draft twice: it first copies it, without following any link, into a directory only the Host owns, and checks and bundles that copy.
@@ -44,11 +46,11 @@ export interface StudioBuildResult {
   outputs: string[];
   errors: StudioBuildMessage[];
   /** Shown as they are (K-23); never a reason to refuse. */
-  warnings: StudioBuildMessage[];
+  warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
 }
 
 /** Entry points a standard plugin has; the client one is optional. */
-const ENTRIES = [["src/index.ts", "index.js"], ["src/client.ts", "client.js"]] as const;
+const ENTRIES = [["src/index.ts", "index.mjs"], ["src/client.ts", "client.mjs"]] as const;
 /** The two platform packages every plugin may import; they resolve from the Studio's own installation, not the draft. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"];
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */
@@ -156,11 +158,15 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string, liste
   }
 }
 
-/** A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft. */
+/**
+ * A system error from reading the draft (it changed or became unreadable mid-copy) becomes the Studio's own, named inside the draft.
+ * Something gone (ENOENT), a directory that is no longer one (ENOTDIR) or a link that now stands where the listing saw a directory
+ * (ELOOP: the copy never follows one) all mean the draft changed under the build.
+ */
 function withoutPath(error: unknown, rel: string): unknown {
   if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT" || code === "ENOTDIR"
+  return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
     ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
     : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
 }
@@ -286,7 +292,9 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
         : error.code === "plugin_builder.build_draft_unreadable" ? "draft_unreadable" : "path_escape";
       result = { ok: false, outputs: [], errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text: error.message }], warnings: [] };
     }
-    for (const list of [result.errors, result.warnings]) for (const item of list) item.text = local(item.text);
+    for (const list of [result.errors, result.warnings]) for (const item of list) {
+      if (!("message" in item)) item.text = local(item.text);
+    }
     await writeFile(join(stage, "build-result.json"), JSON.stringify(result, null, 2));
     // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
     signal?.throwIfAborted();
@@ -350,6 +358,17 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
     await mkdir(dirname(join(out, file)), { recursive: true });
     await copyFile(join(root, file), join(out, file));
     result.outputs.push(file);
+  }
+  // All reads are from this build's private output. A partial draft can still be built and inspected.
+  if (result.outputs.includes(PLUGIN_PACKAGE_FILES.manifest)) {
+    const authored = parseJson<unknown>(await readFile(join(out, PLUGIN_PACKAGE_FILES.manifest), "utf8").catch(() => null), null);
+    const files = new Map<string, string>();
+    for (const [, file] of ENTRIES) {
+      if (!result.outputs.includes(file)) continue;
+      const source = await readFile(join(out, file), "utf8").catch(() => null);
+      if (source !== null) files.set(file, source);
+    }
+    for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
   }
   result.ok = result.errors.length === 0;
   return result;

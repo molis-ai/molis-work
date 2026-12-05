@@ -1,8 +1,11 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginRuntimeApi, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { endPluginActivation, outsidePluginAction, requirePluginPermission } from "./action-scope.js";
+import { beginPluginActivation, endPluginActivation, outsidePluginAction, requirePluginPermission } from "./action-scope.js";
 
-/** Every activation owns a fresh grant snapshot and revocation cell, including Home activations. */
+/**
+ * Every activation owns a fresh grant snapshot and revocation cell, including Home activations. Revoking it ends the calls it has under way
+ * (`endPluginActivation`), whatever stops it: switched off, uninstalled, its Home or project closing, or a failed start taken back.
+ */
 export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string) {
   let active = true;
   const grants = Object.freeze([...record.grants]);
@@ -23,6 +26,7 @@ export function createActivationContext(record: PluginInstanceRecord, definition
       requirePluginPermission(context, permission, () => undefined);
     },
   });
+  beginPluginActivation(context, record.plugin_id);
   return { context, definition, capturePermission(permission: string) {
     if (!active || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     return () => {

@@ -13,15 +13,15 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { packBundledContent, packBundledDraft, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
   molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
-import { fixturePublisher, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { fixturePublisher, newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { caller, mac } from "./fixtures/signed-package-host.js";
 
 // S-bundled-packages (batch 08, 08-10): the packages a release ships uninstalled (「随包带上、还没装」, specs/skill-packs/contract-design.md
 // §3, §9) lie in one folder of the release's own build output. Lying there gives a package nothing: it is verified as any package is,
-// installing it is the person's preview and confirmation, its publisher is not pinned in advance, and before that it is in no Skill
+// installing it is the person's preview and confirmation, and before that it is in no Skill
 // catalog, registers no method and keeps no setting. Listing them (`plugins.bundled.list@1`) is the person's own read and writes
 // nothing. A file that is a link, not a package, altered, unsigned, not a plugin with only declarations, or not named for its plugin, is
 // refused with its reason and cannot be installed by reference. No production code names another folder.
@@ -52,25 +52,25 @@ async function bundledFolder() {
 /** An install service over a bundled folder that records what it would install; nothing reaches a Runtime. */
 function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
+  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
     installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_uuid}`); },
     installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {
-    assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
+    assert.deepEqual(ledger.consents(PLUGIN_ID), [], "no consent was recorded");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
     assert.deepEqual(installed, [], "nothing was installed");
   };
   return { install, ledger, installed, nothingWritten };
 }
 
-test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed it, listing writes nothing, and it installs only through the preview and the person's confirmation with its publisher not pinned in advance", async () => {
+test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed it, listing writes nothing, and it installs only through the preview and the person's confirmation", async () => {
   const b = await bundledFolder();
   try {
     const s = service(b.folder, b.home);
     const list = await s.install.bundled();
     assert.deepEqual(list.refused, []);
-    assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.version, item.name, item.runtime_scope, item.publisher.publisher_id, item.publisher.key_id, item.publisher.pinned_label, item.publisher.revoked]),
-      [[PLUGIN_ID, "1.0.0", "设计与无障碍", "project", "molis-work", b.publisher.identity, null, false]], "a signed package is installed in a partition (batch 109-3)");
+    assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.version, item.name, item.runtime_scope, item.publisher.publisher_id, item.publisher.key_id]),
+      [[PLUGIN_ID, "1.0.0", "设计与无障碍", "project", "molis-work", b.publisher.identity]], "a signed package is installed in a partition (batch 109-3)");
     assert.ok(list.plugins[0]!.summary);
     installHostUiText();
     const english = await runWithLocale("en", () => s.install.bundled());
@@ -79,8 +79,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed i
     s.nothingWritten();
 
     const preview = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who);
-    assert.deepEqual([preview.runtime_scope, preview.preview.trust, preview.preview.publisher_pinned, preview.publisher.pinned_label], ["project", "pinned", false, null],
-      "the same trust as any signed package; the release pins nobody");
+    assert.deepEqual([preview.runtime_scope, preview.publisher.publisher_id], ["project", "molis-work"], "previewed as any signed package");
     assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.state]), SKILLS.map(id => [id, "off"]), "installing enables nothing");
     const englishPreview = await runWithLocale("en", () => s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who));
     assert.equal(englishPreview.name, "Design and accessibility");
@@ -89,14 +88,9 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed i
     assert.equal(review?.argument_hint, "<要审查的页面、组件、截图或代码>");
     assert.match(review?.excerpt ?? "", /无障碍审查/);
     s.nothingWritten();
-    await assert.rejects(s.install.confirm({ preview_id: preview.preview_id, consent: true }, who), refused("plugin.publisher_untrusted"), "the person must trust the publisher first");
-    s.nothingWritten();
-
-    const again = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who);
-    assert.deepEqual(await s.install.confirm({ preview_id: again.preview_id, consent: true, pin_label: "Molis Work（测试密钥）" }, who),
+    assert.deepEqual(await s.install.confirm({ preview_id: preview.preview_id, consent: true }, who),
       { plugin_id: PLUGIN_ID, version: "1.0.0", publisher_key_id: b.publisher.identity });
     assert.deepEqual(s.installed, [`project ${PLUGIN_ID}`]);
-    assert.deepEqual((await s.install.bundled()).plugins.map(item => item.publisher.pinned_label), ["Molis Work（测试密钥）"]);
   } finally { await b.done(); }
 });
 
@@ -199,14 +193,14 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     await assert.rejects(client.invoke({ ...person, audience: "agent" }, ref(pluginInstallActions.bundled), {}), { code: "actions.forbidden" }, "not offered to an Agent");
     await assert.rejects(client.invoke({ ...person, permissions: [] }, ref(pluginInstallActions.bundled), {}), { code: "actions.forbidden" }, "not without the person's install permission");
     const list = await client.invoke(person, ref(pluginInstallActions.bundled), {}) as BundledPluginList;
-    assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.publisher.pinned_label]), [[PLUGIN_ID, null]]);
+    assert.deepEqual(list.plugins.map(item => item.plugin_id), [PLUGIN_ID]);
     assert.deepEqual(ours(), [], "before it is installed: no method registered, so not in the Skill catalog");
     assert.deepEqual(await projectInstalled(), [], "and not installed");
 
     const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string; runtime_scope: string };
     assert.equal(preview.runtime_scope, "project");
     assert.deepEqual(ours(), [], "a preview registers nothing either");
-    await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Molis Work（测试密钥）" });
+    await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     assert.deepEqual(await projectInstalled(), ["running"]);
     assert.deepEqual(ours(), SKILLS, "installed and enabled: its Skills are registered from the verified package");
     const catalog = await client.invoke({ ...person, locale: "en", permissions: SKILLS_PERMISSIONS }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
@@ -239,7 +233,8 @@ test("44C P-13: Home and project retain the prior signed release across restart 
           name: "Notebook review", body: "Read notebook edition " + revision + " in " + scope + "." }] });
       await writeFile(join(folder, PLUGIN_ID + ".json"), JSON.stringify(bundle));
     };
-    const open = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    // A board with no Home catalog: every installation is a member of it, across each restart.
+    const open = () => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     await issue(1);
     let host = open();
     try {
@@ -266,7 +261,7 @@ test("44C P-13: Home and project retain the prior signed release across restart 
         const client = host.actionClient(project), version = revision + ".0.0";
         const view = await client.invoke(person, pluginInstallActions.preview, { bundled: { plugin_id: PLUGIN_ID, version } }) as { preview_id: string; runtime_scope: string };
         assert.equal(view.runtime_scope, scope);
-        const receipt = await client.invoke(person, pluginInstallActions.confirm, { preview_id: view.preview_id, consent: true, pin_label: "Notebook test publisher" }) as { version: string; publisher_key_id: string };
+        const receipt = await client.invoke(person, pluginInstallActions.confirm, { preview_id: view.preview_id, consent: true }) as { version: string; publisher_key_id: string };
         assert.deepEqual([receipt.version, receipt.publisher_key_id], [version, publisher.identity]);
       };
       assert.deepEqual(await skills(), []);
@@ -308,18 +303,18 @@ test("S-bundled-packages an unsigned bundled pack is signed by this Home only wh
     const list = async () => await client.invoke(person, ref(pluginInstallActions.bundled), {}) as BundledPluginList;
 
     const before = await list();
-    assert.deepEqual(before.plugins.map(item => [item.plugin_id, item.signed_here, item.publisher.key_id, item.publisher.pinned_label]), [[PLUGIN_ID, true, "", null]], "listed as this Home's to sign; the Home has no identity yet");
+    assert.deepEqual(before.plugins.map(item => [item.plugin_id, item.signed_here, item.publisher.key_id]), [[PLUGIN_ID, true, ""]], "listed as this Home's to sign; the Home has no identity yet");
     assert.equal(existsSync(join(home, "config", "plugin-publisher.json")), false, "listing makes no identity");
     assert.deepEqual(ours(), [], "and registers nothing");
     await assert.rejects(client.invoke({ ...person, audience: "agent" }, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }), { code: "actions.forbidden" }, "an Agent cannot have it signed");
 
-    const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string; publisher: { key_id: string; pinned_label: string | null } };
+    const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string; publisher: { key_id: string; local?: true } };
     assert.deepEqual(ours(), [], "signing for the preview installs nothing");
-    assert.equal(preview.publisher.pinned_label, null, "this Home's publisher is not pinned in advance either");
-    await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "这台电脑" });
+    assert.equal(preview.publisher.local, true, "the sheet says this computer made it");
+    await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     assert.deepEqual(ours(), SKILLS, "installed by the person's confirmation: its Skills are registered from the package this Home signed");
     const after = await list();
-    assert.deepEqual(after.plugins.map(item => [item.publisher.key_id, item.publisher.pinned_label]), [[preview.publisher.key_id, "这台电脑"]], "and the list names the identity it was signed with");
+    assert.deepEqual(after.plugins.map(item => item.publisher.key_id), [preview.publisher.key_id], "and the list names the identity it was signed with");
 
     // A draft that names a publisher is not a draft; one lying beside the signed package of the same plugin is not offered twice.
     const draft = JSON.parse(await readFile(file, "utf8")) as { manifest: Record<string, unknown>; files: unknown[] };
@@ -364,14 +359,15 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
     // AP-02: a custom bundled directory carries an ID not in the default release folder, and installs under its verified signer only.
     await writeFile(join(folder, `${customSignedId}.json`), JSON.stringify(signedContentPackage(publisher, { pluginId: customSignedId })));
     await packBundledDraft(PACK, folder);
-    const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    // The project is a board with no Home catalog: every installation is a member of it, so what fails to start is the signer binding alone.
+    const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     const databasePath = join(home, "project.sqlite");
     seedDemoBoard(databasePath);
     const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
     try {
       const client = host1.actionClient(reference);
       const pSigned = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: customSignedId, version: "1.0.0" } }) as { preview_id: string };
-      await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pSigned.preview_id, consent: true, pin_label: "Custom Publisher" });
+      await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pSigned.preview_id, consent: true });
       await assert.rejects(
         client.invoke(person, ref(pluginInstallActions.preview), { bundle: signedContentPackage(otherPublisher, { pluginId: customSignedId }) }),
         refused("plugin.id_namespace_conflict"),
@@ -379,14 +375,14 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
       );
       // Install the draft pack under this Home's own localKey, then corrupt <id>.json beside the draft before reopening the Host.
       const pDraft = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string };
-      await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pDraft.preview_id, consent: true, pin_label: "Local Home" });
+      await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pDraft.preview_id, consent: true });
     } finally {
       await host1.close();
     }
 
     // AP-01: with a corrupt <id>.json lying beside <id>.draft.json, the reopened Host MUST fail closed instead of falling back to localKey().
     await writeFile(join(folder, `${PLUGIN_ID}.json`), "{corrupt-json");
-    const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
+    const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder, membersWithoutCatalog: "every shipped plugin" });
     try {
       // Both packs were installed in the project (batch 109-3); what its installed list says of each is the person's view of the refusal.
       const client = host2.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: DEMO_PROJECT_ID }));

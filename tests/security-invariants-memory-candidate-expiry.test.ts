@@ -41,9 +41,9 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     return run.phase === "completed" ? run : undefined;
   }, "the real Assistant suggestion completes");
   const before = await read();
-  assert.equal(before.canonical.length, 1); assert.equal(before.canonical[0]!.state, "pending");
+  assert.equal(before.canonical.length, 1, "one pending suggestion");
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 86_400_000 });
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const client = home.host.homeActionClient();
   assert.deepEqual(await client.invoke({ ...person, permissions: [MEMORY_READ_PERMISSION] }, memoryActions.candidates, { scope: "personal" }), { candidates: [] });
   assert.deepEqual(await read(), before, "a caller with only read permission causes no SDK or business ledger writes");
@@ -89,9 +89,12 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
 
   holdWrite = true;
   let revoked = false;
-  const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: reference => {
-    if (revoked && reference.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
-  } }, memoryActions.upkeep, {});
+  // One authority, as a real caller holds it: revoking it is seen by the asynchronous check and the synchronous one before the commit alike.
+  const authority = (reference?: { capability_id: string }) => {
+    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+  };
+  const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async (reference?: { capability_id: string }) => authority(reference),
+    assert_authority_current: (reference?: { capability_id: string }) => authority(reference) }, memoryActions.upkeep, {});
   const cancelled = assert.rejects(upkeep);
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
@@ -100,11 +103,11 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   if (stop === "cancel") writeController.abort(); else revoked = true;
   writeRelease.resolve(); await cancelled;
   assert.deepEqual(await read(), atFence, "the actual SDK and ledger are unchanged after cancellation at the commit fence");
-  assert.equal(atFence.canonical[0]!.state, "pending");
+  assert.equal(atFence.canonical.length, 1, "still pending");
   const resumed = await client.invoke(person, memoryActions.upkeep, {});
   assert.equal(resumed.expired, 0, "a suggestion is not counted as an expired formal memory");
   const after = await read();
-  assert.equal(after.canonical[0]!.state, "expired"); assert.equal(after.canonical[0]!.version, 2);
+  assert.deepEqual(after.canonical, [], "closed in the SDK: no longer a pending suggestion");
   assert.equal(after.notes[0]!.state, "expired"); assert.equal(after.notes[0]!.version, 2);
   assert.deepEqual(after.formal, []); assert.deepEqual(after.changes, []);
 });

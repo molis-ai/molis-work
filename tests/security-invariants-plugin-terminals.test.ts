@@ -1,49 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Socket } from "node:net";
 import { WebSocket } from "ws";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_TERMINAL_PROVIDER_ID, workTerminalActions, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
-
-test("SYS-15-F3 S-47 Shelf opens the backend program in its owner directory, reconnects once and kills it on revocation RAC-2559", { timeout: 20_000 }, async t => {
-  const f = await serveHomeRuntime(t), bin = join(f.home, "bin"); await mkdir(bin);
-  await writeFile(join(bin, "codex"), "#!/bin/sh\nprintf 'OWNER_CWD=%s\\n' \"$PWD\"\nexec /bin/cat\n", { mode: 0o700 });
-  const priorPath = process.env.MOLIS_WORK_LOCAL_TOOLS_PATH;
-  process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = bin;
-  t.after(() => { if (priorPath === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS_PATH; else process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = priorPath; });
-  const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: "system.shelf" } });
-  assert.equal(opened.status, 200, await opened.clone().text());
-  const { page_id } = await opened.json(), headers = { "x-molis-plugin-page": page_id };
-  const start = () => f.request("/api/platform/shelf/terminal", { method: "POST", body: {}, headers });
-  const launch = await start(); assert.equal(launch.status, 200, await launch.clone().text());
-  const { panelId } = await launch.json(), client = await socketClient(t, f.origin.replace("http:", "ws:") + "/pty", page_id);
-  client.send({ type: "spawn", panelId, attachOnly: true });
-  const attached = await client.wait(message => message.type === "spawned");
-  assert.equal(attached.attached, true);
-  const output = String(attached.replay).includes("OWNER_CWD=") ? attached.replay : (await client.wait(message => message.type === "data" && String(message.data).includes("OWNER_CWD="))).data;
-  assert.match(String(output), new RegExp("OWNER_CWD=" + await realpath(f.home) + "/shelf"));
-  assert.equal((await (await start()).json()).panelId, panelId, "reopen attaches the same running program");
-  client.send({ type: "write", panelId, data: "REATTACH_KEEPS_INPUT\n" });
-  await client.wait(message => message.type === "data" && String(message.data).includes("REATTACH_KEEPS_INPUT"));
-  const platform = await f.host.homePlugins!.ready(), install = f.host.homePlugins!.installation("system.shelf")!;
-  await platform.runtime.stop(install.install_id);
-  assert.equal((await start()).status, 403);
-  client.socket.terminate();
-  const owner = new WebSocket(f.origin.replace("http:", "ws:") + "/pty");
-  t.after(() => owner.terminate());
-  const reply = new Promise<Record<string, unknown>>(resolve => owner.on("message", raw => {
-    const message = JSON.parse(raw.toString());
-    if (message.type === "ready") owner.send(JSON.stringify({ type: "spawn", panelId, attachOnly: true }));
-    if (message.type === "spawned") resolve(message);
-  }));
-  await new Promise<void>(resolve => owner.once("open", resolve)); owner.send(JSON.stringify({ type: "auth", token: f.token }));
-  const stopped = await reply; assert.equal(stopped.started, false); assert.equal(stopped.attached, false); owner.terminate();
-});
 
 function terminalProbe(name: string, launch: () => string) {
   const probe = partitionProbe(name), start = probe.definition.start;
@@ -133,72 +96,57 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   for (const client of [own, other, projectPage, reopened]) client.socket.terminate();
 });
 
-test("S-work-terminals platform work-terminal actions refuse non-person, delegated, plugin, and cross-project callers with zero spawned panels", async t => {
+test("S-103 decision 77 the retired object work terminal is gone for every caller: no work_terminals action is listed or runs, and its route answers 404", async t => {
   const f = await serveHomeRuntime(t);
   const project = await f.project("Work Terminal Boundary");
   const projectClient = f.host.actionClient(project.reference);
   const homeClient = f.host.homeActionClient();
+  const plugin = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   const refs = [
-    [workTerminalActions.open, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" }, runtime_id: "codex" }],
-    [workTerminalActions.list, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" } }],
-    [workTerminalActions.close, { panel_id: "missing-panel" }],
-    [workTerminalActions.prompt, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject: { kind: "goal", id: "G-1" } }],
+    ["work_terminals.open", "command", { plugin_id: plugin, subject: { kind: "goal", id: "G-1" }, runtime_id: "codex" }],
+    ["work_terminals.list", "query", { plugin_id: plugin, subject: { kind: "goal", id: "G-1" } }],
+    ["work_terminals.close", "command", { panel_id: "missing-panel" }],
+    ["work_terminals.prompt", "query", { plugin_id: plugin, subject: { kind: "goal", id: "G-1" } }],
+    ["goals.work_prompt", "query", { goal_id: "G-1" }],
   ] as const;
 
-  const basePerson: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID,
-    audience: "user",
-    project_id: project.project_id,
-    permissions: [],
-  };
-  const forbidden: Array<[string, ActionCallContext]> = [
-    ["agent", { ...basePerson, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
-    ["delegated", { ...basePerson, delegated_by: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }],
-    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }],
-    ["host_plugin", {
-      ...basePerson,
-      host_plugin: {
-        plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
-        install_id: "builtin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
-        actor_id: LOCAL_PERSON_ACTOR_ID,
-        project_id: project.project_id,
-        declaration: { manifest: {} as never },
-        assertActive: () => {},
-      },
-    }],
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
+  const callers: Array<[string, ActionCallContext]> = [
+    ["person", person],
+    ["agent", { ...person, audience: "agent", actor_kind: "runtime" }],
+    ["plugin", { ...person, audience: "plugin", actor_kind: "runtime" }],
+    ["workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
+    ["mcp", { ...person, audience: "mcp", actor_kind: "runtime" }],
+    ["delegated", { ...person, delegated_by: plugin }],
+    ["calling_plugin_uuid", { ...person, calling_plugin_uuid: plugin }],
+    ["host_plugin", { ...person, host_plugin: {
+      plugin_id: plugin, install_id: `builtin:${plugin}`, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
+      declaration: { manifest: {} as never }, assertActive: () => {},
+    } }],
   ];
+  // Whoever calls, the retired actions are simply not there: the missing-action code, not some other refusal that could also turn this green.
+  // A call claiming a plugin identity the Host never issued is refused at the gateway's identity check first (S-15), before any lookup.
+  const refused = (error: unknown) => error instanceof ActionError;
+  const forged = new Set(["plugin", "host_plugin"]);
+  const missing = (label: string) => (error: unknown) => error instanceof ActionError
+    && error.code === (forged.has(label) ? "host.plugin_caller_invalid" : "actions.missing");
 
-  for (const [label, caller] of forbidden) {
-    let discovered: Awaited<ReturnType<typeof projectClient.discover>> | null = null;
-    try {
-      discovered = await projectClient.discover(caller);
-    } catch (error) {
-      assert.ok(error instanceof ActionError && (error.code === "actions.forbidden" || error.kind === "forbidden"), `${label} discover refused`);
-    }
-    for (const [def, input] of refs) {
-      if (discovered) {
-        const view = discovered.find(entry => entry.capability_id === def.capability_id);
-        assert.ok(!view || !view.availability.available, `${label} must not see ${def.capability_id} as available`);
+  for (const [label, caller] of callers) {
+    let discovered: Awaited<ReturnType<typeof projectClient.discover>> = [];
+    try { discovered = await projectClient.discover(caller); } catch (error) { assert.ok(refused(error), `${label} discover refused`); }
+    for (const [capability_id, operation, input] of refs) {
+      assert.equal(discovered.some(entry => entry.capability_id === capability_id), false, `${label} is never shown ${capability_id}`);
+      for (const provider_id of ["system.work-terminal", undefined]) {
+        await assert.rejects(projectClient.invoke(caller, { capability_id, version: 1, operation, provider_id } as never, input as never), missing(label), `${label} cannot run ${capability_id}`);
       }
-      await assert.rejects(
-        projectClient.invoke(caller, { ...def, provider_id: WORK_TERMINAL_PROVIDER_ID } as never, input as never),
-        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.kind === "forbidden"),
-        `${label} refused ${def.capability_id}`,
-      );
     }
   }
-
-  // Home caller without project_id is refused (project-scoped work terminals cannot run at Home scope).
-  const homeCaller: ActionCallContext = { ...basePerson, project_id: null };
-  for (const [def, input] of refs) {
-    await assert.rejects(
-      homeClient.invoke(homeCaller, { ...def, provider_id: WORK_TERMINAL_PROVIDER_ID } as never, input as never),
-      (error: unknown) => error instanceof ActionError && (error.code === "actions.scope_mismatch" || error.code === "actions.forbidden"),
-      `home caller without project refused ${def.capability_id}`,
-    );
+  const homeCaller: ActionCallContext = { ...person, project_id: null };
+  for (const [capability_id, operation, input] of refs) {
+    await assert.rejects(homeClient.invoke(homeCaller, { capability_id, version: 1, operation, provider_id: "system.work-terminal" } as never, input as never), missing("home"), `home caller cannot run ${capability_id}`);
+  }
+  for (const method of ["GET", "POST", "DELETE"]) {
+    assert.equal((await f.request(`/projects/${encodeURIComponent(project.project_id)}/api/work-terminals/${plugin}/goal/G-1`, { method, body: method === "GET" ? undefined : {} })).status, 404, `${method} /api/work-terminals is not served`);
   }
 });
 

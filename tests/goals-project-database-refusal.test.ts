@@ -64,9 +64,9 @@ async function project(directory: string, personal = false) {
 
 /** The plugins whose actions the project's directory lists, as the person's pages would ask for them, and what a call to a Goals action does. */
 async function directory(home: string, projectId: string, databasePath: string): Promise<{ plugins: Set<string>; homeGoals: boolean; goalsCall: { code?: string } | "answered" }> {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
-    const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", project_id: projectId, permissions: PERMISSIONS };
+    const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PERMISSIONS };
     const client = host.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));
     const directory = await client.discover(caller);
     const providers = directory.filter(row => row.provider.plugin_id !== GOALS_PLUGIN_ID || row.action.scope === "project").map(row => row.provider.plugin_id ?? "");

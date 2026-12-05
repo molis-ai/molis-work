@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -155,7 +155,7 @@ function harness(definitions: (register: Harness) => PluginDefinition[], partial
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   });
   // A plugin that declares actions (the preview of a 成果 type it pins) is installed against the Kernel that holds them.
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, actions: pluginActions(store, DEMO_PROJECT_ID), ...(partial ? { redemption: () => ({ partial: true }) } : {}) });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID), ...(partial ? { redemption: () => ({ partial: true }) } : {}) });
   const supervisor = new PluginSupervisor(runtime);
   const wiring = new PluginInputGraph({
     projectId: DEMO_PROJECT_ID,
@@ -551,7 +551,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
       return null;
     } }];
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, handlers) }]);
-    await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", permissions: ["artifact:write"] }, record, {});
+    await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:write"] }, record, {});
     const report = rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-report", version: 1 });
     const process = rig.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-process", version: 1 });
     assert.ok(report && process);

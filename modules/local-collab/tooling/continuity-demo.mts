@@ -33,13 +33,23 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 process.env.MOLIS_WORK_HOME = directory;
 process.env.MOLIS_WORK_SECRET_BACKEND = "file";
 delete process.env.MOLIS_WORK_ENCRYPTION_KEY;
-const { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, PLATFORM_PLUGIN_REGISTRATIONS, hostContinuityActions } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost, molisWorkHostProjectReference, PLATFORM_PLUGIN_REGISTRATIONS, hostContinuityActions } = await import("@molis-ai/molis-work-app-local-host");
+const { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 
+// The QA project is a catalog project with every shipped project plugin added, so the Host reads its members from the catalog as the
+// web server does (S-partition-isolation). Reopening the QA Home finds the same project. The server shares it as `continuity-qa`.
+const sharedProjectId = "continuity-qa", goalId = "mobile-handoff", projectTitle = "设备接续 · 隔离实操";
+const project = await withMolisWorkProjectCatalog({ homeDirectory: directory }, async catalog => {
+  const existing = catalog.listProjects().find(record => record.display_name === projectTitle);
+  if (existing) return existing;
+  const created = await catalog.createProject({ display_name: projectTitle, actor_id: "desktop" });
+  for (const { project_plugin_id } of PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: project_plugin_id, actor_id: "desktop" });
+  return created;
+});
+const projectId = project.project_id;
 const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
-const databasePath = join(directory, "project.sqlite"), projectId = "continuity-qa", goalId = "mobile-handoff";
-// The library starts with the project root. The discovered work-item provider creates the item below.
-seedDemoBoard(databasePath, projectId);
-const ref = molisWorkHostProjectReference({ projectId, databasePath });
+host.configurePersonalPlanning(directory, host.ensureWebCatalog(directory, openMolisWorkProjectCatalog).withCatalog);
+const ref = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
 const projectClient = host.actionClient(ref);
 const ownerCaller = await host.localPersonContext(ref);
 const directoryActions = (await projectClient.discover(ownerCaller)).filter(view => view.availability.available);
@@ -78,10 +88,11 @@ await host.withProject(ref, async ({ artifacts }) => {
     metadata: { title }, scope: "team_project", team_share_authorized: true,
   });
 });
-const factory: ActionFactory = ({ memberId, projectId, validate, signal }) => {
+// The server calls with its shared id; the caller is in the local catalog project it shares.
+const factory: ActionFactory = ({ memberId, validate, signal }) => {
   const client = host.actionClient(ref);
   return {
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", actor_kind: "user", permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
+    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, actor_kind: "user", permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
     client: {
       discover: caller => client.discover(caller),
       invoke: async (caller, action, input) => {
@@ -102,8 +113,8 @@ const factory: ActionFactory = ({ memberId, projectId, validate, signal }) => {
 };
 const storage = openServerDatabase(join(directory, "server")), identity = new Identity(storage.db), events = new ServerEvents(storage.db);
 const continuity = new ContinuityService(storage.db, identity, events, factory);
-const owner = continuity.projectOwner(projectId) ?? identity.createMember("一骏 · 隔离实操");
-continuity.registerProject({ id: projectId, title: "设备接续 · 隔离实操", item_ids: [goalId], artifacts: [guide] }, owner.id);
+const owner = continuity.projectOwner(sharedProjectId) ?? identity.createMember("一骏 · 隔离实操");
+continuity.registerProject({ id: sharedProjectId, title: projectTitle, item_ids: [goalId], artifacts: [guide] }, owner.id);
 await writeFile(join(directory, "connect.json"), JSON.stringify(identity.code("bootstrap", owner.id)), { mode: 0o600 });
 let running: Awaited<ReturnType<typeof startServer>> | undefined;
 let closing: Promise<void> | undefined;

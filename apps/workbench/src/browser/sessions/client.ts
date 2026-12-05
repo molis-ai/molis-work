@@ -263,7 +263,6 @@ export function mountSessionsSurface(
     },
     kickPoller: () => ctx.poller.kick(true), toast: (msg, err) => showToast?.(msg, err),
   });
-  document.addEventListener("molis-work:language-changed", () => { paintSurfaceList(ctx); renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail, ctx.selectedKey !== null && ctx.detail === null); });
   scopeSheet.onSaved(scope => {
     const selected = ctx.selectedKey, query = ctx.detail?.query ?? "", seq = ++ctx.detailSeq;
     ctx.listRead?.controller.abort();

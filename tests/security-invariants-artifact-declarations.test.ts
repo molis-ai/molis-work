@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,15 +6,14 @@ import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginTrust } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
+import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declarationOwnersFor, declaredArtifactTypes,
   heldInstalls, pluginHeldElsewhere, homeStores, installedArtifacts, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
@@ -41,7 +40,7 @@ function plugin(id: string, version: string, types: string[], kinds: string[] = 
   async start() { return { kind: "app", views: [], actions: previews.map(preview => ({ ...preview, async handle() { return { media_type: "text/plain", text: "" }; } })) }; } } as PluginDefinition;
 }
 /** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition, trust: PluginTrust = UNSIGNED_TRUST) => ({ definition, trust, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
 
 /** A project of a Home with the real platform, and version stores that ask it before they write. */
 function project(t: TestContext, home: string, existing?: { file: string; projectId: string }) {
@@ -52,7 +51,7 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: { directory: home, completeText: () => null, stores: homeStoreRegistry(homeStores().stores) } });
   const rig = { platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
     write: (producerId: string, type: string, artifactId: string) => write(versions, projectId, producerId, type, artifactId),
-    install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", trust: UNSIGNED_TRUST, grants: [] }),
+    install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: [] }),
     async close() {
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
       finally { store.close(); }
@@ -221,7 +220,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
   assert.equal(ia, ib, "both projects run the Home's one installation (batch 109)");
   seedSceneRules(home, { provider_id: PRODUCER, plugin_id: PRODUCER, title: "笔记", kind: "plugin" }, [declaredScene("example.pick", declaredRule("restore_rule_hold"))], DECLARED_RULE_OPTIONS);
   const rule = () => withFunctionsService(home, service => service.getByKey("restore_rule_hold"), DECLARED_RULE_OPTIONS);
-  const before = withFunctionsService(home, service => service.addSample(rule()!.id, { input: "安装时写下的用户样例" }, service.get(rule()!.id).updated_at), DECLARED_RULE_OPTIONS);
+  const before = withFunctionsService(home, service => service.addSample(rule()!.id, { input: "安装时写下的用户样例" }), DECLARED_RULE_OPTIONS);
   const target = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(pb.projectId));
   const missing = target.database_path + ".temporarily-unavailable";
   renameSync(target.database_path, missing);
@@ -239,7 +238,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
       assert.deepEqual(rule(), before, "a project's disable keeps the exact rule, declarer and sample");
       await pa.runtime.uninstall(ia, { retain_private_data: true });
       assert.deepEqual(rule(), before, "retained data continues to hold its rule");
-      pa.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"]), deployment: "local", trust: UNSIGNED_TRUST, grants: [], discard_kept_data: true });
+      pa.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"]), deployment: "local", grants: [], discard_kept_data: true });
       await pa.runtime.uninstall(ia, { retain_private_data: false });
       assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
@@ -275,10 +274,10 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const p = project(t, bareHome(t));
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
-  // Goals is the Host's own build, so it starts under Host trust, as the Host starts it.
+  // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
   const { presentation: _shown, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
-  const report = await p.platform.start([entry({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition, { level: "host" })]);
+  const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
   assert.equal(artifactLinkKinds().has("goal.input"), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
@@ -390,7 +389,7 @@ test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner stil
   assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "disabling the owner does not give the name up");
   await pb.runtime.uninstall(installId, { retain_private_data: true });
   assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "an uninstall that keeps the data still holds it");
-  pb.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]), deployment: "local", trust: UNSIGNED_TRUST, grants: [], discard_kept_data: true });
+  pb.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]), deployment: "local", grants: [], discard_kept_data: true });
   await pb.runtime.uninstall(installId, { retain_private_data: false });
   assert.doesNotThrow(take(plugin(OTHER, "1.0.0", ["example.note"])), "the last holder gone without its data lets the name go");
 });
@@ -423,7 +422,7 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
   const y = plugin(OTHER, "1.0.0", ["example.note"]);
   new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(pb.store.db)).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: y, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: y, deployment: "local", grants: [] });
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
   assert.equal(state.code, "plugin.definition_conflict");
@@ -432,13 +431,13 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] });
   assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 221c15dc-3acb-43a4-991e-a4a17e83a154 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
 
 /** A development installation: put in unsigned from a directory, with no release row kept for its Manifest. */
-const bare = (definition: PluginDefinition) => ({ definition, trust: UNSIGNED_TRUST });
+const bare = (definition: PluginDefinition) => ({ definition });
 
 test("RAC-417 S-82 a development installation with no kept Manifest is not refused by its own record, and its running Manifest holds its names", { timeout: 180_000 }, async t => {
   const p = project(t, bareHome(t));
@@ -524,7 +523,7 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   });
 
   const invokeLinks = async () => await linksHandler.handle(
-    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: p.projectId, permissions: ["artifacts:read"], beforeEffect: async () => {} } as never,
+    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: p.projectId, permissions: ["artifacts:read"], beforeEffect: async () => {} } as never,
     { reference: { artifact_id: "art-dyn", version: 1 } },
   ) as { plugins: Array<{ plugin_id: string }>; other: number };
 

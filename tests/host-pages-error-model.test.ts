@@ -75,11 +75,12 @@ async function serve(handle: (request: IncomingMessage, response: ServerResponse
 
 // ---- 1. Functions ----------------------------------------------------------------------------------------------------
 
-/** The status each Functions code answered through `functionsRouteErrorResponse` on the merge-base, by reason. The one change: provider_unauthorized was 401. */
+/** The status each Functions code answered through `functionsRouteErrorResponse` on the merge-base, by reason. The changes: provider_unauthorized was 401; D-16 removed stale_preview, published_immutable, preview_required and draft_stale. */
 const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
-  invalid: 400, stale_preview: 400, published_immutable: 400, key_conflict: 400, preview_required: 400,
+  invalid: 400, key_conflict: 400, declared_fixed: 400, would_become_incomplete: 400,
+  edit_not_allowed: 403,
   not_found: 404, sample_not_found: 404,
-  conflict: 409, version_conflict: 409, provider_not_configured: 409, draft_stale: 409,
+  conflict: 409, version_conflict: 409, provider_not_configured: 409,
   // FI-2 (#1283): a plugin declaring a default rule whose key another plugin holds; it came after the mapper, as a conflict.
   rule_key_taken: 409,
   provider_unauthorized: 502, provider_failed: 502,
@@ -220,7 +221,7 @@ for (const leavesRow of [false, true]) {
     const mcp = new hostModule.LocalMcpServer(async (options, operation) => {
       if (entered) return withMolisWorkProjectCatalog(options, operation);
       entered = true;
-      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", actor_kind: "user", audience: "user",
+      if (leavesRow) await assert.rejects(host.homeActionClient().invoke({ actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
         project_id: null, permissions: [] }, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { limit: 0 }), { code: "actions.input_invalid" });
       throw failure;
     }, "runtime", null, { homeDirectory: home, runtimeContext: { runtime_id: "details-reader", stable_work_context_id: null, host_declares_stable: false } }, host);

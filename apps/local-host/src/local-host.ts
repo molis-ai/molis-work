@@ -4,14 +4,13 @@ import { HomeLine } from "./home-line.js";
 import { randomUUID } from "node:crypto";
 import type {
   HostCapabilityDescriptor,
-  HostCapabilityCallOptions,
+  HostSceneDescriptor,
   LocalHostProjectClient,
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, refuseCall, registeredActionMetadata, registeredOneActionMetadata, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, CapabilityRegistry, callerSees, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { projectCallCaller } from "./project-call-caller.js";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
@@ -59,6 +58,8 @@ export class LocalHost<Runtime> {
 
   constructor(private readonly options: LocalHostOptions<Runtime>) {
     this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
+    this.capabilities.reserve(options.reservedSystemActions ?? []);
+    this.actionService.reserveScenes(options.reservedSystemScenes ?? []);
     this.line = new ProjectLine(options.runtimeFactory, {
       assertRunning: () => this.assertRunning(),
       assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),
@@ -122,7 +123,7 @@ export class LocalHost<Runtime> {
           : registration.availability?.(caller) ?? { available: true },
       });
       if (routing) {
-        for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor(definition)!);
+        for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor({ ...definition, provider_id: bound.provider_id })!);
       }
       const owner = entry?.actionDisposers ?? this.globalActionDisposers;
       const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { this.options.actionProvidersChanged?.(bound, scenes); } catch { /* An observer never changes registration. */ } };
@@ -209,8 +210,10 @@ export class LocalHost<Runtime> {
     return this.actionService.inspectSceneMetadata(this.metadataCaller(caller, reference));
   }
 
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, reference?: LocalHostProjectReference) {
-    return this.actionService.holdRequiredScene(this.metadataCaller(caller, reference), scene);
+  /** Pin the scene an action of `providerId` requires: that provider's own scene when it registers one of this identity, else the only one in scope. */
+  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
+    const metadata = this.metadataCaller(caller, reference);
+    return this.actionService.holdRequiredScene(metadata, this.actionService.requiredScene(metadata, providerId, scene));
   }
 
   async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference, prepareRuntime = true): Promise<ActionView[]> {
@@ -239,7 +242,9 @@ export class LocalHost<Runtime> {
         let context: ActionCallContext;
         try { context = contextFor(caller); }
         catch (error) { return refuseCall(this.reports, caller, capability, error); }
-        const descriptor = this.capabilities.descriptor(capability);
+        // Which line only; the dispatcher itself refuses a reference that names no single registration.
+        const resolution = resolveAction(this.capabilities, context, capability);
+        const descriptor = resolution.kind === "found" ? resolution.descriptor : undefined;
         return this.homeLine.run(() => this.actionService.invoke(context, capability, input), runsBesideLine(descriptor) ? "concurrent" : step ? "step" : "serial");
       },
     };
@@ -299,8 +304,9 @@ export class LocalHost<Runtime> {
           caller.signal?.throwIfAborted();
           this.assertRunning();
         } catch (error) { return refuseCall(this.reports, bound, capability, error); }
-        const descriptor = this.capabilities.descriptor(capability, bound.project_id);
-        if (!descriptor) return refuseCall(this.reports, bound, capability, new ActionError("actions.missing", "能力未注册或版本已失效"));
+        const resolution = resolveAction(this.capabilities, bound, capability, callerSees(bound));
+        if (resolution.kind !== "found") return refuseCall(this.reports, bound, capability, referenceError(this.capabilities, bound, capability, resolution));
+        const descriptor = resolution.descriptor;
         return this.line.enqueue(project, descriptor, () => {
           bound = { ...bound, ...callSignal(descriptor, () => this.line.currentScope()?.entry, bound.signal) };
           dispatched = true;
@@ -319,36 +325,22 @@ export class LocalHost<Runtime> {
       project,
       availability: (capability, options) => {
         if (this.state !== "running" || this.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "能力所在运行环境已关闭" };
-        const definition = this.capabilities.descriptor(capability, project.project_id);
-        if (!definition) return { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` };
-        if (capability.provider_id && capability.provider_id !== (definition.action_provider?.provider_id ?? HOST_PROVIDER_ID)) return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
+        const resolution = resolveAction(this.capabilities, { project_id: project.project_id }, capability);
+        if (resolution.kind !== "found") {
+          if (providerReplaced(this.capabilities, { project_id: project.project_id }, capability, resolution)) {
+            return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
+          }
+          return resolution.kind === "refused" && resolution.code === "actions.missing"
+            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` }
+            : resolutionAvailability(resolution);
+        }
+        const definition = resolution.descriptor;
         return this.capabilities.availability(dependencyCaller(project.project_id, definition, options?.consumer), definition);
       },
       withScope: <Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>) =>
         this.withRuntime(project, () => operation(client)),
-      invoke: <Input, Output>(
-        capability: ActionDefinition<Input, Output>,
-        input: Input,
-        options?: HostCapabilityCallOptions,
-      ) => this.invoke(project, capability, input, options),
     };
     return client;
-  }
-
-  async invoke<Input, Output>(
-    reference: LocalHostProjectReference,
-    capability: ActionDefinition<Input, Output>,
-    input: Input,
-    options?: HostCapabilityCallOptions,
-  ): Promise<Output> {
-    const sleeping = this.line.awake(reference);
-    if (sleeping) await sleeping;
-    const registered = this.capabilities.descriptor(capability, reference.project_id);
-    const caller = projectCallCaller(reference.project_id, () => callSignal(registered ?? {}, () => this.line.ensureEntry(reference), options?.signal), options);
-    // The definition may omit the activation scope; only the bound Host supplies it. The call is the action service's (host
-    // policy, authority, contract, one settlement), which also refuses an identity no longer registered.
-    const key = { capability_id: capability.capability_id, version: capability.version, action_provider: registered?.action_provider };
-    return this.line.enqueue(reference, key, () => this.actionService.invoke(caller, { capability_id: capability.capability_id, version: capability.version }, input) as Promise<Output>);
   }
 
   /** Direct composition port for Host code that works inside one project's runtime. */
@@ -367,7 +359,7 @@ export class LocalHost<Runtime> {
   }
 
   status(): LocalHostStatus {
-    return snapshotStatus(this);
+    return snapshotStatus(this, this.actionService.sceneDescriptors());
   }
 
   closeProject(referenceOrStorageKey: LocalHostProjectReference | string): Promise<boolean> {
@@ -416,11 +408,12 @@ export class LocalHost<Runtime> {
 }
 
 /** Full diagnostic snapshot; project-only readers use projects() so they do not pay for this copy. */
-function snapshotStatus<Runtime>(host: LocalHost<Runtime>): LocalHostStatus {
+function snapshotStatus<Runtime>(host: LocalHost<Runtime>, scenes: HostSceneDescriptor[]): LocalHostStatus {
   return {
     instance_id: host.instanceId,
     state: host.lifecycle(),
     projects: host.projects(),
     capabilities: structuredClone(host.capabilities.descriptors()), // the registry's are frozen and shared; a status is the caller's own
+    scenes: structuredClone(scenes),
   };
 }

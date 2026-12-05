@@ -1,8 +1,8 @@
 import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginStartContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionSyncContext, PluginSyncBinding, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { riskErrors } from "./error.js";
-import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_LIMITS, RISK_REFERENCE_LIMITS, RISK_STATUSES } from "./model.js";
+import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_STATUSES } from "./model.js";
 
 const collection = "risks";
 const itemColumns = ["risk_id", "title", "statement", "impact", "likelihood", "treatment", "owner_name", "status",
@@ -25,8 +25,8 @@ function shape(value: unknown, keys: readonly string[]): Record<string, unknown>
   requireValue(Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)));
   return value as Record<string, unknown>;
 }
-const text = (value: unknown, limit: number) => typeof value === "string" && [...value].length <= limit;
-const identity = (value: unknown, limit = 200) => typeof value === "string" && text(value, limit) && /\S/u.test(value) && !/^(?:[\\/]|[a-z]:[\\/]|file:)/iu.test(value);
+const text = (value: unknown) => typeof value === "string";
+const identity = (value: unknown) => typeof value === "string" && /\S/u.test(value) && !/^(?:[\\/]|[a-z]:[\\/]|file:)/iu.test(value);
 const stamp = (value: unknown) => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
 
 function json(value: unknown): unknown {
@@ -40,7 +40,7 @@ function eventDetail(kind: unknown, value: unknown, riskId: string): void {
     return;
   }
   if (kind === "note") {
-    requireValue(text(shape(value, ["text"]).text, RISK_LIMITS.note));
+    requireValue(text(shape(value, ["text"]).text));
     return;
   }
   if (kind === "updated") {
@@ -52,7 +52,7 @@ function eventDetail(kind: unknown, value: unknown, riskId: string): void {
     const keys = value && typeof value === "object" && Object.hasOwn(value, "text") ? ["status", "previous_status", "text"] : ["status", "previous_status"];
     const detail = shape(value, keys);
     requireValue(RISK_STATUSES.some(status => status === detail.status) && RISK_STATUSES.some(status => status === detail.previous_status)
-      && (detail.text === undefined || text(detail.text, RISK_LIMITS.note)));
+      && (detail.text === undefined || text(detail.text)));
     return;
   }
   const { kind: subjectKind, id } = shape(shape(value, ["subject"]).subject, ["kind", "id"]);
@@ -60,20 +60,20 @@ function eventDetail(kind: unknown, value: unknown, riskId: string): void {
 }
 
 function checkSubject(kind: unknown, id: unknown, riskId: string): void {
-  requireValue(identity(kind, RISK_REFERENCE_LIMITS.kind) && identity(id, RISK_REFERENCE_LIMITS.id) && !(kind === "risk" && id === riskId));
+  requireValue(identity(kind) && identity(id) && !(kind === "risk" && id === riskId));
 }
 
 function portable(value: unknown, riskId: string, spaceId: string) {
   const wire = shape(value, ["spaceId", "item", "links", "events"]);
   const item = shape(wire.item, itemColumns);
   requireValue(wire.spaceId === spaceId && item.risk_id === riskId);
-  requireValue(typeof item.title === "string" && item.title.trim() && text(item.title, RISK_LIMITS.title)
-    && text(item.statement, RISK_LIMITS.statement) && text(item.treatment, RISK_LIMITS.treatment)
-    && (item.owner_name === null || text(item.owner_name, RISK_LIMITS.owner_name)));
+  requireValue(typeof item.title === "string" && item.title.trim() && text(item.title)
+    && text(item.statement) && text(item.treatment)
+    && (item.owner_name === null || text(item.owner_name)));
   requireValue(RISK_LEVELS.some(level => level === item.impact) && RISK_LEVELS.some(level => level === item.likelihood)
     && RISK_STATUSES.some(status => status === item.status) && identity(item.created_by) && stamp(item.created_at) && stamp(item.updated_at)
     && (item.status === "closed" ? stamp(item.closed_at) : item.closed_at === null));
-  requireValue(Array.isArray(wire.links) && wire.links.length <= RISK_LIMITS.links && Array.isArray(wire.events));
+  requireValue(Array.isArray(wire.links) && Array.isArray(wire.events));
   const links = wire.links.map(value => {
     const row = shape(value, linkColumns);
     checkSubject(row.subject_kind, row.subject_id, riskId);
@@ -90,7 +90,7 @@ function portable(value: unknown, riskId: string, spaceId: string) {
 }
 
 export function riskCollection(projectId: string): PluginSyncCollectionDefinition {
-  return { tracking, create(db, context) {
+  return { statusScope: "library", tracking, create(db, context) {
     const keyId = (key: string) => {
       const tuple = json(key);
       requireValue(Array.isArray(tuple) && tuple.length === 3 && tuple[0] === projectId && tuple[1] === "risk"
@@ -142,9 +142,13 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
   } };
 }
 
-export function riskSyncBindings(context: PluginStartContext, projectId: string): PluginSyncBinding[] {
-  const scope = context.sync, service = context.services?.sync;
-  if (!scope || !service) return [];
+/**
+ * Risk's only sync path: the passive one (`partitionSync`), which opens the library per operation. Its `start()` returns no `sync`
+ * on purpose, unlike Todo or Issues: Risk keeps no running replica of its own, so there is nothing for a live binding to add.
+ */
+export function riskSyncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
+  const scope = context.sync, service = context.services?.sync, projectId = context.project_id;
+  if (!scope || !service || !projectId) return [];
   return [{ collection_id: collection, replica: service.collection(collection, riskCollection(projectId)),
     content: createSyncJsonContent({ spaceId: scope.spaceId, authorize: scope.assertActive }), locate: syncTupleLocation("risk", true, 2) }];
 }

@@ -1,32 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { effectsFromContract, parsePluginManifest, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
+import { defineSettingsActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction, defineWorkTerminalPromptAction,
-  intakeMaterial, isPlacementRelationPart, isResumeSummaryAction, isWorkTerminalPromptAction,
-  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, workTerminalActions, type ActionView, type ActionSceneView,
+  defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
+  intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
+  LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_WRITE_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
-import { fixturePublisher, newPublisher, packageMethod, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
-import type { CharacterRoleCatalog, CharacterRoleVersionEntry, SignedCharacterTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
+import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, fixturePublisher, newPublisher, packageMethod, signedPackage, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -64,18 +58,13 @@ test("PEQ-05: the sample imports only contracts and the plugin SDK, and its Mani
     "「挂到…」 not only for Goals");
   const blank = action("notes.create").intake;
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
-  // PEQ-17: any plugin can declare an object work terminal with only a read-only user prompt query and zero terminal/workspace permissions.
-  assert.deepEqual(manifest.work_terminals, [{ subject_kind: "sample_note", prompt_action: id("work_prompt") }], "an object work terminal declaration");
-  assert.ok(isWorkTerminalPromptAction(action("work_prompt")), "the prompt action matches the work-terminal contract");
-  assert.deepEqual(manifest.permissions.filter(item => ["terminal:run", "workspace:read", "projects:guidance-read"].includes(item.permission)), [],
-    "object work terminals require no terminal, workspace or guidance permissions on the plugin");
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
   const definition = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Sample standing");
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: ["storage:private"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private"] };
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
   const view = (name: string) => own.find(item => item.capability_id === id(name))!;
@@ -193,234 +182,173 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
 });
 
 const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
-const SANDBOX_CODE = `
-async function readState(sdk) {
-  const raw = await sdk.storage.get('state');
-  return raw ? JSON.parse(raw) : { greeting: 'Welcome', revision: 1, items: [{ id: 'card-1', title: 'Sandbox card', bindings: [] }] };
-}
-async function writeState(sdk, state) {
-  state.revision += 1;
-  await sdk.storage.set('state', JSON.stringify(state));
-  return state;
-}
-function settingValues(state) {
-  return { values: [{ key: 'greeting', revision: String(state.revision), state: 'ok', value: state.greeting, source: 'project', layers: { provider_default: 'Welcome', project: state.greeting } }] };
-}
-function attachedTo(state, key) {
-  return { targets: state.items.filter(item => item.bindings.includes(key)).map(item => ({ kind: 'sandbox_card', id: item.id })) };
-}
-export const operations = {
-  'scene.choose': async (input, sdk) => { const result = await sdk.scenes.run('proofread', input); return { status: result.status, suggested_behavior_ids: result.suggested_behavior_ids }; },
-  'artifact.save': async (input, sdk) => {
-    const receipt = await sdk.artifacts.put({ artifact_id:'standing-card-'+input.word, version:1, artifact_type_id:'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version:1,
-      title:'Notebook record', media_type:'application/json', subject:{kind:'sandbox_card',id:'card-1'}, revision:'1', payload:{special_topic:input.word} });
-    return receipt.artifact_id;
-  },
-  'artifact.preview': async input => ({subject:{kind:'artifact',id:input.artifact.artifact_id},revision:String(input.artifact.version),title:input.artifact.title,
-    media_type:'text/plain',encoding:'utf8',data:input.artifact.payload.special_topic,truncated:false}),
-  'settings.read': async (_input, sdk) => settingValues(await readState(sdk)),
-  'settings.write': async (input, sdk) => {
-    const state = await readState(sdk);
-    if (input.expected_revision !== String(state.revision)) throw Object.assign(new Error('revision changed'), { code: 'actions.conflict' });
-    state.greeting = 'set' in input.change ? String(input.change.set) : 'Welcome';
-    await writeState(sdk, state);
-    return settingValues(state);
-  },
-  'cards.read': async (input, sdk) => {
-    const state = await readState(sdk), item = state.items.find(item => item.id === input.subject_id);
-    if (!item) throw Object.assign(new Error('No such card'), { code: 'actions.missing' });
-    return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
-      title: item.title, content: item.body || item.title, truncated: false, open: { surface: '${SIGNED_SANDBOX_ID}', id: item.id } };
-  },
-  'cards.receive': async (input, sdk) => {
-    const state = await readState(sdk);
-    let item = state.items.find(item => item.request === input.request_id);
-    if (!item) {
-      item = { id: 'received-' + state.items.length, title: input.title, body: input.body, request: input.request_id, bindings: [] };
-      state.items.push(item);
-      await writeState(sdk, state);
-    }
-    return { subject: { kind: 'sandbox_card', id: item.id }, title: item.title };
-  },
-  'cards.search': async (_input, sdk) => {
-    const state = await readState(sdk);
-    return { collection_revision: String(state.revision), next_cursor: null, entries: state.items.map(item => ({
-      subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision), title: item.title,
-      summary: item.title, updated_at: null, content: 'summary', open: { surface: '${SIGNED_SANDBOX_ID}', id: item.id },
-    })) };
-  },
-  'resume.summary': async (_input, sdk) => {
-    const state = await readState(sdk);
-    const first = state.items[0];
-    return {
-      title: 'Sandbox cards',
-      focus: first ? { subject: { kind: 'sandbox_card', id: first.id }, title: first.title, next_hint: '', status_label: 'active', open: { surface: '${SIGNED_SANDBOX_ID}', id: first.id } } : null,
-      next: [],
-      progress: { total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card', pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
+/** The standing package's action ids are its own words under `standing.`; a test names one by the part after it. */
+const standing = (name: string) => "standing." + name;
+const STANDING_RECEIVE_STATION = "standing-cards";
+const STANDING_SCENE = { scene_id: "proofread", title: "Notebook proofreading" } as const;
+const STANDING_CODE = `
+const PLUGIN = ${JSON.stringify(SIGNED_SANDBOX_ID)}, SCENE = ${JSON.stringify(STANDING_SCENE.scene_id)}, SCENE_TITLE = ${JSON.stringify(STANDING_SCENE.title)};
+const fail = (code, message) => Object.assign(new Error(message), { code });
+export default {
+  start(context) {
+    const storage = context.services.storage;
+    const readState = () => {
+      const raw = storage.get('state');
+      return raw ? JSON.parse(raw) : { greeting: 'Welcome', revision: 1, items: [{ id: 'card-1', title: 'Sandbox card', bindings: [] }] };
     };
-  },
-  'work.prompt': async (input, sdk) => {
-    const state = await readState(sdk);
-    const card = state.items.find(item => item.id === input.subject_id);
-    if (!card) throw Object.assign(new Error('No such card'), { code: 'actions.missing' });
-    return { subject: { kind: 'sandbox_card', id: card.id }, title: card.title, read_only: false, instruction: 'Advance sandbox card ' + card.id };
-  },
-  'attach.list': async (input, sdk) => attachedTo(await readState(sdk), input.subject.kind + ':' + input.subject.id),
-  'attach.bind': async (input, sdk) => {
-    const state = await readState(sdk), key = input.subject.kind + ':' + input.subject.id;
-    const card = state.items.find(item => item.id === input.target.id);
-    if (!card) throw Object.assign(new Error('No such card'), { code: 'actions.missing' });
-    if (!card.bindings.includes(key)) { card.bindings.push(key); await writeState(sdk, state); }
-    return attachedTo(state, key);
-  },
-  'attach.release': async (input, sdk) => {
-    const state = await readState(sdk), key = input.subject.kind + ':' + input.subject.id;
-    const card = state.items.find(item => item.id === input.target.id);
-    if (!card) throw Object.assign(new Error('No such card'), { code: 'actions.missing' });
-    card.bindings = card.bindings.filter(entry => entry !== key);
-    await writeState(sdk, state);
-    return attachedTo(state, key);
-  },
-  'attach.candidates': async (input, sdk) => {
-    const state = await readState(sdk), key = input.subject.kind + ':' + input.subject.id;
-    return { targets: state.items.map(card => ({ subject: { kind: 'sandbox_card', id: card.id }, current: card.bindings.includes(key) })) };
-  },
-  'attach.create': async (input, sdk) => {
-    const state = await readState(sdk), key = input.subject.kind + ':' + input.subject.id;
-    const card = { id: 'card-' + (state.items.length + 1), title: input.name, bindings: [key] };
-    state.items.push(card);
-    await writeState(sdk, state);
-    return { targets: [{ kind: 'sandbox_card', id: card.id }] };
+    const writeState = state => { state.revision += 1; storage.set('state', JSON.stringify(state)); return state; };
+    const settingValues = state => ({ values: [{ key: 'greeting', revision: String(state.revision), state: 'ok', value: state.greeting, source: 'project',
+      layers: { provider_default: 'Welcome', project: state.greeting } }] });
+    const attachedTo = (state, key) => ({ targets: state.items.filter(item => item.bindings.includes(key)).map(item => ({ kind: 'sandbox_card', id: item.id })) });
+    const card = (state, id) => { const item = state.items.find(item => item.id === id); if (!item) throw fail('actions.missing', 'No such card'); return item; };
+    const sceneKey = 'scene-binding:' + SCENE;
+    const storedBinding = () => { const raw = storage.get(sceneKey); return raw ? JSON.parse(raw) : null; };
+    const handlers = {
+      'standing.scene.choose': async (_caller, input) => {
+        const result = await context.services.scenes.runScene({ scene_id: SCENE, version: 1 }, SCENE, { content: input.content });
+        return { status: result.status, suggested_behavior_ids: result.suggested_behavior_ids };
+      },
+      'standing.artifact.save': (_caller, input) => context.services.artifacts.publish({ artifact_id: 'standing-card-' + input.word, version: 1,
+        artifact_type_id: 'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version: 1, title: 'Notebook record', media_type: 'application/json',
+        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.artifact_id,
+      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.artifact_id }, revision: String(input.artifact.version),
+        title: input.artifact.title, media_type: 'text/plain', encoding: 'utf8', data: input.artifact.payload.special_topic, truncated: false }),
+      'standing.settings.read': () => settingValues(readState()),
+      'standing.settings.write': (_caller, input) => {
+        const state = readState();
+        if (input.expected_revision !== String(state.revision)) throw fail('actions.conflict', 'revision changed');
+        state.greeting = 'set' in input.change ? String(input.change.set) : 'Welcome';
+        return settingValues(writeState(state));
+      },
+      'standing.cards.read': (_caller, input) => {
+        const state = readState(), item = card(state, input.subject_id);
+        return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
+          title: item.title, content: item.body || item.title, truncated: false, open: { surface: PLUGIN, id: item.id } };
+      },
+      ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
+        const state = readState();
+        let item = state.items.find(item => item.request === input.request_id);
+        if (!item) {
+          item = { id: 'received-' + state.items.length, title: input.title, body: input.body, request: input.request_id, bindings: [] };
+          state.items.push(item);
+          writeState(state);
+        }
+        return { subject: { kind: 'sandbox_card', id: item.id }, title: item.title };
+      },
+      'standing.cards.search': () => {
+        const state = readState();
+        return { collection_revision: String(state.revision), next_cursor: null, entries: state.items.map(item => ({
+          subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision), title: item.title,
+          summary: item.title, updated_at: null, content: 'summary', open: { surface: PLUGIN, id: item.id },
+        })) };
+      },
+      'standing.resume.summary': () => {
+        const state = readState(), first = state.items[0];
+        return {
+          title: 'Sandbox cards',
+          focus: first ? { subject: { kind: 'sandbox_card', id: first.id }, title: first.title, next_hint: '', status_label: 'active', open: { surface: PLUGIN, id: first.id } } : null,
+          next: [],
+          progress: { total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
+            pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
+        };
+      },
+      'standing.attach.list': (_caller, input) => attachedTo(readState(), input.subject.kind + ':' + input.subject.id),
+      'standing.attach.bind': (_caller, input) => {
+        const state = readState(), key = input.subject.kind + ':' + input.subject.id, item = card(state, input.target.id);
+        if (!item.bindings.includes(key)) { item.bindings.push(key); writeState(state); }
+        return attachedTo(state, key);
+      },
+      'standing.attach.release': (_caller, input) => {
+        const state = readState(), key = input.subject.kind + ':' + input.subject.id, item = card(state, input.target.id);
+        item.bindings = item.bindings.filter(entry => entry !== key);
+        writeState(state);
+        return attachedTo(state, key);
+      },
+      'standing.attach.candidates': (_caller, input) => {
+        const state = readState(), key = input.subject.kind + ':' + input.subject.id;
+        return { targets: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
+      },
+      'standing.attach.create': (_caller, input) => {
+        const state = readState(), key = input.subject.kind + ':' + input.subject.id;
+        const item = { id: 'card-' + (state.items.length + 1), title: input.name, bindings: [key] };
+        state.items.push(item);
+        writeState(state);
+        return { targets: [{ kind: 'sandbox_card', id: item.id }] };
+      },
+    };
+    return { kind: 'app', views: [], actions: Object.entries(handlers).map(([capability_id, handle]) => ({ capability_id, version: 1, handle })),
+      // The scene's one configurable place is the plugin's own: its binding is kept in the plugin's storage, under the revision the plugin gives it.
+      action_scenes: [{ scene_id: SCENE, version: 1,
+        bindings: () => { const binding = storedBinding(); return binding ? [binding] : []; },
+        targets: () => [{ binding_id: SCENE, title: SCENE_TITLE, revision: storedBinding()?.revision ?? null }],
+        bind: async (caller, binding, options) => {
+          const previous = storedBinding();
+          if (options && options.expected_revision !== (previous?.revision ?? null)) throw fail('actions.conflict', 'The binding changed');
+          await options?.before_write?.();
+          await caller.beforeEffect();
+          storage.set(sceneKey, JSON.stringify({ binding_id: SCENE, scene_id: SCENE, scene_version: 1, project_id: context.project_id ?? null, title: SCENE_TITLE,
+            function: binding.function, enabled: binding.enabled, revision: crypto.randomUUID() }));
+        },
+        consume: async (caller, _input, result, execution) => {
+          await caller.beforeEffect();
+          const current = storedBinding();
+          if (!current?.enabled || current.revision !== execution.binding.revision) throw fail('actions.conflict', 'The binding changed');
+          return result;
+        } }] };
   },
 };
 `;
 
 function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle {
   const kind = { kind: "sandbox_card", title: "Sandbox card", glyph: "bookmark" };
-  const previewArtifact = defineArtifactPreviewAction("preview", 1, "Notebook card", ["artifact:read"]);
-  const reader = defineSubjectContextAction("read", 1, kind.kind, kind.title, ["storage:private"]);
-  const { receive } = defineWorkflowContentActions({ id: "sample", title: "Card collection", icon: "bookmark", subject_kind: kind.kind, read_permissions: [], write_permissions: ["storage:private"] });
-  const search = defineSearchEntriesAction("s", 1, [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
-  const resumeDef = defineResumeSummaryAction("r", 1, ["sandbox_card"], "r", ["storage:private"]);
-  const wtDef = defineWorkTerminalPromptAction("w", 1, "sandbox_card", "w", ["storage:private"]);
-  const rel = (role: (typeof PLACEMENT_RELATION_ROLES)[number]) => definePlacementRelationAction("card", role, "p", 1, {
+  const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
+  const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
+  const content = { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] };
+  const choose = { capability_id: standing("scene.choose"), version: 1, operation: "command", action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
+    kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["scenes:use", "storage:private"], input_schema: content,
+    output_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] } } };
+  const save = { capability_id: standing("artifact.save"), version: 1, operation: "command", action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
+    kind: "operation", effect: "local_write", permissions: ["storage:private", "artifact:write"],
+    input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] }, output_schema: { type: "string" },
+    agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
+      review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } } } };
+  const preview = defineArtifactPreviewAction(standing("artifact.preview"), 1, "Notebook card", ["artifact:read"]);
+  const reader = defineSubjectContextAction(standing("cards.read"), 1, kind.kind, kind.title, ["storage:private"]);
+  const { receive } = defineWorkflowContentActions({ id: STANDING_RECEIVE_STATION, title: "Card collection", icon: "bookmark", subject_kind: kind.kind, read_permissions: [], write_permissions: ["storage:private"] });
+  const search = defineSearchEntriesAction(standing("cards.search"), 1, [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
+  const resume = defineResumeSummaryAction(standing("resume.summary"), 1, [kind.kind], "Sandbox cards", ["storage:private"]);
+  const relations = PLACEMENT_RELATION_ROLES.map(role => definePlacementRelationAction("card", role, standing("attach." + role), 1, {
     kinds: [], title: role, description: role, permissions: ["storage:private"],
-    ...(role === "list" ? { target: { kind: "sandbox_card", noun: "Sandbox card" } } : {}),
-  });
+    ...(role === "list" ? { target: { kind: kind.kind, noun: "Sandbox card" } } : {}),
+  }));
+  const settings = defineSettingsActions({ scope: "project",
+    read: { capability_id: standing("settings.read"), version: 1, title: "Read the greeting", description: "Read the greeting setting.", permissions: ["storage:private"] },
+    write: { capability_id: standing("settings.write"), version: 1, title: "Change the greeting", description: "Change the greeting setting.", permissions: ["storage:private"], effect: "local_write" } });
   return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
-    const contract: SandboxPluginContract = {
-      version: 1,
-      pluginId: manifest.plugin_uuid,
-      revision: "standing-v1",
-      scenes: [{ id: "proofread", title: "Notebook proofreading", description: "Choose an editorial next step", trigger: "When the writer requests a review",
-        instructions: "Choose revise if the note needs corrections", subject_kind: "sandbox_card", options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] }],
-      agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
-        tools: [{ operation: "artifact.save", review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } }] },
-      artifact_types: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
-      ui: { locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
-      entities: [],
-      acceptance: [],
+    Object.assign(manifest, {
+      name: "Signed Sandbox Standing",
+      permissions: [
+        { permission: "storage:private", reason: "Keep the cards" }, { permission: "scenes:use", reason: "Ask the proofreading rule" },
+        { permission: "artifact:read", reason: "Preview notebook records" }, { permission: "artifact:write", reason: "Keep notebook records" },
+      ],
+      actions: [choose, save, preview, reader, receive, search, resume, ...relations, settings.read, settings.write],
+      action_scenes: [{ scene_id: STANDING_SCENE.scene_id, version: 1, title: STANDING_SCENE.title, description: "Choose an editorial next step",
+        trigger: "When the writer requests a review", scope: "project", subject_kinds: [kind.kind], permissions: ["scenes:use"], configuration_permissions: ["storage:private"],
+        input_schema: content, result_type: "molis.behavior-recommendation.v1", result_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] },
+        recommendation_labels: { revise: "Revise the note", keep: "Keep the note" },
+        default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind],
+          options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] } }],
+      artifacts: { produces: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card",
+        preview: { capability_id: preview.capability_id, version: 1 }, searchable_fields: ["special_topic"] }], consumes: [] },
+      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
       settings_entries: {
         entries: [{ key: "greeting", title: { key: "sandbox-standing.greeting" }, summary: { key: "sandbox-standing.greeting-summary" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
-        read_operation: "settings.read",
-        write_operation: "settings.write",
+        read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 },
       },
-      operations: [
-        { id: "scene.choose", kind: "command", effect: "local_write", input: { type: "object", required: ["content"], properties: { content: { type: "string" } } },
-          output: { type: "object", properties: { status: { type: "string" }, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["status", "suggested_behavior_ids"] },
-          effects: { scenes: ["proofread"] }, errors: [], examples: [{ input: { content: "A draft" }, outputIncludes: { status: "ok" } }] },
-        { id: "artifact.save", kind: "command", effect: "local_write", ui_event: "card-saved", input: { type: "object", required: ["word"], properties: { word: { type: "string" } } },
-          output: { type: "string" }, effects: { artifacts: ["write"] }, errors: [], examples: [{ input: { word: "example" }, output: "standing-card-example" }] },
-        { id: "artifact.preview", kind: "query", read_protocol: { kind: "artifact_preview" }, input: previewArtifact.action.input_schema, output: previewArtifact.action.output_schema!,
-          effects: { artifacts: ["read"] }, errors: [], examples: [{ input: { artifact: {} }, outputIncludes: {} }] },
-        {
-          id: "settings.read", project_instance: true, kind: "query", action_protocol: { kind: "settings", role: "read" },
-          input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-          errors: [], effects: { storage: ["read"] },
-          examples: [{ input: { keys: ["greeting"] }, output: { values: [{ key: "greeting", revision: "1", state: "ok", value: "Welcome", source: "project" }] } }],
-        },
-        {
-          id: "settings.write", project_instance: true, kind: "command", effect: "local_write", action_protocol: { kind: "settings", role: "write" },
-          input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-          errors: [{ code: "actions.conflict", description: "revision changed" }], effects: { storage: ["read", "write"] },
-          examples: [{ input: { key: "greeting", layer: "project", change: { set: "Hi" }, expected_revision: "1", request_id: "r1" }, output: { values: [{ key: "greeting", revision: "2", state: "ok", value: "Hi", source: "project" }] } }],
-        },
-        {
-          id: "cards.read", project_instance: true, kind: "query", read_protocol: { kind: "subject_context", subject_kind: kind.kind },
-          input: reader.action.input_schema, output: reader.action.output_schema!, errors: [{ code: "actions.missing", description: "Card missing" }], effects: { storage: ["read"] },
-          examples: [{ input: { subject_id: "card-1" }, output: { subject: { kind: kind.kind, id: "card-1" }, revision: "1", title: "Card", content: "Card", truncated: false } }],
-        },
-        {
-          id: "cards.receive", kind: "command", effect: "local_write", action_protocol: { kind: "workflow_receive", title: "Card collection", subject_kind: kind.kind, icon: "bookmark" },
-          input: receive.action.input_schema, output: receive.action.output_schema!, errors: [], effects: { storage: ["read", "write"] },
-          examples: [{ input: { title: "A", body: "Body", request_id: "one" }, output: { subject: { kind: kind.kind, id: "received-1" }, title: "A" } }],
-        },
-        {
-          id: "cards.search", project_instance: true, kind: "query", read_protocol: { kind: "search_entries", kinds: [kind] },
-          input: search.action.input_schema, output: search.action.output_schema!, errors: [], effects: { storage: ["read"] },
-          examples: [{ input: { cursor: null, limit: 10 }, output: { collection_revision: "1", next_cursor: null, entries: [] } }],
-        },
-        {
-          id: "resume.summary", kind: "query", read_protocol: { kind: "resume_summary", subject_kinds: ["sandbox_card"] },
-          input: resumeDef.action.input_schema, output: resumeDef.action.output_schema!,
-          errors: [], effects: { storage: ["read"] },
-          examples: [{ input: {}, output: { title: "Sandbox cards", focus: null, next: [] } }],
-        },
-        {
-          id: "work.prompt", kind: "query", read_protocol: { kind: "work_terminal_prompt", subject_kind: "sandbox_card" },
-          input: wtDef.action.input_schema, output: wtDef.action.output_schema!,
-          errors: [{ code: "actions.missing", description: "card missing" }], effects: { storage: ["read"] },
-          examples: [{ input: { subject_id: "card-1" }, output: { subject: { kind: "sandbox_card", id: "card-1" }, title: "Sandbox card", read_only: false, instruction: "Advance" } }],
-        },
-        {
-          id: "attach.list", kind: "query", action_protocol: { kind: "placement_relation", relation: "card", role: "list", target: { kind: "sandbox_card", noun: "Sandbox card" } },
-          input: rel("list").action.input_schema, output: rel("list").action.output_schema!,
-          errors: [], effects: { storage: ["read"] },
-          examples: [{ input: { subject: { kind: "page", id: "p1" } }, output: { targets: [] } }],
-        },
-        {
-          id: "attach.bind", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "bind" },
-          input: rel("bind").action.input_schema, output: rel("bind").action.output_schema!,
-          errors: [{ code: "actions.missing", description: "card missing" }], effects: { storage: ["read", "write"] },
-          examples: [{ input: { subject: { kind: "page", id: "p1" }, target: { kind: "sandbox_card", id: "card-1" } }, output: { targets: [{ kind: "sandbox_card", id: "card-1" }] } }],
-        },
-        {
-          id: "attach.release", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "release" },
-          input: rel("release").action.input_schema, output: rel("release").action.output_schema!,
-          errors: [{ code: "actions.missing", description: "card missing" }], effects: { storage: ["read", "write"] },
-          examples: [{ input: { subject: { kind: "page", id: "p1" }, target: { kind: "sandbox_card", id: "card-1" } }, output: { targets: [] } }],
-        },
-        {
-          id: "attach.candidates", kind: "query", action_protocol: { kind: "placement_relation", relation: "card", role: "candidates" },
-          input: rel("candidates").action.input_schema, output: rel("candidates").action.output_schema!,
-          errors: [], effects: { storage: ["read"] },
-          examples: [{ input: { subject: { kind: "page", id: "p1" } }, output: { targets: [] } }],
-        },
-        {
-          id: "attach.create", kind: "command", effect: "local_write", action_protocol: { kind: "placement_relation", relation: "card", role: "create" },
-          input: rel("create").action.input_schema, output: rel("create").action.output_schema!,
-          errors: [], effects: { storage: ["read", "write"] },
-          examples: [{ input: { subject: { kind: "page", id: "p1" }, name: "New" }, output: { targets: [{ kind: "sandbox_card", id: "card-2" }] } }],
-        },
-      ],
-      pages: [{ id: "home", title: "沙箱样例", regions: [{ id: "main", title: "主区", operationIds: ["artifact.save"] }] }],
-    };
-    Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_uuid, name: "Signed Sandbox Standing", version: manifest.version,
-      publisher: manifest.publisher, presentation: false, effects: effectsFromContract(contract), contract,
-    }));
-    const parts: PluginComponentPlan[] = [
-      { id: "title", pageId: "home", regionId: "main", intent: "heading", purpose: "标题", props: { title: "沙箱样例" } },
-      { id: "save", pageId: "home", regionId: "main", intent: "input", purpose: "Save card", props: { submitLabel: "Save card" },
-        submit: { operationId: "artifact.save", input: { word: { source: "form", field: "word" } } } },
-    ];
-    const nodes = parts.map(part => ({ ...part, kind: pluginComponentChoices(part, contract)[0]!.kind }));
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    Object.assign(manifest, { agent: [{ name: "Notebook reviewer", purpose: "Review notebook cards", body: "agent/reviewer.md" }], methods: [packageMethod("review-role", "Review notebook", "Review a fixed notebook card")] });
-    files["agent/reviewer.md"] = "Inspect the original notebook card before recommending an edit.";
+      methods: [packageMethod("review-role", "Review notebook", "Review a fixed notebook card")],
+    });
     files["skills/review-role/SKILL.md"] = "Compare the proposed wording with the original.";
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = SANDBOX_CODE;
-    files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
+    files["index.mjs"] = STANDING_CODE;
     files["locales/en.json"] = JSON.stringify({
       format_version: 1, owner: manifest.plugin_uuid, locale: "en",
       messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
@@ -428,7 +356,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP), placement_relation, and work_terminals (with revokePublisher live-PID kill)", { ...mac, timeout: 90_000 }, async t => {
+test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...mac, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
   const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
     return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
@@ -448,13 +376,13 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   const projectClient = home.host.actionClient(project.reference);
   const installCaller = { ...sandboxPerson(), project_id: project.project_id };
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
-  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Sandbox Publisher" });
+  await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
   const overview = await home.web.get<{ plugins: { plugin_id: string; install_id: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`);
   const projectInstall = overview.plugins.find(plugin => plugin.plugin_id === SIGNED_SANDBOX_ID)!;
   const person = await home.host.localPersonContext(project.reference);
   const views = (await projectClient.discover(person)).filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
-  const byLocal = (localId: string) => views.find(item => item.action.local_id === localId)!;
+  const byId = (name: string) => views.find(item => item.capability_id === standing(name))!;
 
   const declared = (await home.host.sceneClient(project.reference).discoverScenes(person) as ActionSceneView[]).find(scene => scene.provider.plugin_install_id === projectInstall.install_id && scene.definition.title === "Notebook proofreading");
   assert.ok(declared?.definition.default_rule);
@@ -466,45 +394,18 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   assert.ok(target && target.binding === null);
   await projectClient.invoke(person, functionContextActions.configure, { id: rule.id, scene_id: target.scene_id, scene_version: target.scene_version,
     provider_id: target.provider_id, binding_id: target.binding_id, expected_revision: target.revision, enabled: true });
-  const choose = byLocal("scene.choose");
+  const choose = byId("scene.choose");
   const judged = await projectClient.invoke(person, { capability_id: choose.capability_id, version: choose.version, provider_id: choose.provider.provider_id }, { content: "Please proofread" });
   assert.deepEqual((judged as { suggested_behavior_ids: string[] }).suggested_behavior_ids, ["revise"]);
-  const listed = await projectClient.invoke(person, characterRoleActions.signedTemplates, {}) as { templates: SignedCharacterTemplate[] };
-  const template = listed.templates.find(role => role.name === "Notebook reviewer" && role.install_id === projectInstall.install_id);
-  assert.ok(template);
-  await projectClient.invoke(person, characterRoleActions.adoptSigned, { install_id: template.install_id, generation: template.generation, role_id: template.role_id, request_id: "standing-reviewer" });
-  const rolesApi = "/projects/" + project.project_id + "/api/platform/characters/roles";
-  const rolePage = await home.web.get<CharacterRoleCatalog>(rolesApi);
-  const adopted = rolePage.members.find(member => member.title === "Notebook reviewer");
-  assert.ok(adopted);
-  const roleVersions = await home.web.post<{ versions: CharacterRoleVersionEntry[] }>(rolesApi + "/versions", {
-    role: { kind: "project", member_id: adopted.role.current.member_id },
-  });
-  assert.equal(roleVersions.versions.find(version => version.current)?.content.instructions, "Inspect the original notebook card before recommending an edit.");
 
   const findRecord = () => projectClient.invoke(person, searchActions.query, { query: "mineralogyonereview" }) as Promise<SearchQueryResponse>;
   assert.ok(!JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"));
-  const writer = byLocal("artifact.save");
+  const writer = byId("artifact.save");
   const chrome = locateTestChrome(); assert.ok(chrome, "dedicated test browser");
   const browser = await ChromeHarness.start(home.home, { executable: chrome }); assert.ok(browser);
   try {
     await exerciseReview(t, home, project.reference, writer, { word: "mineralogyonereview" }, browser);
     assert.ok(JSON.stringify(await findRecord()).includes("standing-card-mineralogyonereview"), "PSD-03 M12: system search found the immutable output by the producer's payload field");
-    const surface = "app-" + sandboxPackageBuildId(SIGNED_SANDBOX_ID, publisher.identity);
-    const page = await browser.page(), child = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
-      on: browser.on.bind(browser), evaluate: page.evaluate.bind(page) }, surface);
-    await page.command("Page.navigate", { url: home.origin + `/projects/${project.project_id}/?openSurface=${encodeURIComponent(surface)}` });
-    await child.waitFor("globalThis.__molisPluginReady === true && document.querySelector('[data-field=word]')");
-    const eventName = "plugin:" + SIGNED_SANDBOX_ID + "/card-saved";
-    await page.evaluate(`(() => { const stage = document.querySelector('iframe[data-plugin-frame="${surface}"]').closest('[data-work-surface]');
-      const outside = document.createElement('div'); stage.after(outside); window.observed = { local: 0, outside: 0 };
-      stage.addEventListener(${JSON.stringify(eventName)}, () => window.observed.local++);
-      outside.addEventListener(${JSON.stringify(eventName)}, () => window.observed.outside++);
-      document.addEventListener(${JSON.stringify(eventName)}, () => window.observed.outside++); })()`);
-    await child.evaluate("(() => { const field = document.querySelector('[data-field=word]'); field.value = 'menureview'; field.dispatchEvent(new Event('input', {bubbles:true})); field.form.querySelector('[type=submit]').click(); })()");
-    await page.wait("window.observed.local === 1");
-    assert.deepEqual(await page.evaluate("window.observed"), { local: 1, outside: 0 });
-
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
     const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
@@ -515,6 +416,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
       return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "notebook-delivery", title: sendTitle,
         summary: sendBody, body: sendBody, occurredAt: new Date().toISOString(), attention: false }).item;
     });
+    const page = await browser.page();
     await page.viewport(1440, 960);
     await page.command("Page.navigate", { url: home.origin + "/projects/" + project.project_id + "/" });
     await page.wait("Number(document.querySelector('[data-work-list=done] [data-n]')?.textContent) > 0");
@@ -529,11 +431,11 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
     await page.click(receiver);
     await page.wait("document.querySelector(" + JSON.stringify(menuButton) + ")?.textContent.includes('Card collection')");
-    const search = byLocal("cards.search");
+    const search = byId("cards.search");
     const directory = await projectClient.invoke(person, { capability_id: search.capability_id, version: search.version, provider_id: search.provider.provider_id }, { cursor: null, limit: 40 }) as { entries: Array<{ title: string; subject: { id: string } }> };
     const delivered = directory.entries.find(item => item.title === sendTitle);
     assert.ok(delivered);
-    const reader = byLocal("cards.read");
+    const reader = byId("cards.read");
     const persisted = await projectClient.invoke(person, { capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: delivered.subject.id }) as { content: string };
     assert.deepEqual(persisted.content.split("\n").slice(0, 2), [sendTitle, sendBody], "PSD-03 M4: clicking the signed recipient delivers the content to its owner");
   } finally { await browser.close(); }
@@ -549,7 +451,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   for (const role of PLACEMENT_RELATION_ROLES) {
     assert.ok(views.some(item => item.action.placement_relation?.relation === "card" && item.action.placement_relation.role === role), `sandbox placement_relation ${role}`);
   }
-  const relation = async (id: string, args: unknown) => { const view = byLocal(id); return projectClient.invoke(person, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, args); };
+  const relation = async (id: string, args: unknown) => { const view = byId(id); return projectClient.invoke(person, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, args); };
   const subject = { kind: "page", id: "doc-sbx" }, targetCard = { kind: "sandbox_card", id: "card-1" };
   const targetCandidate = async () => {
     const { targets } = await relation("attach.candidates", { subject }) as { targets: Array<{ subject: { kind: string; id: string }; current: boolean }> };
@@ -573,7 +475,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   assert.equal(settingsBefore.status, 200);
   const settingsHtml = await settingsBefore.text();
   assert.match(settingsHtml, /Welcome/);
-  const settingsReader = byLocal("settings.read");
+  const settingsReader = byId("settings.read");
   const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, version: settingsReader.version, provider_id: settingsReader.provider.provider_id },
     { keys: ["greeting"] }) as { values: { key: string; revision: string }[] };
   const greeting = actual.values.find(entry => entry.key === "greeting");
@@ -592,7 +494,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   const destination = targets.targets.find(target => target.title === "Card collection");
   assert.ok(destination);
   const receipt = await home.web.post<{ object: { id: string } }>(menu, { station: destination.station, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
-  const ownerRead = byLocal("cards.read");
+  const ownerRead = byId("cards.read");
   const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, version: ownerRead.version, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
   assert.equal(delivered.content, "Body from the Workbench");
 
@@ -601,7 +503,7 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
     catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
   });
-  const resumeView = byLocal("resume.summary");
+  const resumeView = byId("resume.summary");
   await home.grant("runtime:codex", project.project_id, [{ capability_id: resumeView.capability_id, version: resumeView.version }]);
   const runtimeServer = new MolisWorkServer("runtime", {
     databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin,
@@ -618,42 +520,13 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
     return available.filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
   };
   await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
-  assert.ok(!(await projectActions()).some(item => item.action.local_id === "artifact.save"));
+  assert.ok(!(await projectActions()).some(item => item.capability_id === standing("artifact.save")));
   const disabled = (await home.web.get<{ plugins: import("@molis-ai/molis-work-contracts/platform/plugin-trust").ProjectPluginInstalledView[] }>(installed + "/overview")).plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
   const { install_id, installation_generation, version, manifest_digest } = disabled;
   await home.web.post(installed + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID,
     expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
-  assert.ok((await projectActions()).some(item => item.action.local_id === "artifact.save"));
+  assert.ok((await projectActions()).some(item => item.capability_id === standing("artifact.save")));
 
-  // 4. work_terminals + P0-5 revokePublisher live OS PID death!
-  const promptOut = await projectClient.invoke(person, workTerminalActions.prompt, {
-    plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
-  }) as { prompt: string };
-  assert.match(promptOut.prompt, /Advance sandbox card card-1/);
-
-  const pidFile = join(folder, "signed-wt.pid");
-  const opened = await projectClient.invoke(person, workTerminalActions.open, {
-    plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
-    command: "/bin/sh", args: ["-c", `echo $$ > '${pidFile}'; exec /bin/sleep 60`], key: "sbx-live",
-  }) as { panel_id: string; started: boolean };
-  assert.equal(opened.started, true);
-  let pid = 0;
-  for (let i = 0; i < 100 && !pid; i += 1) {
-    if (existsSync(pidFile)) pid = Number((await readFile(pidFile, "utf8")).trim());
-    if (!pid) await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  assert.ok(pid > 0, "signed sandbox work terminal spawned a real OS process");
-  // B2R-08 (a Home member removed from the project kept the project installation's terminal) is gone with batch 109-3: a signed package has
-  // one installation, the Home's, run in the projects it is added to, so there is no separate Home member to take out.
-  assert.doesNotThrow(() => process.kill(pid, 0), "the project terminal's process is running");
-
-  // P0-5: Revoking the pinned publisher immediately kills the live OS process.
-  await home.web.post("/api/settings/plugin-publishers/revoke", { key_id: publisher.identity });
-  let alive = true;
-  for (let i = 0; i < 60 && alive; i += 1) {
-    try { process.kill(pid, 0); await new Promise(resolve => setTimeout(resolve, 25)); } catch { alive = false; }
-  }
-  assert.equal(alive, false, "P0-5: revoking publisher immediately kills live work-terminal OS process");
 });
 
 // 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
@@ -663,83 +536,50 @@ test("44C-3 PSD-03 PSD-04a a signed third-party package installs from the real e
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = fixturePublisher("PSD-04a");
-  const sampleRole = { name: "Archive editor", purpose: "Keep citations intact", body: "Compare the original wording before annotating any quotation." };
-  const ordinary = signedPackage(publisher, (files, manifest) => {
-    Object.assign(manifest, { agent: [{ name: sampleRole.name, purpose: sampleRole.purpose, body: "agent/editor.md" }] });
-    files["agent/editor.md"] = sampleRole.body;
-  });
-  const chrome = locateTestChrome(); assert.ok(chrome);
-  const browser = await ChromeHarness.start(f.home, { executable: chrome }); assert.ok(browser);
-  try {
-    const tab = await browser.page(), api = prefix + "/api/platform/characters/roles";
-    const readRoles = async () => await (await f.request(api)).json() as CharacterRoleCatalog;
-    for (const [bundle, role] of [[ordinary, sampleRole]] as const) {
-      const pluginId = bundle.payload.manifest.plugin_uuid;
-      assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
-      const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-      await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example publisher" });
-      const page = await f.request(prefix + "/plugins/" + pluginId + "?frame=workbench");
-      const html = await page.text();
-      assert.equal(page.status, 200, `${pluginId}: its page is served, not 404: ${html.slice(0, 200)}`);
-      const pageId = /"page_id":"([^"]+)"/u.exec(html)?.[1];
-      assert.ok(pageId, `${pluginId}: the page is the package's own installed frame`);
-      assert.ok(html.includes(`/api/plugins/${pluginId}/call`), `${pluginId}: the page calls through its own call route`);
-      const call = await f.request(prefix + "/api/plugins/" + pluginId + "/call", { method: "POST", body: { componentId: "notes", binding: "read", payload: {} }, headers: { "x-molis-plugin-page": pageId } });
-      assert.equal(call.status, 200, `${pluginId}: its call route answers, not 404: ${await call.clone().text()}`);
-      assert.ok("value" in (await call.json() as object), `${pluginId}: the call's answer is the operation's value`);
-      const views = (await client.discover(caller)).filter(view => view.provider.plugin_id === pluginId);
-      assert.ok(views.length > 0, `${pluginId}: its operations are in the project's directory like a built-in plugin's`);
-      assert.ok(!(await readRoles()).members.some(item => item.title === role.name));
-      await tab.command("Page.navigate", { url: f.origin + prefix + "/settings/characters" });
-      await tab.wait("document.querySelector('[data-roles-act=add]:enabled')");
-      await tab.evaluate("document.querySelector('[data-roles-act=add]').click()");
-      const button = `[...document.querySelectorAll('[data-roles-act=adopt-template]:enabled')].find(b => b.closest('.mw-setting-row')?.textContent.includes(${JSON.stringify(role.name)}))`;
-      await tab.wait(button); await tab.evaluate(`(${button}).click()`);
-      await tab.wait(`[...document.querySelectorAll('.roles-row')].some(e => e.textContent.includes(${JSON.stringify(role.name)}))`);
-      const matches = (await readRoles()).members.filter(item => item.title === role.name);
-      assert.equal(matches.length, 1);
-      const member_id = matches[0]!.role.current.member_id;
-      const versions = await f.request(api + "/versions", { method: "POST", body: { role: { kind: "project", member_id } } });
-      assert.equal(versions.status, 200);
-      const read = await versions.json() as { versions: CharacterRoleVersionEntry[] };
-      assert.equal(read.versions.find(item => item.current)?.content.instructions, role.body);
-      t.diagnostic(pluginId + ": signed role " + role.name + " adopted as " + member_id);
-
-    }
-  } finally { await browser.close(); }
+  const ordinary = signedPackage(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT; });
+  for (const bundle of [ordinary]) {
+    const pluginId = bundle.payload.manifest.plugin_uuid;
+    assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
+    const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+    const page = await f.request(prefix + "/plugins/" + pluginId + "?frame=workbench");
+    const html = await page.text();
+    assert.equal(page.status, 200, `${pluginId}: its page is served, not 404: ${html.slice(0, 200)}`);
+    const pageId = /"page_id":"([^"]+)"/u.exec(html)?.[1];
+    assert.ok(pageId, `${pluginId}: the page is the package's own installed frame`);
+    assert.ok(html.includes('"mode":"code"'), `${pluginId}: the page is the code package's own page`);
+    const call = await f.request(prefix + "/api/host/plugin-page-actions", { method: "POST",
+      body: { reference: { capability_id: PACKAGE_ACTIONS.list, version: 1 }, input: {} }, headers: { "x-molis-plugin-page": pageId } });
+    assert.equal(call.status, 200, `${pluginId}: its page's action call answers, not 404: ${await call.clone().text()}`);
+    assert.deepEqual(await call.json(), [], `${pluginId}: the call's answer is the action's result`);
+    const views = (await client.discover(caller)).filter(view => view.provider.plugin_id === pluginId);
+    assert.ok(views.length > 0, `${pluginId}: its operations are in the project's directory like a built-in plugin's`);
+  }
 });
 
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
 function partitionSettingsPackage() {
   const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
   const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
+  const settings = defineSettingsActions({ scope: "project",
+    read: { capability_id: "fixture.settings.read", version: 1, title: "Read settings", description: "Read the greeting", permissions: ["storage:private"] },
+    write: { capability_id: "fixture.settings.write", version: 1, title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
   return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
-    const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
-    contract.operations.find(item => item.id === "notes.add")!.effects.storage = ["read", "write"];
-    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"], text_prefix: "settings" } },
-      settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }], read_operation: "settings.read", write_operation: "settings.write" },
-    } satisfies SandboxPluginContract;
-    complete.operations.push(
-      { id: "settings.read", kind: "query", action_protocol: { kind: "settings", role: "read" }, input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-        effects: { storage: ["read"] }, errors: [], examples: [{ input: { keys: [key] }, output: example }] },
-      { id: "settings.write", kind: "command", effect: "local_write", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-        effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
-      const initial = ${JSON.stringify(example)};
-      async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }
-      export const operations`).replace(/\};\s*$/u, `
-      'settings.read': async (_, sdk) => get(sdk),
-      'settings.write': async (input, sdk) => {
-        const state = await get(sdk), row = state.values[0];
-        if (input.expected_revision !== row.revision || input.key !== row.key) throw Error('stale setting');
+    files["index.mjs"] = PACKAGE_CODE.replace("return { kind: \"app\", views: [], actions: [", `const initial = ${JSON.stringify(example)};
+    const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));
+    return { kind: "app", views: [], actions: [
+      { capability_id: "fixture.settings.read", version: 1, handle: () => get() },
+      { capability_id: "fixture.settings.write", version: 1, handle: (_caller, input) => {
+        const state = get(), row = state.values[0];
+        if (input.expected_revision !== row.revision || input.key !== row.key) throw Error("stale setting");
         row.value = input.change.set; row.revision = String(Number(row.revision) + 1);
-        await sdk.storage.set('setting', JSON.stringify(state)); return state;
-      },
-    };`);
-    return { ...sandboxPluginManifest({ pluginId, version: manifest.version, name: title, publisher: manifest.publisher, presentation: false,
-      contract: complete, effects: effectsFromContract(complete) }), summary: title };
+        storage.set("setting", JSON.stringify(state)); return state;
+      } },`);
+    Object.assign(manifest, { name: title, actions: [...manifest.actions ?? [], settings.read, settings.write],
+      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "settings" } },
+      settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
+        read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 } } });
   }, { pluginId });
 }
 
@@ -752,7 +592,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
   for (const project of projects) {
     const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Settings owner" });
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   }
   const page = async (index: number) => {
     const query = "?project=" + encodeURIComponent(projects[index]!.project_id);
@@ -780,7 +620,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
   const notes = async (index: number, add?: string) => {
     const project = projects[index]!, client = f.host.actionClient(project.reference), owner = await f.host.localPersonContext(project.reference);
     const views = (await client.discover(owner)).filter(view => view.provider.plugin_id === pluginId);
-    const call = (operation: string, input: unknown) => { const view = views.find(row => row.action.local_id === operation); assert.ok(view, operation);
+    const call = (operation: string, input: unknown) => { const view = views.find(row => row.capability_id === "fixture." + operation); assert.ok(view, operation);
       return client.invoke(owner, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); };
     if (add) await call("notes.add", { text: add });
     return (await call("notes.list", {}) as { text: string }[]).map(row => row.text);

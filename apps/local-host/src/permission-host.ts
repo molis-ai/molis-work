@@ -1,13 +1,25 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
-/** A supervisor's in-memory set of the plugins it counts as enabled: active, not revoked, not blocked. */
-interface EnabledPlugins { enabledPluginIds(): readonly string[] }
+/**
+ * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and
+ * what its installation was granted.
+ */
+interface EnabledPlugins {
+  enabledPluginIds(): readonly string[];
+  manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
+  /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
+  grantsOf(pluginId: string): readonly string[] | undefined;
+}
 
 /** Where the Host reads, synchronously and from memory only, which plugins are enabled. */
 export interface HostEnabledPlugins {
@@ -43,15 +55,23 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
-  const holds = (sets: readonly (EnabledPlugins | undefined)[], pluginUuid: string) => sets.some(set => set?.enabledPluginIds().includes(pluginUuid));
+  const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
+  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
-        case "plugin": return holds(scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()], subject.pluginUuid);
+        case "plugin": return serving(scope, subject.pluginUuid).length > 0;
         case "mcp": case "mcp_client": return false;
         default: return true;
       }
     },
+    // What a plugin holds is what the supervisor serving it here keeps in memory of its installation's grants, the same answer its callers
+    // are issued with (`heldPermissions`); a plugin no supervisor serves here holds nothing. No store is read.
+    holdsPermission: (subject: PermissionSubject, scope: PermissionScope, permission: string) => subject.kind === "plugin"
+      && serving(scope, subject.pluginUuid).some(set => {
+        const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
+        return manifest !== undefined && grants !== undefined && heldPermissions(manifest, grants).includes(permission);
+      }),
     pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined =>
       request.resourcePath === undefined || isPlainRealPath(request.resourcePath) ? undefined : "C-03",
   };
@@ -73,7 +93,10 @@ function isPlainRealPath(path: string): boolean {
   }
 }
 
-/** The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. */
+/**
+ * The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. A
+ * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
+ */
 export interface HostPermissions {
   readonly service: UnifiedPermissionService;
   /** Stops hearing Home releases; the Host calls it when it closes. */
@@ -90,7 +113,11 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
       return stop;
     },
   });
+  const stopAborts = service.onRevoked(event => {
+    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"));
+  });
   const close = () => {
+    stopAborts();
     stop?.();
     stop = undefined;
   };

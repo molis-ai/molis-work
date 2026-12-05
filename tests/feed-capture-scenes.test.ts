@@ -18,7 +18,7 @@ async function fixture() {
   const project = catalog.getProject(created.project_id);
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...FEED_ACTION_PERMISSIONS, "functions:invoke"] };
   const inputs: string[] = [];
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture" }, provider: { async evaluate(_key, record, input) {
@@ -28,7 +28,7 @@ async function fixture() {
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
   } } };
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions });
   const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
   return { home, project, reference, caller, inputs, functions, host, history,
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
@@ -41,9 +41,9 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const store = new LocalProjectDatabase(f.project.database_path);
     const saved = createLocalFeedApplication(store.db);
     const source = createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" }).source;
-    const judgment = { capability_id: "functions.published.system_admit_inbox", version: 1, provider_id: "system.functions" };
+    const judgment = { capability_id: "functions.rule.system_admit_inbox", version: 1, provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
-    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox", function_version: 1,
+    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
       subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, scene_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
     store.close();
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
@@ -68,7 +68,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     assert.equal(f.inputs.length, 3, "paused rules cannot invoke the model");
     const savedRevision = opened.revision;
     await f.host.close();
-    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, functions: f.functions });
+    const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", functions: f.functions });
     try {
       const again = await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(feedRuleActions.list, {});
       const rule = again.rules.find(rule => rule.rule_id === original.rule_id)!;
@@ -108,17 +108,36 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       feedSceneBindingId(rule.rule_id), { rule_id: rule.rule_id, item_id: item.item_id }), { code: "actions.forbidden" });
     assert.equal(calls, 1);
     const race = async (change: () => unknown | Promise<unknown>, code: string) => {
+      const before = f.history().length;
       delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
-      await ready; await change(); release(); await assert.rejects(pending, { code }); assert.equal(f.history().length, 1);
+      await ready; await change(); release(); await assert.rejects(pending, { code }); assert.equal(f.history().length, before);
     };
+    // A rule or an item edited while the model worked does not throw the paid answer away (spec slimming §5.4): it is kept as history of the
+    // version it read, and, being about an earlier version, does not act on the Inbox: the entry stays as the change left it (handled, here),
+    // where admitting again would have opened it.
+    const entry = () => feed.listInboxEntries(runtime.project_id).filter(value => value.subject_id === item.item_id);
+    const kept = async (change: () => unknown | Promise<unknown>) => {
+      const before = new Set(f.history().map(record => record.judgment_id));
+      const readRevision = f.history().find(record => record.subject.id === item.item_id)!.scene_provenance!.subject_revision;
+      delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
+      await ready; await change();
+      const settled = entry().map(value => [value.entry_id, value.status]);
+      release(); await pending;
+      const added = f.history().filter(record => !before.has(record.judgment_id));
+      assert.equal(added.length, 1); assert.equal(added[0]!.scene_provenance?.subject_revision, readRevision, "the history names the version the model read");
+      assert.deepEqual(entry().map(value => [value.entry_id, value.status]), settled);
+      assert.ok(settled.every(([, status]) => status !== "open" && status !== "in_progress"), "the change itself handled the entry");
+    };
+    // Renaming the rule moves its binding revision, and the platform's own scene recheck still refuses that (a platform-side discard,
+    // handed to the C line); Feed itself no longer throws the answer away.
     await race(() => { rule = feed.outRules.update(runtime.project_id, rule.rule_id, { name: "新规则名" }); }, "actions.binding_changed");
-    await race(() => feed.setDisposition(runtime.project_id, item.item_id, "saved"), "actions.subject_changed");
+    await kept(() => feed.setDisposition(runtime.project_id, item.item_id, "saved"));
     delayed = true;
     let revoked = false;
     const ready = new Promise<void>(resolve => { started = resolve; });
     const pending = run({ ...f.caller, validate_authority: () => { if (revoked) throw Object.assign(new Error("revoked"), { code: "fixture.revoked" }); } });
     await ready; revoked = true; release(); await assert.rejects(pending, { code: "fixture.revoked" });
-    assert.equal(f.history().length, 1, "revocation while an unknown judgment runs must prevent history and admission");
+    assert.equal(f.history().length, 2, "revocation while an unknown judgment runs must prevent history and admission");
     const manualReady = new Promise<void>(resolve => { started = resolve; });
     const manualPending = actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] });
     await manualReady;
@@ -129,8 +148,8 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       rule = changed.rule;
     } finally { clearTimeout(timer); release(); }
     await assert.rejects(manualPending, { code: "actions.binding_changed" });
-    assert.equal(f.history().length, 1, "manual processing must report invalidated work, not claim it was applied");
-    await race(() => stop(), "actions.scene_incompatible");
+    assert.equal(f.history().length, 2, "manual processing must report invalidated work, not claim it was applied");
+    await race(() => stop(), "actions.binding_invalid");
     assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });
     await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.binding_invalid" });
@@ -172,13 +191,13 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
 
   remove();
   t.after(register("fixture.replacement"));
-  const invalid = { code: "actions.binding_invalid", message: /原引用不能自动替换/ };
+  const invalid = { code: "actions.binding_invalid", message: "这个判断规则的出处变了，请重新选择" };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: FEED_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   await assert.rejects(host.sceneClient(project.reference).runScene(caller, feedCaptureScene, feedSceneBindingId(saved.rule_id), {
     rule_id: saved.rule_id, item_id: item.item_id,
-  }), { code: "actions.scene_incompatible", message: /原引用不能自动替换/ });
+  }), { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_provider_changed" });
   assert.deepEqual(await home.web.get(rules), { rules: [saved] }, "no new rule and the existing binding revision is unchanged");
   assert.deepEqual(history(), before, "no judgment record was written");
   assert.equal(invoked, 1, "neither the removed judgment nor its replacement ran");

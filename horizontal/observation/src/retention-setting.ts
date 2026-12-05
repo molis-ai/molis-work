@@ -1,10 +1,10 @@
 import type { ActionAvailability, ActionCallContext, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SandboxJson } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { DatabaseSync } from "node:sqlite";
 import { OBSERVATION_PROVIDER_ID, OBSERVATION_RETENTION_MODES, type ObservationRetentionMode } from "@molis-ai/molis-work-contracts/services/observation";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
-import { bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsRequestIdentity } from "@molis-ai/molis-work-plugin-sdk";
-import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction } from "@molis-ai/molis-work-plugin-sdk";
+import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { assertPersonCaller } from "./access.js";
 import { sweepExpiredRecords } from "./cleanup.js";
 import { observationErrors } from "./errors.js";
@@ -36,7 +36,7 @@ function snapshot(db: DatabaseSync, key: string): SettingSnapshot {
   const layer = preferenceLayer(db, reminder ? "space-reminder" : "retention");
   const stored = readStoredSettings(db);
   const bytes = stored.space_reminder_bytes;
-  const value: SandboxJson = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
+  const value: JsonValue = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
   return { key, state: "ok", revision: String(layer.revision), layer_revisions: { personal: String(layer.revision) }, layers: {
     provider_default: reminder ? {} : "keep", ...(layer.explicit && { personal: value }),
   } };
@@ -46,47 +46,36 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
   const owner: SettingsOwner = {
     owner_id: OBSERVATION_PROVIDER_ID, errors: observationErrors,
     read(_scope, keys) {
-      const opened = deps.writer.databaseForAction({ flushPending: false });
-      return keys.map(key => snapshot(opened.db, key));
+      return deps.writer.withDatabaseForAction(db => keys.map(key => snapshot(db, key)), { flushPending: false });
     },
-    transaction(scope, run) {
-      const db = deps.writer.databaseForAction().db;
+    transaction<R>(scope: SettingsOwnerScope, run: (transaction: SettingsTransaction) => R): R {
       const receiptKey = ({ key, layer, request_id }: SettingsRequestIdentity) =>
         "settings.receipt:" + JSON.stringify([scope.actor_id, key, layer, request_id]);
-      db.exec("BEGIN IMMEDIATE");
       let swept = false;
-      try {
-        const result = run({
-          readCurrent: key => snapshot(db, key),
-          readReceipt(identity) {
-            const row = db.prepare("SELECT value FROM writer_state WHERE key=?").get(receiptKey(identity));
-            return row && JSON.parse(String(row.value));
-          },
-          writeChange({ key, change }) {
-            if (key === SPACE_KEY) {
-              // The SDK already checked the closed schema, including the integer bounds.
-              const bytes = "set" in change ? (change.set as { bytes?: number }).bytes : undefined;
-              writeStoredSettings(db, { ...readStoredSettings(db), space_reminder_bytes: bytes ?? null }, { "space-reminder": "set" in change });
-              return;
-            }
-            const value = "set" in change ? change.set : "keep";
-            if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
-            writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
-            if ((sweepExpiredRecords(db, deps.env.now())?.deleted_records ?? 0) > 0) swept = true;
-          },
-          saveReceipt(identity, receipt) {
-            db.prepare("INSERT INTO writer_state(key,value) VALUES (?,?)").run(receiptKey(identity), JSON.stringify(receipt));
-          },
-        });
-        db.exec("COMMIT");
-        if (swept) deps.writer.clearFolds();
-        return result;
-      } catch (error) {
-        rollbackPreservingError(error, () => {
-          if (db.isTransaction) db.exec("ROLLBACK");
-        });
-        throw error;
-      }
+      const result = deps.writer.withDatabaseForAction(db => homeTransaction(db, () => run({
+        readCurrent: key => snapshot(db, key),
+        readReceipt(identity) {
+          const row = db.prepare("SELECT value FROM writer_state WHERE key=?").get(receiptKey(identity));
+          return row && JSON.parse(String(row.value));
+        },
+        writeChange({ key, change }) {
+          if (key === SPACE_KEY) {
+            // The SDK already checked the closed schema, including the integer bounds.
+            const bytes = "set" in change ? (change.set as { bytes?: number }).bytes : undefined;
+            writeStoredSettings(db, { ...readStoredSettings(db), space_reminder_bytes: bytes ?? null }, { "space-reminder": "set" in change });
+            return;
+          }
+          const value = "set" in change ? change.set : "keep";
+          if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
+          writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
+          if ((sweepExpiredRecords(db, deps.env.now())?.deleted_records ?? 0) > 0) swept = true;
+        },
+        saveReceipt(identity, receipt) {
+          db.prepare("INSERT INTO writer_state(key,value) VALUES (?,?)").run(receiptKey(identity), JSON.stringify(receipt));
+        },
+      }) as HomeDatabaseResult<R>, "horizontal/observation") as HomeDatabaseResult<R>);
+      if (swept) deps.writer.clearFolds();
+      return result;
     },
   };
   const bound = bindSettingsHandlers(retentionActions, declaration, owner);

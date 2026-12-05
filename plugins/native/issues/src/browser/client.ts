@@ -1,6 +1,6 @@
-import { installCapture, remembered } from "./capture.js";
+import { installCapture } from "./capture.js";
 import { installDetail } from "./detail.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { installImages } from "./images.js";
 import { installList } from "./list.js";
@@ -65,17 +65,18 @@ function listenToKeys(page: IssuesPage) {
   scope.listen(el.editor, "submit", (event) => { event.preventDefault(); page.run(page.save); });
   scope.listen(el.root, "keydown", (event) => {
     const key = event as KeyboardEvent;
-    if (key.key === "Enter" && (key.metaKey || key.ctrlKey) && !key.isComposing) {
-      const form = (key.target as Element).closest?.("form");
-      if (form === el.composer || form === el.editor) { key.preventDefault(); form.requestSubmit(); }
-    } else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
+    // In the description and title the platform's keys (user 2026-12-03): Enter records or saves, Shift+Enter breaks the line,
+    // nothing while an input method composes; ⌘/Ctrl+Enter, with or without Shift, still records (Issues has no "after this run").
+    // Enter on a button still presses that button.
+    const field = key.target instanceof HTMLTextAreaElement || key.target instanceof HTMLInputElement ? key.target : null;
+    if (field?.form && (field.form === el.composer || field.form === el.editor) && composerKey(key) !== null) { key.preventDefault(); field.form.requestSubmit(); }
+    else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
   });
   scope.listen(el.root, "input", (event) => {
     const target = event.target;
     if (target === el.desc) {
       page.fit(el.desc);
       page.ready();
-      remembered(() => localStorage.setItem(page.storageKey, el.desc.value));
     }
     if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
   });
@@ -84,7 +85,7 @@ function listenToKeys(page: IssuesPage) {
 function listenToPage(page: IssuesPage) {
   const { el, state, scope } = page;
   scope.listen(window, "beforeunload", (event) => {
-    if (state.importing || state.pictureWrites || state.pictureFault || state.pending.some((item) => item.state === "organizing")
+    if (state.importing || page.drafts.unsaved || state.pending.some((item) => item.state === "organizing")
       || (state.editing && !page.draft() && Object.keys(page.changed()).length)) { event.preventDefault(); (event as BeforeUnloadEvent).returnValue = ""; }
   });
   // The side panel focuses this frame when it is summoned: land in the composer, ready to type. A click into the
@@ -97,10 +98,6 @@ function listenToPage(page: IssuesPage) {
     el.home.scrollTop = 0;
     el.desc.focus({ preventScroll: true });
   });
-  scope.listen(window, "storage", (event) => {
-    const change = event as StorageEvent;
-    if (change.key === page.storageKey && document.activeElement !== el.desc) { el.desc.value = change.newValue || ""; page.fit(el.desc); page.ready(); }
-  });
 }
 
 /** One view in every place it mounts. Writing is never blocked: a capture leaves the composer at once and Issue names it in the background (capture.ts). Opening a record replaces the list; Back returns to it. */
@@ -108,7 +105,7 @@ export function mountIssues(host: IssuesHost): void {
   const page = issuesPage(host);
   if (!page) return;
   const { el, scope } = page;
-  page.$("key").textContent = page.mac ? "⌘↵" : "Ctrl↵";
+  page.$("key").textContent = "↵";
   installList(page);
   installDetail(page);
   installImages(page);
@@ -117,15 +114,7 @@ export function mountIssues(host: IssuesHost): void {
   listenToKeys(page);
   scope.listen(el.root, "click", (event) => page.run(() => onClick(page, event)));
   scope.listen(el.root, "molis-work:select-item", (event) => onSelectItem(page, event));
-  scope.listen(document, "molis-work:language-changed", () => {
-    page.render();
-    page.paint();
-    const current = page.state.current;
-    if (current && !isPending(current) && "images" in current && !page.state.editing) page.show(current, true);
-    else if (current) page.mode();
-  });
   listenToPage(page);
-  try { el.desc.value = localStorage.getItem(page.storageKey) || ""; } catch { el.desc.value = ""; }
   page.ready();
   scope.whenVisible(() => {
     page.run(page.refresh);

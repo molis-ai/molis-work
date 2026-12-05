@@ -3,8 +3,6 @@
   "owner": "bbf17499-9103-410e-a91d-7f34b49bffb7",
   "locale": "zh",
   "messages": {
-    "catalog.directory.name": "服务连接目录",
-    "catalog.directory.summary": "连接外部服务账号，用于同步动态与导入文档。",
     "catalog.fallback.asana-task": "Asana 任务",
     "catalog.fallback.bitbucket-repo": "Bitbucket 仓库",
     "catalog.fallback.box-file": "Box 文件",
@@ -36,8 +34,6 @@
     "catalog.fallback.vercel-deployment": "Vercel 部署",
     "catalog.fallback.wechat-department": "部门 {id}",
     "catalog.fallback.x-post": "X 帖子",
-    "catalog.fallback.zoom-meeting": "Zoom 会议",
-    "catalog.permission.network.reason": "读取已连接服务的账号信息与最新动态",
-    "catalog.permission.secret.reason": "使用按服务隔离保存的连接凭据"
+    "catalog.fallback.zoom-meeting": "Zoom 会议"
   }
 }

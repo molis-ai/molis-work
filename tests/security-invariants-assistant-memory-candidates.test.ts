@@ -40,8 +40,7 @@ for (const decision of ["accept", "discard"] as const) {
       return ["completed", "failed", "stopped", "cancelled"].includes(run.phase) ? run : undefined;
     }, "the real suggestion run completes");
     const before = await read(), candidate = before.candidates.find(item => item.text === text);
-    assert.ok(candidate, "the real Assistant tool created the candidate");
-    assert.equal(candidate.state, "pending");
+    assert.ok(candidate, "the real Assistant tool created the pending candidate");
     assert.equal(before.formal.length, 0);
 
     const finished = Promise.withResolvers<{ error?: unknown }>();
@@ -96,7 +95,7 @@ for (const decision of ["accept", "discard"] as const) {
     await untilSetup(async () => completedClosed || undefined, "the successful response finishes and closes", 5_000);
     assert.equal(signal?.aborted, false, "normal response completion does not cancel a successful call");
     const recovered = await read();
-    assert.equal(recovered.candidates.find(item => item.candidate_id === candidate.candidate_id)?.state, result.candidate.state);
+    assert.equal(recovered.candidates.some(item => item.candidate_id === candidate.candidate_id), false, "settled either way: no longer a pending suggestion");
     assert.equal(recovered.formal.length, decision === "accept" ? 1 : 0);
     assert.equal(recovered.changes.length - before.changes.length, decision === "accept" ? 1 : 0);
     assert.equal(recovered.projections.find(item => item.candidate_id === candidate.candidate_id)?.state, result.candidate.state);

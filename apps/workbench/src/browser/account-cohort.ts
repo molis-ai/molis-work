@@ -3,15 +3,19 @@ import { accountTransition } from './account-transition.js';
 export interface AccountPreparation {id: string; ownerPageId: string; intent: 'switch' | 'logout'; ready: boolean}
 
 /** Host supplies the participant set and existing lease. This channel only prepares this page and reports its acknowledgement. */
-export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
+export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPreparation['intent']) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
   const pageId: string = crypto.randomUUID();
   const transition = accountTransition();
   let current: AccountPreparation | null = null, preparing: string | null = null, revision = 0;
   let cancellation: Promise<void> | null = null;
   let preparationAbort: AbortController | null = null;
-  let waiting: {id: string; resolve(value: string): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>} | null = null;
+  // The preparation whose own wait (its saves, then its person answering the page's dialog) is running here.
+  let ownWait: string | null = null;
+  let waiting: {id: string; resolve(value: string): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> | undefined} | null = null;
   const request = (action: string, id?: string, intent?: string) => molisWorkRequest<AccountPreparation | {preparation: null}>(
     '/api/personal/prepare?' + new URLSearchParams({action,page:pageId,...(id?{id}:{}),...(intent?{intent}:{})}), {method:'POST',body:{}});
+  // The 30 seconds are for the other windows to answer (the Host's participant set); see observe for this page's own wait.
+  const unanswered = (reject: (error: Error) => void) => setTimeout(() => {reject(new Error(globalThis.t.text('workbench.personal-account.window-not-responding')));void cancel().catch(failure);},30000);
   const rejectWaiting = () => {
     if (waiting) {clearTimeout(waiting.timer); waiting.reject(new Error(globalThis.t.text('workbench.personal-account.cancelled'))); waiting = null;}
   };
@@ -40,8 +44,13 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
     const controller = preparationAbort = new AbortController();
     void (async () => {
       try {
-        if (!await prepare(controller.signal)) {if (current?.id === value.id)await cancel();return;}
+        ownWait = value.id;
+        const ready = await prepare(controller.signal, value.intent).finally(() => {if (ownWait === value.id) ownWait = null;});
+        if (!ready) {if (current?.id === value.id)await cancel();return;}
         if (controller.signal.aborted || current?.id !== value.id) return;
+        // This page's own wait (its views' saves up to the deadline, then its person reading the dialog) is no other window failing
+        // to answer: the 30 seconds wait for it (begin starts none while it runs) and start again once it is done.
+        if (waiting?.id === value.id) {clearTimeout(waiting.timer); waiting.timer = unanswered(waiting.reject);}
         const acknowledgedRevision = revision;
         const answer = await request('ack',value.id);
         if (current?.id === value.id && revision === acknowledgedRevision && 'id' in answer) observe(answer);
@@ -64,10 +73,7 @@ export function accountCohort(prepare: (signal: AbortSignal) => Promise<boolean>
       if (!('id' in answer)) throw new Error(globalThis.t.text('workbench.personal-account.preparation-incomplete'));
       if (current?.id !== answer.id) observe(answer);
       if (current?.id === answer.id && current.ready) return answer.id;
-      return new Promise<string>((resolve,reject) => {
-        const timer = setTimeout(() => {reject(new Error(globalThis.t.text('workbench.personal-account.window-not-responding')));void cancel().catch(failure);},30000);
-        waiting = {id:answer.id,resolve,reject,timer};
-      });
+      return new Promise<string>((resolve,reject) => { waiting = {id:answer.id,resolve,reject,timer:ownWait === answer.id ? undefined : unanswered(reject)}; });
     },
     close() {
       preparationAbort?.abort(); preparationAbort = null;

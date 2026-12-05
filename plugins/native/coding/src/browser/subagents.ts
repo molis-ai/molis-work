@@ -1,4 +1,4 @@
-import { activeUiLocale, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, errorMessage } from "./dom.js";
@@ -284,7 +284,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const update = (id: string, groups: readonly SubagentGroup[]) => {
     lastGroups = groups;
     lastId = id;
-    const next = JSON.stringify([activeUiLocale(), id, groups, [...pending], compare]);
+    const next = JSON.stringify([id, groups, [...pending], compare]);
     if (key === next) return;
     key = next;
     const opened = new Set([...region.querySelectorAll<HTMLElement>("details[open]")].map(node => node.dataset.child));

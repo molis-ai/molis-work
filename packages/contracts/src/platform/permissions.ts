@@ -98,8 +98,7 @@ export interface PermissionGrantRecord {
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = { readonly principal: CallPrincipal }
-  & Pick<ActionCallContext, "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;
@@ -129,7 +128,7 @@ export type PermissionDenyFloor = `C-${string}` | "explicit_deny" | "cross_space
  * A refusal carries a text key for the page, never free text.
  */
 export type PermissionDecision =
-  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" }
+  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" }
   | {
       readonly verdict: "prompt";
       readonly promptKey: string;
@@ -211,8 +210,9 @@ export interface UnifiedPermissionService {
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
-   * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise; any other subject
-   * without one is refused without a prompt, and a model's change is a suggestion the person adopts.
+   * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
+   * `ASSET_MANAGE_PERMISSIONS` names, an enabled plugin that holds that kind's manage permission (`manage_permission`, user decision 103);
+   * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
   /*
@@ -255,7 +255,22 @@ export function isReservedCapability(name: string): boolean {
 }
 
 /** The kinds of asset whose "who may change it" is a grant. */
-export type EditableAssetKind = "skill" | "character" | "judgment-rule";
+export const EDITABLE_ASSET_KINDS = ["skill", "character", "judgment-rule"] as const;
+export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
+
+/**
+ * The plugin permission that lets a plugin holding it change any asset of a kind, through the actions that kind's owner opens to plugins
+ * (user decision 103: a plugin granted the manage permission may change every rule). One table for every plugin alike; a kind it does not
+ * name is changed only by the person or a grant.
+ */
+export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
+
+/** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
+export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {
+  if (!capabilityId.startsWith("asset:edit:")) return undefined;
+  const rest = capabilityId.slice("asset:edit:".length), colon = rest.indexOf(":");
+  return colon < 0 ? undefined : EDITABLE_ASSET_KINDS.find(kind => kind === rest.slice(0, colon));
+}
 
 /** How each platform capability is spelled (contract-identity-design §2.3). Folders are keyed by their stable `dir_id`, never an inode. */
 export const capability = {

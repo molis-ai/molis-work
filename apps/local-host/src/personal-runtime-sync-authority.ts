@@ -4,7 +4,7 @@ import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import { withPluginSyncAuthority } from './plugin-sync-authority.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
-import { projectSyncCatalog } from './project-sync-catalog.js';
+import { projectSyncMap } from './project-sync-catalog.js';
 import { projectPluginJudge } from './project-action-availability.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
 export type SyncCatalogReader = ReturnType<typeof import('./web-catalog-access.js').createWebCatalogAccess>['read'];
@@ -26,13 +26,13 @@ export function personalRuntimeSyncAuthority(options: {
     const project = (projectId:string) => {
         if(!options.readCatalog)throw new ActionError('actions.forbidden','同步项目权限目录尚未就绪');
         return options.readCatalog(catalog=>{
-          const current=projectSyncCatalog(catalog).find(row=>row.project_id===projectId);
+          const current=projectSyncMap(catalog).get(projectId);
           if(!current||projectPluginJudge(catalog,projectId)(registration.selection.plugin_id)===false)
             throw new ActionError('actions.forbidden','当前项目未授权此同步插件');
           return current;
         });
       };
-    const run = <T>(operation: () => T): T => {
+    const run = <T>(operation: (authorize: () => void) => T): T => {
       options.authorize();
       const revision = options.policy().revision;
       const touched = new Set<string>();
@@ -45,6 +45,11 @@ export function personalRuntimeSyncAuthority(options: {
       };
       const context: AggregateReplicaContext = {
         spaceId: options.spaceId, authorize, conflictState: createSyncConflictState,
+        permissionRevision() {
+          authorize();
+          const stamp = options.readCatalog?.(catalog => catalog.catalogDataStamp());
+          return stamp == null ? null : JSON.stringify([options.spaceId, revision, namespace, stamp]);
+        },
         canUploadProject(projectId) { authorize();try{return !project(projectId).recycled;}catch(error){if(error instanceof ActionError&&error.code==='actions.forbidden')return false;throw error;} },
         project(projectId) { authorize();const current=project(projectId);touched.add(projectId);return {title:current.display_name}; },
         hasArtifact(projectId, id, version) { authorize();project(projectId);touched.add(projectId); const value = options.hasArtifact(projectId, id, version); authorize(); return value; },
@@ -58,7 +63,7 @@ export function personalRuntimeSyncAuthority(options: {
           && options.policy().selections.some(selection => syncNamespace(selection) === target)) return;
         throw new ActionError('actions.forbidden', '同步操作不能访问其他集合');
       }}, () => {
-        const result = operation();
+        const result = operation(authorize);
         if (result instanceof Promise) return result.then(value => { authorize(); return value; }) as T;
         authorize(); return result;
       });
@@ -82,6 +87,14 @@ export function personalRuntimeSyncAuthority(options: {
       ...(registration.withMutation ? {withMutation: ((scope, commit) => run(() => registration.withMutation!(scope, commit))) as NonNullable<SyncRegistration['withMutation']>} : {}),
       ...(content ? {content: {
         encode: (key, value) => run(() => {checkKey(key,value);const result=content.encode(key,value);checkKey(key,value);return result;}),
+        ...(content.encodeAsync ? {encodeAsync: (key:string, value:unknown) => run(async authorize => {
+          authorize();
+          checkKey(key,value);
+          const encoded = await content.encodeAsync!(key,value);
+          authorize();
+          checkKey(key,value);
+          return encoded;
+        })} : {}),
         decode: (key, value, read) => run(async () => {checkKey(key);const result=await content.decode(key,value,async reference=>{checkKey(key);const bytes=await read(reference);checkKey(key);return bytes;});checkKey(key,result);return result;}),
         ...(content.prepare ? {prepare: (key: string, value: unknown) => run(async () => {checkKey(key,value);await content.prepare!(key,value);checkKey(key,value);})} : {}),
       } as NonNullable<SyncRegistration['content']>} : {}),

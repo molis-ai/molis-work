@@ -4,6 +4,8 @@
 
 <a id="srv-8"></a>
 
+> 2026-12-04 [决定 82](../decisions.md#decision-82) ②：首发（M1 `1.0.0`）要带自动更新，`SRV-8-A` 提前进发行批，现为 [`REL-4-D`](rel-4.md#rel-4-item-4)；本批留 `SRV-8-B` ∥ `SRV-8-C` 两项。下面 `SRV-8-A` 的原文留作出处，交付、前置与 Goal Prompt 以 [rel-4.md](rel-4.md) 为准。
+
 ## 给人讲清楚
 
 M2 的三项外部用户运维兜底服务彼此完全独立、各等各的云服务账号条件，拆成 **3 个互不等待的独立并行 PR（`SRV-8-A` ∥ `SRV-8-B` ∥ `SRV-8-C`）**，哪项条件备齐哪项就能单独上线：
@@ -23,8 +25,8 @@ M2 的三项外部用户运维兜底服务彼此完全独立、各等各的云�
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
-| <a id="srv-8-item-1"></a>`SRV-8-A` · `arm64` 自动更新、后台秒级副本彩排与防打断回退（独立并行 PR 1） | 衔接 [`REL-2`](rel-2.md) `arm64` 签名公证、[`REL-4-B`](rel-4.md#rel-4-item-2) 按需轻量 SQLite 热备＋APFS `clonefile` 零拷贝快照校验、[`REL-5`](rel-5.md)（M1 `1.0.0`）与 `D-40` B 全屏应用更新确认页，接入 Tauri `arm64` 更新器（过 `native-checks.mjs rust`）：后台下载并完成轻量快照核验后才提示可延后重启，**运行中有活跃 Agent／Coding 任务时绝不抢焦点或强行打断**，支持桌面二进制一键回退上一版（不恢复已拆除的重型休眠升级连续性／回滚日志引擎） | `REL-2`、`REL-4-B`、`REL-5`；更新源服务账号具备 |
-| <a id="srv-8-item-2"></a>`SRV-8-B` · 本机端到端加密增量定时在线备份与防误盖恢复（独立并行 PR 2） | 按[决定 70](../decisions.md#decision-70)（`D-57`）采用 **SQLite 在线热备（`VACUUM INTO`／WAL 增量快照），绝不暂停或阻塞用户本机写入**；经 `listPartitions()` + `partitionRoot()` 对个人空间（`<Home>/projects/personal/`，已随 `113-4` `D1-02` 消除旧 `personal-space/` 异形目录）、各项目分区主库与全部有状态插件统一的独立分区库 `<partition>/libraries/<uuid>.db`（`WAL + NORMAL`，零内置／外部双轨分叉）、记忆（保留遗忘墓碑防复活）、角色、`71-1` 自定义外观与 `portable:true` 设置做**本机端到端加密＋增量去重定时上传**（云桶仅存密文；显式排除密钥／令牌、本地目录路径、可重建的 `overview_projections`／搜索索引，且默认排除大体积 `observation.db`／`evaluation.db`）；恢复进非空 Home 前自动先拍本地快照，并与 [`73-B`](73.md#batch-73-item-3) 离线整份导出分开独立验收 | [`73-B`](73.md#batch-73-item-3)、[`111`](111.md)、[`112-2`](112.md#batch-112-item-2)、[`113`](113.md)、[`REL-5`](rel-5.md)；云备份服务账号具备 |
+| <a id="srv-8-item-1"></a>`SRV-8-A` · `arm64` 自动更新、后台秒级副本彩排与防打断回退（**→ [`REL-4-D`](rel-4.md#rel-4-item-4)**，[决定 82](../decisions.md#decision-82)） | 衔接 [`REL-2`](rel-2.md) `arm64` 签名公证、[`REL-4-B`](rel-4.md#rel-4-item-2) 按需轻量 SQLite 热备＋APFS `clonefile` 零拷贝快照校验、[`REL-5`](rel-5.md)（M1 `1.0.0`）与 `D-40` B 全屏应用更新确认页，接入 Tauri `arm64` 更新器（过 `native-checks.mjs rust`）：后台下载并完成轻量快照核验后才提示可延后重启，**运行中有活跃 Agent／Coding 任务时绝不抢焦点或强行打断**，支持桌面二进制一键回退上一版（不恢复已拆除的重型休眠升级连续性／回滚日志引擎） | `REL-2`、`REL-4-B`、`REL-5`；更新源服务账号具备 |
+| <a id="srv-8-item-2"></a>`SRV-8-B` · 本机端到端加密增量定时在线备份与防误盖恢复（独立并行 PR 2） | 按[决定 70](../decisions.md#decision-70)（`D-57`）采用 **SQLite 在线热备（`VACUUM INTO`／WAL 增量快照），绝不暂停或阻塞用户本机写入**；经 `listPartitions()` + `partitionRoot()` 对个人空间（`<Home>/projects/personal/`，已随 `113-4` `D1-02` 消除旧 `personal-space/` 异形目录）、各项目分区主库与全部有状态插件统一的独立分区库 `<partition>/libraries/<uuid>.db`（`WAL + NORMAL`，零内置／外部双轨分叉）、记忆（保留遗忘墓碑防复活）、角色、`126-2`（原 `71-1`）自定义外观与 `portable:true` 设置做**本机端到端加密＋增量去重定时上传**（云桶仅存密文；显式排除密钥／令牌、本地目录路径、可重建的 `overview_projections`／搜索索引，且默认排除大体积 `observation.db`／`evaluation.db`）；恢复进非空 Home 前自动先拍本地快照，并与 [`73-B`](73.md#batch-73-item-3) 离线整份导出分开独立验收 | [`73-B`](73.md#batch-73-item-3)、[`111`](111.md)、[`112-2`](112.md#batch-112-item-2)、[`113`](113.md)、[`REL-5`](rel-5.md)；云备份服务账号具备 |
 | <a id="srv-8-item-3"></a>`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（独立并行 PR 3） | 复用 [`REL-3-A`](rel-3.md#rel-3-item-1)（含衔接 `113-6` `BLIND-01` 的 `desktop-host.log`）与 [`70-1`](70.md#batch-70-item-1) 本机脱敏日志与崩溃摘要，按[决定 70](../decisions.md#decision-70)（`D-58` ⑤）承接意外闪退重启后的温和反馈条（「查看脱敏摘要并反馈／仅本地保留／忽略」），实现**默认严格关闭（opt-in）、绝不强迫**的可选联网上报：开启或单次上报前均透明展示真实将发送的脱敏字段样例（附密钥、令牌、隐私裸路径与用户原文零外发拒绝测试），支持随时一键停用 | [`70-1`](70.md#batch-70-item-1)、[`REL-3-A`](rel-3.md#rel-3-item-1)、[`REL-5`](rel-5.md)；崩溃收集服务账号具备 |
 
 <a id="review-2026-11-25"></a>
@@ -42,6 +44,8 @@ M2 的三项外部用户运维兜底服务彼此完全独立、各等各的云�
 把下面对应那一段复制给执行该 PR 的会话。
 
 ### `SRV-8-A`（PR 1：`arm64` 自动更新、后台秒级副本彩排与防打断回退）
+
+已移 [`REL-4-D`](rel-4.md#rel-4-item-4)（[决定 82](../decisions.md#decision-82)）：执行时用 rel-4.md 的 Goal Prompt，下面这段不再作为执行入口。
 
 ```text
 你在 Molis Work 仓库里推进路线书第 SRV-8 批的独立 PR `SRV-8-A`「arm64 自动更新、后台秒级副本彩排与防打断回退」（与 `SRV-8-B`、`SRV-8-C` 互不等待并行）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-8.md 的 #srv-8-item-1 为准。

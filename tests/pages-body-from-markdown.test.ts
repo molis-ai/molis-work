@@ -7,15 +7,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture(run: (f: { as(audience: ActionAudience): ReturnType<typeof bindActionClient>; home: string }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "pages-body-from-markdown-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: PAGES_ACTION_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
   try {
     await initializeProjectDatabase(join(home, "project.sqlite"), ref.project_id);
     await run({ home, as: audience => bindActionClient(host.actionClient(ref), () => ({ ...caller, audience })) });
@@ -28,12 +28,12 @@ test("RAC-615 the body the action returns is the one Pages' own Markdown reader 
     const blocks = blocksFromMarkdown(markdown);
     assert.ok(blocks, "the sample is structured text");
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown });
-    assert.deepEqual(body, { type: "doc", content: blocks.map(block => block.toJSON()) });
+    assert.deepEqual(body, { type: "doc", content: blocks.map(pagesNodeJSON) });
     // A body with the document shape the importer takes, so the first-run flow can hand it straight to `importDocuments`.
     const plain = "no structure here, just a sentence";
     const expected = blocksFromMarkdown(plain);
     const converted = (await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: plain })).body;
-    assert.deepEqual(converted, { type: "doc", content: expected ? expected.map(block => block.toJSON()) : [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
+    assert.deepEqual(converted, { type: "doc", content: expected ? expected.map(pagesNodeJSON) : [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
   });
 });
 

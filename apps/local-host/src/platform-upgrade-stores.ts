@@ -1,7 +1,7 @@
 import { AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH, AUTOMATION_PREFERENCES_FILE } from "@molis-ai/molis-work-service-automation-recommender";
 import { basename, dirname, join, relative } from "node:path";
 import { readdirSync } from "node:fs";
-import { APPEARANCE_STATE_FILE, APPEARANCE_STATE_PATH, UI_LOCALE_FILE } from "@molis-ai/molis-work-service-appearance";
+import { UI_LOCALE_FILE } from "@molis-ai/molis-work-service-appearance";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginProjectTablesVersion } from "@molis-ai/molis-work-plugin-runtime";
 import {
@@ -15,9 +15,6 @@ import { isSupportedRuntimeId } from "./installer/runtime-integration-contract.j
 import { COMPUTER_RECORD_FILE, COMPUTER_RECORD_ID } from "./computer/computer-records.js";
 import { COMPUTER_SETTINGS_FILE } from "./computer/computer-settings.js";
 import { MCP_TOOL_PREFERENCE_FILE } from "./mcp-settings-store.js";
-import { sandboxModelDeclaration } from "./sandbox-model-settings.js";
-import { isOwnerFilesSegment, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
-import { MODEL_PREFERENCE_FILE } from "./model-configuration.js";
 import { ONBOARDING_FILE } from "./onboarding.js";
 import { PROJECT_ARRIVAL_FILE } from "./project-arrival.js";
 import { listProjectDatabasePaths, PARTITION_PATTERN } from "@molis-ai/molis-work-module-projects";
@@ -100,9 +97,6 @@ const PLATFORM_LIBRARY_BLOCKS: Readonly<Record<string, UpgradeBlock>> = {
   functions: { kind: "setting", page: "library" },
   characters: { kind: "setting", page: "characters" },
   memory: { kind: "setting", page: "memory" },
-  // Work records are kept for the person's later review; an unusable library stops recording, never the Home (observation-collection §8).
-  observation: { kind: "setting", page: "work-records" },
-  evaluation: { kind: "setting", page: "work-records" },
 };
 
 const HOME_BLOCK: UpgradeBlock = { kind: "home" };
@@ -165,20 +159,10 @@ function runtimeReceipts(home: string): readonly string[] {
   return readdirSync(join(home, folder)).filter(name => name.endsWith(".json") && isSupportedRuntimeId(name.slice(0, -".json".length))).sort().map(name => join(folder, name));
 }
 
-/** The Host owns this reserved path, even for disabled installations or uninstalls which kept their data. */
-function installedModelPreferences(home: string): string[] {
-  const root = join(home, OWNER_FILES_DIRECTORY);
-  if (!entryAt(root)?.isDirectory()) return [];
-  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && isOwnerFilesSegment(entry.name))
-    .map(entry => sandboxModelDeclaration(entry.name).preference)
-    .map(({ store_name, file_name }) => join(store_name, file_name)).sort();
-}
-const installedPreference = sandboxModelDeclaration("*").preference;
 /** The JSON files of §2.6. `config/installation.json` and `release.json` are not here: the installer upgrades them when it reads them. */
 const platformFiles = (): readonly HomeUpgradeDescriptor[] => [
   { owner: "horizontal/automation-recommender", block: { kind: "projects" }, pattern: AUTOMATION_PREFERENCES_PATH, file: AUTOMATION_PREFERENCES_FILE },
   { owner: "horizontal/automation-recommender", block: { kind: "projects" }, pattern: AUTOMATION_OFFERS_PATH, file: AUTOMATION_OFFERS_FILE },
-  { owner: "horizontal/appearance", block: { kind: "setting", page: "appearance" }, pattern: APPEARANCE_STATE_PATH, file: APPEARANCE_STATE_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "access" }, pattern: join("config", "mcp-tools.json"), file: MCP_TOOL_PREFERENCE_FILE },
   { owner: "apps/local-host", block: HOME_BLOCK, pattern: join("config", "onboarding.json"), file: ONBOARDING_FILE },
   { owner: "apps/local-host", block: { kind: "projects" }, pattern: join("config", "project-arrival.json"), file: PROJECT_ARRIVAL_FILE },
@@ -189,8 +173,6 @@ const platformFiles = (): readonly HomeUpgradeDescriptor[] => [
   { owner: "modules/shelf", block: { kind: "shelf" }, pattern: join("shelf", "catalog.json"), file: SHELF_CATALOG_FILE },
   { owner: "packages/storage", block: HOME_BLOCK, pattern: join(HOME_SECURITY_DIRNAME, "secrets.json"), file: SECRET_STORE_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "runtimes" }, pattern: join("runtime-integrations", "*.json"), file: RUNTIME_INTEGRATION_RECEIPT_FILE, paths: runtimeReceipts },
-  { owner: "apps/local-host", block: { kind: "setting", page: "models" }, pattern: join(installedPreference.store_name, installedPreference.file_name),
-    file: MODEL_PREFERENCE_FILE, paths: installedModelPreferences },
 ];
 
 /**

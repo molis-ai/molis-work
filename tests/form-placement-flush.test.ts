@@ -98,7 +98,6 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     await Promise.all(settle);
     const savedCall = calls.find(call => call.body?.title === "改过的问卷");
     assert.ok(savedCall, "the editor title is stored before the move");
-    assert.equal(savedCall?.body?.expected_version, 3);
   } finally {
     Object.assign(globalThis, saved);
   }

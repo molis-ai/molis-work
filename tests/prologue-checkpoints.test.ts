@@ -9,6 +9,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createPrologueCheckpoints } from "../horizontal/agent-host/dist/adapters/prologue-checkpoints.js";
+import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 const requireSdk = createRequire(new URL('../horizontal/agent-host/package.json', import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve('@prologue/sdk'));
 const { createNodeHost } = await import(requireSdk.resolve('@prologue/sdk/node'));
@@ -146,13 +147,14 @@ test('packed SDK: checkpoint review is a manual operation, reject does not write
     const listed=await f.checkpoints.list(f.session);assert.equal(listed.length,1);assert.equal(listed[0].origin_run_id,'actual-model-run');
     const review=await f.checkpoints.prepareRewind(f.session,id);
     assert.equal(review.run,null);assert.equal(review.operation?.session_id,f.session.session_id);
+    assert.equal(review.expires_at,null,'APR-13: the SDK gives a rewind no deadline, so it waits for the person with no expiry');
     assert.deepEqual(review.document,{kind:'rewind',checkpoint_id:id,files:[{path:'a.ts',change:'restore',before_text:'new\n',after_text:'original\n'}]});
     assert.equal(f.checkpoints.busy!(f.session),true);
     await assert.rejects(f.checkpoints.prepareRewind(f.session,id),/已有回退/);
     await f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'reject',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'new\n');
     assert.equal((await f.checkpoints.list(f.session))[0].rewound_at,undefined,'a rejected rewind does not mark the checkpoint');
-    const second=await f.checkpoints.prepareRewind(f.session,id);assert.notEqual(second.review_id,review.review_id);
+    const second=await f.checkpoints.prepareRewind(f.session,id);assert.notEqual(second.review_id,review.review_id);assert.equal(second.expires_at,null);
     await f.queue.respond({review_id:second.review_id, version: second.reference.version,decision:'approve',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.equal(f.queue.receipt(second.review_id)?.effect_settled,true);
     assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'original\n');
@@ -250,7 +252,7 @@ test("F-TEST-08 F-cf-08: real ActionService validates agent.checkpoints.prepare-
     const caller = {
       actor_id: "person",
       project_id: "board",
-      audience: "plugin" as const,
+      audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
       permissions: [] as string[],
     };
     const review = await service.invoke(caller, agentHostCapabilities.prepareRewind, [f.session, checkpointId, "editor"]) as {

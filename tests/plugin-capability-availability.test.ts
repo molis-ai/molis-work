@@ -1,4 +1,4 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,6 +12,7 @@ import { bindActionClient, type ActionDefinition, type ActionHandlerBinding } fr
 import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginActionClient, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 
+import { hostOwnClient } from "./fixtures/principals.js";
 const reference = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
 const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" } };
 /** A Host action a plugin may consume: offered to plugins, so its availability is asked as the plugin audience. */
@@ -48,8 +49,8 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "owner", artifacts: new ArtifactsModule(modules), processItems: new ProcessItemsModule(modules), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(options.check === false ? {} : { dependencyCheck: dependency => raw.availability(dependency, { consumer: "plugin" }) }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, actions });
-  const { install } = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [] });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
+  const { install } = runtime.install({ definition, deployment: "local", grants: [] });
   await runtime.start(install.install_id);
   return { actions: contexts[0]!.services!.actions!, stop: () => runtime.stop(install.install_id),
     close: async () => { if (runtime.get(install.install_id).state === "running") await runtime.stop(install.install_id); store.close(); await rm(home, { recursive: true, force: true }); } };
@@ -73,7 +74,7 @@ test("a plugin's call through services.actions reaches its Host action's cancell
 test("removing a dependency during a real nested call blocks the caller's write, and its page shows the action unavailable", async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = reference("waiting");
-  const person = bindActionClient(host.actionClient(project), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user" as const, permissions: [] }));
+  const person = bindActionClient(host.actionClient(project), () => ({ actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }));
   let writes = 0, entered!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
   const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -100,7 +101,7 @@ test("removing a dependency during a real nested call blocks the caller's write,
 test("a plugin query does not discover every action on each read; a command confirms via discoverOne without full discovery", async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = reference("reads");
-  const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const client = host.actionClient(project);
   let discovered = 0;
   let discoveredOne = 0;
@@ -187,7 +188,7 @@ test("W3-07-6-02: a removed developer protocol cannot be granted by a manifest o
   const plugin = await startPlugin(host, project, [protectedEntry.capability_id]);
   try {
     assert.equal(raw.availability(protectedEntry).available, false);
-    await assert.rejects(raw.invoke(protectedEntry, {}), { code: "actions.missing" });
+    await assert.rejects(hostOwnClient(host, project).invoke(protectedEntry, {}), { code: "actions.missing" });
     const available = plugin.actions.availability(protectedEntry);
     assert.equal(available.available, false); assert.equal(!available.available && available.code, "actions.dependency_missing");
     const forged = { ...protectedEntry, host_only: false };
@@ -219,7 +220,7 @@ test("A4-K retained owner current re-enters a synchronous read-only plugin scope
       return { subject: { kind: "doc", id: "one" }, state: "active" };
     } }] });
   try {
-    const client = host.actionClient(project), caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, permissions: [] };
+    const client = host.actionClient(project), caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
     const offered = await client.discover(caller), provider = offered.find(view => view.capability_id === state.capability_id)!.provider.provider_id;
     const exact = (ref: ActionDefinition) => ({ capability_id: ref.capability_id, version: ref.version, provider_id: provider });
     await client.invoke({ ...caller, subject_state_capture: { subject: { kind: "doc", id: "one" }, reader: exact(reader), source: exact(source), accept: value => { retained = value; } } }, exact(state), { subject_id: "one" });

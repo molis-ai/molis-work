@@ -14,8 +14,9 @@ import { pluginInstallRecords, scheduleServiceFor } from '@molis-ai/molis-work-a
 import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
-const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const, expected_revision: view.revision,
-  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation, expected_version: view.installation!.version });
+const inputFor = (view: ScheduledOperationView) => ({ operation_id: view.id, decision: 'skip' as const,
+  expected_installation_id: view.installation!.installationId, expected_generation: view.installation!.generation,
+  occurrence_due_at: view.occurrences.find(item => item.state === 'unknown')!.dueAt });
 
 async function makeUnknown(sdk: BoundActionClient,
   tick: (at: string) => Promise<unknown>) {
@@ -28,7 +29,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const f = await scheduleRuntimeFixture(t);
   f.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
   const id = await makeUnknown(f.sdk, f.tick);
-  const caller = { actor_id: 'owner', project_id: f.project.project_id, audience: 'user' as const, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const caller = { actor_id: 'owner', project_id: f.project.project_id, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const bound = bindActionClient(f.client, () => caller);
   const view = (await bound.invoke(scheduleActions.list, {})).operations.find(item => item.id === id)!;
   assert.deepEqual(view.input, { text: '<本周> 笔记' }); assert.equal(view.installation?.publisher, 'example');
@@ -37,12 +38,15 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   await assert.rejects(f.client.invoke({ ...caller, project_id: 'elsewhere' }, scheduleActions.recoverOperation, input), { code: 'actions.scope_mismatch' });
   await assert.rejects(f.client.invoke({ ...caller, permissions: ['schedule:read'] }, scheduleActions.recoverOperation, input), { code: 'actions.forbidden' });
   await assert.rejects(f.client.invoke({ ...caller, validate_authority() { throw new Error('revoked'); } }, scheduleActions.recoverOperation, input), /revoked/);
+  // A retry or skip names the run it was reviewed for: one that does not match the unknown run waiting now leaves it untouched.
+  const other = await bound.invoke(scheduleActions.recoverOperation, { ...input, decision: 'retry', occurrence_due_at: '2000-01-01T00:00:00.000Z' });
+  assert.deepEqual([other.operation.state, other.operation.occurrences.map(item => item.state)], [view.state, view.occurrences.map(item => item.state)]);
   let changes = 0;
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed() { changes++; } }));
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200); assert.equal(changes, 1);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
-  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已变更/);
+  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
 
@@ -53,7 +57,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   const projectId = b.projectId!;
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const store = await b.localHost!.withProject(ref, runtime => runtime.store);
-  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] }, ref);
+  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
   const original = pluginInstallRecords(store.db).list().find(row => row.plugin_id === owner.id)!;
   const id = await makeUnknown(owner.actions(projectId), at => scheduleServiceFor(store.db).tick(new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);
@@ -69,7 +73,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   await child.click('[data-schedule-operation-decision=skip]');
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
-  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装或版本已变更')");
+  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装已变更')");
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);

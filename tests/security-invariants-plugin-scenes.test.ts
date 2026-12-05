@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -143,9 +143,9 @@ async function setup(t: TestContext) {
     try { await platform.closeCoordination(); for (const install of platform.runtime.list()) if (install.state === "running") await platform.runtime.stop(install.install_id); }
     finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  assert.deepEqual((await platform.start([{ definition, trust: { level: "host" }, releaseArtifact: { capture: () => "export {}", restore: () => definition } }])).running, [ID]);
+  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition), releaseArtifact: { capture: () => "export {}", restore: () => definition } }])).running, [ID]);
   services!.storage!.set("seed", "readable");
-  const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [PERMISSION] });
+  const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [PERMISSION] });
   const invoke = (kind: Mutation, context = caller()) => {
     state.mutation = kind; state.failJudgment = kind === "failed";
     return kind === "bind" ? actions.client.bind(context, binding, { provider_id: actions.client.discoverScenes(context).find(value => value.definition.scene_id === scene.scene_id)!.provider.provider_id, expected_revision: "1" })
@@ -232,8 +232,9 @@ for (const route of ["own", "consumed"] as const) {
   test(`S18-SCENE-NESTED ${route}: read callbacks allow queries but refuse writes and metered queries`, async t => {
     const fixture = await setup(t), { state } = fixture;
     state.nested = { route, operation: "query" }; state.scrubControl = true;
-    const references = [judgment, ...(["query", "command", "paid"] as const).map(operation => nestedDefinition("own", operation))];
-    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version })),
+    // W1-f: a grant without a provider admits only platform providers, so each grant names its provider (the probe plugin's own actions name it).
+    const references = [{ ...judgment, provider_id: "scene-judgment" }, ...(["query", "command", "paid"] as const).map(operation => ({ ...nestedDefinition("own", operation), provider_id: ID }))];
+    const caller = { ...fixture.caller(), allowed_actions: references.map(value => ({ capability_id: value.capability_id, version: value.version, provider_id: value.provider_id })),
       allowed_capability_ids: references.map(value => value.capability_id) };
     assert.equal((await fixture.actions.targets(caller)).length, 1);
     assert.deepEqual(caller.permissions, [PERMISSION]);

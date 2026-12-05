@@ -27,6 +27,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { pageText } from "./fixtures/page-text.js";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/archive/repository-anti-corruption W3-02-A. Todo's failures used to be a class of their own (`TodoError extends Error`: a code on a plain Error, not an
 // ActionError), so a Host edge that branches on `instanceof ActionError` answered them as "some other error". Todo raises ActionErrors now (`todoErrors`).
 // Not every such edge saw a TodoError on origin/main, though: Todo's subject reader (`todo.search.subject`) already raised `new ActionError("todo.not_found")`.
@@ -44,7 +45,7 @@ function todoHost(t: { after(fn: () => void): void }) {
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): these calls are made in the personal space.
   const caller = (audience: ActionCallContext["audience"], project_id: string | null = "personal"): ActionCallContext =>
-    ({ actor_id: audience === "user" ? "web-user" : "mcp-client", project_id, audience, permissions: TODO_ACTION_PERMISSIONS });
+    ({ actor_id: audience === "user" ? "web-user" : "mcp-client", project_id, audience, principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS });
   return { service, store, caller, person: bindActionClient(service, () => caller("user")) };
 }
 
@@ -60,8 +61,10 @@ test("MCP action port: a Todo failure comes out as its own code and message, not
   const missing = await call(actionMcpToolName(todoActions.get), { id: "no-such-todo" });
   assert.deepEqual(missing, { isError: true, code: "todo.not_found", error: "找不到这件待办，可能已被删除" });
   const created = await person.invoke(todoActions.create, { title: "写周报" });
-  const stale = await call(actionMcpToolName(todoActions.update), { id: created.item.id, expected_revision: created.item.revision + 5, title: "改过的标题" });
-  assert.deepEqual([stale.isError, stale.code], [true, "todo.conflict"]);
+  // An undo that would reach past a later edit is the owner's conflict, and comes out as such.
+  await person.invoke(todoActions.update, { id: created.item.id, title: "改过的标题" });
+  const late = await call(actionMcpToolName(todoActions.revert), { change_id: created.change_id });
+  assert.deepEqual([late.isError, late.code], [true, "todo.conflict"]);
 });
 
 test("the Host's own MCP server: a Todo failure carries its code line", async t => {
@@ -137,7 +140,7 @@ function placementOver(t: { after(fn: () => void): void }, client: ActionClient,
     spaces: async () => [{ project_id: "personal", title: "个人空间", kind: "personal" }, { project_id: "q4", title: "Q4 新版发布", kind: "project" }],
     scope: async projectId => {
       if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing");
-      return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", permissions: TODO_ACTION_PERMISSIONS } };
+      return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS } };
     },
     titles: { get: (kind, id) => titles.get(`${kind}:${id}`) ?? null, set: (kind, id, title) => { titles.set(`${kind}:${id}`, title); } },
     text: pageText(language),
@@ -157,8 +160,8 @@ test("placement: a Todo that is gone or archived reads as 原对象已删除 (th
   assert.deepEqual([alive.state, alive.title, alive.can.move], ["ok", "发布后回访五位用户", true]);
 
   const archived = (await person.invoke(todoActions.create, { title: "已经做完的事" })).item;
-  const done = (await person.invoke(todoActions.status, { id: archived.id, status: "done" })).item;
-  await person.invoke(todoActions.archive, { id: archived.id, expected_revision: done.revision, archived: true });
+  await person.invoke(todoActions.status, { id: archived.id, status: "done" });
+  await person.invoke(todoActions.archive, { id: archived.id, archived: true });
   const removed = (await person.invoke(todoActions.create, { title: "删掉的事" })).item;
   await person.invoke(todoActions.remove, { id: removed.id });
   for (const [reader, itemReason, projectReason] of [

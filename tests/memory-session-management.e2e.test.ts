@@ -42,7 +42,7 @@ const settingsPath = (target: Target) => (target.project ? "/projects/" + encode
   + "&memory_session_id=" + encodeURIComponent(target.id);
 
 async function product(t: TestContext) {
-  return codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"), { loopbackProvider: true });
+  return codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对，不更改文件。"));
 }
 async function codingWork(f: Product, title: string): Promise<Target> {
   const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title });
@@ -187,7 +187,7 @@ async function openAssistant(j: Journey, currentProject: string | null, target: 
   assert.equal(target.kind, "assistant"); await j.navigate(currentProject ? `/projects/${currentProject}/` : "/");
   await j.page.wait("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   // An empty send opens the existing work list; it never sends another model request. The unified composer (#1991, UIC-05)
-  // sends on ⌘↵ / Ctrl+↵; Enter alone is a new line.
+  // sends on Enter (⌘↵ / Ctrl+↵ too); on an empty box ⌘↵ opens the conversation instead.
   await j.page.click("[data-assistant-composer] .mw-composer__input");
   const listAt = j.requests.length;
   await j.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 });
@@ -549,7 +549,7 @@ for (const kind of ["coding", "assistant"] as const) test(`${kind} real Run leav
     if (kind === "assistant") assert.equal(toolField(request.messages, "memory_id"), "", "remember did not turn the summary into a formal memory");
     else assert.equal(toolField(request.messages, "outcome"), "candidate", "the selected write Action went through the original gate");
     phase = "done"; return cogniaModelResponse("已提出待审建议，请在记忆页决定。");
-  }, { loopbackProvider: true });
+  });
   // Isolate this explicit Run-tool gate from the separate completion-learning worker through the real preference API.
   for (const scope of ["personal", "project"] as const) await f.web.post(`/projects/${f.project.project_id}/api/memory/prefs`, { scope, prefs: { learn_from_work: false } });
   const target = kind === "coding" ? await codingWork(f, "真实待审建议的 Coding 会话") : await assistantWork(f, f.project.project_id, "核对此助理会话的当前状态。"),
@@ -638,7 +638,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   const registerChrome = closeChromeBeforeHost(t);
   const alt = createSharedScenePlugin();
   const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "已核对。"),
-    { loopbackProvider: true, pluginFixtures: { project: [alt.definition] } });
+    { pluginFixtures: { project: [alt.definition] } });
   const project = f.project.project_id;
   const projectRef = { project_id: project, storage_key: f.project.database_path };
 

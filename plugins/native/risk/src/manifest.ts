@@ -1,6 +1,6 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_READ, riskActions } from "./actions.js";
-import { RISK_PROJECT_DATABASE } from "./database.js";
+import { RISK_DATABASE } from "./database.js";
 import { RISK_PLUGIN_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -29,8 +29,8 @@ export const riskManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
-    { permission: "storage:private", reason: "保存这个项目里的风险、关联对象和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
-    { permission: "actions:delegate", reason: "按你的权限核对要关联的对象，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里的风险、关联内容和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
+    { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   presentation: riskPresentation,
   actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),
@@ -39,10 +39,10 @@ export const riskManifest: PluginManifest = {
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },
     actions: [riskActions.list.capability_id, riskActions.get.capability_id, riskSearchActions.subject.capability_id, riskSearchActions.entries.capability_id] }],
-  databases: { project: RISK_PROJECT_DATABASE },
+  databases: { partition: RISK_DATABASE },
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
-  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.references"] },
+  capabilities: { provides: [], consumes: [...Object.values(SCHEDULE_TASKS).map(reference => reference.capability_id), "search.query"] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {

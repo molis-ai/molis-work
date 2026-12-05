@@ -150,7 +150,7 @@ test("AC-23: an open card is the shared operation card: the fields the person ma
   assert.match(html, /会修改，可在原处撤回/, "its effect is named");
 });
 
-test("AC-23: a card that ran or went stale says how it stands; a stale one only offers to be prepared again", () => {
+test("AC-23: a card that ran or went stale says how it stands; a stale one only offers to be prepared again, an unconfirmed one only to be put away", () => {
   const done = assistantCardHtml({ ...card("done"), outcome: { literal: "「报销」" } }, say);
   assert.match(done, /data-ix-status role="status">已完成：「报销」/);
   assert.doesNotMatch(done, /data-ix-action="run"/);
@@ -158,6 +158,10 @@ test("AC-23: a card that ran or went stale says how it stands; a stale one only 
   assert.match(stale, /data-ix-status role="status" data-tone="waiting">已失效：数据在建议之后变化了/);
   assert.match(stale, /data-ix-recovery[\s\S]*data-ix-action="redo"/);
   assert.doesNotMatch(stale, /data-ix-action="(run|dismiss)"/);
+  // An unconfirmed outcome is never run again as it stands: the person, having checked at the owner's, only puts it away.
+  const unknown = assistantCardHtml(card("unknown"), say);
+  assert.match(unknown, /data-ix-action="dismiss"/);
+  assert.doesNotMatch(unknown, /data-ix-action="(run|redo)"/);
   const page = assistantCardHtml({ ...card("ready"), from: { surface: "todo", title: "待办" }, source_object: { kind: "todo_item", id: "t1", title: "报销" } }, say);
   assert.match(page, /来自「待办」页面 · 选中自《报销》/, "a page's card says where it came from");
 });

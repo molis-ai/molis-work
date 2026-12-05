@@ -8,13 +8,12 @@ import { installedPluginEntries } from "./plugin-installation-directory.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
 import { isPersonalSkillPack } from "./installed-plugin-common.js";
-import { SandboxPackageStore } from "./sandbox-package-store.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -103,7 +102,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   }));
   // A personal Skill pack runs in the partitions, not in the Home's own host (user decision 2026-11-28): a Home-level read takes its verified
   // Manifest from its kept package, so the person's own Skills are offered without a project too.
-  const packages = source.options.homeDirectory ? new SandboxPackageStore(source.options.homeDirectory) : undefined;
+  const packages = source.options.homeDirectory ? new PluginPackageStore(source.options.homeDirectory) : undefined;
   const personal = (record: PluginInstanceRecord) => {
     const manifest = packages?.installedManifest(record);
     return isPersonalSkillPack(manifest) ? manifest : undefined;
@@ -143,12 +142,13 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
 
 /**
  * Who an installation is, as the AI kit names a plugin source (§4.5): from the install record and its verified Manifest, never from what
- * a plugin says. `localKey` is this Home's own publisher key, `pins` the ledger's publisher pins read once for the call.
+ * a plugin says. `localKey` is this Home's own publisher key. Where it runs is the only difference the source carries (batch 113 X-1a:
+ * no trust tiers): code the Host runs itself, a package this Home made, or another package.
  */
-export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, context: { localKey: string | null; pins: ReadonlyMap<string, PluginPublisherPin> }, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
+export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, context: { localKey: string | null }, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
   return { kind: "plugin", plugin_id: record.plugin_id, title, version: record.version, install_id: record.install_id,
-    publisher_label: context.pins.get(record.publisher_signature)?.label ?? manifest?.publisher.publisher_id ?? record.publisher_id,
-    trust: record.publisher_trust === "host" ? "host" : record.publisher_signature === context.localKey ? "home_local" : "pinned" };
+    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id,
+    trust: record.execution !== "sandbox" ? "host" : record.publisher_signature === context.localKey ? "home_local" : "pinned" };
 }
 
 export function kitPluginWords({ manifest, record, readLocalePacks }: ScopeInstallation, locale?: string): { name: string; summary?: string } {

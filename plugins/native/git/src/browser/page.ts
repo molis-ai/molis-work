@@ -1,4 +1,5 @@
-import type { EditorDrafts, DraftEntry, FormDraft, ConflictDraft } from "./editing.js";
+import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sayUpstream } from "../say.js";
 import { required } from "./dom.js";
@@ -42,8 +43,8 @@ export interface GitPage {
   q<E extends HTMLElement = HTMLElement>(selector: string): E;
   /** An element of the source-control block. */
   s<E extends HTMLElement = HTMLElement>(selector: string): E;
-  drafts: EditorDrafts | null;
-  formDraft: { workspace: string; entry: DraftEntry<FormDraft> } | null;
+  drafts: DraftStore | null;
+  formDraft: { workspace: string; entry: DraftEntry<WorkspaceForm> } | null;
   conflictDraft: { path: string; entry: DraftEntry<ConflictDraft>; disk: string; revision: string } | null;
   viewSignal: AbortSignal | undefined;
   initialRead: boolean;

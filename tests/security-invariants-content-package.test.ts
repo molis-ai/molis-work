@@ -8,12 +8,12 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, PluginRuntime, SqlitePluginRuntimeRepository, resolvePluginActivation } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginInstallService, SandboxPackageStore, homeAgentDefinitions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PluginInstallService, PluginPackageStore, homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, forgedBundle, signedContentPackage, type ContentPackageOptions } from "./fixtures/content-package.js";
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 // S-content-package (batch 08, 08-6): a plugin with only declarations is installed from its signed content package through the one install
@@ -32,7 +32,7 @@ const BODY = `skills/${MEETING_NOTES.id}/SKILL.md`, TEMPLATE = `skills/${MEETING
 async function harness(offered: readonly string[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], installed: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
       installed.push(`${manifest.plugin_uuid}@${manifest.version}`);
@@ -45,13 +45,12 @@ async function harness(offered: readonly string[] = []) {
     installed: async () => records.map(record => ({ record, manifest: undefined })), control: async () => "disabled",
     offers: (_project, reference) => offered.includes(`${reference.capability_id}@${reference.version}`) });
   const nothingWritten = () => {
-    assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
     assert.deepEqual(installed, [], "nothing was installed");
   };
   const install = async (bundle: PluginPackageBundle) => {
     const preview = await service.preview({ bundle }, who);
-    return service.confirm({ preview_id: preview.preview_id, consent: true, pin_label: "Example" }, who);
+    return service.confirm({ preview_id: preview.preview_id, consent: true }, who);
   };
   return { home, ledger, service, installed, nothingWritten, install, done: () => rm(home, { recursive: true, force: true }) };
 }
@@ -146,7 +145,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
       requires: [{ capability_id: "records.search", version: 1, reason: "检索会议记录" }, { capability_id: "calendar.read", version: 1, optional: true, reason: "读日程" }] });
     const preview = await h.service.preview({ bundle }, who);
     assert.equal(preview.preview.plugin_id, CONTENT_PLUGIN_ID);
-    assert.deepEqual([preview.effects, preview.preview.permissions, preview.agent_bodies], [{}, [], undefined], "a plugin with only declarations asks for nothing and ships no role");
+    assert.deepEqual(preview.preview.permissions, [], "a plugin with only declarations asks for nothing");
     assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.version, skill.name, skill.applies_to, skill.state, skill.runs_scripts, skill.change]),
       [["meeting-notes", 1, "meeting-notes", "both", "off", false, undefined], ["weekly-report", 1, "周报", "assistant", "off", true, undefined]]);
     assert.deepEqual(preview.skills![0]!.resources, [{ path: TEMPLATE, role: "reference", bytes: Buffer.byteLength(MEETING_NOTES.resources!["references/template.md"]!) }]);
@@ -163,7 +162,7 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
 test("SKP-01 S-content-package a Host that cannot say whether a requirement is offered previews no package that has one", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-content-"));
   try {
-    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore(home), now: () => AT,
+    const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home), now: () => AT,
       installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
     const publisher = newPublisher();
     await assert.rejects(service.preview({ bundle: signedContentPackage(publisher, { requires: [{ capability_id: "records.search", version: 1, reason: "检索" }] }) }, who), refused("plugin.state_invalid"));
@@ -209,8 +208,8 @@ test("SKC-02 a plugin with only declarations is declared, not started: the Runti
   const { manifest } = contentPackageParts(publisher.identity, { requires: [{ capability_id: "nobody.offers", version: 1, reason: "没有提供者" }] });
   let started = 0;
   const definition = { manifest, execution: "sandbox", async start() { started += 1; throw new Error("a plugin with only declarations is never started"); }, async stop() {} } as PluginDefinition;
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
-  const { install } = runtime.install({ definition, deployment: "local", grants: [], trust: { level: "pinned", publisher_key_id: publisher.identity } });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
+  const { install } = runtime.install({ definition, deployment: "local", grants: [] });
   assert.equal(install.selected_entrypoint, "", "no entrypoint is selected");
   const receipt = await runtime.start(install.install_id);
   assert.deepEqual([receipt.install.state, started], ["running", 0]);
@@ -236,7 +235,7 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
     // The Home's one install table keeps the installation (batch 109-3): no project library has one.
     const installs = new DatabaseSync(homeSqlitePath(h.home, "plugin-runtime"));
     const record = (() => { try { return new SqlitePluginRuntimeRepository(installs).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID); } finally { installs.close(); } })();
-    assert.deepEqual([record?.selected_entrypoint, record?.execution, record?.publisher_trust, record?.grants], ["", "sandbox", "pinned", []]);
+    assert.deepEqual([record?.selected_entrypoint, record?.execution, record?.publisher_trust, record?.grants], ["", "sandbox", "unsigned", []]);
     assert.deepEqual(await actions(), before, "no action, so no MCP tool either");
     assert.deepEqual(skills().map(item => item.name), ["meeting-notes"]);
     const skill = skills()[0]!;
@@ -274,8 +273,9 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
 });
 
 // A signed package is installed in a partition since batch 109-3 (a Home-scope one is refused), so the project's pack is the one walked.
-test("SKC-02 S-content-package in a real Host the Skills of a content package are offered while its publisher stands, and not once the publisher is taken back", { timeout: 90_000 }, async () => {
-  const h = await installedPackageHost();
+test("SKC-02 S-content-package in a real Host the Skills of a content package are offered while it is enabled, and not once the person disables it", { timeout: 90_000 }, async () => {
+  // The person's 「停用」 is kept in the project catalog's member row, so the Host here has one, as a real Home does.
+  const h = await installedPackageHost({ catalog: true });
   try {
     const publisher = newPublisher();
     const skills = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === CONTENT_PLUGIN_ID).map(item => item.name);
@@ -283,11 +283,11 @@ test("SKC-02 S-content-package in a real Host the Skills of a content package ar
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
       { bundle: signedContentPackage(publisher) }) as { preview_id: string; runtime_scope: string };
     assert.equal(preview.runtime_scope, "project");
-    await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
+    await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.deepEqual(skills(), ["meeting-notes"]);
-    h.service().revokePublisher(publisher.identity);
+    await h.client.invoke(h.person, { capability_id: pluginControlActions.disable.capability_id, version: pluginControlActions.disable.version }, { plugin_id: CONTENT_PLUGIN_ID });
     await installed();
-    assert.deepEqual(skills(), [], "a publisher taken back: its Skills are not offered");
+    assert.deepEqual(skills(), [], "a disabled package: its Skills are not offered");
     await h.reopen();
     await installed();
     assert.deepEqual(skills(), [], "nor after a restart");

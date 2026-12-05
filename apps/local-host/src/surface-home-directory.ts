@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -9,12 +9,12 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { currentHomeStageHalves } from "./home-plugin-http.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
 import { availableProjectPluginIds, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -34,21 +34,19 @@ interface DirectoryPorts {
 
 type Route = { view_id: string; shell: string; surface: string } &
   ({ kind: "native"; owner: RuntimeStageOwner } | { kind: "package" });
-type SignedForm = NonNullable<ReturnType<ReturnType<typeof pluginPagesFor>["installedStartForm"]>>;
 
 export interface HomeDirectoryEntry {
   readonly record: PluginInstanceRecord;
   readonly installation: SurfaceInstallationRef;
   readonly plugin: SurfacePlugin & { readonly home: SurfaceHomePlugin };
   readonly route?: Route;
-  readonly signedForms: readonly SignedForm[];
   readonly display: PresentationFormValues["ownerDisplay"];
 }
 
 /** Locate the reader's own stage, or the actual stage of its registered dual native owner. */
 export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
   if (!open) return undefined;
-  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && entry.record.publisher_trust === "host"
+  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && entry.record.execution !== "sandbox"
     && item.plugin.plugin_id === entry.plugin.plugin_id && item.record.publisher_signature === entry.record.publisher_signature);
   const route = stage?.route;
   if (!stage || !route || stage.record.state !== "running") return undefined;
@@ -84,20 +82,15 @@ function nativeRoute(owner: RuntimeStageOwner, manifest: PluginManifest): Route 
   return stage ? { kind: "native", ...stage, shell: owner.entry.project_plugin_id, owner } : undefined;
 }
 
-function formsFor(ports: DirectoryPorts, record: PluginInstanceRecord, scope: SurfaceInstallationRef["scope"], manifest: PluginManifest | undefined,
+function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["scope"], manifest: PluginManifest | undefined,
   stage: Route | undefined) {
-  const signedForms: SignedForm[] = [];
   const forms = (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
     // The form a starting point opens is its action's own (contract-design §2.4): the overview names the action, the intake says how it starts.
     const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version)?.action.intake;
     const open = intake && "start" in intake ? intake.start?.open : undefined;
     if (!open || !stage || stage.view_id !== open.view_id) return [];
     let action: ExactActionReference | undefined;
-    if (stage.kind === "package") {
-      const form = pluginPagesFor(ports.homeDirectory).installedStartForm(record.plugin_id, scope === "home" ? null : ports.reference.project_id,
-        LOCAL_PERSON_ACTOR_ID, record, open.panel, declaration);
-      if (form) { signedForms.push(form); action = form.action; }
-    } else if (stage.owner.view.descriptor.surfaces?.some(surface => surface.surface_id === open.panel
+    if (stage.kind !== "package" && stage.owner.view.descriptor.surfaces?.some(surface => surface.surface_id === open.panel
       && surface.target_slot_id === "workbench.overlay" && surface.format === "declarative-html")) {
       const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version && item.action.scope === scope);
       if (target) action = { capability_id: target.capability_id, version: target.version,
@@ -105,7 +98,7 @@ function formsFor(ports: DirectoryPorts, record: PluginInstanceRecord, scope: Su
     }
     return action ? [{ ...open, action }] : [];
   });
-  return { forms, signedForms };
+  return forms;
 }
 
 function projectPackageRoute(record: PluginInstanceRecord, manifest: PluginManifest, installed: ReturnType<typeof currentInstalledPluginHost>): Route | undefined {
@@ -151,12 +144,12 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature
-      && record.publisher_trust === "host");
+      && record.execution !== "sandbox");
     const fromHome = halves?.entries.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature);
-    const sandbox = record.execution === "sandbox" && record.publisher_trust !== "host";
+    const sandbox = record.execution === "sandbox";
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
-    const fixture = !builtin && !fromHome && !sandbox && scope === "project" && record.publisher_trust !== "host" && project
+    const fixture = !builtin && !fromHome && !sandbox && scope === "project" && !HOST_CODE_OWNERS.ids.has(id) && project
       ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
     const stage = builtin ?? fromHome ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
     const key = stage?.project_plugin_id ?? id;
@@ -177,10 +170,10 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
         : undefined
       : owner?.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
       : undefined;
-    const { forms, signedForms } = formsFor(ports, record, scope, exact, route);
+    const forms = formsFor(record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
-      : record.state !== "disabled" || record.publisher_trust !== "pinned" ? undefined
+      : record.state !== "disabled" || !sandbox ? undefined
         : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && scope === "project" && !removed;
     const installation = installedStageIdentity(scope, record);
@@ -190,13 +183,13 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
       chosen: builtin !== undefined, ui: { views: exact?.ui.views ?? [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words,
-      forms, signedForms, enable, unavailable }];
+      forms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
-  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, signedForms, enable, unavailable }) => ({
-    record, installation, route, signedForms, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
+  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => ({
+    record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
-      revision: JSON.stringify([installation, record.publisher_signature, record.publisher_trust]), state: record.state, presentation, slots,
+      revision: JSON.stringify([installation, record.publisher_signature, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
         version: installation.version, manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },

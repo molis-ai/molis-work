@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-项目的 Plugin Runtime 注册本插件声明的动作和 `inbox.next` 消费场景。条目经 `services.attention` 读写，Feed 的事实（正文、能否重开、名字、加入 Inbox）与 Pages 的文稿经动作目录以调用者的身份取得。HTTP 路由将已认证调用转给同一动作客户端，列表、状态修改、文稿生成和显式判断共用注册处理器。`inbox.next` 场景的绑定存在 Inbox 自己声明的项目库表 `inbox_scene_bindings`（带修订号，冲突是 `inbox.revision_conflict`），不在 Functions 的库里；对象上下文和首页可用动作也由插件查询提供；首页的完成/忽略调用原状态动作，附带当前修订，不单独写 Attention。UI 继续接收 Attention 条目与关联对象的展示投影；插件不直接读取 Feed 或 Goals 表，也不依赖 Functions 插件实现。
+项目的 Plugin Runtime 注册本插件声明的动作和 `inbox.next` 消费场景。条目经 `services.attention` 读写，Feed 的事实（正文、能否重开、名字、加入 Inbox）与 Pages 的文稿经动作目录以调用者的身份取得。HTTP 路由将已认证调用转给同一动作客户端，列表、状态修改、文稿生成和显式判断共用注册处理器。`inbox.next` 场景的绑定存在 Inbox 自己声明的项目库表 `inbox_scene_bindings`（带修订号，冲突是 `inbox.revision_conflict`），不在 Functions 的库里；对象上下文和首页可用动作也由插件查询提供；首页的完成/忽略调用原状态动作，不带修订号（本机以最后一次操作为准），不单独写 Attention。UI 继续接收 Attention 条目与关联对象的展示投影；插件不直接读取 Feed 或 Goals 表，也不依赖 Functions 插件实现。
 
 ## 从哪里读代码
 
@@ -21,7 +21,7 @@
 | [src/route-handlers.ts](src/route-handlers.ts) | HTTP 参数与动作客户端的薄适配 |
 | [src/actions.ts](src/actions.ts) | 能力合同、对象上下文、具体动作准备及业务端口 |
 | [src/scenes.ts](src/scenes.ts) | 判断场景、事件上下文准备和结果消费校验 |
-| [src/scene-runtime.ts](src/scene-runtime.ts) | 下一步场景的判断：哪些已发布规则可绑定、哪些建议仍成立、怎样记录；跑在 `services.scenes` 与 `services.judgments` 上，Feed 条目的正文由 `inbox.judgment.evaluate` 先读到、暂存给这一次运行的回调（PG-034） |
+| [src/scene-runtime.ts](src/scene-runtime.ts) | 下一步场景的判断：哪些判断规则可绑定、哪些建议仍成立、怎样记录；跑在 `services.scenes` 与 `services.judgments` 上，Feed 条目的正文由 `inbox.judgment.evaluate` 先读到、暂存给这一次运行的回调（PG-034） |
 
 舞台由本包 [ui.ts](src/ui.ts) 按 `inbox.stage.read` 的结果绘制；[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
 
@@ -45,7 +45,7 @@ Feed 创建 Attention 时，通过注入的 `createInboxJudgmentTrigger`（宿�
 
 工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。
 
-文稿生成通过插件的 `pages.ts` 解析 Inbox 材料，再调用 Pages 注册动作；Host 只注入同作用域动作客户端与材料读取端口。`required_actions` 固定所需 Pages 能力的版本和提供方，目录自动反映下游权限、模型配置及文档存储状态。移除 Inbox 自己重复判断模型配置的逻辑。原请求、材料快照与文稿结果仍由 Pages 保存，失败可恢复，成功重试保留后续手工修改；生成不会自动完成 Inbox 事项。
+文稿生成通过插件的 `pages.ts` 解析 Inbox 材料，再调用 Pages 注册动作；Host 只注入同作用域动作客户端与材料读取端口。`required_actions` 固定所需 Pages 能力的版本和提供方，目录自动反映下游权限、模型配置及文档存储状态。移除 Inbox 自己重复判断模型配置的逻辑。原请求、材料快照与文稿结果仍由 Pages 保存，失败可恢复，成功重试保留后续手工修改；生成不会自动完成 Inbox 事项。生成在调用模型前和保存前只核对调用授权与材料来源仍可用；材料期间被改照常保存，快照记着读到的版本。
 
 ## 本地开发
 

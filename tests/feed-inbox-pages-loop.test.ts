@@ -7,13 +7,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readResearchLibrary } from "@molis-ai/molis-work-integration-github";
+import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, feedContentActions, feedInformationPlanContext, feedInformationPlanData } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, FEED_PLAN_DRAFT_TARGET } from "@molis-ai/molis-work-plugin-feed";
+import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
@@ -122,7 +123,9 @@ test("explicit auto admission separates positive, negative and review outcomes a
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(entry => ids.includes(entry.subject_id) && entry.reason === "source_rule").length, 2);
     const snapshot = feed.snapshot(DEMO_PROJECT_ID), context = feedInformationPlanContext({ sources: snapshot.sources, items: snapshot.feed_items,
       attention_entries: snapshot.attention_entries, titleOf: () => undefined }, DEMO_PROJECT_ID, { prompt: "整理" });
-    assert.throws(() => checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_ids: ["other-project"], title: "t", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
+    // An action naming another project's entries is not offered to run; the paid answer is kept and shown (spec slimming §5.4).
+    const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_ids: ["other-project"], title: "t", instructions: "i" } }, context);
+    assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -177,7 +180,7 @@ test("an Inbox operation drains only its own queued event with its original call
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     const background = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("background").item_id, "manual").entry;
     const own = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("own").item_id, "manual").entry;
-    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", permissions: [] }, [own.entry_id]);
+    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] }, [own.entry_id]);
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }]);
     await feed.flushPendingInboxJudgments();
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }, { id: background.entry_id, actor: undefined }]);
@@ -208,7 +211,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     feed.outRules.create(DEMO_PROJECT_ID, { name: "工作流交来的", match: { contains: "工作流交来的内容" }, admission: "inbox" });
 
     const receive = createFeedContentHandlers(feed, DEMO_PROJECT_ID, item => item).find(handler => handler.capability_id === feedContentActions.receive.capability_id)!;
-    const caller: ActionCallContext = { actor_id: "workflow-user", project_id: DEMO_PROJECT_ID, audience: "workflow", permissions: ["feed:write"] };
+    const caller: ActionCallContext = { actor_id: "workflow-user", project_id: DEMO_PROJECT_ID, audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: ["feed:write"] };
     const actions = new ActionService();
     actions.registerProvider({ provider: { provider_id: "feed", title: "Feed", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [feedContentActions.receive], handlers: [receive] });
@@ -285,6 +288,41 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent
     titleOf: id => id === "old" ? "旧消息" : undefined }, "project-a", { prompt: "整理" });
   assert.deepEqual(context.inbox, [{ entry_id: "e-old", item_id: "old", title: "旧消息" }], "only open entries, titled by their own item");
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_ids: ["e-old"], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
-  assert.throws(() => checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_ids: ["e-done"], title: "t", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
-  assert.throws(() => checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" } }, context), { code: "feed.plan_reply_invalid" });
+  // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
+  for (const action of [{ kind: "draft_pages", entry_ids: ["e-done"], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
+    { kind: "delete_everything" }, { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }]) {
+    const plan = checkedFeedInformationPlan({ message: "m", action }, context);
+    assert.equal(plan.action, null); assert.match(plan.message, /^m\n\n/);
+  }
+  assert.equal(checkedFeedInformationPlan("plain words", context).message.startsWith("plain words"), true, "a reply that is not an object is still shown");
+  // No length of the model's fields is capped: a rule name past the old 80 characters is offered as written.
+  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
+});
+
+test("a writing proposal is offered to run only if Inbox's generation takes its input; one it would refuse keeps what the model said and offers nothing to run", async t => {
+  feedText(t);
+  const home = mkdtempSync(join(tmpdir(), "molis-plan-target-"));
+  const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  try {
+    const feed = createLocalFeedApplication(store.db);
+    let reply: unknown = null;
+    const checked: unknown[] = [];
+    const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
+      model: { availability: () => ({ available: true }), complete: async () => ({ value: reply, validateResult: () => {} }) } as never,
+      inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
+      // As the directory's check does: the target's own input schema, nothing run.
+      checkTarget: async (reference, input) => {
+        assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
+        assertActionInput(inboxActions.generatePages.action.input_schema, input);
+      },
+    });
+    const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
+    reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "周报", instructions: "按事实整理" } };
+    const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
+    assert.equal(offered.action?.kind, "draft_pages");
+    reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "长".repeat(81), instructions: "按事实整理" } };
+    const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
+    assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
+    assert.equal(checked.length, 2);
+  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });

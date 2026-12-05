@@ -1,12 +1,13 @@
+import { withConflictPartition } from './sync-partition-pages.js';
 import { hostname } from "node:os";
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import type {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
+import type { LocalPersonalSync } from './personal-sync-settings-status.js';
 import {readLocalWebBody,sendLocalWebJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;local:boolean;service():Promise<PersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
   try{
     if (url.pathname.startsWith('/api/sync/copy/')) {
@@ -41,16 +42,21 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     }
     const service=await input.service();
     if(!service&&permanentCleanup){sendLocalWebJson(response,409,{error:readErrorWord("common.error.sync-purge-disabled")});return;}
-    if(!service){sendLocalWebJson(response,200,{available:false,reason:readErrorWord(input.local?"common.error.sync-personal-required":"common.error.sync-unavailable")});return;}
+    if(!service){
+      // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
+      const expired=!input.local&&input.expired?.()===true;
+      sendLocalWebJson(response,200,{available:false,reason:readErrorWord(input.local?"common.error.sync-personal-required":expired?"common.error.account-session-expired":"common.error.sync-unavailable"),...(expired?{expired:true}:{})});
+      return;
+    }
     if(request.method==='GET'){
       let value:unknown;
       switch(url.pathname){
         case '/api/sync':
           if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
-          await service.refreshCatalog();value={available:true,...service.status(),device_label:hostname()};break;
+          value={available:true,...await service.settingsStatus(),device_label:hostname()};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
-          value = service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' });
+          value = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
           break;
         }
         case '/api/sync/conflict':value=service.inspectConflict(namespace,key);break;
@@ -65,6 +71,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
       sendLocalWebJson(response,200,value);return;
     }
+    service.invalidateSettings();
     const body=confirmation??await readLocalWebBody(request);
     if(request.method==='PUT'&&url.pathname==='/api/sync/device')await service.setDevice(body.automatic);
     else if(request.method==='PUT'&&url.pathname==='/api/sync/policy')await service.save(body);
@@ -84,6 +91,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         default:sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
       }
     }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
+    service.invalidateSettings();
     sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname()});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {

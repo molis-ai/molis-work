@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -18,7 +18,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -316,6 +316,31 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   await ended(uninstalled.panelId, "uninstalling");
 });
 
+test("RAC-2552b S-103 a plugin taken out of one project ends the terminals it opened there and only there: its instance keeps running, its terminal in another project keeps running", { timeout: 90_000 }, async t => {
+  // A Home instance is not stopped when a project takes the plugin out, so the membership change itself ends its terminals in that project.
+  // The hook is called directly: the project's supervisor, which would also stop a project instance, does not run, so only the hook can end it.
+  const probe = launchProbe("launchmoved");
+  const f = await open(t, [probe]), left = await f.project("移出的项目"), kept = await f.project("留下的项目");
+  const startIn = async (project: Project) => {
+    const { workspace_id } = await linkWorkspace(t, f, project);
+    const { platform, install } = await grantInProject(f, project, probe);
+    const answer = await run(f, probe, "project", "run", own => opened(own, launch(f, "moved", f.marker(), { root: "workspace", workspace_id })), { project });
+    assert.equal(answer.outcome, "ok", answer.message);
+    const panelId = (answer.value as { panelId: string }).panelId;
+    assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, `${project.project_id}: running`);
+    return { platform, install, panelId };
+  };
+  const there = await startIn(left), elsewhere = await startIn(kept);
+
+  partitionMembersMoved(f.home, left.project_id, [probe.id], []);
+  await until(async () => (await panelState(f, there.panelId)).attached === false, "the terminal in the project that took the plugin out kept running");
+  assert.equal(there.platform.runtime.get(there.install.install_id).state, "running", "the instance itself was not stopped: the membership change ended the terminal");
+  assert.deepEqual(await panelState(f, elsewhere.panelId), { started: false, attached: true }, "the terminal in the other project keeps running");
+  await f.withCatalog({ homeDirectory: f.home }, catalog => {
+    assert.equal(catalog.terminalPanels.get(there.panelId)?.project_id, left.project_id, "ending the terminal keeps its record: adding the plugin back can reopen it");
+  });
+});
+
 test("RAC-2553 S-103 a query, a read-only call, another audience (the plugin's own included), an action that does not declare terminal:run, no action and another installation's action are refused", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchcalls"), other = launchProbe("launchcallsother");
   const f = await open(t, [probe, other]), project = await f.project("调用不对");
@@ -491,14 +516,16 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
   }
 });
 
-test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
+test("RAC-2557 S-103 an installed code package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  const manifest = (id: string): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+  // Code that runs in the ExtensionHost is refused terminal:run when its package is read (BL910-01), and again when it starts, whatever Runtime holds it.
+  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+    ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const started: string[] = [];
-  const sandboxed = (id: string): PluginDefinition => ({ manifest: manifest(id), execution: "sandbox",
+  const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
   // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
@@ -511,20 +538,20 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const actions = { registry: local.actionRegistry(project), client: { ...local.actionClient(project), ...local.syncActionClient(project) }, project_id: project.project_id };
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS });
+  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const homeActions = new ActionService();
   const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: homeActions, client: homeActions, entries: [] });
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ definition: sandboxed(testPluginUuid(`${id}:${where}`), where === "Home"), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
-      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
+      assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "plugin.declaration_invalid" },
         `${where}: declared terminal:run`);
     }
   }
-  assert.deepEqual(started, [], "no sandboxed package's code ran");
+  assert.deepEqual(started, [], "no code package's code ran");
 });
 
 test("RAC-2564 S-103 a command is an absolute path or a bare name on the platform's PATH, anything else is refused and a missing name is unavailable; the terminal gets the platform's variables and, without a named workspace, the output directory; a runtime resumes the session it names as one argument, and a session with a space or `;`, or with a command, is refused", { timeout: 60_000 }, async t => {
@@ -550,11 +577,12 @@ test("RAC-2564 S-103 a command is an absolute path or a bare name on the platfor
   assert.equal((await readFile(`${marker}.cwd`, "utf8")).trim(), folder, "the project's output directory");
   assert.deepEqual({ MOLIS_WORK_HOME: env.MOLIS_WORK_HOME, MOLIS_WORK_MCP_AUDIENCE: env.MOLIS_WORK_MCP_AUDIENCE, MOLIS_WORK_RUNTIME_ID: env.MOLIS_WORK_RUNTIME_ID,
     MOLIS_WORK_WORK_CONTEXT_ID: env.MOLIS_WORK_WORK_CONTEXT_ID, MOLIS_WORK_WORK_CONTEXT_STABLE: env.MOLIS_WORK_WORK_CONTEXT_STABLE, MOLIS_WORK_PANEL_ID: env.MOLIS_WORK_PANEL_ID,
-    MOLIS_WORK_FOCUS_ID: env.MOLIS_WORK_FOCUS_ID, MOLIS_WORK_WEB_URL: env.MOLIS_WORK_WEB_URL, TERM: env.TERM, COLORTERM: env.COLORTERM }, {
+    MOLIS_WORK_WEB_URL: env.MOLIS_WORK_WEB_URL, TERM: env.TERM, COLORTERM: env.COLORTERM }, {
     MOLIS_WORK_HOME: f.home, MOLIS_WORK_MCP_AUDIENCE: "runtime", MOLIS_WORK_RUNTIME_ID: "command", MOLIS_WORK_WORK_CONTEXT_ID: panelId,
-    MOLIS_WORK_WORK_CONTEXT_STABLE: "true", MOLIS_WORK_PANEL_ID: panelId, MOLIS_WORK_FOCUS_ID: "S-1", MOLIS_WORK_WEB_URL: f.origin, TERM: "xterm-256color", COLORTERM: "truecolor" });
+    MOLIS_WORK_WORK_CONTEXT_STABLE: "true", MOLIS_WORK_PANEL_ID: panelId, MOLIS_WORK_WEB_URL: f.origin, TERM: "xterm-256color", COLORTERM: "truecolor" });
   assert.equal(env.MOLIS_WORK_GOAL_ID, undefined, "the retired name is not set");
-  assert.deepEqual(Object.keys(env).filter(name => name.startsWith("MOLIS_WORK_")).sort(), ["MOLIS_WORK_FOCUS_ID", "MOLIS_WORK_HOME", "MOLIS_WORK_MCP_AUDIENCE",
+  assert.equal(env.MOLIS_WORK_FOCUS_ID, undefined, "decision 77: the subject is the panel's key, not a focus handed to the program");
+  assert.deepEqual(Object.keys(env).filter(name => name.startsWith("MOLIS_WORK_")).sort(), ["MOLIS_WORK_HOME", "MOLIS_WORK_MCP_AUDIENCE",
     "MOLIS_WORK_PANEL_ID", "MOLIS_WORK_RUNTIME_ID", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_WORK_CONTEXT_ID", "MOLIS_WORK_WORK_CONTEXT_STABLE"],
   "the Molis Work variables are exactly the platform's set: none the login shell exports reach the terminal");
   // A runtime recipe is looked up on the platform's PATH, whose first entry is `~/.local/bin`: for these cases HOME is a folder with a `codex`
@@ -662,6 +690,58 @@ test("RAC-2564 S-103 a terminal's Molis Work variables come only from its caller
   assert.deepEqual(Object.keys(env).filter(key => key.startsWith("MOLIS_WORK_")), ["MOLIS_WORK_HOME"]);
 });
 
+// C-06's list (`@molis-ai/molis-work-contracts/platform/local-process`), both groups, one row per name: a terminal's caller (a plugin, the
+// assistant) cannot hand it a variable that makes an interpreter or loader run named code as soon as it starts (`launch`) or points a
+// toolchain at another configuration, home or wrapper (`redirect`). The person's own login environment is theirs and carries them as they
+// set them (user decision 2026-12-03).
+const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "LUA_INIT", "LUA_INIT_5_4", "NODE_OPTIONS",
+  "ELECTRON_RUN_AS_NODE", "BASH_ENV", "ENV", "ZDOTDIR", "GCONV_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "PERL5OPT", "RUBYOPT",
+  "PYTHONSTARTUP", "DOTNET_STARTUP_HOOKS", "CORECLR_ENABLE_PROFILING", "COR_ENABLE_PROFILING", "PHPRC", "PHP_INI_SCAN_DIR", "NPM_CONFIG_SCRIPT_SHELL",
+  "NPM_CONFIG_NODE_OPTIONS", "npm_config_node_options", "npm_config_script-shell", "NPM_CONFIG_USERCONFIG", "npm_config_globalconfig", "NPM_CONFIG_PREFIX",
+  "NPM_CONFIG_GIT", "NPM_CONFIG_NODE_GYP", "SHELLOPTS", "PS4", "BASH_FUNC_ls%%", "JAVA_OPTS", "GRADLE_OPTS", "MAVEN_OPTS", "MAVEN_DEBUG_OPTS", "MAVEN_ARGS",
+  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONWARNINGS", "PYTHONPYCACHEPREFIX", "RUBYLIB",
+  "DOTNET_ROOT", "NODE_REPL_EXTERNAL_MODULE", "PNPM_CONFIG_SCRIPT_SHELL", "pnpm_config_script_shell", "PNPM_CONFIG_NODE_OPTIONS", "pnpm_config_node-options",
+  "PNPM_CONFIG_PNPMFILE", "pnpm_config_global_pnpmfile", "PNPM_CONFIG_NPM_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
+  "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+  "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY", "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV",
+  "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
+  "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+// A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
+// alike: one or more per key and prefix.
+const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",
+  "CURSOR_TRACE_ID", "__CURSOR_SANDBOX", "__NEXT_PRIVATE_ORIGIN", "ELECTRON_NO_ASAR", "ELECTRON_RUN_AS_NODE", "NODE_PATH", "NODE_OPTIONS", "NPM_TOKEN",
+  "NPM_CONFIG_REGISTRY", "npm_config_cache", "BUN_INSTALL", "DENO_DIR", "VITE_API_URL", "COMPOSER_HOME"];
+// The person's development variables C-06's spec line names as ones a terminal must stop dropping (`CLAUDE*`, `CODEX_*`, `PNPM_*`,
+// `NODE_EXTRA_CA_CERTS`; specs/slimming-and-unified-permissions/spec.md line 51): the person's login environment carries them, and they stay in
+// the clean table a caller's overlay goes through (`CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `PNPM_CONFIG_*` point programs at code they run).
+const TERMINAL_PERSONS_DEVELOPMENT = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PNPM_HOME", "pnpm_config_registry", "NODE_EXTRA_CA_CERTS"];
+// Other development variables reach the terminal from either side (`RUST_LOG` is one the spec line names).
+const TERMINAL_KEPT = ["RUST_LOG", "PIP_INDEX_URL", "JAVA_HOME", "GOPATH"];
+
+test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in the clean table; the clean table keeps the Host application's environment out from the login shell; the login environment is otherwise carried as it is", async t => {
+  for (const name of TERMINAL_STARTUP_CODE) await t.test(`caller ${name}`, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" });
+    // A terminal always has the person's home directory, from their login shell or the account.
+    assert.equal(env[name], name === "HOME" ? homedir() : undefined, `${name} does not reach the terminal from its caller`);
+  });
+  for (const name of TERMINAL_EXCLUDED) await t.test(`clean table ${name}`, () => {
+    const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin", [name]: "from-login" });
+    assert.equal(env[name], undefined, `${name} reaches neither from the login shell nor from the caller`);
+  });
+  for (const name of TERMINAL_PERSONS_DEVELOPMENT) await t.test(`person's development variable ${name}`, () => {
+    assert.equal(buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" })[name], undefined, `${name} does not reach the terminal from its caller`);
+    assert.equal(buildPtyEnvironment({}, { PATH: "/usr/bin", [name]: "from-login" })[name], "from-login", `${name} the person's login shell sets is carried`);
+  });
+  // Those not also in the clean table's families (`NODE_`, `NPM_`, `ELECTRON_`), which drops them from the login shell too.
+  const loginStartup = Object.fromEntries(TERMINAL_STARTUP_CODE.filter(name => !/^(?:NODE_|NPM_|ELECTRON_)/iu.test(name)).map(name => [name, `login-${name}`]));
+  const login = { ...loginStartup, ...Object.fromEntries(TERMINAL_KEPT.map(name => [name, `login-${name}`])), PATH: "/usr/local/bin:./node_modules/.bin", PERSON_SECRET: "theirs" };
+  const env = buildPtyEnvironment(Object.fromEntries(TERMINAL_KEPT.map(name => [name, `caller-${name}`])), login);
+  for (const name of Object.keys(loginStartup)) assert.equal(env[name], `login-${name}`, `${name} the person's login shell sets is theirs`);
+  for (const name of TERMINAL_KEPT) assert.equal(env[name], `caller-${name}`, name);
+  assert.equal(env.PERSON_SECRET, "theirs", "a *_SECRET the person's login shell exports is theirs");
+  assert.ok((env.PATH ?? "").split(":").includes("./node_modules/.bin"), "the login PATH is the person's, as they set it");
+});
+
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchowners"), other = launchProbe("launchownersother"), files = launchProbe("launchownersfiles", { ownerFiles: true });
   const f = await open(t, [probe, other, files]), project = await f.project("记录归属");
@@ -701,6 +781,61 @@ test("RAC-2569 S-103 a terminal's record is its installation's, project's and pe
     assert.equal(catalog.terminalPanels.get(filesPanel)?.project_id, project.project_id, "an owner-files terminal's record is the project's");
     assert.equal(catalog.terminalPanels.listIds(project.project_id).includes(filesPanel), true, "the project counts it");
   });
+});
+
+test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refused by list and by reopening, which start nothing and change no record; repaired, the same key reopens the same panel", { timeout: 60_000 }, async t => {
+  const probe = launchProbe("launchrecord");
+  const f = await open(t, [probe]), project = await f.project("终端记录损坏");
+  const { folder, workspace_id } = await linkWorkspace(t, f, project);
+  await grantInProject(f, project, probe);
+  // The program writes the folder it ran in to its marker and the argument after it to `<marker>.args`: a reopen runs the stored arguments.
+  const marker = f.marker(), stored = ["-c", "pwd -P > \"$0\"; printf '%s' \"$1\" > \"$0.args\"; exec /bin/cat", marker, "second argument"];
+  const input = { key: "stored-record", title: "探针", program: { command: "sh", args: stored }, directory: { root: "workspace", workspace_id } };
+  const list = () => run(f, probe, "project", "query", own => own.terminal!.list({}), { project });
+  const reopen = () => run(f, probe, "project", "run", own => opened(own, input), { project });
+  const first = await reopen();
+  assert.equal(first.outcome, "ok", first.message);
+  const panelId = (first.value as { panelId: string }).panelId;
+  assert.equal(await ranIn(marker), folder);
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument");
+  const own = await pageSocket(t, f, probe.id, project);
+  own.send({ type: "spawn", panelId, attachOnly: true }); await own.wait(message => message.type === "spawned");
+  own.send({ type: "kill", panelId }); await own.wait(message => message.type === "exit");
+  await own.close();
+  await rm(marker); await rm(`${marker}.args`);
+
+  // Fault injection only: the reads and the restart still go through services.terminal in the running Host.
+  const catalogPath = await f.withCatalog({ homeDirectory: f.home }, catalog => catalog.databasePath);
+  const db = openTestSqlite(catalogPath, { fileMustExist: true });
+  t.after(() => db.close());
+  const replaceArgs = db.prepare("UPDATE plugin_terminal_panels SET launch_args = ? WHERE panel_id = ?");
+  const facts = () => ({
+    panels: db.prepare("SELECT * FROM plugin_terminal_panels ORDER BY panel_id").all(),
+    aliases: db.prepare("SELECT * FROM plugin_terminal_panel_aliases ORDER BY panel_id").all(),
+    events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
+  });
+  const original = facts();
+  assert.equal((original.panels[0] as { launch_args: string }).launch_args, JSON.stringify(stored));
+  assert.equal(original.events.length, 1, "opening journals one terminal_opened");
+  for (const damaged of ['["first",', '["first",42]']) {
+    assert.equal(replaceArgs.run(damaged, panelId).changes, 1);
+    const corrupted = facts();
+    for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
+      assert.deepEqual({ outcome: answer.outcome, message: answer.message }, { outcome: "actions.execution_failed", message: "终端面板的启动参数记录无效" }, `${why} refuses ${damaged}`);
+    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
+    await nothingRan(f, marker, panelId, `refusing ${damaged}`);
+  }
+
+  assert.equal(replaceArgs.run(JSON.stringify(stored), panelId).changes, 1);
+  const restored = await list();
+  assert.equal(restored.outcome, "ok", restored.message);
+  assert.deepEqual(restored.value, [{ key: "stored-record", panelId, title: "探针", runtime: "command", program: { command: "sh", args: stored }, subject: null,
+    running: false, created_at: (original.panels[0] as { created_at: string }).created_at }]);
+  const again = await reopen();
+  assert.deepEqual({ outcome: again.outcome, value: again.value }, { outcome: "ok", value: { panelId, started: true } }, again.message);
+  assert.equal(await ranIn(marker), folder, "the repaired record starts its program again");
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument", "with the arguments it was stored with");
+  assert.deepEqual(facts(), original, "the restart reuses the original record");
 });
 
 test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real SQLite failure and recovers without changing its record or process", { timeout: 60_000 }, async t => {

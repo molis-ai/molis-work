@@ -8,6 +8,8 @@ import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {v2AccountPeer} from './fixtures/v2-account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
+import {openGoalBrowser} from './fixtures/goal-browser.js';
+import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
 
 async function until(check: () => boolean | Promise<boolean>) {
   const end = Date.now()+15_000;
@@ -84,6 +86,9 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     })()`);
     assert.equal(race.waited,true,'clear must drain the draft inventory before deleting its caches');
     assert.ok(!race.names.some(name=>name.endsWith('molis-plugin-page:inventory-race:drafts')),'inventory must not recreate a deleted empty cache');
+    // An invalidated page stays locked until it is left: an owner that clears a locked node's inert is overridden, and resume does not unlock it.
+    assert.equal(await racePage.evaluate<boolean>(`(()=>{window.lockedNode=[...document.body.children].find(node=>node instanceof HTMLElement&&node.inert&&!node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice], script'));if(!window.lockedNode)return false;window.lockedNode.inert=false;molisWorkAccountTransition.resume();return true;})()`),true,'an invalidated page locks its content');
+    assert.equal(await racePage.evaluate<boolean>('window.lockedNode.inert'),true,'an invalidated page stays locked when an owner clears inert');
     await browser.command('Target.closeTarget',{targetId:racePage.targetId});
     await until(()=>streams.size===1);
     const openedBeforeReconnect=opened,knownPages=pageIds.size;
@@ -158,15 +163,15 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       const frame=[...document.querySelectorAll('iframe')].find(f=>{try{return Boolean(f.contentWindow?.molisWorkAccountTransition);}catch{return false;}});
       frame.contentWindow.molisWorkAccountTransition.page(frame.contentDocument.body,async()=>{recordAccountDraftSaved('saved');},()=>new Promise(resolve=>setTimeout(()=>{localStorage.setItem('molis-work-plugin-records:board','late-account-A-write');resolve();},25)),()=>{});
     }`);
-    await second.evaluate(`{window.confirm=()=>true;for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}}`);
-    await page.evaluate(`window.draftConfirmations=0;window.confirm=()=>{window.draftConfirmations++;return false;};for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}`);
+    await second.evaluate(`window.pageConfirmAnswer=()=>true;${pageConfirmAnswerer}`);
+    await page.evaluate(`window.draftConfirmations=0;window.pageConfirmAnswer=()=>{window.draftConfirmations++;return false;};${pageConfirmAnswerer}`);
     stage='cancel logout preserves browser-only drafts';
     await clickLogout();
     await page.wait("window.draftConfirmations>0 && !molisWorkAccountTransition.preparing && !document.querySelector('[data-personal-action=logout]').disabled");
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
-    await page.evaluate(`window.confirm=()=>{window.draftConfirmations++;return true;};for(const f of document.querySelectorAll('iframe')){try{f.contentWindow.confirm=window.confirm;}catch{/* Opaque plugin frames cannot access the top-level dialog. */}}`);
+    await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
     stage='confirmed logout discards browser-only drafts';
     await clickLogout();
     await until(async()=>!(await (await request('/api/personal/status')).json()).identity);
@@ -220,4 +225,130 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     if(previous===undefined)delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;else process.env.MOLIS_WORK_ACCOUNT_CONFIG=previous;
     rmSync(home,{recursive:true,force:true});
   }
+});
+
+test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; a deleted cache name is not reached again', {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor,openPage}=browser;
+  const projectPage=origin+'/projects/'+projectId+'/';
+  // A2: a put on a Cache whose name was deleted writes into the deleted cache; the name does not come back and nothing reads it.
+  await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
+  await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+  const reach=await evaluate<{keys:boolean;has:boolean;reopened:boolean;global:boolean}>(`(async()=>{
+    const held=await caches.open('a2-deleted-name');await caches.delete('a2-deleted-name');
+    await held.put('/a2-late',new Response('late write'));
+    const keys=(await caches.keys()).includes('a2-deleted-name'),has=await caches.has('a2-deleted-name');
+    const reopened=Boolean(await (await caches.open('a2-deleted-name')).match('/a2-late'));
+    const global=Boolean(await caches.match('/a2-late'));
+    await caches.delete('a2-deleted-name');
+    return {keys,has,reopened,global};
+  })()`);
+  assert.deepEqual(reach,{keys:false,has:false,reopened:false,global:false},'a write on a deleted cache name is not reachable by its name');
+  const other=await openPage();await other.command('Page.enable');
+  await other.command('Page.navigate',{url:origin+'/health'});await other.wait("document.readyState==='complete'");
+  assert.equal(await other.evaluate<boolean>(`(async()=>Boolean(await caches.match('/a2-late'))||(await caches.keys()).includes('a2-deleted-name'))()`),false,'another same-origin page does not see it either');
+  // Delete while an open of the same name is in flight: recorded as observed (Chromium runs the two in call order).
+  const order=await evaluate<{name:boolean;read:boolean}>(`(async()=>{
+    const opening=caches.open('a2-open-race'),deleting=caches.delete('a2-open-race');
+    const cache=await opening;await deleting;await cache.put('/a2-race',new Response('race'));
+    const result={name:(await caches.keys()).includes('a2-open-race'),read:Boolean(await caches.match('/a2-race'))};
+    await caches.delete('a2-open-race');return result;
+  })()`);
+  t.diagnostic('open then delete of one name: '+JSON.stringify(order));
+
+  // The page's own draft write never settles (a stuck storage backend): leaving still goes on at the deadline, with the tombstone written.
+  const {identifier:stuckPut}=await command<{identifier:string}>('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const put=Cache.prototype.put;let held=false;
+    window.holdNextPut=()=>{held=true;};
+    Cache.prototype.put=function(request,response){if(held){held=false;return new Promise(()=>{});}return put.call(this,request,response);};
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
+  await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+  await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:stuckPut},sessionId);
+  const scope=await evaluate<string>(`document.querySelector('meta[name="molis-work-page-session"]').content.split('.')[1]`);
+  const own='molis-account-cache:'+encodeURIComponent(scope)+':';
+  const {result:{value:left}}=await command<{result:{value:{elapsed:number;tombstone:unknown;storage:string[];stale:boolean}}}>('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`(async()=>{
+    // An orphan of a scope that left earlier, and a live scope (another lease or the local entry) that did not leave.
+    localStorage.setItem('molis-account-cache:orphan-scope:molis-review-feedback:x','orphan');
+    await caches.open('molis-account-cache:orphan-scope:molis-plugin-page:o:drafts');
+    localStorage.setItem('molis-account-cache:live-scope:molis-review-feedback:x','live');
+    await caches.open('molis-account-cache:live-scope:molis-plugin-page:l:drafts');
+    localStorage.setItem('molis-account-retired-scopes',JSON.stringify(['orphan-scope']));
+    await (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stale',new Response('left behind'));
+    sessionStorage.setItem('molis-review-feedback:tombstone','account copy');
+    holdNextPut();void (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stuck',new Response('never lands'));
+    const started=performance.now();
+    await molisWorkAccountTransition.invalidate();
+    return {elapsed:performance.now()-started,tombstone:JSON.parse(localStorage.getItem('molis-account-retired-scopes')),
+      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      stale:(await caches.keys()).includes(${JSON.stringify(own)}+'molis-plugin-page:tombstone:drafts')};
+  })()`},sessionId,30_000);
+  assert.ok(left.elapsed>=9_000&&left.elapsed<20_000,'leaving waits for the stuck write no longer than the deadline: '+left.elapsed);
+  assert.deepEqual(left.tombstone,['orphan-scope',scope],'the leaving scope is listed before any delete');
+  assert.deepEqual(left.storage,[],'Storage copies are deleted at once');
+  assert.equal(left.stale,true,'the cache still waits on the stuck write');
+
+  // The next page reuses the same scope; its delete of the stale cache is held so the order is visible.
+  const {identifier:heldDelete}=await command<{identifier:string}>('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const remove=caches.delete.bind(caches);let release;const gate=new Promise(resolve=>{release=resolve;});
+    window.releaseDeletes=()=>release();
+    caches.delete=name=>gate.then(()=>remove(name));
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
+  await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+  await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:heldDelete},sessionId);
+  const swept=await evaluate<{orphan:string|null;live:string|null;own:string[];drafts:boolean;landed:boolean}>(`(async()=>{
+    const drafts=await molisWorkAccountTransition.hasDrafts();
+    window.freshDraft=caches.open('molis-plugin-page:tombstone:drafts').then(cache=>cache.put('/.molis-draft/fresh',new Response('kept'))).then(()=>{window.freshLanded=true;});
+    await new Promise(resolve=>setTimeout(resolve,200));
+    return {orphan:localStorage.getItem('molis-account-cache:orphan-scope:molis-review-feedback:x'),live:localStorage.getItem('molis-account-cache:live-scope:molis-review-feedback:x'),
+      own:Object.keys(sessionStorage).filter(key=>key===${JSON.stringify(own)}+'molis-review-feedback:tombstone'),drafts,landed:window.freshLanded===true};
+  })()`);
+  assert.equal(swept.orphan,null,'Storage of a listed scope is deleted before the page runs');
+  assert.equal(swept.live,'live','a scope that did not leave is not touched');
+  assert.deepEqual(swept.own,[],'the earlier page’s Storage copy under the reused scope is deleted before this page runs');
+  assert.equal(swept.drafts,false,'the earlier page’s cache does not count as this page’s draft');
+  assert.equal(swept.landed,false,'a draft of the reused scope does not land before the earlier copies are deleted');
+  const after=await evaluate<{names:string[];fresh:string|null;tombstone:string|null;stale:boolean}>(`(async()=>{
+    releaseDeletes();await window.freshDraft;
+    while(localStorage.getItem('molis-account-retired-scopes'))await new Promise(resolve=>setTimeout(resolve,50));
+    const cache=await caches.open('molis-plugin-page:tombstone:drafts');
+    return {names:await caches.keys(),fresh:await (await cache.match('/.molis-draft/fresh'))?.text()??null,tombstone:localStorage.getItem('molis-account-retired-scopes'),
+      stale:Boolean(await cache.match('/.molis-draft/stale'))};
+  })()`);
+  assert.equal(after.tombstone,null,'each listed scope leaves the tombstone once its caches are deleted');
+  assert.ok(!after.names.some(name=>name.startsWith('molis-account-cache:orphan-scope:')),'the orphan scope’s caches are deleted');
+  assert.ok(after.names.includes('molis-account-cache:live-scope:molis-plugin-page:l:drafts'),'the live scope’s cache is kept');
+  assert.equal(after.fresh,'kept','a draft written after the cleanup is kept');
+  assert.equal(after.stale,false,'the earlier page’s draft and its stuck write are gone');
+  await command('Target.closeTarget',{targetId:other.targetId});
+});
+
+test('WUA-32 a tombstone that cannot be written does not hold back leaving: the write fence is up and the copies are deleted', {timeout:90_000}, async t => {
+  const browser=await openGoalBrowser(t);if(!browser)return;
+  const {command,sessionId,navigate,origin,projectId,evaluate,waitFor}=browser;
+  // Storage is full or blocked for the tombstone only; set before the page's account cache takes Storage's own methods.
+  const {identifier}=await command<{identifier:string}>('Page.addScriptToEvaluateOnNewDocument',{source:`{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){if(String(key)==='molis-account-retired-scopes')throw new DOMException('full','QuotaExceededError');return set.call(this,key,value);};
+  }`},sessionId);
+  await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
+  await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
+  await command('Page.removeScriptToEvaluateOnNewDocument',{identifier},sessionId);
+  const scope=await evaluate<string>(`document.querySelector('meta[name="molis-work-page-session"]').content.split('.')[1]`);
+  const own='molis-account-cache:'+encodeURIComponent(scope)+':';
+  const left=await evaluate<{left:boolean;storage:string[];caches:string[];read:string|null;written:boolean;put:string;open:string;tombstone:string|null}>(`(async()=>{
+    localStorage.setItem('molis-review-feedback:full','account copy');
+    const drafts=await caches.open('molis-plugin-page:full:drafts');await drafts.put('/.molis-draft/a',new Response('typed'));
+    const left=await molisWorkAccountTransition.invalidate().then(()=>true,()=>false);
+    localStorage.setItem('molis-review-feedback:late','late write');
+    const outcome=promise=>promise.then(()=>'settled',()=>'refused');
+    return {left,storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      caches:(await caches.keys()).filter(name=>name.startsWith(${JSON.stringify(own)})),read:localStorage.getItem('molis-review-feedback:full'),
+      written:Object.keys(localStorage).some(key=>key.endsWith('molis-review-feedback:late')),
+      put:await outcome(drafts.put('/.molis-draft/b',new Response('after'))),open:await outcome(caches.open('molis-plugin-page:full:drafts')),
+      tombstone:localStorage.getItem('molis-account-retired-scopes')};
+  })()`);
+  assert.deepEqual(left,{left:true,storage:[],caches:[],read:null,written:false,put:'refused',open:'refused',tombstone:null},
+    'leaving completes, account copies are deleted, and later reads, writes, puts and opens are refused');
 });

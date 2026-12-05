@@ -1,26 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { createHomeSnapshot, restoreHomeSnapshot, MolisWorkLocalHost, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { gatedWriter, testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 // Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
 installGitWordsZh();
+
+// The runtime keeps every record as one row of its own SQLite library (`<storage>/records.sqlite`): a record is (kind, id, envelope).
+function recordRows(storageRoot: string, kindPrefix: string): Array<{ kind: string; id: string; envelope: Buffer }> {
+  const db = new DatabaseSync(join(storageRoot, "records.sqlite"), { readOnly: true });
+  try {
+    return (db.prepare("SELECT kind, id, envelope FROM records WHERE substr(kind, 1, ?) = ? ORDER BY kind, id").all(kindPrefix.length, kindPrefix) as Array<{ kind: string; id: string; envelope: Uint8Array }>)
+      .map(row => ({ kind: row.kind, id: row.id, envelope: Buffer.from(row.envelope) }));
+  } finally { db.close(); }
+}
 
 test("APR-07/12: Home backup and restore retain the exact encrypted decision source with the original SDK key", async t => {
   const area = await mkdtemp(join(tmpdir(), "review-source-backup-")), home = join(area, "home"), storageRoot = join(home, "agent-runtime"), snapshot = join(area, "snapshot");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await host.close();
   const app = { appId: "molis.review.backup", appVersion: "1.0.0" };
-  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: queue });
+  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: queue });
   t.after(async () => { await adapter.close(); queue.close(); await rm(area, { recursive: true, force: true }); });
   const review = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "project", workspace_id: "workspace", operation_id: "backup-decision",
     proposal_fingerprint: reviewProposalVersion({ target: "note", content: "reviewed" }) }), { authority: gitAuthority("git-index", "original", () => true, "plugin"), check: async () => {}, execute: async () => { assert.fail("rejected operation must never execute"); } });
@@ -29,14 +40,17 @@ test("APR-07/12: Home backup and restore retain the exact encrypted decision sou
   const originalKey = await readFile(join(storageRoot, "storage.key"));
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
   const manifest = JSON.parse(await readFile(join(snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest;
-  const record = manifest.entries.find(entry => entry.path.startsWith("agent-runtime/records/molis-review-decision-") && entry.path.endsWith(".json"));
-  assert.ok(record, "the normal SDK record inventory includes the new source kind");
-  assert.deepEqual(await readFile(join(home, record.path)), await readFile(join(snapshot, "data", record.path)));
+  assert.ok(manifest.entries.some(entry => entry.path === "agent-runtime/records.sqlite"), "the snapshot carries the runtime's record library");
+  const [decision, otherDecision] = recordRows(storageRoot, "molis-review-decision-");
+  assert.ok(decision, "the normal SDK record inventory includes the new source kind"); assert.equal(otherDecision, undefined);
+  assert.deepEqual(recordRows(join(snapshot, "data", "agent-runtime"), "molis-review-decision-"), [decision], "the snapshot holds the same encrypted decision");
   assert.equal(manifest.entries.some(entry => entry.path === "agent-runtime/storage.key"), false, "the snapshot keeps ciphertext only, never a copy of the key");
-  await rm(join(home, record.path));
+  const live = new DatabaseSync(join(storageRoot, "records.sqlite"));
+  try { live.prepare("DELETE FROM records WHERE kind = ? AND id = ?").run(decision.kind, decision.id); } finally { live.close(); }
+  assert.deepEqual(recordRows(storageRoot, "molis-review-decision-"), []);
   assert.equal((await restoreHomeSnapshot({ homeDirectory: home, source: snapshot })).status, "restored");
   assert.deepEqual(await readFile(join(storageRoot, "storage.key")), originalKey);
-  queue = new AgentReviewQueue(); adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: queue });
+  queue = new AgentReviewQueue(); adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: queue });
   await queue.refresh("project");
   const receipt = queue.receipt(review.review_id)!;
   assert.equal(receipt.status, "rejected"); assert.equal(receipt.note, "Keep the original"); assert.deepEqual(receipt.source, { kind: "person", actor_id: "original-person" });
@@ -52,7 +66,7 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   // The worktree is Git's, made in its derived directory through the platform's executor (batch 109-2); here a stand-in over real git.
   const worktrees = testWorktreePort(repo), proposed = await worktrees.preview("reviewed"), directory = worktrees.vcs.derivedPath("out", "reviewed");
   const app = { appId: "molis.review.partial-worktree", appVersion: "1.0.0" };
-  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ app, storageRoot: join(root, "sdk"), reviewQueue: queue });
+  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: join(root, "sdk"), reviewQueue: queue });
   t.after(async () => { await adapter.close(); queue.close(); worktrees.vcs.close(); await rm(root, { recursive: true, force: true }); });
   let executions = 0;
   const review = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "project", workspace_id: "workspace", operation_id: "partial-worktree", kind: "git-worktree",
@@ -68,7 +82,7 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   assert.equal((await git(["rev-parse", proposed.branch])).stdout.trim(), proposed.base_commit);
   const inspected = await worktrees.inspect(); assert.deepEqual(inspected.owned, []); assert.equal(inspected.unavailable.length, 1);
   await adapter.close(); queue.close(); queue = new AgentReviewQueue();
-  adapter = await createPrologueNodeAdapter({ app, storageRoot: join(root, "sdk"), reviewQueue: queue });
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: join(root, "sdk"), reviewQueue: queue });
   await queue.refresh("project");
   assert.ok(queue.receipt(review.review_id)?.effect_uncertain); assert.equal(queue.receipt(review.review_id)?.effect_error, null);
   // After a restart the platform's generic words for an uncertain plugin operation (batch 109-2: the adapter knows no kind by name).
@@ -79,7 +93,7 @@ test("APR-08/12: a created worktree whose original authority ends before provena
 
 test("APR-08: the real SDK Git dispatch carries original authority through the owner's asynchronous preparation", async t => {
   const root = await mkdtemp(join(tmpdir(), "review-git-authority-")), target = join(root, "note"); await writeFile(target, "original");
-  const queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ app: { appId: "molis.review.git-tail", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue });
+  const queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.review.git-tail", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue });
   t.after(async () => { await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); });
   let current = true, writes = 0;
   const request = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "project", workspace_id: "workspace", operation_id: "original-operation",
@@ -94,7 +108,7 @@ for (const refuseProjection of [false, true]) test(`APR-07/12: real Node Git dec
   const root = await mkdtemp(join(tmpdir(), "review-source-node-")), target = join(root, "note");
   await writeFile(target, "before");
   const app = { appId: "molis.review.source-node", appVersion: "1.0.0" }, queue = new AgentReviewQueue();
-  let adapter = await createPrologueNodeAdapter({ app, storageRoot: join(root, "sdk"), reviewQueue: queue });
+  let adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: join(root, "sdk"), reviewQueue: queue });
   const history = new AgentReviewQueue();
   t.after(async () => { await adapter.close(); queue.close(); history.close(); await rm(root, { recursive: true, force: true }); });
   let executions = 0, refused = false;
@@ -108,7 +122,7 @@ for (const refuseProjection of [false, true]) test(`APR-07/12: real Node Git dec
   assert.equal(executions, refuseProjection ? 0 : 1);
   assert.equal(await readFile(target, "utf8"), refuseProjection ? "before" : "after");
   await adapter.close(); queue.close();
-  adapter = await createPrologueNodeAdapter({ app, storageRoot: join(root, "sdk"), reviewQueue: history });
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: join(root, "sdk"), reviewQueue: history });
   await history.refresh("project");
   const receipt = history.receipt(request.review_id);
   assert.equal(receipt?.status, "approved"); assert.deepEqual(receipt?.source, { kind: "person", actor_id: "person" });
@@ -123,7 +137,7 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
   const root = await mkdtemp(join(tmpdir(), "review-git-evidence-"));
   const app = { appId: "molis.review.git-evidence", appVersion: "1.0.0" };
   const storageRoot = join(root, "sdk");
-  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: queue });
+  let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: queue });
   t.after(async () => { await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); });
   let executions = 0;
   const request = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "project", workspace_id: "workspace", operation_id: "manual-recovery-operation",
@@ -133,12 +147,9 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
   } });
   const approved = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   assert.ok(approved.effect_uncertain);
-  const records = join(storageRoot, "records");
-  const [kind, otherKind] = (await readdir(records)).filter(name => name.startsWith("molis-plugin-operation-"));
-  assert.ok(kind); assert.equal(otherKind, undefined);
-  const [entry, otherEntry] = (await readdir(join(records, kind))).filter(name => name.endsWith(".json"));
-  assert.ok(entry); assert.equal(otherEntry, undefined);
-  const evidenceRecord = join(records, kind, entry), initialRecord = await readFile(evidenceRecord);
+  const [evidence, otherEvidence] = recordRows(storageRoot, "molis-plugin-operation-");
+  assert.ok(evidence); assert.equal(otherEvidence, undefined);
+  const evidenceRecord = () => recordRows(storageRoot, evidence.kind).find(row => row.id === evidence.id)!.envelope, initialRecord = evidence.envelope;
 
   const observe = async () => ({ revision: "original-index", observed_at: new Date().toISOString(), files: [], matches_before: true, matches_after: false });
   const input = { review_id: request.review_id, action: "not-happened" as const, actor_id: "person", revision: "original-index", reason: "Checked the original index." };
@@ -147,17 +158,17 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
     async beforeEffect() { await Promise.resolve(); controller.abort(new Error("the recovery request ended before commit")); },
     assertCurrent: () => controller.signal.throwIfAborted(),
   }), /ended before commit/);
-  assert.ok((await readFile(evidenceRecord)).equals(initialRecord), "the original durable recovery record was not replaced");
+  assert.ok(evidenceRecord().equals(initialRecord), "the original durable recovery record was not replaced");
   assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
   assert.equal(queue.receipt(request.review_id)?.reconciliation, undefined);
 
   await adapter.close(); queue.close();
-  queue = new AgentReviewQueue(); adapter = await createPrologueNodeAdapter({ app, storageRoot, reviewQueue: queue });
+  queue = new AgentReviewQueue(); adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: queue });
   await queue.refresh("project");
   assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
   assert.equal(queue.receipt(request.review_id)?.reconciliation, undefined);
   const recovered = await queue.recover(input, observe, { beforeEffect() {}, assertCurrent() {} });
-  assert.ok(!(await readFile(evidenceRecord)).equals(initialRecord), "a current caller saves the original evidence");
+  assert.ok(!evidenceRecord().equals(initialRecord), "a current caller saves the original evidence");
   assert.equal(recovered.receipt.reconciliation?.reason, input.reason);
   assert.equal(recovered.receipt.effect_uncertain, undefined);
   assert.equal(executions, 1);

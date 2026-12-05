@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult,
@@ -15,8 +14,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import {
   homeStores,
   DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, runWithLocale, seedDemoBoard,
-  type HostCompleteText, type HostTextRequestOptions,
-} from "@molis-ai/molis-work-app-local-host";
+  type HostCompleteText, type HostTextRequestOptions, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
@@ -133,7 +131,7 @@ function platformIn(directory: string, injection: { current: Injection } | null 
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: injection === null ? null : { directory, completeText: () => injection.current, stores: homeStores() } });
   const installId = (pluginId: string) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [MODEL_INVOKE], ...extra });
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], ...extra });
   const invoke = async <T = unknown>(definition: ActionDefinition<Record<string, never>, string>, extra: Partial<ActionCallContext> = {}) =>
     JSON.parse(await actions.client.invoke(caller(extra), definition, {}) as string) as T;
   return { store, platform, installId, invoke, caller, actions };
@@ -318,7 +316,7 @@ test("the Runtime asks the call itself and not only the kernel: a handler reache
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
       const handler = registered.flatMap(registration => registration.handlers).find(binding => binding.capability_id === plugin.ask.capability_id)
         ?? assert.fail("the Runtime registered the plugin's action");
-      const context = (extra: Partial<ActionExecutionContext>): ActionExecutionContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user",
+      const context = (extra: Partial<ActionExecutionContext>): ActionExecutionContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [MODEL_INVOKE], beforeEffect: async () => {}, ...extra });
       await assert.rejects(Promise.resolve(handler.handle(context({ permissions: [] }), {})), { code: "actions.forbidden" });
       await assert.rejects(Promise.resolve(handler.handle(context({ beforeEffect: async () => { throw new Error("这次调用已经结束"); } }), {})), /这次调用已经结束/);
@@ -455,7 +453,7 @@ test("PG047-01 S-15 model:read reads and never sends: a plugin that holds only m
       await assert.rejects(item.invoke(both.ask), { code: "actions.plugin_permission" });
       const handler = registered.flatMap(registration => registration.handlers).find(binding => binding.capability_id === both.ask.capability_id)
         ?? assert.fail("the Runtime registered the plugin's action");
-      const context: ActionExecutionContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [MODEL_INVOKE], beforeEffect: async () => {} };
+      const context: ActionExecutionContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], beforeEffect: async () => {} };
       await assert.rejects(Promise.resolve(handler.handle(context, {})), { code: "plugin.grant_denied" });
       assert.equal(model.calls.length, 0, "model:read never reached the model");
     } finally { item.store.close(); }
@@ -554,7 +552,7 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
     // A built-in plugin is no exception: Todo's instructions come with its definition, and nothing else registers them (PG-051).
     const todo = platformIn(directory, { current: standIn().complete }), own = probe({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" });
     try {
-      assert.deepEqual((await todo.platform.start([{ definition: own.definition, ...GRANTED, trust: HOST_BUILD_TRUST }])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
+      assert.deepEqual((await todo.platform.start([{ definition: registerHostCode(own.definition), ...GRANTED }])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
       assert.deepEqual(await todo.invoke(own.ask), { text: "摘要结果" });
     } finally { todo.store.close(); }
   }));
@@ -588,7 +586,7 @@ test("through the Host's text path: a Host given no model reaches the configured
     const provider = await startModelStandIn("path-key-0123456789", "来自模型的回答");
     const { home, reference } = await homeWithProject(directory);
     const plugin = probe();
-    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
+    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE] };
     try {
       await withoutEnvironmentModel(async () => {
         Object.assign(process.env, { MOLIS_WORK_TEXT_API_KEY: "path-key-0123456789", MOLIS_WORK_TEXT_BASE_URL: provider.baseUrl, MOLIS_WORK_TEXT_MODEL: "stand-in-model",
@@ -621,7 +619,7 @@ test("production path: a fixture the Host is given reaches the model the Host wa
     const { home, reference } = await homeWithProject(directory);
     const model = standIn("宿主里的回答"), plugin = probe();
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: model.complete, pluginFixtures: { project: [plugin.definition] } });
-    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
+    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE] };
     try {
       const answer = await host.actionClient(reference).invoke(asUser, plugin.ask, {});
       assert.deepEqual(JSON.parse(answer as string), { text: "宿主里的回答" });
@@ -682,7 +680,7 @@ test("RAC-333 PG-047 S-18 the platform checks a model answer again before the ca
     const provider = await startModelStandIn("guard-key-0123456789", "来自模型的回答");
     const { home, reference } = await homeWithProject(directory);
     const plugin = probe({ name: "modelguard", permissions: [{ permission: MODEL_INVOKE }, { permission: "storage:private" }] });
-    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
+    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE] };
     const seen: Array<{ step: string; outcome: unknown }> = [];
     const attempt = async (step: string, run: () => unknown) => {
       seen.push({ step, outcome: await Promise.resolve().then(run).then(() => "ok", error => (error as { code?: string }).code ?? String(error)) });

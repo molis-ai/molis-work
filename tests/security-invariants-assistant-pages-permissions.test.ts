@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +14,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { agentDelegationActions, type AgentDelegationActionChoice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
@@ -40,8 +42,22 @@ async function until<T>(label: string, check: () => T | undefined | Promise<T | 
 
 async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-pages-permission-"));
+  // The scripted model is a provider on 127.0.0.1: the runtime sends model requests over its own socket, never through
+  // `globalThis.fetch`. The Home's own background model work (the ending review, knowledge organization) is answered
+  // without spending a scripted turn.
+  const steps: Array<() => Response | Promise<Response>> = [];
+  const model = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const review = asideReply(Buffer.concat(chunks).toString("utf8"));
+    const answer = review ? reply(undefined, review) : await (steps.shift()?.() ?? reply());
+    response.writeHead(answer.status, Object.fromEntries(answer.headers));
+    response.end(Buffer.from(await answer.arrayBuffer()));
+  });
+  await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
+  const { port } = model.address() as AddressInfo;
   // Both the real Memory policy and the plugin supervisor must see the same project's catalog record.
-  await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]));
+  await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${port}`));
   const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Permission project", actor_id: person });
     catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: person });
@@ -51,15 +67,6 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
   });
   const projectId = project.project_id;
   const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
-  const steps: Array<() => Response | Promise<Response>> = [];
-  const localFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const address = url instanceof Request ? url.url : String(url);
-    if (address.startsWith("http://127.0.0.1:") && !address.startsWith("http://127.0.0.1:1/")) return localFetch(url, init);
-    const body = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "";
-    const review = asideReply(body);
-    return review ? reply(undefined, review) : await (steps.shift()?.() ?? reply());
-  });
   let policy: (caller: ActionCallContext, view: ActionView) => void | Promise<void> = () => {};
   let local: MolisWorkLocalHost | undefined;
   const open = async () => {
@@ -71,12 +78,12 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
       pages: async () => ["pages"], projectTitle: async () => "Permission project", projectReference: async () => reference });
-    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
+    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);
     return { host, agents, service, store, actions, caller, person: bindActionClient(actions, () => caller),
       reviews: () => agents.agentHost.reviews.list(projectId).map(row => agents.agentHost.reviews.receipt(row.review_id)!) };
   };
-  t.after(async () => { try { await local?.close(); } finally { await rm(home, { recursive: true, force: true }); } });
+  t.after(async () => { try { await local?.close(); } finally { model.closeAllConnections(); await new Promise(resolve => model.close(resolve)); await rm(home, { recursive: true, force: true }); } });
   const first = await open();
   return { ...first, home, projectId, reference, steps, setPolicy: (next: typeof policy) => { policy = next; },
     reopen: async () => { await local?.close(); return open(); } };
@@ -133,7 +140,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.ok(saved.selection);
   await assert.rejects(f.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
 
-  const first = { id: document.id, expected_version: document.version, markdown: "A new body within the approved scope" };
+  const first = { id: document.id, markdown: "A new body within the approved scope" };
   f.steps.push(updateReply(first));
   const sent = await f.service.send({ work_id: work.work_id, request_id: "scope-round-0001", text: "Edit the minutes" }, { project_ref: f.reference });
   await until("first round completed", async () => (await f.service.read(work.work_id)).work.state === "completed" ? true : undefined);
@@ -146,14 +153,14 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.deepEqual(settled.source.delegation, { id: saved.selection.id, revision: saved.selection.revision, grantor_id: person, work_epoch: originalEpoch });
   const committed = (await f.person.invoke(pagesActions.get, { id: document.id })).document;
   assert.equal(committed.version, document.version + 1);
-  assert.deepEqual(committed.body, body(first.markdown));
+  assert.deepEqual(pagesBodyContent(committed.body), body(first.markdown));
 
   const next = await f.reopen();
   const seen = await next.person.invoke(agentDelegationActions.prepare, choice);
   assert.deepEqual(seen.selection, saved.selection);
   await next.agents.agentHost.reviews.refresh(f.projectId);
   assert.ok(next.reviews().some(row => row.review_id === settled.review_id && row.source?.kind === "delegation" && row.source.delegation.work_epoch === originalEpoch));
-  const second = { id: document.id, expected_version: committed.version, markdown: "Second body after Home restart" };
+  const second = { id: document.id, markdown: "Second body after Home restart" };
   f.steps.push(updateReply(second));
   const secondRound = await next.service.send({ work_id: work.work_id, request_id: "scope-round-0002", text: "Continue the minutes" }, { project_ref: f.reference });
   assert.notEqual(secondRound.run_id, sent.run_id);
@@ -162,10 +169,10 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   assert.ok(next.reviews().some(row => row.review_id !== settled.review_id && row.source?.kind === "delegation"
     && row.source.delegation.id === saved.selection!.id && row.source.delegation.work_epoch === originalEpoch && row.effect_settled));
   const edited = (await next.person.invoke(pagesActions.get, { id: document.id })).document;
-  assert.deepEqual(edited.body, body(second.markdown));
+  assert.deepEqual(pagesBodyContent(edited.body), body(second.markdown));
 
   const { folder } = await next.person.invoke(pagesActions.createFolder, { title: "Unapproved move" });
-  f.steps.push(updateReply({ id: document.id, expected_version: edited.version, folder_id: folder.id, markdown: "Must not move" }));
+  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Must not move" }));
   await next.service.send({ work_id: work.work_id, request_id: "scope-round-0003", text: "Change and move the minutes" }, { project_ref: f.reference });
   const held = await until("combined edit and move needs a person", () => next.reviews().find(row => row.status === "pending"));
   assert.equal(held.source, undefined);
@@ -203,7 +210,7 @@ test("APR-07/11/13 ASC-51/52: a saved delegation withdrawn while the real Pages 
     await release.promise;
   });
   const before = pagesRows(f.home, f.projectId);
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, markdown: "Never committed" }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Never committed" }));
   await f.service.send({ work_id: work.work_id, request_id: "scope-late-revoke", text: "Edit the protected minutes" }, { project_ref: f.reference });
   try {
     await until("Pages' check after admission", () => guard.checks === 2 ? true : undefined);
@@ -230,11 +237,11 @@ test("APR-07/11/13 ASC-51/52: a saved delegation withdrawn while the real Pages 
 test("APR-11 ASC-51/52: stopping the original work closes its permission across restart until a person explicitly grants again", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Stopped minutes");
   const { document } = await f.person.invoke(pagesActions.create, { title: "Stopped minutes" });
-  const edit = updateReply({ id: document.id, expected_version: document.version, markdown: "Original round edit" });
+  const edit = updateReply({ id: document.id, markdown: "Original round edit" });
   const chosen = await grantWork(f, work.work_id, [document.id]);
   // A request outside the original scope is left at a real SDK wait.
   const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Move requires approval" });
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, folder_id: folder.id, markdown: "Do not move" }));
+  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Do not move" }));
   await f.service.send({ work_id: work.work_id, text: "Move these minutes", request_id: "scope-stop-0001" }, { project_ref: f.reference });
   const pending = await until("original pending", () => f.reviews().find(row => row.status === "pending"));
   const stopped = await f.service.control(work.work_id, { kind: "stop" });
@@ -387,7 +394,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   const { document } = await f.person.invoke(pagesActions.create, { title: "Choose by real title", markdown: "Original" });
   const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Other project folder" });
   const work = createWork(f, "Change the minutes");
-  f.steps.push(updateReply({ id: document.id, expected_version: document.version, markdown: "Do not run this old request", folder_id: folder.id }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Do not run this old request", folder_id: folder.id }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-original-pending", text: "Change and move the page" }, { project_ref: f.reference });
   const review = await until("original Pages decision with scoped choices", async () => (await f.service.read(work.work_id)).reviews.find(row => row.permission_available));
   const ref = { review_id: review.review_id, version: review.version, lifetime: "work" };
@@ -405,10 +412,10 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   assert.notEqual(f.agents.agentHost.reviews.receipt(review.review_id)?.status, "approved");
   assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document, before);
   await assert.rejects(browser.web.post(path, picked));
-  f.steps.push(updateReply({ id: document.id, expected_version: before.version, markdown: "Next round only" }));
+  f.steps.push(updateReply({ id: document.id, markdown: "Next round only" }));
   await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
   await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);
-  assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document.body, body("Next round only"));
+  assert.deepEqual(pagesBodyContent((await f.person.invoke(pagesActions.get, { id: document.id })).document.body), body("Next round only"));
   await f.agents.agentHost.reviews.refresh(f.projectId);
   assert.ok(f.reviews().some(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled));
 }));

@@ -1,4 +1,4 @@
-import { platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -16,8 +16,12 @@ const COMMON_ERROR_KEYS = [
   "common.error.invalid",
   "common.error.forbidden",
   "common.error.not-found",
+  "common.error.judgment-deleted",
   "common.error.conflict",
   "common.error.too-large",
+  "common.error.image-over-runtime-size",
+  "common.error.images-over-runtime-total",
+  "common.error.runtime-room-full",
   "common.error.rate-limited",
   "common.error.cancelled",
   "common.error.internal",
@@ -46,10 +50,13 @@ const COMMON_ERROR_KEYS = [
   "common.error.sync-conflict-review",
   "common.error.plugin-disabled",
   "common.error.plugin-unavailable",
+  "common.error.same-name-choice",
   "common.error.connection-required",
   "common.error.upgrade-in-progress",
   "common.error.storage-busy",
   "common.error.storage-no-space",
+  "common.error.storage-unavailable",
+  "common.error.path-protected",
   "common.error.secret-entry-unreadable",
   "common.error.outcome-unknown",
   "common.error.method-not-allowed",
@@ -101,6 +108,7 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.plugin_disabled": "common.error.plugin-disabled",
   "actions.missing": "common.error.not-found",
   "actions.binding_missing": "common.error.not-found",
+  "actions.judgment_deleted": "common.error.judgment-deleted",
   "actions.scene_missing": "common.error.not-found",
   "actions.recommendation_missing": "common.error.not-found",
   "actions.subject_unavailable": "common.error.not-found",
@@ -115,6 +123,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.binding_required": "common.error.connection-required",
   "actions.binding_disabled": "common.error.connection-required",
   "actions.plugin_unavailable": "common.error.plugin-unavailable",
+  // Two plugins offer a scene or action under the same name and the call named neither: the person picks which (user decision 94).
+  "actions.provider_ambiguous": "common.error.same-name-choice",
+  "actions.scene_ambiguous": "common.error.same-name-choice",
   "actions.service_unavailable": "common.error.unavailable",
   "actions.unavailable": "common.error.unavailable",
   "actions.host_closed": "common.error.unavailable",
@@ -123,6 +134,9 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
   "files.too_large": "common.error.too-large",
+  // Every page and plugin that passes on the model runtime's refusal of a picture says the same: its own words stay in `details.reason`.
+  "agent.image_over_runtime_size": "common.error.image-over-runtime-size",
+  "agent.images_over_runtime_total": "common.error.images-over-runtime-total",
   // Account & space codes (horizontal/account is upstream English — always localized at Host exit)
   "account.login_required": "common.error.account-session-expired",
   "account.invalid_configuration": "common.error.account-config-incomplete",
@@ -169,6 +183,8 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "sandbox.storage_unavailable",
   "sandbox.storage_unsupported",
   "sandbox.storage_conflict",
+  "agent.image_over_runtime_size",
+  "agent.images_over_runtime_total",
 ]);
 
 function baseLanguageOf(locale: string | null | undefined): "zh" | "en" | "ja" {
@@ -239,6 +255,13 @@ function statusToErrorKey(status: number): CommonErrorKey {
 function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   const trimmed = message.trim();
   if (!trimmed || trimmed === "能力执行失败") return "common.error.internal";
+
+  // Prologue codes whose meaning is not the model's: checked first, since their messages may quote a timeout or a model failure.
+  if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
+  if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "common.error.path-protected";
+  if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "common.error.storage-unavailable";
+  // The shared pool is full: its own code, apart from one item or one batch being too large.
+  if (/\bRESOURCE_CAPACITY_FULL\b/u.test(trimmed)) return "common.error.runtime-room-full";
 
   // Prologue / model codes
   if (/\bMODEL_AUTH\b/u.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:401|403)\b/u.test(trimmed))) {
@@ -406,6 +429,12 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const raw = record.error;
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
+  // A body that names shared words (SDK `actionErrorBody` keeps `text_key`, also across the extension process) answers with them. A body can
+  // come from any plugin, so only shared refusal words count here: the scene-mismatch words and the one sentence per kind of failure, and
+  // only a key the Host has. A plugin cannot make the Host say its own `workbench.*` words, another owner's, or a general-purpose `common.*` entry that
+  // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
+  const keyed = sharedRefusalWords(record, localeOverride);
+  if (keyed !== null) return { ...record, error: keyed };
 
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
@@ -468,6 +497,12 @@ function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
     }
   }
   return Object.keys(entries).length ? textArgs(entries) : undefined;
+}
+
+/** A route response body carries no trusted owner, so it can name only shared refusal words. */
+export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
+  const key = body.text_key;
+  return typeof key === "string" && pluginMayNameTextKey(key) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
 }
 
 /** Resolve an optional structured `text_key` (+ `text_args`) carried by an `ActionError` (or cross-realm error shape). */

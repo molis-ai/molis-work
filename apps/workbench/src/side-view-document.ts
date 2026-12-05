@@ -14,7 +14,7 @@ import { PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "./scripts/client/pane
 import { CONTEXT_PANE_FACTORY_SCRIPT } from "./scripts/client/context-actions.js";
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
-import { renderAppearanceRecovery } from "./settings-appearance.js";
+import { renderAppearanceNotice } from "./settings-appearance.js";
 import { scriptJson } from "./plugin-directory.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
@@ -89,7 +89,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     // The workbench's own stylesheet (cached with the page), so a plugin's view looks here as it does on the stage.
     head_html: `<script>${input.themeBootstrapScript}</script>${input.headHtml}<link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(input.appearance)}<style>${SIDE_VIEW_STYLES}</style>`,
     body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${view.view_id}`, ...(input.accountRegistration ? {inert:true,'data-account-registering':true}:{}) },
-    body_html: `${renderIconSprite()}<main class="side-view" data-side-view-root${surfaceClient ? ' inert aria-busy="true"' : ''}>${surfaceClient ? renderPluginFrameSurface(html, input.projectPluginId, view.title, false) : html}</main>${renderAppearanceRecovery(input.translate, input.appearance)}
+    body_html: `${renderIconSprite()}<main class="side-view" data-side-view-root${surfaceClient ? ' inert aria-busy="true"' : ''}>${surfaceClient ? renderPluginFrameSurface(html, input.projectPluginId, view.title, false) : html}</main>${renderAppearanceNotice(input.appearance)}
     <script type="application/json" data-side-view-config>${scriptJson(sideConfig)}</script>
     <script src="/assets/molis-work-plugin-frame.js"></script>
     <script>${MICRO_INTERACTION_CLIENT_SCRIPT}
@@ -192,7 +192,6 @@ export function sideViewBridgeScript(_routePrefix: string): string {
         const dispatchShelf = (name, detail) => {
           const init = detail !== null && detail !== undefined ? { detail } : undefined;
           if (name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-          else if (name === "molis:shelf-send-tui") window.dispatchEvent(new CustomEvent("molis:shelf-send-tui", init));
           else if (name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
         };
         const flush = () => {
@@ -216,7 +215,7 @@ export function sideViewBridgeScript(_routePrefix: string): string {
           }
           if (event.data.type === "molis:shelf-desktop-event") {
             const name = event.data.name;
-            if (name !== "molis:shelf-refresh" && name !== "molis:shelf-send-tui" && name !== "molis:shelf-notice") return;
+            if (name !== "molis:shelf-refresh" && name !== "molis:shelf-notice") return;
             if (surface && surface.hasAttribute("data-deferred-surface")) { pendingShelf.push({ name, detail: event.data.detail }); return; }
             dispatchShelf(name, event.data.detail);
           }

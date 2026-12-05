@@ -1,4 +1,4 @@
-// scripts/machine-slot.mjs: one machine-wide slot, with real child processes controlling when it is released.
+// scripts/machine-slot.mjs: machine-wide slots (one unless configured), with real child processes controlling when it is released.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { releaseHolder, slotState, slotWanted } from "../scripts/machine-slot.mjs";
+import { assignSlots, releaseHolder, slotCapacity, slotState, slotWanted } from "../scripts/machine-slot.mjs";
 
 const tool = fileURLToPath(new URL("../scripts/machine-slot.mjs", import.meta.url));
 const scratch: string[] = [];
 const directory = () => { const made = mkdtempSync(path.join(tmpdir(), "molis-machine-slot-")); scratch.push(made); return made; };
 after(() => { for (const made of scratch) rmSync(made, { recursive: true, force: true }); });
-const environment = (slots: string) => ({ ...process.env, MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_DIR: slots, MOLIS_WORK_SLOT_HELD: "" });
+const environment = (slots: string) => ({ ...process.env, MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_DIR: slots, MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOTS: "" });
 
 const waitFor = async (ready: () => boolean) => {
   const deadline = Date.now() + 15_000;
@@ -23,12 +23,12 @@ const waitFor = async (ready: () => boolean) => {
 };
 
 // The command stays alive until its stdin closes, so assertions never race a fixed holding duration.
-const hold = (slots: string, kind: string, name: string) => {
+const hold = (slots: string, kind: string, name: string, cwd = directory()) => {
   const log = path.join(slots, "log");
   const script = `const fs=require("node:fs");const log=${JSON.stringify(log)};const name=${JSON.stringify(name)};
     fs.appendFileSync(log,name+" start\\n");process.stdin.resume();
     process.stdin.once("end",()=>fs.appendFileSync(log,name+" end\\n"));`;
-  const child = spawn(process.execPath, [tool, "run", kind, "--label", name, "--", process.execPath, "-e", script], { cwd: directory(), env: environment(slots) });
+  const child = spawn(process.execPath, [tool, "run", kind, "--label", name, "--", process.execPath, "-e", script], { cwd, env: environment(slots) });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
@@ -231,8 +231,70 @@ test("SLOT-04 slotWanted: not in CI, not inside a test, not when a parent holds 
   }
 });
 
+test("SLOT-05: a machine set to two slots runs two checkouts at once and starts the next when one ends", async () => {
+  const slots = directory(), runs: ReturnType<typeof hold>[] = [];
+  try {
+    const set = spawnSync(process.execPath, [tool, "capacity", "2"], { env: environment(slots), encoding: "utf8", timeout: 5000 });
+    assert.equal(set.status, 0, set.stderr);
+    assert.equal(slotCapacity(slots), 2);
+    const first = hold(slots, "build", "first"); runs.push(first);
+    await waitFor(first.started);
+    const second = hold(slots, "test", "second"); runs.push(second);
+    await waitFor(second.started);
+    const third = hold(slots, "browser", "third"); runs.push(third);
+    await waitFor(() => slotState(slots).waiting.length === 1);
+    assert.equal(third.started(), false);
+    const [held, queued] = status(slots).stdout.split("; waiting: ");
+    assert.match(held, /^heavy: 2\/2 occupied; /);
+    for (const name of ["first", "second"]) assert.match(held, new RegExp(`(build|test) ${name} `));
+    assert.match(queued, /^third /);
+    second.release();
+    await waitFor(third.started);
+    assert.equal(slotState(slots).holders.some((holder: { label: string }) => holder.label === "first"), true, "the first run keeps its slot");
+    first.release(); third.release();
+    assert.deepEqual(await Promise.all(runs.map((run) => run.done)), [0, 0, 0]);
+    assert.match(status(slots).stdout, /heavy: 0\/2 occupied; free/);
+  } finally {
+    for (const run of runs) run.stop();
+    await Promise.allSettled(runs.map((run) => run.done));
+  }
+});
+
+test("SLOT-05: one checkout never holds two slots; its next job waits without holding up another checkout", async () => {
+  const slots = directory(), runs: ReturnType<typeof hold>[] = [];
+  const checkout = directory();
+  writeFileSync(path.join(checkout, "pnpm-workspace.yaml"), "packages: []\n");
+  mkdirSync(path.join(checkout, "apps"));
+  writeFileSync(path.join(slots, "capacity"), "3\n");
+  try {
+    const build = hold(slots, "build", "build", checkout); runs.push(build);
+    await waitFor(build.started);
+    const test = hold(slots, "test", "same-tree-test", path.join(checkout, "apps")); runs.push(test);
+    await waitFor(() => slotState(slots).waiting.length === 1);
+    const other = hold(slots, "test", "other-tree"); runs.push(other);
+    await waitFor(other.started);
+    assert.equal(test.started(), false, "a test must not read the dist its own checkout is rebuilding");
+    build.release();
+    await waitFor(test.started);
+    test.release(); other.release();
+    assert.deepEqual(await Promise.all(runs.map((run) => run.done)), [0, 0, 0]);
+  } finally {
+    for (const run of runs) run.stop();
+    await Promise.allSettled(runs.map((run) => run.done));
+  }
+});
+
+test("SLOT-05: a ticket from the one-slot script takes only slot 0, and only from the head of the queue", () => {
+  const slot = (index: number, holder: object | null = null) => ({ index, holder });
+  const waiter = (pid: number, cwd: string, slots?: boolean) => ({ pid, cwd, checkout: cwd, ...(slots ? { slots } : {}) });
+  const picked = (given: Map<number, { index: number }>) => Object.fromEntries([...given].map(([pid, chosen]) => [pid, chosen.index]));
+  assert.deepEqual(picked(assignSlots({ capacity: 3, slots: [slot(0, { cwd: "/a", checkout: "/a" }), slot(1), slot(2)], waiting: [waiter(1, "/b"), waiter(2, "/c", true)] })), { 2: 2 });
+  assert.deepEqual(picked(assignSlots({ capacity: 3, slots: [slot(0), slot(1), slot(2)], waiting: [waiter(1, "/b"), waiter(2, "/c", true), waiter(3, "/d", true)] })), { 1: 0, 2: 2, 3: 1 });
+  assert.deepEqual(picked(assignSlots({ capacity: 1, slots: [slot(0), slot(1, { cwd: "/a", checkout: "/a" })], waiting: [waiter(1, "/a", true), waiter(2, "/b", true)] })), { 2: 0 }, "a slot beyond a lowered capacity is never handed out, but its holder's checkout stays busy");
+});
+
 test("SLOT-04 usage: an unknown slot or a missing command is exit 2", () => {
-  for (const args of [["run", "gpu", "--", "true"], ["run", "build"], ["nothing"]]) {
+  for (const args of [["run", "gpu", "--", "true"], ["run", "build"], ["nothing"], ["capacity", "0"], ["capacity", "two"]]) {
     assert.equal(spawnSync(process.execPath, [tool, ...args], { encoding: "utf8" }).status, 2, args.join(" "));
   }
 });

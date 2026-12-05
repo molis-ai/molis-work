@@ -66,13 +66,17 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
   - 其他插件自有业务闹钟由 Scheduler 叫醒它们自己的能力；通用提醒由本插件拥有，使用 `reminders.add/cancel`，同一插件重装不能接管旧安装的提醒。
   - 提醒同时绑定安装 ID 与 Runtime 安装世代；重装复用存储 ID 也不能取消或投递旧世代提醒，投递失败并记下原因，提醒保留。
   - 重装前设下的提醒在详情核对内容、当前安装版本与发布方后，经公开 `schedule.reminders.recover` 明确恢复。预期安装 ID/世代只防止过期确认，实际目标由公共安装目录重新读取；普通启用不补权。恢复沿用原 job、时间、收据和固定间隔，过期补提醒一次，不运行插件代码；重复确认不能重新开启后来暂停的任务。
+  - 错过的一次性提醒满七天（或本人点「跳过」）只结束、不删除：提醒记录里记下 `skippedAt`，闹钟停着，列表上标「已跳过」、写「原定」时间；详情里选新时间经 `schedule.reminders.reschedule` 重新定时（同一个 job，时间带时区、还没过去（容许一分钟误差）、一年以内），之后照常提醒、送达即结束。标记只写一次，之后的对账轮不再改动它。
+    - 已跳过的提醒不能用 `schedule.jobs.set_enabled` 重新打开（报 `schedule.job_invalid`，提示改用重新定时）：它的时间已过，打开后只会停在过去的时间上永远不响；要再提醒只经 `reschedule` 给新时间。
+    - 详情里「删除」经 `schedule.reminders.delete`（`destructive`）删掉一条已跳过的提醒，与插件自己取消走同一条删除路（取消闹钟、删提醒记录），不再二次确认；还会按时提醒的不在这里删。
+    - 跳过的提醒仍计入每个安装 200 条。满了再加一条（含「恢复旧提醒」交给当前安装）时，先删掉这个安装里最早跳过的那条腾位置；还会按时提醒的永远不会被挤掉，没有已跳过的可删就照旧报 `schedule.job_invalid`（`tests/schedule-missed-runs.test.ts`）。
   - 提醒的 daily/weekly 是固定 24 小时/7 天间隔；创建、取消与 Scheduler job 同库事务，Inbox 投递与一次性消费也在同一事务内复查 lease。
-  - `schedule.reminders.list` 只读本项目的提醒（内容、来自哪个插件、下一次时间、是否启用、要不要重新确认），不带安装信息、唤醒目标和其他插件登记的定时操作与它们的输入；它是读取分组「提醒」唯一的动作，日程 = Jelly「日历」+ 这一组（第 18 批）。`schedule.tasks.list` 另在「定时操作」组里（`tests/schedule-task-grants.test.ts`）。
+  - `schedule.reminders.list` 只读本项目的提醒（内容、来自哪个插件、下一次时间、是否启用、要不要重新确认、是否已跳过），不带安装信息、唤醒目标和其他插件登记的定时操作与它们的输入；它是读取分组「提醒」唯一的动作，日程 = Jelly「日历」+ 这一组（第 18 批）。`schedule.tasks.list` 另在「定时操作」组里（`tests/schedule-task-grants.test.ts`）。
   - 提醒送达时通知标题是「插件名：文字」；超过通知服务的 200 个单元时按整字截到 199 个单元以内、以「…」结尾，不劈开代理对，摘要和正文仍是整段文字（`tests/agent-built-plugins-reminders.test.ts` 的 RAC-1670、RAC-1671）。
   - 对话任务到点在自己的对话里跑一轮只读 Agent；提示词正文随目录条目声明，不写动作 id 与版本。
   - `schedules.add/cancel` 由 Schedule 的 Runtime 实例拥有，实际 operation 仍由当前安装执行。首次派出前持久化 pending/running；只有尚未派出的 pending 能自动等待新唤醒，已派出结果未知时暂停，不能自动重放。
   - 执行入口注册不补跑任务。每次派出使用本次 Scheduler lease 和当前安装世代；结果、Inbox 与单次执行终态同事务提交。失败/未知不能报告成功；撤销后的迟到结果不能写业务状态或 Inbox。
-  - `schedule.operations.recover` 只供具有管理权限的调用方使用，显式 `plugin: false`。确认校验原输入/历史 revision 和当前安装 ID、世代、版本；未知结果不能用普通恢复隐式重跑。retry/skip 保留核对历史，确认本身不运行插件；一次性任务跳过后结束。
+  - `schedule.operations.recover` 只供具有管理权限的调用方使用，显式 `plugin: false`。确认按当前执行记录处理，只交给页面上看到的安装（ID 与世代）；retry/skip 可带上看过的那一次的 `occurrence_due_at`，与当前待核对的那一次对不上就不动（迟到或重复的确认不会作用到后来新出现的结果未知），不带时针对当前待核对的那一次；未知结果不能用普通恢复隐式重跑。retry/skip 保留核对历史，确认本身不运行插件；一次性任务跳过后结束。
   - 本地 Web 宿主没运行时闹钟不响。
   - 新建对话任务时不检查就绪（W2-18 决定 3，2026-10-09）：没有文字模型或项目没绑定已核对的工作区，新建表单给一句提示、仍允许创建，到点才会叫醒失败。`schedule.tasks.readiness`（查询，`schedule:read`，返回 `{ model, workspace }`）通过公开工作区查询与 `services.model.availability()` 读取元数据，不解密凭据、不启动模型；实际唤醒由公共 Agent 服务再次检查工作区和运行环境，所以提示不是执行保证。表单每次点「新建」时读一次，读不到就不提示；编辑已有任务不提示。答案只算给发出它的那一次打开：离开后再开编辑、或再开新建，迟到的旧答案不会显示在后一次里（`tests/schedule-readiness.test.ts`）。两条提示各带一个普通链接：模型指向 `/settings/models`，工作区指向本项目的 `/settings/workspaces`（工作目录设置）；表单写在页面里、不是盖在上面的对话框，设置打开时它留在原处，写了的内容还在。提示是 `.mw-alert`（网格，用 `div`，和设计系统的 alert 一致，`<p>` 的默认外边距会把两条提示撑开），句子和链接装在同一个 `<span>` 里，链接才跟在句末、点击区只是它自己的字；直接放在提示下它会单独占一行并撑满整行。链接不换行（`white-space:nowrap`），窄处整条挪到下一行，不在词中间断开。新建表单开着时收到 `molis-work:model-ready`（模型设置报告第一个能用的模型，见 `skills/molis-prologue-ai/SKILL.md`），按同一个打开编号重读一次，模型提示随之消失；表单没开或在编辑时不读（`tests/schedule-readiness.test.ts`；浏览器里的动线 `tests/model-ready-surfaces.e2e.test.ts`）。
   - 新建与编辑都写在右边详情区里，不弹对话框（第 18 批，用户 2026-11-04 定样）；Esc 与「取消」回到原来在看的任务。能读的数据属于这条任务，建好之后在任务详情里选，表单只写一句说明。

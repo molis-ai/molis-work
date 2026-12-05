@@ -22,11 +22,12 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 | --- | --- |
 | 配色、4 套内置皮肤（阳光净透浅底 / 瓷青深底）、256 对 WCAG AA 对比度、F1 Sans+中文三字重、布局版心令牌 | [tokens-and-typography.md](tokens-and-typography.md) |
 | 工作台方案 C 顶栏、第十三版底栏、11 视图右侧栏、到达/IM/独立插件壳、桌面红绿灯安全区 | [shell-and-surfaces.md](shell-and-surfaces.md) |
+| 把零件拼成一页：一张纸、一个主角、四条轨、四个高度、每屏预算、平的单色数据图（简约现代） | [composition.md](composition.md) |
 | `mw-*` 组件选型、**对齐六律**、区块/内嵌分组容器（`.mw-section-well` / `.mw-inset-group`）、三层标签栏、**图示优先与列表副信息换行规则**、9 大共享机制与 `@container` | [components-and-mechanisms.md](components-and-mechanisms.md) |
 | 新增或修改全局设置（6 组）/ 项目设置（9 页）/ 插件设置页（228px 左轨 + 侧栏筛选 + 250ms 防闪） | [settings-pages.md](settings-pages.md) |
 | **无刷新连续动效**、动效语法「一变一动」、流式浸润 v2 与微阻尼追底、`molisBusy` / `molisToast` / `molisAutosave` / `molisOptimisticToggle` | [motion-and-feedback.md](motion-and-feedback.md) |
 | 跨表面串联（`host.returns.go`、`dom-events.ts`、`presentation`、单一审批流）、插件布局选型与白话文案 | [flows-and-plugins.md](flows-and-plugins.md) |
-| 给 `/__ui/catalog` 加标本（`extraChapters`）、用唯一 `docs/design/kit/` 画原型或归档设计稿 | [catalog-and-prototypes.md](catalog-and-prototypes.md) |
+| 给 `/__ui/catalog` 加标本（`hostSections`）、用唯一 `docs/design/kit/` 画原型或归档设计稿 | [catalog-and-prototypes.md](catalog-and-prototypes.md) |
 | 视觉自审五律、明暗/三断点验收与全部自动化门禁命令 | [review-and-gates.md](review-and-gates.md) |
 
 ---
@@ -41,7 +42,7 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 6. **绝不让输入框、次按钮退回无边灰块**：输入框与次按钮保持「纸面精微边框 + 轻贴面投影 + 雾蓝焦点光晕」材质；弹窗与表单底栏永远 **左取消、右主动作**；不可逆删除永远 `mw-btn--danger` + 具体动词，禁用「确定 / 提交」。
 7. **绝不挤压中文或混排日文字形**：中文/日文界面正文 `letter-spacing: 0`（严禁全局 `-0.011em` 挤压方块字），开启 `text-autospace: normal`，使用真实 `400 / 500 / 600` 三字重（`F1 Inter Variable + 思源黑体 400/500/600`），`:lang(ja)` 经全部 4 套字体方案优先回落系统日文字体栈（+0 字体字节，杜绝简中汉字配日文假名混排），等宽数字用 `.mw-num` / `tabular-nums`。
 8. **绝不忽略容器响应与独立壳完整度**：插件舞台响应用 `@container plugin-stage` 三档断点，禁止在插件内写视口布局 `@media (max-width/min-width)`；所有 HTML 入口（Workbench、Settings、IM、插件独立文档、侧栏、Home 插件、组件板子 iframe）必须带齐 `appearanceHead()`、正确的 `<html lang>`（走 `htmlLang()`）、无延迟主题引导脚本与共享微交互脚本。
-9. **绝不吞错、冻屏、硬编码文案、盲轮询或静默截断**：异步按钮用 `window.molisBusy`（`< 250ms` 静默，禁止手写灰死或整页 `inert` 冻屏）；失败温和交代现状、保留草稿并给出口，**结果未知永不自动重放**；刷新与更新遵循插件自控 `refresh` 策略、前端 `onRefresh` 与精准作用域 `invalidate(target)`（单条复用 SSE，严禁手写 `setInterval` 盲轮询与 `location.reload()`）；文本溢出仅用 CSS 裁剪并可展开，严禁数据层静默截断；共用 `mw-*` 原语禁止写死默认中文；禁止二元 `zh`/`en` 分支、禁止闭包缓存译文或拿译文做 `if`/过滤判断、禁止在 CSS `content:` 写死单语文案；动态界面必须响应 `molis-work:language-changed`。
+9. **绝不吞错、冻屏、硬编码文案、盲轮询或静默截断**：异步按钮用 `window.molisBusy`（`< 250ms` 静默，禁止手写灰死或整页 `inert` 冻屏）；失败温和交代现状、保留草稿并给出口，**结果未知永不自动重放**；刷新与更新遵循插件自控 `refresh` 策略、前端 `onRefresh` 与精准作用域 `invalidate(target)`（单条复用 SSE，严禁手写 `setInterval` 盲轮询与 `location.reload()`）；文本溢出仅用 CSS 裁剪并可展开，严禁数据层静默截断；共用 `mw-*` 原语禁止写死默认中文；禁止二元 `zh`/`en` 分支、禁止闭包缓存译文或拿译文做 `if`/过滤判断、禁止在 CSS `content:` 写死单语文案；切语言是平台先存草稿再整页重新加载（第 93 条，唯一允许的整页重新加载），正文输入接 `host.drafts`，界面不监听语言变化。
 10. **绝不触碰安全与桌面红线**：跨模块通信走 `packages/contracts/src/platform/dom-events.ts`；桌面占位页严守无 `'unsafe-inline'` 静态 CSP（只用外部 CSS）；顶部安全区一律读 `var(--desktop-window-safe-inline-start, 88px)`，严禁硬编码 `84px`；改完公开 UI 合同或设计系统基线，**同一 PR 同步更新本 Skill**。
 
 ---
@@ -53,6 +54,6 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 1. **构建先行**：`pnpm build`（单包可用 `pnpm --filter <包> run build`），确保测试读到最新产物。
 2. **静态与边界门禁**：`pnpm health:check` + `pnpm boundary:check` + `node scripts/run-tests.mjs tests/soft-workbench-refinement.test.ts tests/ui-baseline.test.ts tests/ui-resources.test.ts tests/cursor-skill-links.test.ts --jobs 1`。
 3. **文案与三语巡检**：`node scripts/gates/translations.mjs --missing` + `node scripts/audit-ui-copy.mjs`（文案五条校准标尺、中/英/日三语准绳与黑话清单见 [`skills/molis-plugin-dev/text-and-appearance.md`](../molis-plugin-dev/text-and-appearance.md)）。
-4. **体积与首屏核对**：`pnpm page-assets:check` + `node scripts/gates/first-screen.mjs --base origin/main`（按 `tooling/gates/page-asset-budgets.json` 预算表验收；预算内免逐字节许可，调高上限、把资源移出路由或新增未登记路由资产须先问用户）。
+4. **体积与首屏核对（按需）**：想看体积时跑 `pnpm page-assets:check` + `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值；`113-2` G2 起不卡 CI，明显变大、调高预算表上限或把资源移出路由都在 PR 里写明原因，评审时看。
 5. **视觉与交互定向回归**：按改动面跑 `pnpm visual:compare` 及受影响的 `tests/visual-order.e2e.test.ts` / `tests/touch-targets.e2e.test.ts` / `tests/busy-feedback.e2e.test.ts` / `tests/save-failure.e2e.test.ts`；改了 `skills/molis-plugin-dev/` 或创作台提示词，在隔离 Home 里做真实模型前后对比（`skills/molis-prologue-ai/SKILL.md`；旧 `studio:replay` 已随 `113-5` 波 2 退役）。
 6. **隔离真页目视复核**：在隔离 `MOLIS_WORK_HOME`（绝不动真实 `~/.molis-work`）检查 **浅色 + 深色**、**简体中文 + English + 日本語**（原地切换无残留、三项语言切换条不折行不溢出）、**1440px 全宽 / 680px 二分屏 / 390px 窄屏**、**键盘 Tab 焦点与触控热区**。

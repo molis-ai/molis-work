@@ -12,6 +12,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } 
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 type Request = { messages: Array<{ content: string | Array<{ type: string; content?: string; text?: string }> }>; tools?: Array<{ name: string }> };
 for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 actual App projection hides never-admitted A while valid B dispatches after ${change}`, { timeout: 20_000 }, async t => {
@@ -23,7 +24,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
   const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
-  let service!: MemoryService, alive = true, expanding = false, recalledBoth = false, countA = 0, held = false, aId = "", bId = "";
+  let service!: MemoryService, alive = true, expanding = false, recalledBoth = false, held = false, aId = "", bId = "";
   const policy = memoryRuntimePolicy(() => ({ alive: () => alive, prefsFor: (scope, project) => service.prefsFor(caller.actor_id, scope, project),
     forgettingPhase: () => service.forgettingPhase(), owners: project => ledger.owners(project),
     candidateOwners: project => ledger.candidateOwners(project), projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
@@ -39,16 +40,12 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const address = server.address(); assert.ok(address && typeof address !== "string");
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   t.after(async () => { releaseB.resolve(); alive = false; await adapter?.close(); ledger.close(); storageOwner.release(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
-  adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-    memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request),
-      undo: { prepare: (caller, request) => service.promotion.undo.prepare(caller, request), record: (caller, request) => service.promotion.undo.record(caller, request) } }, async authorize(trusted, requests) {
-      const reads = requests.filter(one => one.action === "read" && one.readMode === "explicit");
-      if (expanding && reads.length === 2 && reads.some(one => one.target.ref.id === aId) && reads.some(one => one.target.ref.id === bId)) recalledBoth = true;
-      if (recalledBoth && reads.length === 1) {
-        if (reads[0]!.target.ref.id === aId) countA++;
-        if (!held && countA >= 3 && reads[0]!.target.ref.id === bId) { held = true; inB.resolve(); await releaseB.promise; }
-      }
-      return policy.authorize(trusted, requests);
+  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    memory: { ...policy, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) }, async authorize(trusted, request, session) {
+      // One question per operation: hold the expansion's read that names B, before it is answered.
+      const named = request.refs?.map(ref => ref.id) ?? [];
+      if (expanding && !held && request.operation === "read" && named.includes(bId)) { held = true; recalledBoth = named.includes(aId); inB.resolve(); await releaseB.promise; }
+      return policy.authorize(trusted, request, session);
     } },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   service = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
@@ -67,7 +64,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, workspace: "business", title: "Omitted authority" });
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Inspect saved material", role: { role_id: "reader", version: 1,
     workspace: "business", execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
-  await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; A=${countA}; joint=${recalledBoth}`)), 5000); timer.unref(); })]); assert.equal(countA, 3);
+  await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);
   if (change === "remove") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "remove" });
   if (change === "class-off") service.savePrefs(person, "project", { class_restrictions: [{ selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" }] });
   releaseB.resolve();

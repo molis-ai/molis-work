@@ -44,7 +44,7 @@ import { titleFrom, recoveryView, type CapabilityTitles } from "./assistant-pres
 import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
-import { AssistantRoundMaterials } from "./assistant-round-materials.js";
+import { AssistantRoundMaterials, assertSentMaterialsFit } from "./assistant-round-materials.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { AssistantBudget } from "./assistant-budget.js";
 import { AssistantNotices } from "./assistant-notices.js";
@@ -286,6 +286,7 @@ export class AssistantService {
       if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
+      assertSentMaterialsFit(methods.chosen);
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       assertInput();
@@ -299,8 +300,9 @@ export class AssistantService {
       return result;
     } catch (error) {
       inputHold?.release();
-      // The model preflight explicitly rejects before the Runtime can admit any Run.
-      const uncertain = handed && !(error instanceof ActionError && error.code === "agent.model_not_configured");
+      // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
+      // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
+      const uncertain = handed;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).

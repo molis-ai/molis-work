@@ -13,13 +13,15 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { savedText } from "./fixtures/assistant-saved-text.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 // S-51 (specs/archive/repository-anti-corruption PG-036, C8-1): the Assistant calls a work's executor as the person at this computer, through
 // the same installation-grant checks the person's own page goes through, and a dispatch (a Send, a follow-up's round) binds the
 // person's client anew when it acts. A follow-up scheduled while the executor plugin ran is refused once it is revoked or stopped.
 // Batch 109-3: the executor runs in its project's partition, as every plugin does (a Host fixture runs in each partition), and install means
 // grant, so there is no product path that takes one permission from its installation: what is withdrawn before the follow-up comes due is the
-// installation itself (the Supervisor's revoke, as a publisher taken back does, S-87), then, given back, the running plugin is stopped.
+// installation itself (the Supervisor's revoke, as uninstalling does), then, given back, the running plugin is stopped.
 
 function reply(): Response {
   const events: string[] = [];
@@ -70,11 +72,11 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
   const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
   const executor = executorPlugin();
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [executor.definition] } });
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(() => reply(), async () => reply()));
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue(), agents = new AgentHost({ reviews });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), reviewQueue: reviews,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   agents.register(adapter);
   t.after(async () => {
@@ -85,7 +87,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     // The executor plugin is one of the project's executors beside Coding; the work this test hands over names it by its plugin id.
     const { platform, install } = await grantPartitionFixture(local, { project_id: reference.project_id, reference }, EXECUTOR_ID);
     assert.deepEqual(install.grants, [USE], "installed, it holds the permission it declares");
-    const views = await local.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: reference.project_id, permissions: [] }, reference);
+    const views = await local.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: [] }, reference);
     assert.equal(views.find(view => view.capability_id === `${PREFIX}.state`)?.provider.plugin_id, EXECUTOR_ID, "the person reaches the executor plugin's actions");
 
     // The Assistant as the Host composes it, with the person's own clients.

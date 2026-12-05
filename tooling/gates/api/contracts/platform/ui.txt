@@ -21,7 +21,7 @@ export interface InteractionNextStep {
 
 export declare const LOCALE_TAG: RegExp;
 
-export declare const OWNED_TEXT_REF_SCHEMA: SandboxSchema;
+export declare const OWNED_TEXT_REF_SCHEMA: JsonSchema;
 
 export type OwnedTextRef = {
     readonly owner: string;
@@ -39,11 +39,6 @@ export interface OwnedUiContribution<TModel = unknown> {
 
 export declare const PLATFORM_RECEIVE_STATION = "system.shelf";
 
-export declare const PLUGIN_PRESENTATION_CAPABILITY: {
-    readonly capability_id: "ui.plugin-presentation";
-    readonly version: 1;
-};
-
 export interface PluginLocalesDeclaration {
     readonly default: string;
     readonly available: readonly string[];
@@ -57,39 +52,6 @@ export declare const RECEIPT_WORDS: {
         read: string;
         unread: string;
         withdrawn: string;
-    };
-    TREATMENT: {
-        "apply-now": string;
-        "later-step": string;
-        "new-task": string;
-        "needs-clarification": string;
-        "not-adopted": string;
-        answered: string;
-        noted: string;
-        merged: string;
-    };
-    KIND: {
-        supplement: string;
-        correction: string;
-        constraint: string;
-        request: string;
-        question: string;
-    };
-    IMPACT: {
-        objective: string;
-        scope: string;
-        priority: string;
-        approach: string;
-        acceptance: string;
-        outputs: string;
-        constraint: string;
-    };
-    TARGET: {
-        input: string;
-        "app-ref": string;
-        todo: string;
-        pending: string;
-        "board-node": string;
     };
     QUESTION: {
         open: string;
@@ -117,10 +79,6 @@ export declare const RECEIPT_WORDS: {
 
 export type ReceiptWords = {
     FACT: Record<AgentTurnSteer["state"], string>;
-    TREATMENT: Record<AgentInputTreatment, string>;
-    KIND: Record<AgentInputKind, string>;
-    IMPACT: Record<AgentInputImpact, string>;
-    TARGET: Record<AgentInputTarget["kind"], string>;
     QUESTION: Record<AgentInputQuestion["state"], string>;
     STEP: Record<AgentStepState, string>;
     MARK: Partial<Record<AgentStepState, string>>;
@@ -373,7 +331,6 @@ export interface StagePageDrawing {
         readonly label?: string;
         readonly plugin_id: string;
     }[];
-    renderTerminalPane: (model: StageTerminalPaneModel) => string;
     renderHint: (options: {
         id: string;
         label: string;
@@ -412,8 +369,6 @@ export interface StagePageModel<Data = unknown> {
 export interface StagePagePresentation {
     readonly title?: string;
     readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
-    readonly workspace_classes?: readonly string[];
-    readonly terminal_client?: boolean;
     readonly open_stage?: boolean;
     readonly bootstrap?: {
         readonly id: string;
@@ -436,37 +391,6 @@ export interface StagePagePublisher {
     publish(parts: StagePagePresentation): void;
 }
 
-export interface StageTerminalChoice {
-    readonly href: string;
-    readonly title: string;
-    readonly subtitle: string;
-    readonly action_label: string;
-}
-
-export interface StageTerminalPaneModel {
-    readonly plugin_id: string;
-    readonly subject_kind: string;
-    readonly selected?: {
-        readonly id: string;
-        readonly title: string;
-        readonly status_html?: string;
-    };
-    readonly read_only?: StageTerminalReadOnlyGuard;
-    readonly cliAvailability: Record<string, boolean>;
-    readonly text: (value: string, vars?: Record<string, string | number>) => string;
-    readonly icon: (name: "chevron-right" | "target" | "plus" | "tree" | "play" | "copy" | "refresh" | "terminal") => string;
-}
-
-export interface StageTerminalReadOnlyGuard {
-    readonly reason: string;
-    readonly heading: string;
-    readonly summary: string;
-    readonly empty_summary: string;
-    readonly add_disabled_title: string;
-    readonly empty_choices_text: string;
-    readonly choices: readonly StageTerminalChoice[];
-}
-
 export type StateRingFamily = typeof STATE_RING_FAMILIES[number]["key"];
 
 export type StateRingState = typeof STATE_RING_FAMILIES[number]["states"][number];
@@ -487,7 +411,7 @@ export declare const TEXT_REF_LIMITS: {
     readonly owner: 200;
 };
 
-export declare const TEXT_REF_SCHEMA: SandboxSchema;
+export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {
     readonly name: string;
@@ -631,9 +555,11 @@ export declare const UI_VIEW_RAILS: readonly ["core", "extend"];
 
 export declare const UI_VIEW_SLOTS: readonly ["navigator", "stage", "settings", "island", "side"];
 
+export interface UiAppearanceApplied {
+    readonly selection: UiAppearanceSelection;
+}
+
 export interface UiAppearanceApplyInput {
-    readonly expected_revision: number;
-    readonly request_id: string;
     readonly choice: UiAppearanceChoice;
 }
 
@@ -648,21 +574,6 @@ export type UiAppearanceChoice = {
 } | {
     readonly kind: "restore";
 };
-
-export interface UiAppearanceGetInput {
-    readonly request_id?: string;
-}
-
-export interface UiAppearanceReceipt {
-    readonly request_id: string;
-    readonly selection_revision: number;
-    readonly selection: UiAppearanceSelection;
-}
-
-export interface UiAppearanceRecovery {
-    readonly applied: UiAppearanceReceipt;
-    readonly undone?: UiAppearanceReceipt;
-}
 
 export interface UiAppearanceSelection {
     readonly skin: UiDefinitionRef;
@@ -679,21 +590,14 @@ export interface UiAppearanceSkin extends UiAppearanceBuiltin {
     readonly recommended_font: UiDefinitionRef;
 }
 
-export interface UiAppearanceUndoInput {
-    readonly expected_revision: number;
-    readonly applied_request_id: string;
-}
-
 export interface UiAppearanceView {
     readonly selection: UiAppearanceSelection | null;
-    readonly selection_revision: number | null;
     readonly effective_selection: UiAppearanceSelection;
     readonly builtins: {
         readonly skins: readonly UiAppearanceSkin[];
         readonly fonts: readonly UiAppearanceBuiltin[];
     };
     readonly problems: readonly UiEnvironmentProblem[];
-    readonly recovery?: UiAppearanceRecovery;
 }
 
 export interface UiClientMount {
@@ -804,6 +708,10 @@ export interface UiDevicePreferences {
     readonly terminal_theme: "auto" | "light" | "dark";
     readonly resolved_terminal_theme: "light" | "dark";
     readonly reduced_motion: boolean;
+}
+
+export interface UiDraftFlushDetail {
+    waitUntil(promise: Promise<unknown>): void;
 }
 
 export interface UiEnvironmentProblem {
@@ -1160,6 +1068,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     readonly search?: string;
     readonly view: UiPageView<Element>;
     openView(selection: UiViewSelection): void;
+    onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+    invalidate?(target?: InvalidateTarget): void;
     invalidateView(): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
@@ -1471,7 +1381,6 @@ export interface UiTextProvider {
         readonly key?: string;
         readonly locale?: string;
     }): void;
-    produced?(output: string, ref: OwnedTextRef): void;
 }
 
 export interface UiTextTool {
@@ -1538,6 +1447,9 @@ export interface UiViewCreateEntry {
 
 export interface UiViewDeclaration {
     readonly view_id: string;
+    readonly refresh?: PluginRefreshPolicy;
+    readonly keep_alive?: boolean;
+    readonly deep_link_aliases?: readonly string[];
     readonly slot: UiViewSlot;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -1596,9 +1508,8 @@ export interface WorkbenchDocumentRenderRequest {
 }
 
 export declare const appearanceSelectionActions: {
-    readonly get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView>;
-    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt>;
-    readonly undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt>;
+    readonly get: ActionDefinition<Record<string, never>, UiAppearanceView>;
+    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceApplied>;
 };
 
 export declare function declaresOwner(declaration: object): boolean;

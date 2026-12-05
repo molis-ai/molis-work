@@ -23,7 +23,7 @@ const signedAs = (definition: PluginDefinition, signature: string): PluginDefini
 function rules(home: string, pluginId: string) {
   const declare = (plugin: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${KEY}`, declaredRule(KEY))], OPTIONS);
   declare(pluginId);
-  const sample = withFunctionsService(home, service => service.addSample(service.getByKey(KEY)!.id, { input: "同一作用域里留下的示例" }, service.get(service.getByKey(KEY)!.id).updated_at), OPTIONS);
+  const sample = withFunctionsService(home, service => service.addSample(service.getByKey(KEY)!.id, { input: "同一作用域里留下的示例" }), OPTIONS);
   const rule = () => withFunctionsService(home, service => service.getByKey(KEY), OPTIONS);
   assert.deepEqual(rule(), sample);
   assert.equal(rule()?.id, `declared:${pluginId}:${KEY}`);
@@ -41,7 +41,7 @@ test("RAC-504a a project holding two signatures of one plugin: cleaning one leav
   const project = ownerFilesProject(testHome.home, probe, { file: entry.database_path, projectId: entry.project_id });
   t.after(() => project.close());
   const runtime = project.platform.runtime;
-  const install = (index: 0 | 1, discard = false) => runtime.install({ trust: { level: "unsigned" }, definition: definitions[index], deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
+  const install = (index: 0 | 1, discard = false) => runtime.install({ definition: definitions[index], deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;
   const first = install(0), second = install(1);
   assert.notEqual(first.install_id, second.install_id, "two signatures, two installations, one scope");
   const r = rules(testHome.home, probe.id);

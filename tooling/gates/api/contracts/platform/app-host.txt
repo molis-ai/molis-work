@@ -42,6 +42,12 @@ export interface HostPluginCaller {
     readonly assertActive: () => void;
 }
 
+export interface HostSceneDescriptor {
+    scene_id: string;
+    version: number;
+    readonly provider: import("@molis-ai/molis-work-contracts/platform/actions").ActionProvider;
+}
+
 export interface LocalHostProjectClient {
     readonly host_instance_id: string;
     readonly project: LocalHostProjectReference;
@@ -49,7 +55,6 @@ export interface LocalHostProjectClient {
         readonly consumer?: "plugin";
     }): import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability;
     withScope<Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>): Promise<Result>;
-    invoke<Input, Output>(capability: import("@molis-ai/molis-work-contracts/platform/actions").ActionDefinition<Input, Output>, input: Input, options?: HostCapabilityCallOptions): Promise<Output>;
 }
 
 export interface LocalHostProjectReference {
@@ -66,6 +71,7 @@ export interface LocalHostStatus {
     state: "running" | "closing" | "closed";
     projects: LocalHostProjectState[];
     capabilities: HostCapabilityDescriptor[];
+    scenes: HostSceneDescriptor[];
 }
 
 export interface MolisWorkRuntimeConnection {
@@ -81,7 +87,6 @@ export interface MolisWorkRuntimeContextHost {
     molisWorkSessionId?: string | null;
     nativeRuntimeSessionId?: string | null;
     hostWorkContextId?: string | null;
-    focus?: ActionSubject | null;
     projectSuggestionClues?: readonly RuntimeProjectSuggestionClue[];
     panelId?: string | null;
 }

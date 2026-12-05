@@ -12,13 +12,14 @@
 
 ### 动作、权限与失败结果
 
-以下三项是设置和应急恢复所需的缺口，公开输入输出放在现有 `platform/ui`。Local Host 在 [`project-host.ts`](../../apps/local-host/src/project-host.ts) 的平台 provider 集合登记一次，provider 拟为 `system.appearance`，范围 Home、受众 `user`。沿 [`local-owner-permissions.ts`](../../apps/local-host/src/local-owner-permissions.ts) 的按 provider 授权，Web 薄适配器绑定准确动作并收窄为读取或写入权限；原生恢复入口走同一绑定。actor、Home、会话和目标作用域来自已验证的入口，动作参数只描述要选的定义和操作。浏览器的操作请求标识与现有一次性传输键分开，传输拒绝重复请求后仍能只读核对原操作。名称经合同合审确定，动作首次按 1 登记。
+> **113 ⑩（2026-12-04）改为一点生效：** 删去修订号、回执、`request_id`、撤销动作与 `appearance-sync.ts`；外观存于 `home.db` 的 `appearance_selection` 一行。顶层文档订阅 `GET /api/ui/appearance/events`（只发不带内容的 `ready`/`changed`），框架内文档经同源 `BroadcastChannel` 的「已过期」信号各自重读；下文 B 段关于修订号、回执核对、交接与恢复 Dialog 的段落为历史记录，以本节和 `spec.md` 决定表为准。
+
+以下两项是设置和应急恢复所需的缺口，公开输入输出放在现有 `platform/ui`。Local Host 在 [`project-host.ts`](../../apps/local-host/src/project-host.ts) 的平台 provider 集合登记一次，provider 拟为 `system.appearance`，范围 Home、受众 `user`。沿 [`local-owner-permissions.ts`](../../apps/local-host/src/local-owner-permissions.ts) 的按 provider 授权，Web 薄适配器绑定准确动作并收窄为读取或写入权限；原生恢复入口走同一绑定。actor、Home、会话和目标作用域来自已验证的入口，动作参数只描述要选的定义和操作。浏览器的操作请求标识与现有一次性传输键分开，传输拒绝重复请求后仍能只读核对原操作。名称经合同合审确定，动作首次按 1 登记。
 
 | 拟新增动作 | 输入与实际结果 |
 | --- | --- |
-| `appearance.selection.get@1` | 无参数返回当前选择、`selection_revision` 和可呈现的内置项、问题；可按原应用 `request_id` 查本人的应用与撤销结果，用于断开恢复。首屏装配直接从同一 owner 取有效投影，渲染过程不逐页重新发现动作。 |
-| `appearance.selection.apply@1` | `expected_revision`、`request_id` 及准确皮肤/字体策略/等宽引用，或选择「恢复内置外观」。后者选回 Soft Workbench、系统字体及基线等宽，保留语言和设备偏好。输出 `request_id`、`selection_revision` 与已提交选择。样张不调用写动作。 |
-| `appearance.selection.undo@1` | `expected_revision` 和 `applied_request_id` 均从原 apply 结果取得，可直接沿用动作的 `undo` 声明。撤销以原应用标识为幂等键。当前修订仍是原应用提交的修订、原组合重验可用时才恢复；结果含同一标识与新修订。 |
+| `appearance.selection.get@1` | 无参数返回当前选择（未选过为 `null`）、实际生效的选择、可呈现的内置项和问题；库里的值读不出时给问题 `appearance.state_unreadable` 并按基线显示。首屏装配直接从同一 owner 取有效投影，渲染过程不逐页重新发现动作。（113 ⑩ 起无修订号、无按 `request_id` 查回执。） |
+| `appearance.selection.apply@1` | `choice`：准确皮肤/字体策略/等宽引用，或「恢复默认」（选回 Soft Workbench、系统字体及基线等宽，保留语言和设备偏好）。设值幂等、最后写入的为准，输出已提交的选择。样张不调用写动作。撤销就是再设一次原来的值（113 ⑩）。 |
 
 按动作服务的信号、会话权限和 `beforeEffect()` 执行。资源准备在提交外做；等外部服务的动作沿用 `scheduling: "concurrent"`，本批内置选择只核随包定义与资源，验证依据绑定准确版本。提交点重新核对授权、取消和 owner 生存期，在无 `await` 的短段读取正式记录，先认同一 actor、动作、原 `request_id` 及等价输入的已提交结果，再比 `expected_revision`。同键不同输入拒绝，两次并发从同一修订提交时只有一次写成功。状态与回执用 Storage 已有的版本文件写前拒绝与原子写能力一次提交，成功后才通知。`atomicWriteFileSync` 可能在 rename 后抛错，须按原请求回读，区分已提交、未提交和无法确认，不能把异常直接解释为未写入。较新、待升级或不可读的文件不因恢复按钮被覆盖，窗口仍可显示固定内置组合并如实报告保存受阻。取消、撤权或宿主停用发生在提交前时没有业务写入或广播；提交后断开则用原请求查回结果，重启后亦然。
 
@@ -189,11 +190,13 @@ Frame 仍通过原文档证明与 `MessagePort` 接收当前已选语言的 `tag
 
 定向证据覆盖描述的坏格式与缺词拒绝、独立夹具语言描述无需改业务或构建即可被发现、普通语言切换的同文档更新、准确缓存身份、frame 与原生的来源/迟到拒绝。夹具语种只用于验证数据驱动，不表示新增正式语种；新增文件及投影字节仍并入最终资源实测报批，原生实际启动仍需已有准备方案之外的具体授权。
 
-### 无刷新切换及重试
+### 无刷新切换及重试（已废止，见下）
+
+> **2026-12-04 改（总规范第 93 条）：** 切语言改为先存草稿、整页重新加载。本节描述的双渲染合并、产出记录与 `molis-work:language-changed` 事件已删除；保留的只有偏好写入、`/locale?lang=&next=` 路由、`BroadcastChannel` 通知同源窗口（改为各自重新加载）和设置页按语言来源标记所选项。现行做法见 [spec FSS-35](spec.md)。下文只作历史记录。
 
 独立设置和项目内设置首次打开及重新打开时，从现有外观快照的语言来源标记所选项。明确选择时标记该语言。按系统匹配或使用默认语言时标记「跟随系统」，界面仍按解析出的实际语言显示。切换沿原偏好与投影路径，首次绘制使用已经得到的快照。FSS-33、35 走真实设置页，从浏览器的区域语言和未支持语言核对选项、回退、重新打开及固定皮肤与字体，观察偏好写入次数。
 
-沿 A §5.4 和现成 [`createLocaleSwitch`／`mergeLocaleText`](../../apps/workbench/src/browser/locale-switch.ts)，让工作台、到达/项目选择、设置、规格板、Builder、侧栏、浮层、插件调用同一个切换控制器（胶囊已于第 44 批删除，重做时再接入胶囊已于第 44 批删除，重做时另验；2026-11-13 按插件同等地位收口改，[决定 43](../post-anticorruption-roadmap/reference/decisions.md#decision-43)））。真正提交前，把同一入口的旧/新语言渲染及所需词包、frame 投影都准备好。两份表示 GET 要走同一只读数据与渲染路径，核对具体入口没有写入副作用；带状态的启动 GET 先隔开初始化。双渲染差异中无法确认的业务变化留给原有业务更新，不能当作翻译覆写。复用既有文本/属性序列合并与产出记录，保持节点、表单值、编辑区、焦点、选区、滚动和终端；一次成功后由当前文档发 `molis-work:language-changed`，需要重取已打开内容的视图沿自己的只读入口更新（2026-11-12 合后审计注记：这就是 A §5.4 第 5 步的实际落地——没有复用 `select-item { invalidate: true }`，新事件在 `packages/contracts/src/platform/dom-events.ts:272` 登记、`apps/workbench/src/browser/language-entry.ts:317` 发送；同批另按 A §4.5 登记并发 `molis-work:ui-environment-changed`，见 `dom-events.ts:365`）。日期、完整句参数、CSS 里的界面字及客户端绘制路径要改到真实消费者。
+沿 A §5.4 和现成 [`createLocaleSwitch`／`mergeLocaleText`](../../apps/workbench/src/browser/locale-switch.ts)，让工作台、到达/项目选择、设置、规格板、Builder、侧栏、浮层、插件调用同一个切换控制器（胶囊已于第 44 批删除，重做时再接入胶囊已于第 44 批删除，重做时另验；2026-11-13 按插件同等地位收口改，[决定 43](../post-anticorruption-roadmap/reference/decisions.md#decision-43)））。真正提交前，把同一入口的旧/新语言渲染及所需词包、frame 投影都准备好。两份表示 GET 要走同一只读数据与渲染路径，核对具体入口没有写入副作用；带状态的启动 GET 先隔开初始化。双渲染差异中无法确认的业务变化留给原有业务更新，不能当作翻译覆写。复用既有文本/属性序列合并与产出记录，保持节点、表单值、编辑区、焦点、选区、滚动和终端；一次成功后由当前文档发 `molis-work:language-changed`，需要重取已打开内容的视图沿自己的只读入口更新（2026-11-12 合后审计注记：这就是 A §5.4 第 5 步的实际落地——没有复用 `select-item { invalidate: true }`，新事件在 `packages/contracts/src/platform/dom-events.ts:272` 登记、`apps/workbench/src/browser/language-entry.ts:317` 发送；同批另按 A §4.5 登记并发 `molis-work:ui-environment-changed`，见 `dom-events.ts:365`）。日期、完整句参数、CSS 里的界面字及客户端绘制路径要改到真实消费者。（已废止，2026-12-04 总规范第 93 条：切语言改为存草稿后整页重新加载，`locale-switch.ts`、`produced-text.ts` 与 `molis-work:language-changed` 已删。）
 
 业务失效通知与选中项各走各的路径。只读重取的列表沿现有读取入口更新。当前对象、在途打开和编辑草稿由已有视图保留，明确选择或关闭时才走各自的切换与保存路径。Feed 在当前筛选下重取消息页与资料页，保持选中消息、资料展开和阅读位置，重画时按同一条消息或同一个资料按钮恢复焦点。等待期间的展开和滚动以回包时的页面状态为准。FSS-35 从已打开的运行记录、代码会话及正在打开的文档验证这一边界，统计实际读取与写入。
 

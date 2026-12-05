@@ -20,7 +20,6 @@ export interface FrameContainerHost {
   readonly route: Route;
   readonly pluginTitle?: (surface: string) => string | undefined;
   readonly openGoalTab?: (goalId: string) => void;
-  readonly openGoalWork?: (paneId?: string) => void;
   readonly activateGoalsMother?: () => void;
 }
 
@@ -557,7 +556,6 @@ function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
   const world = target.querySelector<HTMLElement>("[data-frame-world]");
   if (!canvas || !world) return;
   const goalOf = () => goalOfSurface(target);
-  target.querySelector("[data-frame-goal-work]")?.addEventListener("click", () => host.openGoalWork?.(target.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane));
   target.querySelector("[data-frame-goal-locate]")?.addEventListener("click", () => locateGoal(goalOf()));
   target.querySelectorAll<HTMLElement>("[data-frame-add-content]").forEach((button) => button.addEventListener("click", () => { void openPicker(target, button); }));
   canvas.addEventListener("keydown", (event) => {

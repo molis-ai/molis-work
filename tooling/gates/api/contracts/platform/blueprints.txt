@@ -22,7 +22,7 @@ export type AdoptionRevision = string | number;
 export interface AdoptsDeclaration {
     type: string;
     title: TextRef;
-    schema: SandboxSchema;
+    schema: JsonSchema;
     adopt: OwnerActionReference;
     read: OwnerActionReference;
     revert?: OwnerActionReference;
@@ -171,7 +171,7 @@ export type BlueprintProposal = {
 } | {
     kind: "setting";
     key: string;
-    value: SandboxJson;
+    value: JsonValue;
 } | {
     kind: "connection";
     category: string;
@@ -179,7 +179,7 @@ export type BlueprintProposal = {
 } | {
     kind: "content";
     type: string;
-    body: SandboxJson;
+    body: JsonValue;
 };
 
 export type BlueprintSource = {
@@ -262,7 +262,7 @@ export declare const CONTENT_ADOPTION_REVERT_RESULT_SCHEMA: {
     readonly required: readonly ("subject" | "revision" | "outcome")[];
 };
 
-export type ContentAdoptionCurrent<TValue = SandboxJson> = {
+export type ContentAdoptionCurrent<TValue = JsonValue> = {
     state: "present";
     value: TValue;
     revision: AdoptionRevision;
@@ -274,14 +274,14 @@ export type ContentAdoptionCurrent<TValue = SandboxJson> = {
     reason: string;
 };
 
-export interface ContentAdoptionInput<Body = SandboxJson> {
+export interface ContentAdoptionInput<Body = JsonValue> {
     request_id: string;
     blueprint: BlueprintPartOrigin;
     selection: ContentAdoptionSelection;
     body: Body;
 }
 
-export type ContentAdoptionQuery<Body = SandboxJson> = {
+export type ContentAdoptionQuery<Body = JsonValue> = {
     by: "proposal";
     type: string;
     blueprint: BlueprintPartOrigin;
@@ -295,15 +295,15 @@ export type ContentAdoptionQuery<Body = SandboxJson> = {
     request_id: string;
 };
 
-export interface ContentAdoptionReadInput<Body = SandboxJson> {
+export interface ContentAdoptionReadInput<Body = JsonValue> {
     queries: ContentAdoptionQuery<Body>[];
 }
 
-export interface ContentAdoptionReadOutput<TValue = SandboxJson> {
+export interface ContentAdoptionReadOutput<TValue = JsonValue> {
     results: ContentAdoptionReadResult<TValue>[];
 }
 
-export type ContentAdoptionReadResult<TValue = SandboxJson> = {
+export type ContentAdoptionReadResult<TValue = JsonValue> = {
     kind: "proposal";
     candidates: Array<{
         subject: ActionSubject;
@@ -357,9 +357,9 @@ export type ContentAdoptionSelection = {
     expected_revision: AdoptionRevision;
 };
 
-export declare function contentAdoptionInputSchema(body: SandboxSchema): ActionSchema;
+export declare function contentAdoptionInputSchema(body: JsonSchema): ActionSchema;
 
-export declare function contentAdoptionReadInputSchema(body: SandboxSchema, extraQueries?: readonly ActionSchema[]): ActionSchema;
+export declare function contentAdoptionReadInputSchema(body: JsonSchema, extraQueries?: readonly ActionSchema[]): ActionSchema;
 
 export declare function contentAdoptionReadOutputSchema(extraResults?: readonly ActionSchema[]): ActionSchema;
 

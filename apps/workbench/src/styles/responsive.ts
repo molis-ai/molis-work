@@ -8,8 +8,6 @@ export const RESPONSIVE_STYLES = `
   @media (max-width: 1180px) {
     .app, .topbar, .workspace { min-width: 0; }
     .workspace { grid-template-columns: var(--tree-width, 280px) 5px minmax(0, 1fr); }
-    .workspace.is-desktop-tui { grid-template-columns: var(--tree-width, 240px) 5px minmax(0, 1fr) 5px var(--tui-width, 400px); }
-    .workspace.is-desktop-tui.is-tui-collapsed { grid-template-columns: var(--tree-width, 240px) 5px minmax(0, 1fr) 0 0; }
     .project-context { min-width: 0; padding-inline: 12px; }
     .project-context > span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
     .top-action { padding-inline: 8px; }
@@ -36,24 +34,16 @@ export const RESPONSIVE_STYLES = `
     .tree-search kbd { display: none; }
     .tree-search input { padding-right: 12px; }
     .workspace { grid-row: 3; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
-    .tree-resizer, .tui-resizer { display: none; }
-    .workspace.is-desktop-tui { grid-template-columns: 1fr; }
-    .workspace.is-desktop-tui .tree-resizer, .workspace.is-desktop-tui .tui-resizer { display: none; }
+    .tree-resizer { display: none; }
     .workspace > .tree-pane,
-    .workspace > .document-pane,
-    .workspace > .tui-pane { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; }
-    .workspace[data-mobile-view="tree"] .document-pane,
-    .workspace[data-mobile-view="tree"] .tui-pane { display: none; }
+    .workspace > .document-pane { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; }
+    .workspace[data-mobile-view="tree"] .document-pane { display: none; }
     .workspace[data-mobile-view="tree"] .tree-pane { height: 100%; min-height: 0; }
-    .workspace[data-mobile-view="document"] .tree-pane,
-    .workspace[data-mobile-view="document"] .tui-pane { display: none; }
+    .workspace[data-mobile-view="document"] .tree-pane { display: none; }
     .workspace[data-mobile-view="tui"] .tree-pane,
     .workspace[data-mobile-view="tui"] .document-pane { display: none; }
-    .workspace[data-mobile-view="tui"] .tui-pane { display: grid; }
     .workspace[data-workspace-mode="graph"] > .tree-pane,
-    .workspace[data-workspace-mode="graph"] > .document-pane,
-    .workspace[data-workspace-mode="graph"] > .tui-pane { display: none; }
-    .tui-collapse, .tui-expand { display: none !important; }
+    .workspace[data-workspace-mode="graph"] > .document-pane { display: none; }
     .tree-pane { border-right: 0; }
     .history-list li { grid-template-columns: 1fr; gap: 4px; }
     .decision-receipt { grid-template-columns: 1fr; }

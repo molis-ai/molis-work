@@ -9,11 +9,12 @@ import { FILE_PATH_MAX_SEGMENTS, FILE_SEGMENT_MAX_LENGTH, WORKSPACE_FILE_SUBJECT
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { MATERIAL_ORIGINS_MAX, MATERIAL_RECENT_KEEP, MATERIAL_RECENT_RECORD_MAX, MATERIAL_REF_LIMITS, type MaterialOrigin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 
+import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1, §3, §7: the contract alone. The provider here is a stand-in that answers what each test gives it,
 // so the refusals are the schema's and the SDK's own; the behaviour behind the actions is the Host's, tested where it registers them
 // (tests/project-directories.test.ts, tests/security-invariants-material-origins.test.ts and the rest).
 const declared = [...Object.values(projectDirectoryActions), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)] as ActionDefinition[];
-const context = (audience: ActionCallContext["audience"], permissions: string[] = []): ActionCallContext => ({ actor_id: `${audience}:someone`, project_id: "p", audience, permissions });
+const context = (audience: ActionCallContext["audience"], permissions: string[] = []): ActionCallContext => ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user", ["projects:settings"]);
 
 function serving(answer: (capabilityId: string) => unknown = () => ({})) {

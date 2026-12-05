@@ -75,6 +75,38 @@ for(const direction of ['upload','download'] as const)test('PCSYNC-13/27 bounded
   assert.ok(requests>before);assert.equal(client.status().device.automatic,null);
 });
 
+test('PCSYNC-26 write follow-up consumes intervening remote events before its own receipt without another read',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-write-page-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  const selection={plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
+  const local={operationId:'mine',key:'my-note',base:0,value:'new'};
+  const received:string[]=[],calls:string[]=[];
+  let settled=false;
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},
+    registrations:[{selection,title:'Notes',async refresh(){},async prepare(){},withReplica:run=>run({
+      cursor:()=>received.length,next:()=>settled?null:local,acknowledge(){settled=true;},
+      receive(event){received.push(event.operationId);},counts:()=>({pending:Number(!settled),conflicts:0}),conflicts:()=>[],resolve(){},
+    })}],fetch:async(input,init)=>{
+      const path=new URL(String(input)).pathname;
+      calls.push(path);
+      if(path==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
+      assert.equal(init?.method,'POST');
+      assert.equal(new Headers(init.headers).get('x-molis-sync-after'),'0');
+      return Response.json({accepted:true,revision:2,followup:{after:0,
+        page:{events:[{...local,key:'other',operationId:'peer',revision:1},{...local,revision:2}],more:false},
+        quota:{limitBytes:100000000,usedBytes:6}}});
+    }});
+  t.after(()=>client.close());
+  await client.run();
+  assert.equal(client.status().error,null);
+  assert.equal(client.status().quota?.usedBytes,6);
+  assert.deepEqual(calls,['/v1/round','/v1/changes']);
+  assert.deepEqual(received,['peer','mine']);
+});
+
 test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-mixed-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
@@ -162,4 +194,69 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
   }});t.after(()=>service.close());
   await service.run();assert.match(service.status().error??'',/100 MB/);assert.equal(service.status().collections[0].pending,1);
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
+});
+
+for (const outcome of ['accepted', 'still unauthorized', 'refresh failed'] as const) {
+  test('T3 a 401 rechecks one credential and bounds replay when ' + outcome, async t => {
+    const home = mkdtempSync(join(tmpdir(), 'sync-401-'));
+    t.after(() => rmSync(home, {recursive: true, force: true}));
+    const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+    ensureStorageSpace(home, space);
+    const policy = {spaceId: space.spaceId, revision: 0, selections: []};
+    const tokens: (string | undefined)[] = [];
+    const requests: {url: string; method?: string; body: unknown; authorization: string | null}[] = [];
+    const client = new PersonalSync({home, spaceId: space.spaceId, endpoint: 'https://sync.example.test',
+      registrations: [], authority: {signal: new AbortController().signal, assertCurrent() {},
+        async accessToken(rejected?: string) {
+          tokens.push(rejected);
+          if (rejected && outcome === 'refresh failed') throw new Error('rotation failed');
+          return rejected ? 'new' : 'old';
+        }},
+      async fetch(url, init) {
+        requests.push({url: String(url), method: init?.method, body: init?.body, authorization: new Headers(init?.headers).get('Authorization')});
+        return requests.length === 2 && outcome === 'accepted'
+          ? Response.json(policy) : Response.json({error: 'expired'}, {status: 401});
+      }});
+    t.after(() => client.close());
+    if (outcome === 'accepted') assert.deepEqual(await client.save(policy), policy);
+    else await assert.rejects(client.save(policy), outcome === 'refresh failed' ? /rotation failed/ : /登录已失效/);
+    assert.deepEqual(tokens, [undefined, 'old']);
+    const request = {url: 'https://sync.example.test/v1/policy', method: 'PUT', body: JSON.stringify(policy)};
+    assert.deepEqual(requests, [
+      {...request, authorization: 'Bearer old'},
+      ...(outcome === 'refresh failed' ? [] : [{...request, authorization: 'Bearer new'}]),
+    ]);
+  });
+}
+
+test('T3 simultaneous binary 401s share recovery and replay the same chunk once', async () => {
+  const {syncTransport, syncTransportBackoff} = await import('@molis-ai/molis-work-module-sync-replication/testing');
+  const signal = new AbortController().signal;
+  const recovering = Promise.withResolvers<void>();
+  let refreshes = 0;
+  const authority = {signal, assertCurrent() {}, async accessToken(rejected?:string) {
+    if (!rejected) return 'old';
+    assert.equal(rejected, 'old');
+    refreshes++;
+    await recovering.promise;
+    return 'new';
+  }};
+  const attempts: string[] = [];
+  const body = Buffer.from('chunk');
+  const transport = syncTransport({authority:() => authority, abort:() => signal, endpoint:() => 'https://sync.example.test',
+    assert() {}, backoff:syncTransportBackoff(), onWrite:() => () => {},
+    fetch:() => async (url, init) => {
+      assert.equal(String(url), 'https://sync.example.test/chunk');
+      assert.equal(init?.method, 'PUT');
+      assert.equal(init?.body, body);
+      const header = new Headers(init?.headers).get('Authorization')!;
+      attempts.push(header);
+      return header === 'Bearer new' ? new Response('ok') : new Response('', {status:401});
+    }});
+  const pending = Promise.all([transport.binary('/chunk', body, () => {}), transport.binary('/chunk', body, () => {})]);
+  await new Promise(resolve => setImmediate(resolve));
+  recovering.resolve();
+  assert.deepEqual((await pending).map(bytes => Buffer.from(bytes).toString()), ['ok','ok']);
+  assert.equal(refreshes, 1);
+  assert.deepEqual(attempts, ['Bearer old','Bearer old','Bearer new','Bearer new']);
 });

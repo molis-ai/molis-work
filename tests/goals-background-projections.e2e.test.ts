@@ -14,11 +14,10 @@ test("QEA-114 returning to a Goal reads artifact and input owners even after its
   const prefix = `/projects/${b.projectId}`, library = openProjectVersionStores(b.store);
   const openDocument = async () => {
     await b.openGoalWork();
-    if (await b.evaluate("document.querySelector('[data-goal-details-toggle]')?.getAttribute('aria-expanded') === 'false'")) await b.click('[data-goal-details-toggle]');
     await b.waitFor("document.querySelector('[data-document-pane] [data-work-surface=goals]')?.checkVisibility({visibilityProperty:true})");
   };
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId });
-  const actions = bindActionClient(b.localHost.actionClient(reference), () => ({ actor_id: "web-user", audience: "user", project_id: b.projectId!,
+  const actions = bindActionClient(b.localHost.actionClient(reference), () => ({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: b.projectId!,
     permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] }));
   library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "projection-brief", version: 1,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,

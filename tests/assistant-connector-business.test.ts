@@ -7,7 +7,7 @@ import { MolisWorkLocalHost, connectorSetupAction } from "@molis-ai/molis-work-a
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
-import { connectorAssistantModel, modelMaterial, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, untilSetup, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
@@ -41,8 +41,11 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const call = (name: string, capability_id: string, provider_id: string, input: unknown, version = 1) => ({ name, input: { capability_id, version, provider_id, input } });
     const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
     const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE }, 1);
-    const firstReadTurn = scenario === "read-only" ? 10 : 5;
-    const model = await connectorAssistantModel(t, home.home, (body, turn) => {
+    // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
+    const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
+    if (scenario === "read-only") steps.push([8, { name: "board-open", input: { node: "setup" } }]);
+    const firstReadTurn = scenario === "read-only" ? 10 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
+    const reply = (body: Record<string, unknown>, turn: number) => {
       if (turn === 1) return { name: "find-capabilities", input: { query: "准备本地 MCP" } };
       if (turn === 2) return call("change-capability", "connectors.local.prepare", "system.connectors", setup);
       if (turn === 3) { authorization = String(toolField(body.messages, "authorization_id") ?? ""); return wait(); }
@@ -91,8 +94,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
         return page();
       }
       return "已用原来读到的库存完成保存。";
-    }, given => {
-      if (scenario !== "read-only" || model.requests.length !== firstReadTurn) return [];
+    };
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), given => {
+      if (scenario !== "read-only" || model.requests.length !== firstReadRequest) return [];
       assert.match(given, /接入已完成。现在按你的最新要求/);
       return ["will_do"];
     }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
@@ -113,7 +117,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       throw error;
     });
     await reach(view => view.work.state === "waiting-input" && view.rounds[0]?.phase === "completed", "resource setup wait");
-    assert.equal(model.requests.length, 4);
+    assert.equal(model.requests.length, 5);
     if (scenario === "read-only") {
       await home.web.post(prefix + "/api/assistant/send", { work_id: sent.work.work_id, text: latest, request_id: crypto.randomUUID() });
       await reach(view => view.work.state === "waiting-input" && view.rounds.length === 2 && view.rounds[1]?.phase === "completed", "latest read-only wait");
@@ -157,7 +161,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   }, "context round completes");
   const first = await settled(1), session = first.work.session_id!;
   const prepare = (actor_id: string, runtime_session_id: string, project_id: string | null, title: string) => (project_id ? home.host.actionClient(project.reference) : home.host.homeActionClient()).invoke({
-    actor_id, runtime_session_id, project_id, audience: "agent", permissions: ["connectors:management:write"],
+    actor_id, runtime_session_id, project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["connectors:management:write"],
   }, connectorSetupAction, { service_id: "model-api", method: "token", display_name: title }) as Promise<{ authorization_id: string }>;
   const own = await prepare("web-user", session, project.project_id, "Own request");
   await prepare("another-person", session, project.project_id, "Other actor");

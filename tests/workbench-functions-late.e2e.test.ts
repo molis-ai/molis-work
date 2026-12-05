@@ -67,30 +67,31 @@ test("W2-18-FUNCTION-LATE-01: sample save captures A and its input before waitin
   assert.deepEqual((await get(browser, a.id)).samples.map(sample => sample.input), ["A's original sample input"]);
   assert.deepEqual((await get(browser, b.id)).samples, [], "A's sample was never posted to B");
   const sent = await browser.evaluate<Array<{ path: string; body: string }>>("window.__auditRequests.filter(row=>row.method==='POST'&&row.path.endsWith('/samples'))");
-  assert.deepEqual(sent.map(row => [row.path, JSON.parse(row.body).input]), [["/api/functions/" + a.id + "/samples", "A's original sample input"]]);
+  assert.deepEqual(sent.map(row => [row.path, JSON.parse(row.body).input]), [["/projects/" + browser.projectId + "/api/functions/" + a.id + "/samples", "A's original sample input"]],
+    "opened from a project, the sample goes through that project's api");
 });
 
-for (const operation of ["sample-delete", "draft-delete"] as const) {
+for (const operation of ["sample-delete", "rule-delete"] as const) {
   test(`W2-18-FUNCTION-LATE-01: ${operation} commits to A and cannot remount or close B's editor`, { timeout: 120_000 }, async t => {
     const browser = await openAuditBrowser(t); if (!browser) return;
     const { a, b } = await setupRules(browser);
     if (operation === "sample-delete") {
-      await post(browser, "/api/functions/" + a.id + "/samples", { input: "Remove only A's sample", expected_updated_at: a.updated_at });
+      await post(browser, "/api/functions/" + a.id + "/samples", { input: "Remove only A's sample" });
       await browser.reloadPage();
       await browser.waitFor("document.querySelector('[data-functions-name]')?.value === 'Rule A'");
       await browser.click("[data-functions-step=use]");
       await browser.waitFor("!!document.querySelector('[data-sample-remove]')");
-    } else await browser.evaluate("window.confirm=()=>true");
+    }
     const path = "/api/functions/" + a.id + (operation === "sample-delete" ? "/samples/delete" : "/delete");
-    await armResponse(browser, "remove-A", path, "POST", operation === "draft-delete" ? "fetch" : "body");
+    await armResponse(browser, "remove-A", path, "POST", operation === "rule-delete" ? "fetch" : "body");
     await browser.click(operation === "sample-delete" ? "[data-sample-remove]" : "[data-functions-delete]");
     await waitHeld(browser, "remove-A");
     await selectRule(browser, b.id);
     const before = await editB(browser, b.id);
     // The post-delete list read is real too; hold it to observe the original receipt independently of that refresh.
-    if (operation === "draft-delete") await armResponse(browser, "list-after-delete", "/api/functions", "GET");
+    if (operation === "rule-delete") await armResponse(browser, "list-after-delete", "/api/functions", "GET");
     await releaseResponse(browser, "remove-A");
-    if (operation === "draft-delete") { await waitHeld(browser, "list-after-delete"); await releaseResponse(browser, "list-after-delete"); }
+    if (operation === "rule-delete") { await waitHeld(browser, "list-after-delete"); await releaseResponse(browser, "list-after-delete"); }
     await browser.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     assert.deepEqual(await editorState(browser), before);
     const storedB = await get(browser, b.id);

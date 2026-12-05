@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { inputDeliveryDetails, inputDeliveryValues, type InputDeliverySource } from "./fixtures/plugin-frame-browser.js";
+import { BODY_LEAST, STEADY_MS } from "./fixtures/steady-press.js";
 
 // RAC-2408: an input that was not delivered to a plugin frame names the browser version, the window bounds and the page
 // viewport, so a small native window (R-73 on Chrome 151) reads as what it is instead of only `covered=undefined`.
@@ -403,6 +404,15 @@ function createMiniDom() {
     insertBefore(n: MiniNode, ref: MiniNode) { const i = this.children.indexOf(ref); n.parentNode = this; if (i >= 0) this.children.splice(i, 0, n); else this.children.push(n); }
     before(...nodes: MiniNode[]) { if (!this.parentNode) return; for (const n of nodes) this.parentNode.insertBefore(n, this); }
     replaceChildren(...nodes: MiniNode[]) { this.children = []; this.#text = ""; this.append(...nodes); }
+    get firstElementChild(): MiniNode | null { return this.children.find((child): child is MiniNode => child instanceof MiniNode) ?? null; }
+    /** As much of the parser as a design-system shell needs: empty elements written `<tag class="…"></tag>`. */
+    set innerHTML(html: string) {
+      this.replaceChildren(...[...html.matchAll(/<([a-z][\w-]*)(?:\s+class="([^"]*)")?\s*><\/\1>/g)].map(([, tag, names]) => {
+        const node = new MiniNode(tag);
+        if (names) node.setAttribute("class", names);
+        return node;
+      }));
+    }
     remove() { if (!this.parentNode) return; this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; }
     contains(target: unknown): boolean { return target === this || this.children.some(c => c instanceof MiniNode && c.contains(target)); }
     focus() { this.focused = true; }
@@ -541,6 +551,7 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
     t: { text: (k: string) => ({ "common.control.undo": "撤销", "common.control.clear": "清除", "common.confirm-box.action-failed": "操作失败" }[k] ?? k) },
     setTimeout: (fn: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
     Date,
   };
   win.window = win;
@@ -579,7 +590,7 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   dialog.dispatchEvent(escAfterBusy);
   assert.equal(escAfterBusy.defaultPrevented, false, "dialog Esc restored after settle");
 
-  // 2. molisToast: role="alert" on error, localized Undo, preserves pause when hovered
+  // 2. molisToast: never changes its role (U-S); its words are said by the page's announcer, a failure urgently. Localized Undo, preserves pause when hovered
   let undone = false;
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已删除", { undo: () => { undone = true; } });
   const toastNode = body.querySelector("[data-molis-host-toast]")!;
@@ -587,8 +598,11 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(toastNode.querySelector("[data-toast-action]")?.textContent, "撤销");
   toastNode.dispatchEvent({ type: "pointerenter" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("保存失败", { tone: "error", duration: Number.NaN, action: { label: "重试", onClick: () => {} } });
-  assert.equal(toastNode.getAttribute("role"), "alert");
-  assert.equal(toastNode.getAttribute("aria-live"), "assertive");
+  assert.equal(toastNode.getAttribute("role"), "status", "a failure does not turn the toast into another kind of region");
+  assert.equal(toastNode.querySelector("span")?.getAttribute("aria-hidden"), "true", "the toast's own copy of the words is not read a second time");
+  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "已删除");
+  assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "保存失败");
+  assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.getAttribute("role"), "alert");
   assert.equal(timers.size, 0, "interactive replacement toast keeps paused state while pointer is inside");
   toastNode.dispatchEvent({ type: "pointerleave" });
   assert.equal(timers.size, 1, "leaving hovered interactive toast resumes countdown");
@@ -679,6 +693,93 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(statusEl.textContent, "已保存");
   auto.dispose();
   assert.deepEqual(states, ["idle", "dirty", "saving", "error", "saved"]);
+});
+
+// U-S: the page's one announcer. Frames are run by hand, so what is said before a frame and what the frame writes can both be seen.
+function announcerPage(options: { framed?: boolean } = {}) {
+  const bundled = buildSync({
+    stdin: {
+      contents: `import { announce, installAnnouncer } from "./packages/design-system/src/browser/announce.ts"; globalThis.__announcer = { announce, installAnnouncer };`,
+      resolveDir: fileURLToPath(new URL("..", import.meta.url)), loader: "ts",
+    },
+    bundle: true, format: "iife", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  const dom = createMiniDom();
+  const frames: (() => void)[] = [];
+  const win: Record<string, unknown> = {
+    document: dom.document,
+    t: { text: (k: string) => (k === "common.punctuation.semicolon" ? "；" : k) },
+    requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
+  };
+  win.window = win;
+  win.globalThis = win;
+  win.parent = options.framed ? {} : win;
+  runInNewContext(bundled, win);
+  const api = win.__announcer as { announce(text: string, options?: { urgent?: boolean }): void; installAnnouncer(): void };
+  const runFrame = () => { for (const fn of frames.splice(0)) fn(); };
+  const said = (kind: "polite" | "assertive") => dom.document.querySelector(`[data-mw-announce="${kind}"]`);
+  return { ...dom, win, api, runFrame, said, pending: () => frames.length };
+}
+
+test("U-S the announcer reads lines said before one frame together, the same line twice, urgent ones in the alert region, and only the latest few", () => {
+  const page = announcerPage();
+  page.api.installAnnouncer();
+  assert.equal(page.said("polite")?.getAttribute("role"), "status", "both regions are there before anything is said");
+  assert.equal(page.said("assertive")?.getAttribute("role"), "alert");
+
+  page.api.announce("已复制");
+  page.api.announce("已保存");
+  assert.equal(page.pending(), 1, "lines said before the next frame wait for one frame");
+  page.runFrame();
+  assert.equal(page.said("polite")?.textContent, "已复制；已保存", "the later line does not cut off the one before it");
+
+  page.api.announce("已保存");
+  assert.equal(page.said("polite")?.textContent, "", "the region is emptied first, so the same words said again are a change");
+  page.runFrame();
+  assert.equal(page.said("polite")?.textContent, "已保存");
+
+  page.api.announce("保存失败", { urgent: true });
+  page.runFrame();
+  assert.equal(page.said("assertive")?.textContent, "保存失败");
+  assert.equal(page.said("polite")?.textContent, "已保存", "an urgent line goes to the alert region only");
+
+  // A page in the background has no next frame: only the latest lines wait, and the page brought back reads those.
+  const lines = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 条`);
+  for (const line of lines) page.api.announce(line);
+  assert.equal(page.pending(), 1);
+  page.runFrame();
+  const back = page.said("polite")?.textContent ?? "";
+  assert.ok(back.endsWith(lines.at(-1)!), "the latest line is read");
+  assert.ok(!back.split("；").includes(lines[0]!), "the earliest lines are dropped");
+});
+
+test("U-S a page that replaced its body gets both regions again, and words waiting for a frame reach the new one", () => {
+  const page = announcerPage();
+  page.api.installAnnouncer();
+  page.api.announce("已删除");
+  const old = page.said("polite")!;
+  const fresh = new page.MiniNode("body");
+  Object.defineProperty(old, "isConnected", { get: () => false });
+  Object.assign(page.document, { body: fresh, querySelector: (s: string) => fresh.querySelector(s), querySelectorAll: (s: string) => fresh.querySelectorAll(s) });
+  page.api.announce("已恢复");
+  page.runFrame();
+  assert.equal(page.said("polite")?.textContent, "已删除；已恢复", "the waiting words join what the region the page has now says, and neither is lost");
+  assert.notEqual(page.said("polite"), old);
+  page.api.announce("出错了", { urgent: true });
+  page.runFrame();
+  assert.equal(page.said("assertive")?.getAttribute("role"), "alert", "the alert region is made again on the new body too");
+  assert.equal(page.said("assertive")?.textContent, "出错了");
+});
+
+test("U-S a plugin frame makes no regions of its own", () => {
+  const page = announcerPage({ framed: true });
+  page.api.installAnnouncer();
+  assert.equal(page.document.querySelectorAll("[data-mw-announce]").length, 0, "a framed page waits for its host's announcer");
+  const host: { text: string; urgent?: boolean }[] = [];
+  page.win.molisAnnounce = (text: string, options?: { urgent?: boolean }) => { host.push({ text, ...options }); };
+  page.api.announce("已复制", { urgent: true });
+  assert.deepEqual(host, [{ text: "已复制", urgent: true }], "once the frame's script hands it over, words go to the host");
+  assert.equal(page.document.querySelectorAll("[data-mw-announce]").length, 0);
 });
 
 test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning the dialog queue and falls back on blank labels", async () => {
@@ -898,4 +999,18 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
   assert.deepEqual(norm({ tone: "warning", duration: Number.POSITIVE_INFINITY }), { tone: "warning" });
   assert.deepEqual(norm({ tone: "success", duration: -50 }), { tone: "success" });
   assert.deepEqual(norm({ tone: "default", duration: 999_999 }), { tone: "default", duration: 30_000 });
+});
+
+// The browser tests work out their waits and the heights around a framed area's floor from the fixture's two numbers; read the
+// module's own values so the two cannot drift apart.
+test("the steady-press fixture's steady time and floor are the framed area's own", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/framed-area.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "framedAreaMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(bundled, ctx);
+  const { FRAMED_AREA_STEADY_MS, FRAMED_AREA_BODY_LEAST } = ctx.framedAreaMod as { FRAMED_AREA_STEADY_MS: number; FRAMED_AREA_BODY_LEAST: number };
+  assert.equal(STEADY_MS, FRAMED_AREA_STEADY_MS);
+  assert.equal(BODY_LEAST, FRAMED_AREA_BODY_LEAST);
 });

@@ -24,23 +24,31 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 | `storage` | 声明了 `storage:private`，安装持有授权 | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
 | `artifacts` | 有真实项目的执行器；Home 不提供 | publish 固定一版成果：除内容外必须写 `origin`（`{kind:"pinned", subject:{kind,id}, revision}` 或导入文件 `{kind:"imported", file_name}`）、`title`、真实 `media_type`，可选 `trace`（来自哪些过程项）；按 id+version read 成果或过程项；`listConsumable()` 返回所有可消费固定版本摘要（成果在前、过程在后），每行带平台记下的生产插件 UUID，不含正文/owner/路径；传 `{ producer_plugin_id }` 或 `{ artifact_type_id }` 只取某一家或某一类，条件只缩小名单。Host 绑定项目、用户、生产者。有分区库的插件另有 `join(transaction, writer => …)`：在自己独立分区库的写事务里固定成果版本，与自己的行同一次提交或回滚；动作要是并发的、声明 `artifact:write`，写入器每次都重新认调用方，事务结束后失效 |
 | `processItems` | 有真实项目的执行器；方法按权限与声明检查 | 项目执行器的 `record` 记下过程项（不进成果库）；`head/readOwn` 核对提供方 UUID 与个人 owner 后读取自己的记录供恢复，允许归档/unavailable，不要求 consumes；读需 `artifact:read`。端口 `outputs.publish` 也是过程项 |
-| `ui` | 一直在 | register/unregister Manifest 声明过的 contribution；`invalidate(target?)` 按精准作用域（`topics` / `subjects` / `revision`，取代无参全局广播风暴）通知受影响的视图或聚合面刷新，前端配合 `host.onRefresh` 与统一 `refresh` 动作响应（声明了 `ui.views` 就能调，激活停了再调被拒，见 [elements.md](elements.md#manifest-scenarios) 与 [ui.md](ui.md)） |
+| `ui` | While active | Register and unregister declared contributions. Call `invalidate(target?)` to notify the plugin’s views or aggregate slices. With no receiver the notification does nothing. Deactivation revokes the call. [Refresh and invalidation](elements.md#1-refresh-and-invalidation) |
 | `events` | 声明了 publishes | `publish({ event_type_id, type_version, payload })`。没声明就没有这个 client |
-| `inputs` / `outputs` | 声明了端口 | 输入读绑定和 `selectedGroup`。输出是 `publish`、`invalidate`、`retain`。`scope_key` 由 Host 创建 client 时附上，见 [elements.md](elements.md) |
+| `inputs` / `outputs` | When ports are declared | Read input bindings and `selectedGroup`. Outputs support `publish`, `invalidate` and `retain`. `outputs.invalidate` marks port output as stale. Use `services.ui.invalidate` or `host.invalidate` to refresh a surface. The host supplies `scope_key`. |
 | `actions` | 一直在 | 发现并调用本分区已启用插件与平台的公开动作（同分区默认以插件权限为准放行 `scope_default`，仅守 `C-01..C-12` 硬安全底线）；HTTP 用 `bindPluginActionRoute` 薄转发，不另写业务实现 |
 | `capabilities` | 一直在 | 直接 `invoke` 同分区内已启用的其他插件或平台能力（无需重复写 `consumes` 二次白名单） |
 
 动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。`actor_kind` 是可信审计分类，`null` 表示可信调用方不知道，不授予用户决策权限。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
 
+`ActionCallContext.principal` 是宿主签发的调用主体（本人、助理、插件、外部客户端、工作流、定时任务或平台自己）。插件只能读，改了也不会被宿主读回：委托与场景里的嵌套调用由宿主照原调用者的主体签发，插件不构造调用上下文。判断「是不是本人直接操作」只用宿主给的 `isDirectHuman`，不要自己拿 `principal.kind` 比较。
+
 作者不碰 Store、SQL、数据库路径。缺权限、停用的旧上下文、未声明的类型/界面都会被 owner 拒绝。
 
-**按需适配 `S01..S22` 平台场景与自控刷新/限额**：平台只提供统一协议与原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 安全底线），绝不替插件硬编码刷新周期、条数/字节/长度上限或静默截断数据。作者按需在 Manifest 中声明所参与的平台场景（省略未参与块即零成本零唤醒），在清单与代码里自主掌控 `refresh` 策略（`manual` / `event` / `interval` / `push`）和业务分页/大小边界，禁止手写 `setInterval` 轮询平台路由或调用 `location.reload()`（全量 22 场景速查见 [elements.md](elements.md#manifest-scenarios)）。
+Declare the platform surfaces your plugin contributes to. Each view or aggregate can opt into refresh triggers and name a refresh action. The plugin controls its own timing and page size. Use cursor pagination, streaming or `BlobHandle` to deliver the complete data. [Manifest scenarios](elements.md#manifest-scenarios)
 
 `PluginDefinition` 还可带 `event_types`、`agent_prompts`、`agent_skills`、`instructions`、`methods`：Agent 块声明的每段 Prompt 都要在 `agent_prompts` 里有正文，模型指令与给别的 Agent 的方法正文也都随定义走，插件运行时 Host 登记它们（PG-051）。可选 `stop` / `health`。
 
 Manifest 的 `agent.prompts` 只声明提示词元信息；作者在 `PluginDefinition.agent_prompts` 提供对应的正文，按 `prompt_id` 与声明配齐。所有插件在统一单扩展进程里由 Host 登记角色和提示词；角色引用的提示词缺少正文时，登记报 `agent_definitions.invalid`，整个插件启动失败。内置与外部插件走同一路径，见 [elements.md 的 agent 块](elements.md#agent-块)。
 
 持久状态用 SDK 的 `/state-machine` 定义；命令校验会显示 Manifest 的状态机声明。见[状态与转换](state-machine.md)。
+
+### Check refresh declarations during development
+
+Use `manifestAdvisories(authoredManifest, files?)` from `@molis-ai/molis-work-plugin-sdk`. Pass the JSON object read from `manifest.json`, or the result of `parsePluginPackageManifest`. This retains the exact positions of unknown topics. `parsePluginManifest` returns the effective topics the host will use. For code checks, supply a `ReadonlyMap<string, string>` of package-relative paths to decoded source. Without source text, the declaration checks still run.
+
+Each advisory gives a stable `code`, the `file` and `path` to inspect, and a `message` that the platform can show in the reader’s language. Studio returns them in the build’s `warnings`. The shared author validation and pack functions accept a callback for the same list. These notes leave the exit status, packaged files, trial installs and installation decisions to their usual checks. [Refresh rules](elements.md#1-refresh-and-invalidation)
 
 ## CLI（第三方 / 本地样例）
 
@@ -91,7 +99,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 <a id="打包与签名"></a>
 ## 打包与分发（运行期零签名）
 
-`molis-work plugin pack <源目录> <bundle.json>` 打包 `package.json` 的 `files`、`package.json`、`manifest.json` 及 Manifest 声明的语言文件。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
+`molis-work plugin pack <源目录> <bundle.json>` 只按安装格式取文件：`manifest.json`、构建好的 `index.mjs`、有页面时的 `client.mjs`、Manifest 声明的语言文件和方法用到的文件，不读 `package.json`。拒绝 `..` 和符号链接，不执行 npm 安装脚本或收集依赖（`C-10`）。JSON 包上限 64 MiB，输出不覆盖已有文件。
 
 **彻底去除运行期与安装期签名（决定 70）**：插件打包、分发、安装与启动**零 Ed25519 签名、零发布者公钥固定/吊销、零信任分级**（签名属于未来独立插件市场服务，绝不侵入本地运行时与安装流程）。官方内置、创作台生成与外部安装包走完全同一条安装、存储、执行与渲染路径，最多仅在展示层带可选官方标签。
 
@@ -100,7 +108,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
 ```
 
-应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)
+应用插件包用 `molis-work plugin pack`，只有技能的内容包用 `molis-work plugin pack-content`。在安装版 CLI 运行 `molis-work plugin --help` 查看参数。角色资料与方法见下文，完整格式留作源码树参考。[插件包的文字资料与扩展声明](#签名-app-包的文字资料) · [源码树的插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## 生命周期、长期授权与无版本升级
 
@@ -115,7 +123,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 平台恪守**【不干涉原则】**，运行期只强制守住 `C-01..C-12` 硬安全底线与 `UnifiedPermissionService`（含同域跨能力默认放行），不再干涉插件的行为、决定与表现，不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、进程组强杀、插件签名仪式或字面风格拦截惩罚插件与用户（决定 70）。发布与打包前请区分两类检查：
 
 - **硬门禁（必过）**：仅限真安全边界（无密钥泄露 `C-02`、无 `..` 路径逃逸 `C-03`、禁 npm 安装脚本、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界 `C-10`）与包体可正常加载启停。
-- **开发期软指引与创作台 Advanced Settings（防线前移）**：按需通过 Manifest 适配 `S01..S22` 平台场景、自主声明 `refresh` 策略与统一刷新动作/精准 `invalidate(target)`（禁野生 `setInterval` 盲轮询与 `location.reload()`）、用游标分页与流式/`BlobHandle` 自控业务规模并交由 CSS 处理视觉溢出（零静默截断）、列表查询带索引与 `LIMIT`/分页、长耗时任务尊重 `AbortSignal` 协作取消、可选状态机、多语词包与报错文案友好清晰、不替用户做判断（非破坏性操作即时生效加撤销）；在 Plugin Studio（特化 Coding Agent）中，以上标准（含 `platformIntegration` 适配段）以 **Advanced Settings** 形式由用户自由开关与定制并直接注入 Builder Prompt，在隔离测试沙箱中自主验证（含模拟平台发起 `refresh`、校验游标分页与精准失效推送），告警绝不阻断试装或安装（完整清单见 [SKILL.md](SKILL.md#不干涉原则防线前移与插件创作台coding-agent) 与 [elements.md](elements.md#manifest-scenarios)）。
+- **Development guidance.** Choose the Manifest integrations and refresh policies that suit the plugin. Page lists, stream large objects, let CSS handle visual overflow, and support cancellation for long-running work. Check indexing, state transitions, language coverage and reversible edits where relevant. Studio’s planned Advanced Settings carry the author’s preferences into the Builder prompt and isolated sandbox. Build advisories are already available in `warnings`. [Platform integration settings](elements.md#4-plugin-studio-advanced-settings)
 
 ## 测试
 
@@ -150,9 +158,9 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 在插件包的声明合同中直接声明以下能力，所有插件（内置、创作台与外部安装）沿用完全相同的唯一 UUID 身份、单扩展进程与 `UnifiedPermissionService` 长期权限规则（零签名、零官方特殊分支）：
 
 - **来源与分区实例。** 插件装进分区，每个启用它的项目（个人空间是 `personal` 分区）各运行一个实例，可按需声明独立分区库 `databases.partition`。来源由集成包（`kind: "integration"`）声明 `integrations`、`connection_services` 与来源呈现，应用包不另带来源。停用某个项目会撤下该项目的页面和动作，卸载整份安装会撤下所有项目里的实例；卸载与重装不清理已授予的长期权限。[分区应用实测](../../tests/plugin-sample-equal-standing.test.ts)
-- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接按声明调用 `sdk.scenes.run(id, { content })`（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
+- **Functions 判断。** `scenes` 为每个场景提供本地 `id`、标题、用途、触发条件、判断指引、对象类型及有限选项。同分区已启用插件直接经 `context.services.scenes` 按声明运行（默认放行，无需额外 `scenes:use` 或 `effects.scenes` 二次白名单），按声明的选项读取结果。
 - **助理审查卡。** `agent_scenario` 提供场景名、使用指引和工具列表。每个工具的 `operation` 指向本包操作。命令可加 `review`，给出审查种类、标题及需要逐项展示的字符串输入字段。助理按统一能力目录发现工具（同名插件或能力一并返回全部候选由 AI 判断），用户批准默认长期有效（除非显式选「仅允许本次」或手动撤销 `C-09`）。
-- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后调用 `sdk.artifacts.put` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
+- **可检索成果。** 在 `artifact_types` 声明类型、标题、预览操作及 `searchable_fields`。授权后经 `context.services.artifacts.publish` 固定版本，用户可以按已声明的正文文本字段搜索。预览操作按插件 UUID 路由。
 - **为创作台配图。** 同一插件的四个操作分别声明 `action_protocol: { kind: "image_generation", role }`。角色依次是 `services.list`、`generate`、`generations.get` 和 `image.read`，输入输出遵循公开的 `IMAGE_GENERATION_SCHEMAS`。连接、任务和图片归该插件 UUID。[四角色样例](../../tests/fixtures/signed-image-service.ts)
 
 ### 日评 A-1 公开复用入口

@@ -1,12 +1,15 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { openProjectVersionStores } from './project-version-stores.js';
-import {projectSyncCatalog} from './project-sync-catalog.js';
+import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
+import {cachedSyncCatalog, projectSyncCatalog} from './project-sync-catalog.js';
 import {
   createArtifactReplication, createProcessItemReplication, validateArtifactReplication, validateProcessItemReplication, createArtifactSyncContent,
 } from '@molis-ai/molis-work-module-artifacts';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
 import { defineErrorCodes, objectLink } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSqliteReplica, namespacedReplicaDatabase, ensureStorageSpace, readDatabaseSpace } from '@molis-ai/molis-work-storage';
-import { partitionedReplica, type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
+import { type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import { LocalProjectDatabase } from './project-database.js';
 import { SYSTEM_MATERIALS_SOURCE } from '@molis-ai/molis-work-contracts/platform/project-materials';
@@ -41,10 +44,10 @@ function assertSystemMaterialsProducer(item: PortableProcessItem): void {
 }
 
 /** Both fixed stores come from the same plugin catalog, with different journals and explicit opt-in collections. */
-export function createPersonalFixedVersionBindings(home: string, spaceId: string, userId: string, check: () => void, withCatalog: LocalWebCatalogRunner) {
+export function createPersonalFixedVersionBindings(home: string, spaceId: string, userId: string, check: () => void, withCatalog: LocalWebCatalogRunner, readCatalog?: SyncCatalogReader) {
   const bindings = fixedVersionBindings().map(binding => ({
     store: binding.store,
-    ...createVersionRegistration(home, spaceId, userId, check, withCatalog, binding),
+    ...createVersionRegistration(home, spaceId, userId, check, withCatalog, binding, readCatalog),
   }));
   const artifacts = bindings.find(binding => binding.store === 'library');
   if (!artifacts) throw errors.version_sync_invalid('成果同步 owner 未登记');
@@ -55,34 +58,39 @@ export function createPersonalArtifactRegistration(home: string, spaceId: string
   return createVersionRegistration(home, spaceId, userId, check, withCatalog, libraryBinding());
 }
 
-function createVersionRegistration(home: string, spaceId: string, userId: string, check: () => void, withCatalog: LocalWebCatalogRunner, declared: FixedVersionBinding) {
+function createVersionRegistration(home: string, spaceId: string, userId: string, check: () => void, withCatalog: LocalWebCatalogRunner, declared: FixedVersionBinding, readCatalog?: SyncCatalogReader) {
   check();
   const space = ensureStorageSpace(home), library = declared.store === 'library';
   if (space.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== userId) throw errors.version_sync_scope('固定版本同步空间不匹配');
   const kind = library ? 'artifact' : 'process_item', journal = library ? 'artifacts' : 'process_items';
   const namespace = syncNamespace(declared.selection);
-  let projects = new Map<string, { title: string; path: string; enabled: boolean }>();
+  const readProjects = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog).map(project => [
+    project.project_id, { title: project.display_name, path: project.database_path, enabled: !project.recycled },
+  ])));
+  let refreshed = new Map<string, { title: string; path: string; enabled: boolean }>();
+  const projects = () => readCatalog ? readCatalog(readProjects) : refreshed;
   const decode = (key: string): [string, string, string] => {
     const value: unknown = JSON.parse(key);
     if (!Array.isArray(value) || value.length !== 3 || value[1] !== kind || !value.every(part => typeof part === 'string' && part.length > 0 && part.length <= 200)) throw errors.version_sync_invalid('固定版本同步标识无效');
     return value as [string, string, string];
   };
-  const withProject = <T>(id: string, run: (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof projects.get>>) => T, requireLibrary = true): T => {
+  const borrow = syncOwnerConnection<LocalProjectDatabase>();
+  const withProject = <T>(id: string, run: (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof refreshed.get>>) => T, requireLibrary = true): T => {
     check();
-    const project = projects.get(id);
+    const project = projects().get(id);
     if (!project || requireLibrary && !project.enabled) throw errors.version_sync_unavailable('项目或成果插件暂不可用');
-    const store = new LocalProjectDatabase(project.path);
+    const { db: store, release } = borrow(project.path, () => new LocalProjectDatabase(project.path), project.path);
     try {
       if (readDatabaseSpace(store.db)?.spaceId !== spaceId) throw errors.version_sync_scope('固定版本数据库不属于当前空间');
       check(); return run(store, project);
-    } finally { store.close(); }
+    } finally { release(); }
   };
-  const replicaOf = (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof projects.get>>, id: string) => {
+  const replicaOf = (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof refreshed.get>>, id: string) => {
     const context = { spaceId, projectId: id, authorize: check };
     const events = { appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
     const owner = library ? createArtifactReplication(store.db, context, events) : createProcessItemReplication(store.db, context, events);
     return createSqliteReplica(namespacedReplicaDatabase(store.replicationDatabase, journal), {
-      authorize: check, conflictState: createSyncConflictState,
+      authorize: check, conflictState: createSyncConflictState, wholeJournalConflictPages: true,
       read(key) { const [projectId, , artifactId] = decode(key); if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配'); const artifact = owner.read(artifactId); return artifact ? { project: { id, title: project.title }, artifact } : null; },
       apply(key, value) {
         const [projectId, , artifactId] = decode(key);
@@ -99,16 +107,16 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     content: library ? createArtifactSyncContent(spaceId) : createSyncJsonContent({ spaceId, authorize: check }),
     async refresh() {
       check();
-      projects = await withCatalog({ homeDirectory: home }, catalog => new Map(projectSyncCatalog(catalog).map(project => [
-        project.project_id, { title: project.display_name, path: project.database_path, enabled: !project.recycled },
-      ])));
+      refreshed = await withCatalog({ homeDirectory: home }, readProjects);
       check();
     },
     withReplica(run) {
-      return run(partitionedReplica({
+      return run(pagedPartitionedReplica({
         home, namespace, authorize: check,
-        partitions: () => [...projects].filter(([, project]) => project.enabled).map(([id]) => id),
-        partition: key => decode(key)[0], projectPartition:id=>id, projectPartitions:()=>[...projects.keys()],projectAbsent:id=>!projects.has(id),
+        singlePartitionBinaryOrder: true,
+        partitionTitle: id => projects().get(id)!.title,
+        partitions: () => [...projects()].filter(([, project]) => project.enabled).map(([id]) => id),
+        partition: key => decode(key)[0], projectPartition:id=>id, projectPartitions:()=>[...projects().keys()],projectAbsent:id=>!projects().has(id),
         withPartition(id, operation,passive) {
           return withProject(id, (store, project) => operation(replicaOf(store, project, id)),!passive);
         },
@@ -133,7 +141,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     registration,
     hasReference(projectId: string, reference: { owner: string; collectionId?: string; assetId: string; version?: number }): boolean {
       check();
-      if (reference.owner !== 'artifacts' || !projects.get(projectId)?.enabled) return false;
+      if (reference.owner !== 'artifacts' || !projects().get(projectId)?.enabled) return false;
       return withProject(projectId, store => reference.version !== undefined && !!openProjectVersionStores(store).artifacts.query.getArtifactVersion(projectId,{artifact_id:reference.assetId,version:reference.version}), true);
     },
   };

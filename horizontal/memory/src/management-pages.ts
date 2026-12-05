@@ -92,8 +92,8 @@ export class MemoryManagementPages {
       scope, character_id: characterId ?? null, filter, query, limit, scopes });
     const position = pagePosition(suppliedCursor, binding, scopes.length);
     const where = scopes[position.index];
-    if (!where) return { items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: "unknown",
-      cost: { directory_entries: "unknown", directory_enumerations: "unknown", directory_traversal: "unknown", metadata_reads: "unknown", body_reads: "unknown" } };
+    if (!where) return { items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0,
+      cost: { directory_entries: 0, directory_enumerations: 0, directory_traversal: "bounded", metadata_reads: 0, body_reads: 0 } };
     const { unclassified, ...sdkFilter } = filter;
     // One SDK call owns the whole request's output/scan budget, including when physical costs are hidden.
     const result = await this.ports.backend.withCaller(caller).page({ scope: where.scope, owner: where.owner, filter: sdkFilter,

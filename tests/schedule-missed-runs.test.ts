@@ -3,9 +3,9 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
 import {
-  bindScheduleConversationJob, createScheduleConversationTask, getScheduleConversationTask, getScheduledOperation, saveScheduledOperation, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
+  bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, getScheduledOperation, saveScheduledOperation, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
   endExpiredOnce, noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_DATABASE, SCHEDULE_REMINDER_WAKEUP,
-  SCHEDULE_TASK_WAKEUP_CAPABILITY, writeScheduleRunRows,
+  REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, writeScheduleRunRows,
 } from "@molis-ai/molis-work-plugin-schedule";
 import type { OverviewScheduledRunRow, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -40,13 +40,24 @@ function harness(t: TestContext) {
   const schedule = wake.scheduler(db, { now: () => new Date(clock.now) });
   t.after(async () => { await schedule.close(); db.close(); });
   const reminders = createScheduleReminders({ db, projectId, schedule, now: () => clock.now, describe: () => ({ title: "笔记", link: "/n", generation: "first" }) });
+  /** The reminders' plugin as it is installed now; a test changes `generation` to reinstall it. */
+  const installed = { generation: "first" };
+  const management = createScheduleReminderManagement({ db, projectId, schedule, now: () => clock.now,
+    currentInstallation: () => ({ installation_id: identity.installationId, generation: installed.generation, title: "笔记", version: "1", publisher: "me" }) });
+  /** What Schedule's page and its actions call (`schedule.jobs.set_enabled`, `schedule.reminders.delete`, …). */
+  const ports = createScheduleActionPorts({ db, schedule, reminders: management, now: () => new Date(clock.now) });
+  /** The list entry Schedule shows for a reminder: its alarm, as the list reads it. */
+  const listed = (reminderId: string) => {
+    const jobId = getScheduleReminder(db, reminderId)?.jobId;
+    return jobId ? management.view(schedule.get(jobId)!) : null;
+  };
   const decide = (run_id: string, decision: "run_now" | "skip") => db.transaction(() => decideMissedRun(db, schedule, { run_id, decision }, new Date(clock.now))).immediate();
   const overview = (hours = 48, expiredAfter: string | null = null) => scheduleRunsOverview(db, schedule.list(), projectId,
     { now: new Date(clock.now).toISOString(), upcoming_until: new Date(clock.now + hours * 3_600_000).toISOString(), expired_after: expiredAfter });
   const missedRows = () => db.prepare("SELECT run_id, kind, title, due_at, decision FROM schedule_missed_runs ORDER BY due_at").all() as Array<{ run_id: string; kind: string; title: string; due_at: string; decision: string | null }>;
   /** Schedule's reconcile round, which runs every few seconds while the project is open (and first thing after a start). */
   const reconcile = () => db.transaction(() => endExpiredOnce(db, clock.now)).immediate();
-  return { db, clock, schedule, reminders, delivered, rounds, decide, overview, missedRows, reconcile,
+  return { db, clock, schedule, reminders, management, installed, ports, listed, delivered, rounds, decide, overview, missedRows, reconcile,
     remind: (text: string, repeat: "none" | "daily" = "none", when = at) => reminders.add(identity, { at: when, text, repeat }).reminderId,
     task: (title: string) => {
       const created = createScheduleConversationTask(db, { title, instructions: "看一眼", hour: 9, minute: 0, notify_important: false }, () => new Date(clock.now));
@@ -92,7 +103,7 @@ test("RES-01 a missed daily reminder and a missed task go on to their next time 
   assert.equal(h.missedRows().length, 2, "the same occurrence is never written twice");
 });
 
-test("RES-02 现在做 runs it once on the same path at the time it missed; 跳过 only marks it; a run no longer there is gone", async t => {
+test("RES-02 现在做 runs it once on the same path at the time it missed; 跳过 only marks it (the reminder stays, skipped); a run no longer there is gone", async t => {
   const h = harness(t), once = h.remind("一次"), daily = h.remind("每天", "daily"), skipped = h.remind("跳过的");
   h.clock.now = Date.parse(at) + 3 * 3_600_000;
   await h.schedule.tick();
@@ -107,7 +118,8 @@ test("RES-02 现在做 runs it once on the same path at the time it missed; 跳�
   await h.schedule.tick();
   assert.deepEqual(h.delivered.sort(), ["一次@" + at, "每天@" + at].sort(), "each delivered once, with the time it missed");
   assert.equal(getScheduleReminder(h.db, once), null, "the one-time reminder is done after it ran");
-  assert.equal(getScheduleReminder(h.db, skipped), null, "a skipped one-time reminder is over");
+  assert.equal(getScheduleReminder(h.db, skipped)?.skippedAt, new Date(h.clock.now).toISOString(), "a skipped one-time reminder stays, marked skipped");
+  assert.deepEqual([h.listed(skipped)?.enabled, h.listed(skipped)?.reminder?.skipped], [false, true], "it is off and shows as skipped");
   assert.equal(h.schedule.get(getScheduleReminder(h.db, daily)!.jobId)!.next_due_at, new Date(Date.parse(at) + DAY).toISOString(), "the daily one keeps its next time");
   assert.deepEqual(h.missedRows().map(row => [row.title, row.decision]).sort(), [["一次", "run_now"], ["每天", "run_now"], ["跳过的", "skip"]]);
   assert.deepEqual(h.overview().missed, [], "decided runs leave the list");
@@ -152,11 +164,148 @@ test("BL-missed-runs-never-expire a missed one-time reminder and a missed task w
   assert.deepEqual(view.missed.filter(run => ["一次性提醒", "每日回顾", "每天"].includes(run.title) && rows[run.title]!.due_at === run.due_at), [], "all three leave the list");
   assert.equal(view.expired, 3, "and are counted as skipped on their own");
   assert.deepEqual(h.decide(rows["一次性提醒"]!.run_id, "run_now"), { state: "gone" }, "现在做 as it expires finds it gone");
-  assert.equal(getScheduleReminder(h.db, once), null, "the one-time reminder behind it is over, as 跳过 would end it");
+  assert.ok(getScheduleReminder(h.db, once)?.skippedAt, "the one-time reminder behind it is skipped, as 跳过 would end it, but not deleted");
+  assert.deepEqual([h.listed(once)?.enabled, h.listed(once)?.reminder?.skipped], [false, true], "it stays on Schedule's list, off and marked 已跳过");
   assert.deepEqual(h.missedRows().filter(row => Object.values(rows).some(entry => entry.run_id === row.run_id)).map(row => row.decision), [null, null, null],
     "Schedule's rows stay undecided: not the person's 跳过");
   assert.ok(getScheduleReminder(h.db, daily), "a repeating reminder goes on");
   assert.equal(h.delivered.length, 0, "nothing expired is delivered");
+});
+
+test("BL-missed-runs-never-expire a skipped reminder stays on the list and can be set for a new time; later rounds leave it alone", async t => {
+  const h = harness(t), once = h.remind("错过的");
+  h.clock.now = Date.parse(at) + 3 * 3_600_000;
+  await h.schedule.tick();
+  h.clock.now = Date.parse(at) + RUN_MISSED_KEPT_MS;
+  assert.equal(h.reconcile(), true, "skipping it on the seventh day says so, so the open page shows it");
+  const skippedAt = getScheduleReminder(h.db, once)?.skippedAt;
+  assert.ok(skippedAt);
+  h.clock.now += DAY;
+  assert.equal(h.reconcile(), false, "a later round changes nothing and says so, so the page is not read again and again");
+  assert.equal(getScheduleReminder(h.db, once)?.skippedAt, skippedAt);
+  const jobId = getScheduleReminder(h.db, once)!.jobId;
+
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: new Date(h.clock.now - DAY).toISOString() }), { code: "schedule.job_invalid" }, "not for a time already past");
+  const later = new Date(h.clock.now + 2 * 3_600_000).toISOString();
+  const view = h.management.reschedule({ job_id: jobId, at: later });
+  assert.deepEqual([view.job_id, view.enabled, view.next_due_at, view.reminder?.skipped], [jobId, true, later, false], "the same alarm, on again at the new time, no longer skipped");
+  assert.equal(getScheduleReminder(h.db, once)?.at, later);
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: later }), { code: "schedule.job_invalid" }, "one that is not skipped is not rescheduled here");
+
+  h.clock.now = Date.parse(later);
+  await h.schedule.tick();
+  assert.deepEqual(h.delivered, [`错过的@${later}`], "it reminds at the new time");
+  assert.equal(getScheduleReminder(h.db, once), null, "and once delivered it is done, like any one-time reminder");
+});
+
+test("BL-missed-runs-never-expire 重新定时 refuses a time with no timezone, one more than a year out, a job that is no reminder and a reminder whose plugin was reinstalled; none of them changes anything", async t => {
+  const h = harness(t), once = h.remind("错过的"), task = h.task("每日回顾");
+  await skipInOrder(h, ["错过的"]);
+  const jobId = getScheduleReminder(h.db, once)!.jobId, inAnHour = new Date(h.clock.now + 3_600_000).toISOString();
+  const before = () => [getScheduleReminder(h.db, once), h.schedule.get(jobId), h.schedule.get(task.jobId)];
+  const kept = before();
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: inAnHour.slice(0, 19) }), { code: "schedule.job_invalid", message: /时区/ }, "a time with no timezone");
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: new Date(h.clock.now + 367 * DAY).toISOString() }), { code: "schedule.job_invalid", message: /一年以内/ },
+    "more than a year out");
+  assert.throws(() => h.management.reschedule({ job_id: task.jobId, at: inAnHour }), { code: "schedule.job_not_found" }, "a task's alarm is no reminder");
+  h.installed.generation = "second";
+  assert.equal(h.listed(once)?.reminder?.needs_confirmation, true);
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: inAnHour }), { code: "schedule.job_invalid", message: /确认当前插件/ },
+    "its plugin was reinstalled: the person confirms it first");
+  assert.deepEqual(before(), kept, "nothing was changed by any of them");
+});
+
+/** Misses each one-time reminder named and skips it, in the order given, a minute apart: the first is the oldest skipped. */
+async function skipInOrder(h: ReturnType<typeof harness>, titles: readonly string[]): Promise<void> {
+  h.clock.now = Date.parse(at) + 3 * 3_600_000;
+  await h.schedule.tick();
+  const rows = Object.fromEntries(h.missedRows().map(row => [row.title, row.run_id]));
+  for (const title of titles) {
+    assert.deepEqual(h.decide(rows[title]!, "skip"), { state: "skipped" });
+    h.clock.now += MINUTE;
+  }
+}
+
+test("BL-missed-runs-never-expire skipped reminders count toward an installation's limit; at the limit the oldest skipped one makes room, never one set to ring", async t => {
+  const h = harness(t), newer = h.remind("后跳过的"), older = h.remind("先跳过的");
+  await skipInOrder(h, ["先跳过的", "后跳过的"]);
+  const olderJob = getScheduleReminder(h.db, older)!.jobId, later = new Date(h.clock.now + DAY).toISOString();
+  const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => h.remind(`还会响的 ${index}`, "none", later));
+
+  const first = h.remind("满了以后的第一条", "none", later);
+  assert.equal(getScheduleReminder(h.db, older), null, "the reminder skipped earliest is deleted to make room");
+  assert.equal(h.schedule.get(olderJob), null, "with its alarm");
+  assert.ok(getScheduleReminder(h.db, newer)?.skippedAt, "the other skipped one stays");
+  const second = h.remind("满了以后的第二条", "none", later);
+  assert.equal(getScheduleReminder(h.db, newer), null, "then the next skipped one");
+  assert.throws(() => h.remind("没有已跳过的可让了", "none", later), { code: "schedule.job_invalid" }, "with none skipped left, a full installation refuses a new one");
+  assert.deepEqual([...ringing, first, second].filter(id => !getScheduleReminder(h.db, id)), [], "no reminder still set to ring was removed");
+});
+
+test("BL-missed-runs-never-expire reminders one round skips together make room by the time each was due, then by id", async t => {
+  const h = harness(t), half = new Date(Date.parse(at) + 30 * MINUTE).toISOString();
+  // Made first, so the order they were added, their ids and their due times all disagree: only the ordering under test passes.
+  const dueLater = h.remind("晚半小时到点", "none", half), twins = Array.from({ length: 5 }, () => h.remind("同时到点")).sort(), all = [...twins, dueLater];
+  h.clock.now = Date.parse(half) + 3 * 3_600_000;
+  await h.schedule.tick();
+  h.clock.now = Date.parse(half) + RUN_MISSED_KEPT_MS;
+  h.reconcile();
+  const skipped = all.map(id => getScheduleReminder(h.db, id)?.skippedAt);
+  assert.ok(skipped[0] && skipped.every(value => value === skipped[0]), "the seventh-day round skips all six at the same moment");
+  const later = new Date(h.clock.now + DAY).toISOString();
+  Array.from({ length: REMINDERS_PER_INSTALLATION - all.length }, (_, index) => h.remind(`还会响的 ${index}`, "none", later));
+
+  const left = () => all.filter(id => getScheduleReminder(h.db, id));
+  for (const index of all.keys()) {
+    h.remind(`满了以后的第 ${index + 1} 条`, "none", later);
+    assert.deepEqual(left(), all.slice(index + 1), "those due at the same time go first, smallest id first; the one due later goes last");
+  }
+});
+
+test("BL-missed-runs-never-expire 恢复 hands a skipped reminder over without counting it; a full installation makes room from its own oldest skipped, never the one handed over", async t => {
+  const h = harness(t), handed = h.remind("旧安装的提醒");
+  await skipInOrder(h, ["旧安装的提醒"]);
+  const handedSkippedAt = getScheduleReminder(h.db, handed)!.skippedAt!;
+  h.installed.generation = "second";
+  const reinstalled = createScheduleReminders({ db: h.db, projectId, schedule: h.schedule, now: () => h.clock.now,
+    describe: () => ({ title: "笔记", link: "/n", generation: "second" }) });
+  const later = new Date(h.clock.now + DAY).toISOString(), add = (text: string) => reinstalled.add(identity, { at: later, text }).reminderId;
+  /** Turned off and marked skipped as the seventh-day round leaves one, after the reminder handed over was skipped. */
+  const skip = (id: string, minutes: number) => {
+    const record = getScheduleReminder(h.db, id)!;
+    h.ports.setEnabled(record.jobId, false);
+    h.db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?")
+      .run(JSON.stringify({ ...record, skippedAt: new Date(Date.parse(handedSkippedAt) + minutes * MINUTE).toISOString() }), id);
+  };
+  // The one handed over is never made room with here because the count is of the new installation's reminders; that the one being
+  // recovered never makes room with itself (exceptId, same installation) is held by the 恢复 test in schedule-reminder-recovery.
+  const older = add("新安装里先跳过的"), newer = add("新安装里后跳过的");
+  skip(older, 1); skip(newer, 2);
+  const ringing = Array.from({ length: REMINDERS_PER_INSTALLATION - 2 }, (_, index) => add(`还会响的 ${index}`));
+
+  const view = h.management.recover({ job_id: getScheduleReminder(h.db, handed)!.jobId, expected_installation_id: identity.installationId, expected_generation: "second" });
+  assert.deepEqual([view.enabled, view.reminder?.skipped, view.reminder?.needs_confirmation], [false, true, false], "handed over, it stays skipped");
+  assert.equal(getScheduleReminder(h.db, handed)?.installationGeneration, "second");
+  assert.equal(getScheduleReminder(h.db, older), null, "the installation's own oldest skipped one made room");
+  assert.ok(getScheduleReminder(h.db, newer), "only that one");
+  assert.deepEqual(ringing.filter(id => !getScheduleReminder(h.db, id)), [], "no reminder still set to ring was removed");
+});
+
+test("BL-missed-runs-never-expire a skipped reminder is not turned back on: set_enabled refuses and points to 重新定时, changing nothing; the person can delete it", async t => {
+  const h = harness(t), once = h.remind("错过的"), ringing = h.remind("还会响的", "none", new Date(Date.parse(at) + 300 * DAY).toISOString());
+  await skipInOrder(h, ["错过的"]);
+  const jobId = getScheduleReminder(h.db, once)!.jobId, skippedAt = getScheduleReminder(h.db, once)!.skippedAt;
+
+  const before = [getScheduleReminder(h.db, once), h.schedule.get(jobId)];
+  assert.throws(() => h.ports.setEnabled(jobId, true), { code: "schedule.job_invalid", message: /重新定时/ }, "turning it back on is refused: its time is over");
+  assert.deepEqual([getScheduleReminder(h.db, once), h.schedule.get(jobId)], before, "the refusal changes nothing: still off and skipped");
+  assert.ok(skippedAt);
+
+  assert.throws(() => h.ports.deleteReminder!({ job_id: getScheduleReminder(h.db, ringing)!.jobId }), { code: "schedule.job_invalid" }, "one still set to ring is not deleted here");
+  assert.deepEqual(h.ports.deleteReminder!({ job_id: jobId }), { deleted: true });
+  assert.equal(getScheduleReminder(h.db, once), null, "the skipped reminder is deleted");
+  assert.equal(h.schedule.get(jobId), null, "with its alarm");
+  assert.throws(() => h.ports.deleteReminder!({ job_id: jobId }), { code: "schedule.job_not_found" }, "a second delete finds it gone");
 });
 
 test("BL-missed-runs-never-expire a daily task whose run passed while the computer was off still shows its next run in the overview rows", async t => {
@@ -183,9 +332,10 @@ test("BL-missed-runs-never-expire the computer off across the seventh day: the f
   h.reconcile();
   await h.schedule.tick();
   assert.deepEqual(h.delivered, ["人现在做的@" + at], "the person's 现在做 is carried out, once");
-  assert.equal(getScheduleReminder(h.db, once), null, "the expired one-time reminder is ended at start");
-  assert.equal(getScheduleReminder(h.db, skipped), null);
-  assert.equal(getScheduleReminder(h.db, ran), null);
+  assert.ok(getScheduleReminder(h.db, once)?.skippedAt, "the expired one-time reminder is ended at start: kept and marked skipped");
+  assert.ok(getScheduleReminder(h.db, skipped)?.skippedAt, "the person's own 跳过 keeps it too, marked skipped");
+  assert.equal(h.listed(skipped)?.reminder?.skipped, true);
+  assert.equal(getScheduleReminder(h.db, ran), null, "one that was delivered is done, as any delivered one-time reminder is");
   assert.equal(h.overview().expired, 1, "only the one nobody decided on is in the summary");
   const told = new Date(h.clock.now).toISOString();
   h.clock.now += 86_400_000;

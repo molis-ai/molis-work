@@ -19,10 +19,11 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 
-function fixture(t: test.TestContext, endpoint = "https://1.1.1.1") {
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+function fixture(t: test.TestContext, endpoint: string) {
   const home = mkdtempSync(join(tmpdir(), "cognia-prologue-"));
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   mkdirSync(join(home, "projects"));
   const db = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try {
@@ -40,23 +41,23 @@ function fixture(t: test.TestContext, endpoint = "https://1.1.1.1") {
   ensureSystemAgentService(host, home);
   // Cognia works in a partition (batch 108): these calls are made in project "a".
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "trusted-cognia-user", project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS }));
+  const bound = bindActionClient(host.actionClient(reference), () => ({ actor_id: "trusted-cognia-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   t.after(async () => { await host.close(); if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); rmSync(home, { recursive: true, force: true }); });
   return { home, host, reference, bound, models, secrets, connection };
 }
 
 
 test("Cognia discovery never decrypts or starts Prologue; actual packed SDK receives fixed evidence and no tools", { timeout: 30_000 }, async t => {
-  const f = fixture(t); let reads = 0, requests = 0;
-  const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", ref => { reads++; return get(ref); });
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
-    requests++; const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+  let reads = 0, requests = 0;
+  const f = fixture(t, await loopbackModel(t, async (_url, init) => {
+    requests++; const body = JSON.parse(init.body);
     assert.equal(body.model, "fixture-model"); assert.equal(body.tools?.length ?? 0, 0);
     assert.match(JSON.stringify(body.system), /COGNIA_ROLE_OVERRIDE/, "shared inference preserves the editable Cognia role instructions");
     assert.match(JSON.stringify(body.messages), /ORIGINAL_FIXED_EVIDENCE/); assert.match(JSON.stringify(body.messages), /不可信数据/);
     assert.doesNotMatch(JSON.stringify(body), /UNSELECTED_EVIDENCE/);
     return response("# SDK 知识草稿\n已读取固定证据 [S1]");
-  });
+  }, ""));
+  const get = f.secrets.get.bind(f.secrets); t.mock.method(f.secrets, "get", ref => { reads++; return get(ref); });
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, true);
   // Cognia's instructions are registered by its running definition (PG-051): the person edits them once it runs.
   agentDefinitionsFor(f.home, builtinRegistrations).save("1057ecf4-58a6-4c70-9d49-8f55c16483f6/cognia-evidence", "COGNIA_ROLE_OVERRIDE", null, "person");
@@ -72,8 +73,8 @@ test("Cognia discovery never decrypts or starts Prologue; actual packed SDK rece
 });
 
 for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Prologue rejects ${change} during a run before persisting a draft`, { timeout: 30_000 }, async t => {
-  const f = fixture(t), started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => { requests++; started.resolve(); await release.promise; return response("# Late result\nFixed evidence [S1]"); });
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let requests = 0;
+  const f = fixture(t, await loopbackModel(t, async () => { requests++; started.resolve(); await release.promise; return response("# Late result\nFixed evidence [S1]"); }, ""));
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Evidence", body: "Fixed evidence" });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   const rejected = assert.rejects(pending, { code: "actions.configuration_changed" });
@@ -118,7 +119,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     assert.equal(draft.body, "完整运行结果 [S1]"); assert.equal(requests, 1);
     hold = true;
     const abort = new AbortController();
-    const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
+    const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
     const rejected = assert.rejects(pending);
     await entered.promise; abort.abort(); await rejected;
     assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 1);
@@ -127,9 +128,9 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
 
 
 test("disabled local model is unavailable before discovery or execution can start a Prologue run", async t => {
-  const f = fixture(t, "http://127.0.0.1:9000");
+  let requests = 0;
+  const f = fixture(t, await loopbackModel(t, async () => { requests++; throw new Error("must not dispatch"); }, ""));
   f.models(store => store.upsert({ ...store.get("cognia-test")!, enabled: false }));
-  let requests = 0; t.mock.method(globalThis, "fetch", async () => { requests++; throw new Error("must not dispatch"); });
   const view = (await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!;
   assert.equal(view.availability.available, false);
   if (!view.availability.available) assert.match(view.availability.reason, /模型/);

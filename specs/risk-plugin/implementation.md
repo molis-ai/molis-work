@@ -17,14 +17,14 @@
 | 3 | 能力注册 | 全部能力在风险 Manifest 声明一次（§4.1），页面路由只转调动作，助理、工作流、MCP 用同一套。可信身份取自调用上下文。风险插件不调模型、不声明 Agent（用户 2026-11-13 定：插件只登记任务，到点由后台助理开一轮，解耦）。转调 Schedule 的动作等别的插件，声明 `scheduling: "concurrent"`。 |
 | 4 | 合同 | 现在处在 M1 之前，不留兼容期，都在原版本里改（阶段一）。四处：① 新插件的动作（快照新增）；② Goals 顾虑加可选 `cited_subjects`（Goals 动作 schema，库 2→3）；③ Manifest 侧栏视图加 `opens_items`（contracts `platform/plugin-manifest`、SDK 校验）；④ Schedule 对话任务加一次性与对象（§4.5，库 v+1）。另有 SDK `/ui` 新增 `renderSeverityGrid`（§4.4）。刷新 `actions:update`、`api:update`，PR 写对调用方的影响（都只多可选字段）。没有别的批在等，随本批 PR 走，公共合同台在最终头上合审。 |
 | 5 | 放在哪个包 | `plugins/native/risk`（`@molis-ai/molis-work-plugin-risk`），只依赖 contracts 与 plugin-sdk。侧栏优先在工作台 `plugin-catalog.ts` 的推导与 `tab-workspace` 的 `openInSide`；矩阵小格在 SDK `/ui`，样式在 `packages/design-system/src/styles/primitives.ts`。没有新的平台服务。 |
-| 6 | 表与存储 | 风险的三张表在 Manifest `databases.project`（store `risk`，第 1 版，`storage:private`），只由风险插件读写，不进共写名单；进 `tooling/gates/schemas/stores.tsv`。Goals 顾虑表加一列、Schedule 任务表加列：两个库各升一版，带升级段与旧版本金样（§4.2、§4.5）。 |
+| 6 | 表与存储 | 风险的表在 Manifest `databases.project`（store `risk`，第 1 版，`storage:private`；第 113 批起改为分区库 `databases.partition`，`<partition>/libraries/risk.db`），只由风险插件读写，不进共写名单；进 `tooling/gates/schemas/stores.tsv`。Goals 顾虑表加一列、Schedule 任务表加列：两个库各升一版，带升级段与旧版本金样（§4.2、§4.5）。 |
 | 7 | 兼容与迁移 | 不加兼容读取。风险从空开始（原需求已定）。Goals、Schedule 的加列走升级链的正式升级段；同步便携格式在原版本内加列（§4.2、§4.5），不留旧格式读取。 |
 | 8 | 安全边界 | 不碰回环、令牌、网关、MCP 授权等。风险插件转调 Schedule 用 `actions:delegate`：以原调用者身份、workflow 受众（S-43），调用者自己要有 `schedule:read`／`schedule:write`；不给 Schedule 加 `plugin` 受众，不开以安装身份调用的路。到点那一轮读什么只按人给这个任务的授权（第 18 批）；任务带的对象不带出任何读取权（`plugin-task-subjects` 的规则）。侧栏打开只把对象 id 交给同一插件已声明的侧栏视图。 |
 | 9 | 调用次数 | 总览一次请求：`risk.list@1` 两条 SQL（风险一条、关联一条，带分页与筛选），不按条目逐个请求。详情一次请求（`risk.get@1`）；关联对象的名字由页面按 15 的呈现取值批量读，每个主人一次（上限 50）。复查段一次请求：`risk.review.get@1` 委托一次 Schedule `tasks.list`（按对象筛）。加关联时用对象读取器核对一次（读取器一次一个对象，只读新加的这一个）。页面不在后台轮询；改完一条只回读这一条。 |
 | 10 | 升级与数据 | 新库第 1 版；以后改结构升版本带升级段。Goals 已有顾虑升级后 `cited_subjects` 为空，Schedule 已有任务升级后是每天任务、无对象，照常可用；两边的金样存每个旧版本。 |
 | 11 | 成果与过程项 | 风险是插件自己的活对象，不是固定版本的成果，不进成果库；不声明 `artifacts.produces`。 |
 | 12 | 页面、外壳与文字 | 插件只出舞台（总览与整页详情，`navigator` 视图）和一个侧栏视图（单条风险）；不出自己的整页、不开新标签。不新增 DOM 事件（用已登记的 `molis:side-open`、`molis-work:select-item`）。文字用 `risk.*` 稳定键，Manifest `ui.locales` 声明 `locales/zh.json`、`locales/en.json`；状态、影响等存英文枚举，不存译文；交给 Schedule 的任务说明只放人写的「要看什么」和对象引用，不放风险插件拼的句子。颜色、字体只用语义变量。新增页面资源（插件客户端）用户 2026-11-13 已同意，合入前按实测写许可。 |
-| 13 | 错误 | `defineErrorCodes("risk", …)`：`invalid`、`not_found`、`conflict`、`closed`、`review_unavailable`；Schedule 新增的码用它自己的前缀。主人表 `tooling/gates/error-owners.json` 加 `plugins/native/risk/`。 |
+| 13 | 错误 | `defineErrorCodes("risk", …)`：`invalid`、`not_found`、`closed`、`review_unavailable`；Schedule 新增的码用它自己的前缀。主人表 `tooling/gates/error-owners.json` 加 `plugins/native/risk/`。 |
 | 14 | 冲突面 | 枢纽：`apps/workbench/src/builtin-plugins.ts` 与宿主生成登记（脚本生成）、根与两个应用的 `package.json`（生成器写）、`pnpm-lock.yaml`、`docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md`、`.github/CODEOWNERS`、`tooling/gates/actions/`、`tooling/gates/api/`、`tooling/gates/schemas/stores.tsv`、`tests/fixtures/golden-homes/`。别的轨道的文件：Goals 包、Schedule 包、工作台 `plugin-catalog.ts` 与 `scripts/client/tab-workspace*.ts`、`plugin-frame/parent.ts`、`packages/design-system/src/styles/primitives.ts`、`specs/context-program`（§21.6 规则）。当前在途 PR（#2051、#2047、#2045 等）不碰这些。 |
 | 15 | 全局最优 | 见 §3。 |
 
@@ -53,9 +53,9 @@
 
 - `status`: `open` | `mitigating` | `accepted` | `closed`（打开、缓解中、已接受、已关闭）。状态环：open → `answer`（要处理），mitigating → `running`，accepted → `paused`（搁置），closed → `done`，以 15 的状态环取值为准；有等人采纳的复查建议时呈现带 `needs_decision`。
 - `impact`、`likelihood`: `high` | `medium` | `low`。
-- 关联对象：`{ kind, id }`（`ActionSubject`），一条风险最多 20 个；任何有读取器的种类（Goal、Coding 会话、Feed 消息、成果…）。
+- 关联内容：`{ kind, id }`（`ActionSubject`），不限个数；任何有读取器的种类（Goal、Coding 会话、Feed 消息、成果…）。页面的选择框调 Risk 自己的 `risk.links.find@1`，由它按本人身份（`actions:delegate`）跑项目搜索（`search.query`，范围为本项目；按关联筛选时带上种类）——页面直接以插件身份调搜索只看得到 Risk 声明消费的来源，什么也搜不到；关联时 `risk.links.add` 再经主人的读取器核对一次（第 113 批 W2-G3）。
 
-库（`databases.project`，store `risk`，第 1 版；复查不在这里，见 §4.5）：
+库（第 113 批起为分区库 `databases.partition`，`<partition>/libraries/risk.db`，store `risk`，第 1 版；复查不在这里，见 §4.5）：
 
 | 表 | 列（要点） |
 | --- | --- |
@@ -73,8 +73,8 @@
 | `risk.search.entries@1` | query | 标准搜索来源，未关闭与已关闭都列，摘要 |
 | `risk.presentation.values@1`、`risk.presentation.overview@1` | query | 15 的呈现取值与概况；概况给未关闭风险数与最该看的几条 |
 | `risk.create@1` | command，`concurrent` | `{ title, statement, impact, likelihood, treatment?, owner_name?, links? }` → `{ risk }`；`links` 每个先经对象读取器核对在、读得到；`result_subject` 指向新风险 |
-| `risk.update@1` | command | `{ risk_id, expected_revision, title?, statement?, impact?, likelihood?, treatment?, owner_name? }` → `{ risk }`；版本不对报 `risk.conflict` 附当前内容（页面两边对照，不覆盖）；已关闭报 `risk.closed` |
-| `risk.status.set@1` | command，`concurrent` | `{ risk_id, expected_revision, status, note? }` → `{ risk, review_left? }`；关闭提交后归档这条风险的复查任务（委托 Schedule）；归档没成功时返回 `review_left`，页面提示并可重试（`risk.review.cancel@1`）；重新打开不自动恢复复查 |
+| `risk.update@1` | command | `{ risk_id, title?, statement?, impact?, likelihood?, treatment?, owner_name? }` → `{ risk }`；本机后存为准，只写这次给出的字段（决定 70，不比版本）；已关闭报 `risk.closed` |
+| `risk.status.set@1` | command，`concurrent` | `{ risk_id, status, note? }` → `{ risk, review_left? }`；关闭提交后归档这条风险的复查任务（委托 Schedule）；归档没成功时返回 `review_left`，页面提示并可重试（`risk.review.cancel@1`）；重新打开不自动恢复复查 |
 | `risk.links.add@1`／`risk.links.remove@1` | command，`concurrent` | `{ risk_id, subject }` → `{ links }`（加之前用读取器核一次这个对象在、读得到） |
 | `risk.notes.add@1` | command | `{ risk_id, text }` → `{ event }` |
 | `risk.review.get@1` | query，`concurrent` | `{ risk_id }` → `{ state: "ok"\|"unavailable", review }`：委托 Schedule `tasks.list`（按对象 `{ kind: "risk", id }` 筛）；`review` 是这条风险的那一个复查（时间、`scheduled`／`paused`／`done`、focus、上一轮结果或没跑成的原因分开给、这个任务的读取授权计数与 `risk` 组状态，平台说不出时为 null），没安排过为 null；项目没启用 Schedule 或调用者够不到它时 `state: "unavailable"`（目录不区分这两种）。实现时改：一条风险只有一个复查，不返回任务列表（见 §9） |
@@ -134,7 +134,7 @@ Manifest：`permissions` 含 `actions:delegate`（转调 Schedule、读取器核
 | RISK-06 | 风险一侧 | [人工] 风险详情、处置更新、返回总览；空数据、来源失败、未关联 Goal 的状态；「简报 → 风险 → 刷新简报」由第 19 批验 |
 | RISK-07 | 全做 | 安排、到期按授权读取（含未授权状态）、改期、暂停、取消、重启与重试不重复、停用撤权后无写入 |
 | RISK-08 | 风险一侧全做 | 无变化安静、重要变化按 Schedule 通知只一次、失败与无变化可区分、不自动接受／关闭；「并入简报」由第 19 批从 Schedule 按对象取用 |
-| RISK-09 | 风险一侧全做 | main 上 2026-11-13 新增（决定 42、43，同步 main 时并入）：关联与筛选用通用对象引用（`risk.list@1` 的 `linked`／`unlinked`，原 `goal_id` 去掉）；总览不出现 Goal；详情的「关联 Goal」只在有插件打开 Goal 时出现（`surfaceFor("goal")`）。没装 Goals 的界面路径要撤回 Goals 的常开同意才能造出来，浏览器用例未覆盖，PR 里列为人工核对 |
+| RISK-09 | 风险一侧全做 | main 上 2026-11-13 新增（决定 42、43，同步 main 时并入）：关联与筛选用通用对象引用（`risk.list@1` 的 `linked`／`unlinked`，原 `goal_id` 去掉）；总览不出现 Goal；详情的「关联内容」搜本项目的任何内容（第 113 批 W2-G3 起不限 Goal），`risk-page.e2e` 走到选择框、搜到并关联另一条风险 |
 
 ## 7. 用户决定
 

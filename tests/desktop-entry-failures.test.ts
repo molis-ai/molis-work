@@ -5,8 +5,9 @@ import { request } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
+import { Worker } from "node:worker_threads";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { openEntryEventStream, openEntryTerminal, seedEntryProject, entryRequestHeaders } from "./fixtures/desktop-entry-streams.js";
 import { desktopEntryAccount } from "./fixtures/desktop-entry-account.js";
@@ -111,6 +112,33 @@ function log(stderr: string, directory: string, event: string, area: string, err
   return entry;
 }
 
+// Each process entry loads its own module graph from the build, starting from itself: a module cycle that reads a value before its
+// module has run breaks only the entries that reach that module first (batch 113 W1-f ①b broke `im-server` this way). The material workers
+// start their one job as they load and answer it first; with no job given that answer is a refusal, and only the load is checked here.
+// The ExtensionHost is its own process, bundled on its own (`apps/local-host` build); its relay and per-plugin worker start from the data
+// their owner hands them and are loaded by the ExtensionHost tests, which start them for real: `tests/code-package.test.ts` has no darwin
+// skip, runs on Linux too, imports `ExtensionHost` by package name (so `dist/extension-host/host-relay.js`) and starts
+// `dist/extension-host-process/extension-host.js` with node, whose code packages then load `dist/extension-host-process/worker.js`.
+const processEntries = [
+  cliEntry, webEntry, join(root, "dist/mcp/server.js"),
+  ...["index", "im-server", "upgrade-maintenance-worker",
+    "material-pdf-worker", "material-documents-worker", "material-html-worker", "material-office-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
+  join(root, "apps/local-host/dist/extension-host-process/extension-host.js"),
+];
+test("every Desktop and Host process entry loads from its build output, each from a fresh module graph", async () => {
+  for (const entry of processEntries) {
+    const worker = new Worker(`import(${JSON.stringify(pathToFileURL(entry).href)}).then(() => require("node:worker_threads").parentPort.postMessage("loaded"))`,
+      { eval: true, workerData: { homes: [] }, stdout: true, stderr: true });
+    const loaded = await new Promise<unknown>(resolve => {
+      worker.on("message", message => { if (message === "loaded") resolve(message); });
+      worker.once("error", resolve);
+      worker.once("exit", code => resolve(`exited with code ${code} while loading`));
+    });
+    await worker.terminate();
+    assert.equal(loaded, "loaded", `${entry} does not load: ${loaded instanceof Error ? loaded.message : String(loaded)}`);
+  }
+});
+
 test("RAC-118 Desktop CLI preserves normal help, argument forwarding and returned exit codes", t => {
   const help = cli(t, ["--help"]);
   assert.equal(help.status, 0);
@@ -147,7 +175,13 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
   let projectId = "";
   const f = await web(t, "live-streams", async directory => { projectId = await seedEntryProject(directory); });
   const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
-  const terminal = await openEntryTerminal(t, f.origin, f.businessHome, projectId, f.identityHeaders);
+  const terminal = await openEntryTerminal(t, f.origin, f.businessHome, async program => {
+    const panelId = "rac119-live-pty";
+    const ready = message(f.child, f.exited, f.stderr);
+    f.child.send({ type: "pty-program", panelId, program: { ...program, cwd: f.businessHome } });
+    assert.deepEqual(await ready, { type: "pty-program-ready", panelId });
+    return panelId;
+  }, f.identityHeaders);
   const revision = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision`, { headers: f.identityHeaders });
   assert.equal(revision.status, 200);
   assert.equal(typeof (await revision.json() as { revision: string }).revision, "string", "view-revision answers JSON rather than holding a poll");

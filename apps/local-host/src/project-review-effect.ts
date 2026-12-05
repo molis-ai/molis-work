@@ -3,7 +3,7 @@ import type { ProjectTrustedDecision, TrustedReviewCommand, TrustedReviewRow } f
 import { markTrustedDecisionRolledBack, markTrustedDecisionSubmitted } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 
-/** Host-issued data for the exact transaction, including when its SQLite writer is in the statement process. */
+/** Host-issued data for the exact transaction the trusted review commits. */
 export interface ProjectReviewCommit {
   readonly command: TrustedReviewCommand;
   readonly decisionId: string;

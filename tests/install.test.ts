@@ -265,7 +265,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       try {
         await ensureSystemAgentService(host, home).ready;
         const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-          project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+          project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
         assert.equal((await actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, false);
       } finally { await host.close(); }
     }
@@ -440,6 +440,7 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     assert.match(upgraded.next_steps.message, /needs_repair/);
     assert.match(upgraded.next_steps.message, /service_install_command/);
     assert.match(upgraded.next_steps.message, /service_restart_command/);
+    assert.deepEqual(upgraded.next_steps.service_restart_command, [upgraded.launchers.cli, "service", "restart", "--home", home]);
     assert.equal(
       (JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string }).version,
       "2.0.0",
@@ -972,8 +973,9 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
       join(source, "apps", "workbench", "resources", "languages.json"),
       join(source, "apps", "local-host", "prompts", "base.md"),
       join(source, "plugins", "native", "pages", "locales", "zh.json"),
-      join(source, "plugins", "official-integrations", "github", "manifest.json"),
-      join(source, "plugins", "official-integrations", "github", "locales", "en.json"),
+      join(source, "plugins", "official-integrations", "catalog", "manifest.json"),
+      join(source, "plugins", "official-integrations", "catalog", "locales", "en.json"),
+      join(source, "plugins", "official-integrations", "catalog", "providers", "github", "locales", "en.json"),
     ];
     for (const dir of [
       join(source, "modules", "local-collab", "public"),
@@ -982,14 +984,15 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
       join(source, "apps", "workbench", "resources"),
       join(source, "apps", "local-host", "prompts"),
       join(source, "plugins", "native", "pages", "locales"),
-      join(source, "plugins", "official-integrations", "github", "locales"),
+      join(source, "plugins", "official-integrations", "catalog", "locales"),
+      join(source, "plugins", "official-integrations", "catalog", "providers", "github", "locales"),
     ]) {
       await mkdir(dir, { recursive: true });
     }
     await writeFile(join(source, "apps", "workbench", "package.json"), '{"name":"wb","version":"1.0.0"}\n');
     await writeFile(join(source, "apps", "local-host", "package.json"), '{"name":"lh","version":"1.0.0"}\n');
     await writeFile(join(source, "plugins", "native", "pages", "package.json"), '{"name":"pg","version":"1.0.0"}\n');
-    await writeFile(join(source, "plugins", "official-integrations", "github", "package.json"), '{"name":"gh","version":"1.0.0"}\n');
+    await writeFile(join(source, "plugins", "official-integrations", "catalog", "package.json"), '{"name":"catalog","version":"1.0.0"}\n');
     await writeFile(trackedFiles[0]!, '{"name":"srv","version":"1.0.0"}\n');
     await writeFile(trackedFiles[1]!, "console.log('v1');\n");
     await writeFile(trackedFiles[2]!, '{"name":"sys"}\n');
@@ -997,8 +1000,9 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     await writeFile(trackedFiles[4]!, '{"default":"zh"}\n');
     await writeFile(trackedFiles[5]!, "# prompt v1\n");
     await writeFile(trackedFiles[6]!, '{"a":"1"}\n');
-    await writeFile(trackedFiles[7]!, '{"id":"github"}\n');
+    await writeFile(trackedFiles[7]!, '{"id":"catalog"}\n');
     await writeFile(trackedFiles[8]!, '{"a":"one"}\n');
+    await writeFile(trackedFiles[9]!, '{"b":"one"}\n');
     await writeMolisWorkBuildManifest(source);
     const home = join(directory, "home");
     assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "installed");

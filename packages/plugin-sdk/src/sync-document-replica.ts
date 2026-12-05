@@ -3,11 +3,22 @@ import type { DocumentAccess } from './sync-document.js';
 import { canonicalDocumentValue, documentEvent, documentHead, documentSetHead, type DocumentState } from './sync-document-state.js';
 import { documentRecovery } from './sync-document-recovery.js';
 import { syncError } from './sync-errors.js';
+import { createSyncConflictIndex } from './sync-conflict-index.js';
 import { authorizeDocumentKey, documentKeyVisible, documentRead } from './sync-document-authority.js';
 
 export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapter {
   const { owner, transaction, inspect } = access;
+  const visible = () => inspect(state => state.conflicts.filter(row => documentKeyVisible(access, state, row.event.key) && documentKeyVisible(access, state, row.event.key, row.event.value)).map(row => ({ key: row.event.key, reason: row.reason, waiting: row.waiting })));
+  const statusRevision = () => {
+    owner.authorize();
+    if (!owner.visibilityRevision || !owner.storage.revision) return null;
+    const token = JSON.stringify([owner.spaceId, owner.visibilityRevision(), owner.storage.revision()]);
+    owner.authorize();
+    return token;
+  };
+  const window = createSyncConflictIndex(statusRevision);
   return {
+    statusRevision, conflictWindow: query => window(query, visible),
     ...documentRecovery(access),
     authorizeKey:(key,value)=>inspect(state=>authorizeDocumentKey(access,state,key,value)),
     cursor: () => inspect(state => state.cursor),
@@ -22,7 +33,7 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
       });
     }),
     counts: () => inspect(state => ({ pending: new Set([...state.changes.map(row => row.key),...state.outbox.map(row=>row.operation.key)]).size, conflicts: state.conflicts.length })),
-    conflicts: () => inspect(state => state.conflicts.filter(row => documentKeyVisible(access, state, row.event.key) && documentKeyVisible(access, state, row.event.key, row.event.value)).map(row => ({ key: row.event.key, reason: row.reason, waiting: row.waiting }))),
+    conflicts: visible,
     next: options => transaction(state => {
       const eligible = (key: string) => !options?.excludeKeys?.includes(key) && !state.conflicts.some(row => row.event.key === key) && owner.canUpload?.(state.data, key) !== false;
       const frozen = state.outbox.find(row => eligible(row.operation.key) && (!options?.deletionsOnly || row.operation.value === null));
@@ -76,7 +87,7 @@ function applyIncoming<T>(access: DocumentAccess<T>, state: DocumentState<T>, ev
   authorizeDocumentKey(access,state,event.key,event.value);
   const prior = state.conflicts.find(row => row.event.key === event.key);
   if (state.changes.some(row => row.key === event.key) || (prior && !prior.waiting)) {
-    conflict(state, event, '两台设备修改了同一项，双方内容均已保留', false); return;
+    conflict(access, state, event, '两台设备修改了同一项，双方内容均已保留', false); return;
   }
   const data = structuredClone(state.data);
   try {
@@ -86,10 +97,19 @@ function applyIncoming<T>(access: DocumentAccess<T>, state: DocumentState<T>, ev
   } catch (error) {
     access.owner.authorize();
     const waiting = !!error && typeof error === 'object' && 'details' in error && !!error.details && typeof error.details === 'object' && 'sync_waiting' in error.details && error.details.sync_waiting === true;
-    conflict(state, event, waiting ? '关联资产尚未就绪，原内容已保留' : '同步内容未能通过所有者校验，原内容已保留', waiting);
+    conflict(access, state, event, waiting ? '关联资产尚未就绪，原内容已保留' : '同步内容未能通过所有者校验，原内容已保留', waiting);
   }
 }
-function conflict<T>(state: DocumentState<T>, event: SyncEvent, reason: string, waiting: boolean): void {
+function conflict<T>(access: DocumentAccess<T>, state: DocumentState<T>, event: SyncEvent, reason: string, waiting: boolean): void {
   state.conflicts = state.conflicts.filter(row => row.event.key !== event.key);
-  state.conflicts.push({ event: structuredClone(event), reason, waiting });
+  state.conflicts.push({ event: readable(access, event), reason, waiting });
+}
+function readable<T>(access: DocumentAccess<T>, event: SyncEvent): SyncEvent {
+  const read = access.owner.readReceived;
+  if (!read || event.value === null) return structuredClone(event);
+  // A copy this version cannot read is held as it came, so the person can still see it and choose; it was never applied.
+  try { return { ...structuredClone(event), value: read(event.key, structuredClone(event.value)) }; } catch {
+    access.owner.authorize();
+    return structuredClone(event);
+  }
 }

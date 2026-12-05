@@ -21,8 +21,7 @@ export const DIRECTORY_LEDGER_STYLES = `  /* Tree rows: chrome spacing, node gri
   }
   /* Directory rail: the tree pane, its resizer and heading. */
   @media (min-width: 761px) {
-    body[data-desktop-shell="true"] .tree-pane,
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui[data-navigator-view="graph"] .tree-pane { min-width: 0; min-height: 0; padding: 0 8px; border: 0; grid-column: 1; grid-row: 1 / -1; grid-template-rows: auto minmax(0, 1fr) auto !important; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 78%, var(--page)); box-shadow: none; overflow: visible; z-index: 2; }
+    body[data-desktop-shell="true"] .tree-pane { min-width: 0; min-height: 0; padding: 0 8px; border: 0; grid-column: 1; grid-row: 1 / -1; grid-template-rows: auto minmax(0, 1fr) auto !important; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 78%, var(--page)); box-shadow: none; overflow: visible; z-index: 2; }
     body[data-desktop-shell="true"] .tree-resizer::after { width: 8px; }
     body[data-desktop-shell="true"] .desktop-directory-panel { grid-row: 2; overflow: hidden; }
     body[data-desktop-shell="true"] .desktop-directory-heading { min-height: 40px; padding: 4px 8px; align-items: center; gap: 4px; }

@@ -6,20 +6,22 @@ import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platfo
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
-import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import type { PluginConnectionTarget, PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createSourceAccountClient, type PluginConnectionTarget, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
-import { targetScope } from "./connector-plugin-requests.js";
+import { sourceAccountRequests, targetScope, type PluginConnectionsPortOptions } from "./connector-plugin-requests.js";
 import { shownState } from "./connector-refresh-refusals.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 
 // The Host's side of `services.sourcePull.connector` (FI-4 step 4c-4, S-97 provisional): the account of a source is the one the person bound
-// to the plugin's `per_record` slot for that source, read here and nowhere else; the integration is the Home registry's. The credential
-// is the provider's, read by the provider; the plugin gets the events the provider returned and never a connection or a reference.
+// to the plugin's `per_record` slot for that source, read here and nowhere else; the integration is the Home registry's. The integration
+// sends through that account only with the call's own `control.account` (S-95, C7), the same object for a driver of the Host's build and
+// an installed package: the Host adds the credential, the integration never holds it. The plugin gets the events the provider returned
+// and never a connection or a reference.
 
 export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict",
   provider_failed: "unavailable", provider_invalid: "invalid" });
@@ -29,6 +31,8 @@ export interface ConnectorSourcePortOptions {
   readonly registry: () => Promise<IntegrationRegistry>;
   /** Each service's name as the person reads it (the service directory's titles); a service without one is named by its id. */
   readonly titles?: () => Promise<ReadonlyMap<string, string>>;
+  /** Only for tests: how the source account's requests resolve names and which local server they may reach. */
+  readonly requests?: PluginConnectionsPortOptions;
 }
 
 /** The account-bound source adapters read a service through its API. A tool endpoint or CLI session uses another reader. */
@@ -36,7 +40,7 @@ export const supportsAccountSource = (account: Pick<ConnectorConnectionRecord, "
   account.auth_method === "token" || account.auth_method === "oauth";
 
 /** What the registry is asked with when no account is involved: the adapter and the integration's identity do not depend on one. */
-const noAccount = (source_id: string): IntegrationBinding => ({ source_id, connection_id: null, credential_ref: null, config: {} });
+const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id, connection_id: null, credential_ref: null, config: {} });
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
@@ -88,7 +92,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
             throw error;
           }
         };
-        const control = { signal, current: () => owned(current),
+        const call = { signal, current: () => owned(current),
           beforeEffect: async () => {
             owned(current);
             try {
@@ -98,16 +102,27 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
             }
             owned(current);
           } };
+        // The account's scope is the registry's, read now for the instance this pull goes through; nothing of it comes from the integration.
+        const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
+        if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
+        const sending = sourceAccountRequests(home, { connection_id: account.connection_id, service_id: scope.service_id,
+          ...(scope.origins ? { origins: scope.origins } : {}), install_id: scope.install_id, granted: permission => scope.granted(permission) }, options.requests);
+        const control = { ...call, account: createSourceAccountClient(sending, call) };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
+        // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
+        // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
+        const stopped = () => connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 在这次拉取进行中停了，这次拉取没有采用`);
         let result: ConnectorPullReceipt["result"];
         try { result = source ? await withObservationSource(source, poll) : await poll(); }
         catch (error) {
           if (signal.aborted) throw signal.reason;
           if (error && typeof error === "object" && ours.has(error)) throw error;
+          if (!scope.live()) throw stopped();
           hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
           throw connectorSourcePullErrors.provider_failed("来源没有取得可信结果，这次拉取没有采用");
         }
         await run.beforeEffect(); current();
+        if (!scope.live()) throw stopped();
         assertProviderEvents(result);
         const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
           result: structuredClone(result) };
@@ -197,7 +212,7 @@ function accountOf(home: string, target: PluginConnectionTarget): ConnectorConne
 /** What makes an account the same account: any of these changing is the person changing it. */
 const markerOf = (account: ConnectorConnectionRecord): string => [account.connection_id, account.updated_at, account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
 
-function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationBinding {
+function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationSourceBinding {
   const config: Record<string, unknown> = Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !RESERVED.has(key)));
   return { source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config };
 }

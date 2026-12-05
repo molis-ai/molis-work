@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { assertSecretStoreWritable, createFileSecretStore, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, createFileSecretStore, personalStorageSpace, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { accountErrors, createAccountSessionManager, createAccountAuthentication, parseAccountEnvironment, type AccountSessionManager } from "@molis-ai/molis-work-service-account";
 import { configuredAccountEnvironment, localAccountGeneration } from "./active-release-profile.js";
@@ -30,7 +30,7 @@ export function personalIdentity(user: Pick<UserView, "userId" | "displayName" |
 export interface PersonalAccountLease {
   readonly userId: string; readonly applicationId: string; readonly authOrigin: string; readonly signal: AbortSignal;
   assertCurrent(): void;
-  accessToken(): Promise<string>;
+  accessToken(rejectedToken?: string): Promise<string>;
 }
 export function personalCloudConfig(env?: NodeJS.ProcessEnv): PersonalCloudConfig | null {
   const configuration = configuredAccountEnvironment(env);
@@ -47,6 +47,8 @@ export class PersonalAuth {
   private user:PersonalIdentity|null=null;
   private closed=false;
   private offline=false;
+  private expiredLogin=false;
+  private cloud=new AbortController();
   private closing=new Set<Promise<void>>();
   private active:SessionOwner;
   private candidate:SessionOwner|undefined;
@@ -82,8 +84,13 @@ export class PersonalAuth {
   }
   async drained():Promise<void>{await Promise.allSettled([...this.closing]);}
   private accept(value:unknown,replaceLogin=false):void {
-    const record=value as {user?:Pick<UserView,"userId"|"displayName"|"email">}|null;
+    const record=value as {state?:string;user?:Pick<UserView,"userId"|"displayName"|"email">}|null;
     const next=record?.user?personalIdentity(record.user,this.config.applicationId):null;
+    // An expired login keeps its person (BLIND-10): the same identity, epoch and lease, so their space stays open and only the cloud stops.
+    const expired=record?.state==='EXPIRED'&&!!next;
+    if(expired&&!this.expiredLogin)this.cloud.abort();
+    if(!expired&&this.cloud.signal.aborted)this.cloud=new AbortController();
+    this.expiredLogin=expired;
     if(replaceLogin||(next?.userId??null)!==(this.user?.userId??null)){
       this.epoch++;this.controller.abort();this.controller=new AbortController();
     }
@@ -94,19 +101,31 @@ export class PersonalAuth {
   private control():AccountCallControl{return {assertCurrent:()=>this.assertCurrent()};}
   get authentication():Authentication{this.assertVaultWritable();return this.candidate?.authentication??this.active.authentication;}
   offlineCached():boolean{return this.offline;}
+  /** The login ended (refused or past its time) while its person still owns this computer's space: cloud work waits for a new login. */
+  expired():boolean{return this.expiredLogin;}
+  /** Aborts when the current login expires; cloud work (sync) listens to it, the local space does not. A new login gives a fresh one. */
+  cloudSignal():AbortSignal{return this.cloud.signal;}
   identity():PersonalIdentity|null{return this.user;}
+  /** "The same person" is the same personal space: the key the Host picks it by (space-web-server: issuer, application, user; no team). */
+  private spaceOf(person:Pick<PersonalAccountLease,'authOrigin'|'applicationId'|'userId'>):string{return personalStorageSpace(person.authOrigin,person.applicationId,person.userId).spaceId;}
+  private spaceOfUser(user:Pick<UserView,'userId'>):string{return this.spaceOf({authOrigin:this.config.authOrigin,applicationId:this.config.applicationId,userId:user.userId});}
   accountGeneration():number{return this.epoch;}
   accountLease():PersonalAccountLease {
     const identity=this.user;if(!identity)throw new Error('LOGIN_REQUIRED');
     const epoch=this.epoch,signal=this.controller.signal;
     const assertCurrent=()=>{if(signal.aborted||epoch!==this.epoch)throw new Error('REPLICA_ACCOUNT_MISMATCH');};
-    return {...identity,authOrigin:this.config.authOrigin,signal,assertCurrent,accessToken:async()=>{assertCurrent();const token=await this.sessions.accessToken({signal,assertCurrent});assertCurrent();return token;}};
+    return {...identity,authOrigin:this.config.authOrigin,signal,assertCurrent,accessToken:async rejectedToken=>{
+      assertCurrent();
+      const token=await this.sessions.accessToken({signal,assertCurrent},rejectedToken);
+      assertCurrent();
+      return token;
+    }};
   }
   async currentIdentity():Promise<PersonalIdentity|null>{
     const owner=this.active,view=await owner.manager.readSession(this.control());
     if(owner!==this.active)throw new Error('REPLICA_ACCOUNT_MISMATCH');
     this.offline=view.state==='OFFLINE_CACHED';
-    this.accept(view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'?{user:view.user}:null);
+    this.accept(view.state==='EXPIRED'?{state:'EXPIRED',user:owner.manager.localOwner()}:view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'?{user:view.user}:null);
     return this.user;
   }
   async accessToken():Promise<string>{return this.sessions.accessToken(this.control());}
@@ -126,9 +145,15 @@ export class PersonalAuth {
     const check=()=>{this.assertCurrent();if(this.candidate!==candidate||this.pending!==nonce||!this.loginPending())throw new Error('LOGIN_CANCELLED');};
     const view=await candidate.manager.readSession({assertCurrent:check});check();
     if(view.state!=='AUTHENTICATED')throw new Error('LOGIN_REQUIRED');
-    if(attachOnly){
-      const lease=this.accountLease();
-      try{if(view.user.userId!==lease.userId)throw accountErrors.forbidden('Browser verification belongs to another account');lease.assertCurrent();}
+    // The same person signing in again after their login expired takes the login back here; anyone else stays a browser check.
+    const renewing=this.expiredLogin&&!!this.user&&this.spaceOfUser(view.user)===this.spaceOfUser(this.user);
+    if(attachOnly&&!renewing){
+      try{
+        const lease=this.accountLease();
+        // Said in the login window: this computer's space stays with its own person; changing who is signed in is 切换账号.
+        if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account',undefined,{key:'workbench.personal-account.another-account-signed-in'});
+        lease.assertCurrent();
+      }
       finally{await candidate.manager.logout('CURRENT_LOGIN',randomBytes(24).toString('hex'),{assertCurrent:check});}
       check();candidate.authentication.close();await candidate.manager.close();this.candidate=undefined;return;
     }
@@ -136,7 +161,7 @@ export class PersonalAuth {
     // Persist first. Failure leaves A authoritative and the candidate isolated.
     this.secrets.put(this.key,JSON.stringify(candidate.record));check();
     previous.persistent=false;candidate.persistent=true;this.active=candidate;this.candidate=undefined;
-    this.accept({user:view.user},true);previous.authentication.close();
+    this.accept({user:view.user},!renewing);previous.authentication.close();
     await previous.manager.logout('CURRENT_LOGIN',randomBytes(24).toString('hex'),this.control()).catch(()=>undefined);
     this.retire(previous);
   }

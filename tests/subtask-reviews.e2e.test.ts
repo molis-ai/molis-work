@@ -26,7 +26,7 @@ for (const mode of ["work", "sdk"] as const) test(`SAI-06/08/10/11: ${mode} orig
   const widget = await build({ entryPoints: ["apps/workbench/src/browser/assistant-subtask-reviews.ts"], bundle: true, write: false, format: "iife", globalName: "ReviewWidget", platform: "browser" });
   const [AGENT_REVIEW_CLIENT_FACTORY_SCRIPT, ASSISTANT_REVIEW_PART] = await Promise.all([clientPiece("agent-review", "AGENT_REVIEW_CLIENT_FACTORY_SCRIPT"), clientPiece("assistant-review", "ASSISTANT_REVIEW_PART")]);
   const b = await openBoardBrowser(t, "empty"); if (!b) return;
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=en` }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en` }, b.sessionId));
   await b.waitFor("globalThis.molisComposerProgram && window.molisFollow");
   await b.evaluate(bundle.outputFiles[0]!.text);
   await b.evaluate(widget.outputFiles[0]!.text);
@@ -35,7 +35,7 @@ for (const mode of ["work", "sdk"] as const) test(`SAI-06/08/10/11: ${mode} orig
     ${ASSISTANT_REVIEW_PART}
     globalThis.rp=ReviewProbe.mountReviewProbe(${JSON.stringify(mode)}, ${JSON.stringify(forms)},
       { mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}) },
-      { mount:mountWorkReview, retitle:retitleReviewText }, ReviewWidget.assistantSubtaskReviews);
+      { mount:mountWorkReview }, ReviewWidget.assistantSubtaskReviews);
     return rp.open('a');
   })()`);
   const approve = mode === "work" ? "#review-probe [data-assistant-decision=approve]" : "#review-probe [data-agent-review-approve]";

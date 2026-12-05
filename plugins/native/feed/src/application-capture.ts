@@ -71,20 +71,20 @@ export class FeedCapture {
     this.completeFailure(item);
   }
 
-  recordJudgment(item: FeedItemRecord, rule: FeedOutRuleRecord, judgment: JudgmentRecord): string | undefined {
+  /** `admit`: the judgment is of the item and rule as they are now; a judgment of an earlier version is history and admits nothing. */
+  recordJudgment(item: FeedItemRecord, rule: FeedOutRuleRecord, judgment: JudgmentRecord, admit = true): string | undefined {
     let createdEntry: string | undefined;
     if (judgment.subject.kind !== "feed_item" || judgment.subject.id !== item.item_id || judgment.subject.project_id !== item.project_id) {
       throw feedErrors.invalid_transition("判断结果与当前 Feed 消息不符");
     }
     // The judgment arrives after a model wait; the person may have ignored the item meanwhile, and a rule does not overrule that.
-    if (rule.admission === "inbox" && (judgment.outcome === "needs_review" || judgment.suggested_behavior_ids.includes("inbox.admit"))
+    if (admit && rule.admission === "inbox" && (judgment.outcome === "needs_review" || judgment.suggested_behavior_ids.includes("inbox.admit"))
       && !this.inbox.isArchived(item.project_id, item.item_id)) {
       const admission = this.inbox.ensureInboxEntryForFeedItem(item.project_id, item.item_id, "source_rule", {
         rule_id: rule.rule_id,
         rule_name: cutHead(rule.name, FAILURE_DETAIL_MAX_STRING),
         judgment_id: judgment.judgment_id,
         function_key: judgment.function_key,
-        function_version: judgment.function_version,
         needs_review: judgment.outcome === "needs_review",
       });
       if (admission.created) createdEntry = admission.entry.entry_id;

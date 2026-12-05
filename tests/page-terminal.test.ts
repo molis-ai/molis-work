@@ -4,9 +4,10 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { UiTerminalCommand, UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createPageTerminal } from "@molis-ai/molis-work-app-workbench/terminal";
+import { createPageTerminal, createTerminalConnection } from "@molis-ai/molis-work-app-workbench/terminal";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // PG-053 (specs/archive/repository-anti-corruption/slices/pg053-plugin-terminals.md): the terminal the shell gives a page it draws itself, and the
 // rule that the workbench's terminal entry names no plugin. The Shelf and Characters clients that use it have their own tests.
@@ -140,13 +141,15 @@ test("RAC-2566 the workbench's terminal client only attaches: no spawn carries a
     }
     assert.doesNotMatch(text, /\/api\/panels|\/api\/goals\//u, `${file} names a Host panel route`);
   }
-  assert.ok(attaches >= 2, "the page terminal and the work terminal both attach");
+  assert.ok(attaches >= 1, "the page terminal attaches");
 });
 
-test("RAC-902 a surface's terminal client rides in that surface's own bundle and reaches the terminal only through the platform's", () => {
+test("RAC-902 Shelf carries no terminal client; a surface that keeps one rides it in its own bundle and reaches the terminal only through the platform's", () => {
   const shelf = join(ROOT, "modules/shelf");
-  assert.match(readFileSync(join(shelf, "src/surface/browser/client.ts"), "utf8"), /installTerminal\(page\)/u, "Shelf's client bundle installs its own terminal well");
-  assert.equal(JSON.parse(readFileSync(join(shelf, "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports Shelf's terminal");
+  for (const file of sources(join(shelf, "src"))) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /installTerminal|molisPageTerminal|molisTerminalRenderer|pty-client/u, `${file}: Shelf's bundle has no terminal client of its own`);
+  }
+  assert.equal(JSON.parse(readFileSync(join(shelf, "package.json"), "utf8")).exports["./terminal-client"], undefined, "no workbench imports a Shelf terminal");
   const characters = readFileSync(join(ROOT, "apps/workbench/src/browser/characters/terminal.ts"), "utf8");
   assert.doesNotMatch(characters, /from "(?:\.\.\/)+terminal\//u, "Characters does not reuse the work terminal's modules");
   assert.match(characters, /molisPageTerminal/u);
@@ -154,4 +157,83 @@ test("RAC-902 a surface's terminal client rides in that surface's own bundle and
   const loader = readFileSync(join(ROOT, "apps/workbench/src/browser/characters/loader.ts"), "utf8");
   assert.match(loader, /terminal\.src = "\/desktop\/pty-client\.js";\s*terminal\.addEventListener\("load", \(\) => document\.head\.append\(script\)/u,
     "the Characters bundle is preceded by the terminal bundle");
+});
+
+// The channel under the page terminal (`createTerminalConnection`): one authentication, a shared connect, and reconnecting after a close.
+function installConnectionGlobals(t: TestContext, values: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(values)) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+}
+
+class BrowserSocket extends EventTarget {
+  static OPEN = 1;
+  static instances: BrowserSocket[] = [];
+  readyState = 0;
+  readonly sent: unknown[] = [];
+  constructor(readonly url: string) { super(); BrowserSocket.instances.push(this); }
+  onSend?: (message: Record<string, unknown>) => void;
+  send(text: string) { const message = JSON.parse(text); this.sent.push(message); this.onSend?.(message); }
+  open() { this.readyState = 1; this.dispatchEvent(new Event("open")); }
+  message(data: unknown) { this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(data) })); }
+  close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
+}
+
+test("Terminal channel authenticates once, shares in-flight connect, routes data, and reconnects after close", async (t) => {
+  BrowserSocket.instances = [];
+  installConnectionGlobals(t, { WebSocket: BrowserSocket });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const messages: unknown[] = [];
+  const disconnected: string[] = [];
+  let reconnects = 0;
+  const connection = createTerminalConnection({
+    controlToken: () => "control-token", url: () => "ws://localhost/pty", text: pageText("zh"),
+    onMessage: (m) => messages.push(m), onDisconnected: (e) => disconnected.push(e.message),
+    reconnect: async () => { reconnects += 1; },
+  });
+  const pending = connection.connect();
+  assert.equal(connection.connect(), pending);
+  assert.equal(BrowserSocket.instances.length, 1);
+  const ws = BrowserSocket.instances[0]!;
+  ws.open();
+  assert.deepEqual(ws.sent, [{ type: "auth", token: "control-token" }]);
+  ws.message({ type: "ready" });
+  await pending;
+  await connection.send({ type: "write", panelId: "panel-a", data: "hello" });
+  assert.deepEqual(ws.sent.at(-1), { type: "write", panelId: "panel-a", data: "hello" });
+  ws.message({ type: "data", panelId: "panel-a", data: "output" });
+  assert.deepEqual(messages, [{ type: "data", panelId: "panel-a", data: "output" }]);
+  ws.close();
+  assert.deepEqual(disconnected, ["终端连接已断开"]);
+  t.mock.timers.tick(399);
+  assert.equal(reconnects, 0);
+  t.mock.timers.tick(1);
+  assert.equal(reconnects, 1);
+  connection.scheduleReconnect();
+  connection.stop();
+  t.mock.timers.tick(8_000);
+  assert.equal(reconnects, 1);
+});
+
+test("Closed authentication handshake rejects pending connect and allows a fresh connection", async (t) => {
+  BrowserSocket.instances = [];
+  installConnectionGlobals(t, { WebSocket: BrowserSocket });
+  const connection = createTerminalConnection({
+    controlToken: () => "token", url: () => "ws://localhost/pty", text: pageText("zh"),
+    onMessage() {}, onDisconnected() {}, reconnect: async () => {},
+  });
+  const first = connection.connect();
+  BrowserSocket.instances[0]!.close();
+  await assert.rejects(first, /终端连接已断开/);
+  const next = connection.connect();
+  assert.equal(BrowserSocket.instances.length, 2);
+  BrowserSocket.instances[1]!.open();
+  BrowserSocket.instances[1]!.message({ type: "ready" });
+  await next;
+  connection.stop();
 });

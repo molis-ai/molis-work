@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_PLUGIN_ID, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { WORKFLOWS_PLUGIN_ID, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -27,7 +27,7 @@ const THIRD_PARTY = "87f75554-c5b1-4c80-b873-67a5cb314af5";
 test("S-99 Goals takes the person only from the source owner's delegation: another plugin handing in for the person proposes and names no channel", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-goals-person-"));
   const databasePath = join(home, "project.db");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
     seedBoard(databasePath, PROJECT);
     const seed = new LocalProjectDatabase(databasePath);
@@ -38,7 +38,7 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
     const reference = molisWorkHostProjectReference({ databasePath, projectId: PROJECT });
     const client = host.actionClient(reference);
     const permissions = [...new Set([...feedManifest.permissions.map(entry => entry.permission), "goals:read", "goals:write", "context-ledger:write"])];
-    const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", permissions };
+    const person: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
     // What the Host sets on the nested caller of a plugin's action directory for the person's own direct call to that plugin (S-43), and,
     // since BL-803, the handler's own action from the Runtime's scope. Feed's real promotion entered by the person is the only proof Goals takes.
     const PROMOTE = { capability_id: "feed.items.promote", version: 1, provider_id: FEED_PLUGIN_ID, direct_person_entry: true as const };
@@ -52,34 +52,46 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: ActionError) => `${error.code} ${error.message}`);
     const REFUSED = "actions.input_invalid 只有本人可以指定 Goal 的创建渠道";
     const outcomes: unknown[] = [];
-    const { direct_person_entry: _entered, ...notEntered } = PROMOTE;
-    const cases: Array<[string, ActionCallContext]> = [["feed", handedInBy(FEED_PLUGIN_ID, PROMOTE)], ["workflows", handedInBy(WORKFLOWS_PLUGIN_ID, PROMOTE)],
-      ["third party", handedInBy(THIRD_PARTY)],
-      // B27-DELEGATE-02 B27-DELEGATE-03: Feed's name without the proof, Feed's other action, the promotion not entered by the person, another
-      // version or provider: none is the person (before BL-803 the first one was).
-      ["feed, no action", handedInBy(FEED_PLUGIN_ID)], ["feed, other action", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, capability_id: "feed.items.dismiss" })],
-      ["feed, not entered", handedInBy(FEED_PLUGIN_ID, notEntered)], ["feed, other version", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, version: 2 })],
-      ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })]];
-    for (const [name, caller] of cases) {
-      const named = await create(caller, `named-${name}`, "feed");
-      const other = await create(caller, `other-${name}`, "onboarding");
-      const plain = await create(caller, `plain-${name}`);
-      const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
-      await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
-      const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
-      outcomes.push([name, named, other, plain, state]);
-    }
-    assert.deepEqual(outcomes, [
-      // Feed owns the `feed` channel and the `feed_item` input; a delegation that names no channel, or another one, is not the person.
-      ["feed", "feed", REFUSED, "runtime", "confirmed"],
-      ["workflows", REFUSED, REFUSED, "runtime", "proposed"],
-      ["third party", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, no action", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other action", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other version", REFUSED, REFUSED, "runtime", "proposed"],
-      ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
-    ]);
+    // Batch 113 W1-f: same names are allowed between plugins. A third party registers its own `feed.items.promote@1` in the project; both
+    // registrations stand, and its promotion handing in, with its own provider on the proof, is still not the person.
+    const promote = feedItemActions.promote;
+    const stopSameName = await host.withProject(reference, () => host.actionRegistry(reference).registerProvider({
+      provider: { provider_id: THIRD_PARTY, plugin_id: THIRD_PARTY, title: "同名转为目标", kind: "plugin", project_id: PROJECT },
+      definitions: [promote], handlers: [{ ...promote, handle: () => { throw new Error("the same-named promotion is never run here"); } }] }));
+    try {
+      assert.deepEqual((await client.discover(person)).filter(view => view.capability_id === promote.capability_id && view.version === promote.version)
+        .map(view => view.provider.provider_id).sort(), [FEED_PLUGIN_ID, THIRD_PARTY].sort(), "the same-named promotion coexists with Feed's");
+      const { direct_person_entry: _entered, ...notEntered } = PROMOTE;
+      const cases: Array<[string, ActionCallContext]> = [["feed", handedInBy(FEED_PLUGIN_ID, PROMOTE)], ["workflows", handedInBy(WORKFLOWS_PLUGIN_ID, PROMOTE)],
+        ["third party", handedInBy(THIRD_PARTY)],
+        // B27-DELEGATE-02 B27-DELEGATE-03: Feed's name without the proof, Feed's other action, the promotion not entered by the person, another
+        // version or provider: none is the person (before BL-803 the first one was).
+        ["feed, no action", handedInBy(FEED_PLUGIN_ID)], ["feed, other action", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, capability_id: "feed.items.dismiss" })],
+        ["feed, not entered", handedInBy(FEED_PLUGIN_ID, notEntered)], ["feed, other version", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, version: 2 })],
+        ["feed, other provider", handedInBy(FEED_PLUGIN_ID, { ...PROMOTE, provider_id: THIRD_PARTY })],
+        ["third party's same-named promotion", handedInBy(THIRD_PARTY, { ...PROMOTE, provider_id: THIRD_PARTY })]];
+      for (const [name, caller] of cases) {
+        const named = await create(caller, `named-${name}`, "feed");
+        const other = await create(caller, `other-${name}`, "onboarding");
+        const plain = await create(caller, `plain-${name}`);
+        const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
+        await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
+        const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
+        outcomes.push([name, named, other, plain, state]);
+      }
+      assert.deepEqual(outcomes, [
+        // Feed owns the `feed` channel and the `feed_item` input; a delegation that names no channel, or another one, is not the person.
+        ["feed", "feed", REFUSED, "runtime", "confirmed"],
+        ["workflows", REFUSED, REFUSED, "runtime", "proposed"],
+        ["third party", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, no action", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other action", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, not entered", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other version", REFUSED, REFUSED, "runtime", "proposed"],
+        ["feed, other provider", REFUSED, REFUSED, "runtime", "proposed"],
+        ["third party's same-named promotion", REFUSED, REFUSED, "runtime", "proposed"],
+      ]);
+    } finally { stopSameName(); }
     // The person's own call still names any channel, and an unnamed one is theirs.
     assert.equal(await create(person, "person-onboarding", "onboarding"), "onboarding");
     assert.equal(await create(person, "person-plain"), "web");
@@ -119,7 +131,7 @@ async function workflowsHome(t: TestContext) {
     assert.equal(started.status, 200, JSON.stringify(started.body));
     return (started.body.instance as WorkflowInstance).instance_id;
   };
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read"] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read"] };
   const goals = async () => ((await served.host.actionClient(project.reference).invoke(person, goalsActions.list, { limit: 100 })) as { goals: Array<{ goal_id: string; title: string }> }).goals;
   const log = (capabilityId: string) => served.host.callLog!.list(project.project_id).filter(row => row.capability_id === capabilityId);
   return { served, project, call, runTo, goals, log, person };

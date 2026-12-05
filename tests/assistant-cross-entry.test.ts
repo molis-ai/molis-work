@@ -15,6 +15,8 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { crossEntrySchedule as subject, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -29,8 +31,8 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals retain the original round's diagnostic number", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant cross entry", ["schedule"]);
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
@@ -39,7 +41,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const expected = new Date(Date.now() + 12 * 60 * 60_000), clock = `${String(expected.getHours()).padStart(2, "0")}:${String(expected.getMinutes()).padStart(2, "0")}`;
   const input = subject.input("同一个真实任务", clock);
-  const caller = { actor_id: "web-user", audience: "agent" as const, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
+  const caller = { actor_id: "web-user", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
   const offered = await home.host.inspectActions(caller, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id), archive = offered.find(view => view.capability_id === subject.archive.capability_id);
   assert.ok(create); assert.ok(archive);
@@ -49,9 +51,8 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
     { name: "change-capability", input: { capability_id: archive.capability_id, version: archive.version, provider_id: archive.provider.provider_id, input: { task_id: "missing" } } },
     undefined,
   ];
-  const network: unknown[] = [], originalFetch = globalThis.fetch.bind(globalThis);
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    if (String(url) !== "https://1.1.1.1/v1/messages") return originalFetch(url, init);
+  const network: unknown[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); network.push(body);
     assert.ok(network.length <= calls.length, "the scripted model must finish each actual round");
@@ -98,20 +99,19 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
 for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assistant ${failure}: the actual preflight preserves its code and reason before review and before dispatch`, { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant preflight", ["schedule"]);
   const before = await home.web.get(subject.path(project.project_id));
-  const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
+  const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => agent,
     authority: async work => assistantAuthority(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
-  const originalFetch = globalThis.fetch.bind(globalThis), requests: unknown[] = [];
-  t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    if (String(url) !== "https://1.1.1.1/v1/messages") return originalFetch(url, init);
+  const requests: unknown[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array); const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); requests.push(body);
     assert.ok(requests.length <= 2, "the model receives the refusal and ends the actual round");
     return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id,
@@ -126,7 +126,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   else assert.match(modelReply, /EFFECT_NOT_AUTHORIZED.*No capability with that exact identity is offered here/,
     "SYS-15-S7: stopping the Runtime removes its actions before this round discovers them; no owner action is dispatched");
   if (failure === "disabled") {
-    const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
+    const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
     assert.equal(now.some(row => row.capability_id === subject.create.capability_id), false, "a disabled Runtime no longer registers actions");
     await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   }

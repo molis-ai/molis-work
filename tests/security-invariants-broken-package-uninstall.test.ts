@@ -7,17 +7,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger, MolisWorkLocalHost, pluginControlActions, pluginInstallActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
-import { sandboxPackageBuildId } from "@molis-ai/molis-work-plugin-sdk";
+import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
 import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { installedPackageHost, projectInstallation, readsAndWrites } from "./fixtures/signed-package-host.js";
+import { installedPackageHost, projectInstallation } from "./fixtures/signed-package-host.js";
 
 // BL-915, S-94: a signed sandbox installation comes off from its trusted row alone. Its package is not read, so one that is gone or altered is
 // taken off from the project's settings door like any other (B27-UN-01); the request names the row's installation and nothing newer is touched
@@ -33,7 +32,7 @@ const keptPackageDirectory = (home: string) => {
 };
 /** Another entrypoint in place of the signed one: the package no longer checks against what was installed. */
 const alterEntrypoint = (home: string) => {
-  const entry = join(keptPackageDirectory(home), SANDBOX_PACKAGE_FILES.entrypoint);
+  const entry = join(keptPackageDirectory(home), PLUGIN_PACKAGE_FILES.entry);
   chmodSync(entry, 0o600); writeFileSync(entry, "export const operations = {};\n");
 };
 
@@ -53,7 +52,7 @@ async function projectRig(t: TestContext) {
   const door = `/projects/${project.project_id}/api/plugin-trust`, caller = person(project.project_id), client = () => host.actionClient(project.reference);
   const install = async (bundle: PluginPackageBundle) => {
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    return client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+    return client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   };
   const row = async () => (await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(door + "/overview")).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const uninstall = (body: { keep_data?: boolean; target?: PluginUninstallTarget | undefined }) =>
@@ -83,7 +82,7 @@ async function projectRig(t: TestContext) {
 for (const damage of ["missing", "altered"] as const) {
   test(`B27-UN-01 S-94 a package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, mac, async t => {
     const r = await projectRig(t);
-    await r.install(signedPackage(newPublisher(), readsAndWrites));
+    await r.install(signedPackage(newPublisher()));
     await r.add("before the damage");
     const installId = (await r.row())!.install_id;
     assert.notDeepEqual(await r.data(installId), []);
@@ -123,7 +122,7 @@ for (const damage of ["missing", "altered"] as const) {
 test("B27-UN-01 S-94 a project package whose kept package is gone is listed with its code and comes off at the project settings door, its data kept", mac, async () => {
   const h = await installedPackageHost();
   try {
-    await h.install(signedPackage(newPublisher(), readsAndWrites));
+    await h.install(signedPackage(newPublisher()));
     const { install_id } = (await h.plugins())[0]!;
     const caller = { ...h.person };
     const views = async () => (await h.client.discover(caller)).filter(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID);
@@ -146,10 +145,10 @@ test("B27-UN-01 S-94 a project package whose kept package is gone is listed with
 
 test("B27-UN-03 S-94 an old request does not take off the installation that replaced it, and a plugin's page cannot take one off", mac, async t => {
   const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher, readsAndWrites));
+  await r.install(signedPackage(publisher));
   const first = (await r.row())!.uninstall_target!;
   await r.uninstall({ keep_data: true, target: first });
-  await r.install(signedPackage(publisher, readsAndWrites));
+  await r.install(signedPackage(publisher));
   await r.add("the new installation's");
   const second = (await r.row())!.uninstall_target!;
   assert.equal(second.install_id, first.install_id, "kept data: the same install id");
@@ -172,7 +171,7 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
 
 test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
   const r = await projectRig(t), publisher = newPublisher();
-  await r.install(signedPackage(publisher, readsAndWrites));
+  await r.install(signedPackage(publisher));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
   // The installation's owner-file folder resolves outside the Home: the clean-up refuses it and stops there.
@@ -192,8 +191,8 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
 
   await assert.rejects(r.uninstall({ keep_data: true, target: pending.uninstall_target }), failsWith("plugin.state_invalid"), "the other choice is not a retry");
   await assert.rejects(r.enable(), (error: Failure) => error.status !== 500 && error.code !== undefined);
-  await assert.rejects(r.install(signedPackage(publisher, readsAndWrites)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
-  await assert.rejects(r.install(signedPackage(publisher, readsAndWrites, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
+  await assert.rejects(r.install(signedPackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
+  await assert.rejects(r.install(signedPackage(publisher, undefined, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
   assert.deepEqual(r.record(installId), record, "none of those changed the row");
 
   unlinkSync(parent); if (moved) renameSync(held, parent);
@@ -205,7 +204,7 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.equal(await r.row(), undefined);
   assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
   assert.equal(r.record(installId).last_error_code, null);
-  await r.install(signedPackage(publisher, readsAndWrites));
+  await r.install(signedPackage(publisher));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 
@@ -226,20 +225,20 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     ? await served.web.post<{ plugins: PluginInstalledView[] }>(homeDoor + "/list", {})
     : await served.web.get<{ plugins: PluginInstalledView[] }>(settings + "/overview")).plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
   try {
-    const bundle = scope === "home" ? homePackage(publisher) : signedPackage(publisher, readsAndWrites);
+    const bundle = scope === "home" ? homePackage(publisher) : signedPackage(publisher, withStage);
     const caller = person(project.project_id), client = () => host.actionClient(project.reference);
     const operation = async (name: string, input: Record<string, unknown>) => operate(client(), caller, await operationsOf(client(), caller), name, input);
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-    await client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Publisher" });
+    await client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     if (scope === "home") await addProjectPlugin(served.web, project.project_id, PACKAGE_PLUGIN_ID);
     await operation("notes.add", { text: "kept in place" });
     const approved = (await getRow())!.permissions;
-    const before = new SandboxPackageStore(root.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0");
+    const before = new PluginPackageStore(root.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.0.0");
     await served.close();
     await host.close();
-    const needsFile = scope === "home";
+    const needsFile = scope === "home", entry = join(before.directory, PLUGIN_PACKAGE_FILES.entry);
     if (needsFile) rmSync(before.directory, { recursive: true });
-    else unlinkSync(before.bundlePath);
+    else unlinkSync(entry);
     await reopen();
 
     const row = (await getRow())!, target = row.uninstall_target!;
@@ -249,14 +248,14 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const html = await (await fetch(new URL(prefix + "/", served.origin), { headers: { "accept-language": "zh" } })).text();
     assert.match(html, /装回这一版/);
     assert.ok(html.includes('data-package-repair="' + scope + '"'));
-    const outside = newPublisher(), other = scope === "home" ? homePackage(outside) : signedPackage(outside, readsAndWrites);
+    const outside = newPublisher(), other = scope === "home" ? homePackage(outside) : signedPackage(outside, withStage);
     if (scope === "project") await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
     await assert.rejects(repair({ target: { ...target, version: "2.0.0" }, bundle }), failsWith("plugin.install_replaced"));
     await assert.rejects(repair({ bundle: other }), failsWith("plugin.signer_mismatch"));
-    assert.equal(existsSync(before.bundlePath), false, "a refused repair wrote no entrypoint");
+    assert.equal(existsSync(entry), false, "a refused repair wrote no entrypoint");
     const browser = await ChromeHarness.start(root.home, { executable: requiredHeadlessTestBrowser() });
     try {
-      const page = await browser.page(), surface = scope === "home" ? PACKAGE_PLUGIN_ID : "app-" + sandboxPackageBuildId(PACKAGE_PLUGIN_ID, publisher.identity);
+      const page = await browser.page(), surface = PACKAGE_PLUGIN_ID;
       const form = `[data-package-repair="${scope}"]`;
       await page.viewport(1280, 850);
       await page.command("Page.navigate", { url: served.origin + prefix + "/?openSurface=" + surface });
@@ -287,13 +286,6 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     assert.deepEqual(await operation("notes.list", {}), [{ id: "1", text: "kept in place" }]);
     await reopen();
     assert.equal((await getRow())?.state, "running");
-    await served.close();
-    await host.close();
-    unlinkSync(before.bundlePath);
-    new HomeConsentLedger(root.home).revokePublisher(publisher.identity, new Date().toISOString());
-    await reopen();
-    await assert.rejects(repair({ bundle }), failsWith("plugin.publisher_revoked"));
-    assert.equal(existsSync(before.bundlePath), false, "a revoked publisher's package was not written back");
   } finally {
     await served.close();
     await host.close();

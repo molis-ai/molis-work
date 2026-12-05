@@ -1,9 +1,9 @@
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_FILE_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -53,15 +53,20 @@ export async function packageFileReader(directory: string): Promise<(name: strin
 
 /** A declared language's file, or `null` when it is not there: the rules in `locale-packs.ts` say what that means. A link or anything else that is no plain file is still refused. */
 export async function readLocaleFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>>, name: string): Promise<Buffer | null> {
+  return readFileOrNull(read, name, UI_FILE_LIMITS.locale);
+}
+
+/** An optional file, or `null` when it is not there; a link or anything else that is no plain file is still refused. */
+async function readFileOrNull(read: Awaited<ReturnType<typeof packageFileReader>>, name: string, limit?: number): Promise<Buffer | null> {
   try {
-    return await read(name, UI_FILE_LIMITS.locale);
+    return await read(name, limit);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
 }
 
-/** A packer reads precisely the locale files the parsed Manifest names. The sandbox and direct developer paths use the same rules. */
+/** A packer reads precisely the locale files the parsed Manifest names. Every packer and the direct developer path use the same rules. */
 export async function packDeclaredLocales(manifest: PluginPackageBundle["payload"]["manifest"], files: PluginPackageBundle["payload"]["files"], read: Awaited<ReturnType<typeof packageFileReader>>): Promise<void> {
   const source = new Map<string, string>();
   for (const file of pluginLocaleFilePaths(manifest)) {
@@ -75,21 +80,32 @@ export async function packDeclaredLocales(manifest: PluginPackageBundle["payload
   assertPluginLocales(manifest, file => source.get(file) ?? null);
 }
 
-export async function packPluginProject(directory: string, output: string): Promise<PluginPackageBundle> {
+/**
+ * Packs a plugin project into the install format (`PLUGIN_PACKAGE_FILES`): `manifest.json`, the built `index.mjs`, an optional
+ * `client.mjs`, the language files the Manifest declares, and the files its methods name. Nothing else is read: no `package.json`,
+ * no glob, no lifecycle script, and a link or anything that is not a plain file below the project is refused.
+ */
+export async function packPluginProject(directory: string, output: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
   const read = await packageFileReader(directory);
-  const packageBytes = await read("package.json");
-  const packageJson = JSON.parse(packageBytes.toString("utf8")) as { files?: unknown };
-  if (!Array.isArray(packageJson.files) || !packageJson.files.every(file => typeof file === "string")) {
-    throw pluginErrors.package_invalid("package.json 必须用 files 明确列出分发文件，不执行 glob 或 lifecycle script");
+  const file = async (path: string) => ({ path, content_base64: (await read(path)).toString("base64") });
+  const files = [await file(PLUGIN_PACKAGE_FILES.manifest), await file(PLUGIN_PACKAGE_FILES.entry)];
+  const client = await readFileOrNull(read, PLUGIN_PACKAGE_FILES.client);
+  if (client !== null) files.push({ path: PLUGIN_PACKAGE_FILES.client, content_base64: client.toString("base64") });
+  const manifest = parsePluginPackageManifest(JSON.parse(Buffer.from(files[0]!.content_base64, "base64").toString("utf8")) as unknown);
+  for (const method of manifest.methods ?? []) {
+    for (const path of [...(method.body ? [method.body] : []), ...(method.locales ?? []).map(locale => skillTranslationPath(method.skill_id, locale)),
+      ...(method.resources ?? []).map(resource => resource.path)]) files.push(await file(path));
   }
-  const files = [{ path: "package.json", content_base64: packageBytes.toString("base64") }];
-  for (const file of [...new Set(["manifest.json", ...packageJson.files as string[]])].filter(file => file !== "package.json").sort()) {
-    files.push({ path: file, content_base64: (await read(file)).toString("base64") });
-  }
-  const manifest = JSON.parse(Buffer.from(files.find(file => file.path === "manifest.json")!.content_base64, "base64").toString("utf8")) as unknown;
-  // The Manifest already says which language files ship; package.json does not have to repeat them.
-  await packDeclaredLocales(parsePluginPackageManifest(manifest), files, read);
+  // The Manifest already says which language files ship; nothing has to repeat them.
+  await packDeclaredLocales(manifest, files, read);
   const bundle = parsePluginPackage({ payload: { manifest, files }, signature: null, publisher_key: null });
   await writePluginPackageFile(output, bundle);
+  if (report) {
+    const sources = new Map<string, string>();
+    for (const { path, content_base64 } of files) {
+      if (path === PLUGIN_PACKAGE_FILES.entry || path === PLUGIN_PACKAGE_FILES.client) sources.set(path, Buffer.from(content_base64, "base64").toString("utf8"));
+    }
+    report(manifestAdvisories(manifest, sources));
+  }
   return bundle;
 }

@@ -6,6 +6,7 @@ export const ACTION_TEXT = {
   "jelly.note.get": ["jelly.cap.note-get.title", "jelly.cap.note-get.description"],
   "jelly.item.create": ["jelly.cap.item-create.title", "jelly.cap.item-create.description"],
   "jelly.item.update": ["jelly.cap.item-update.title", "jelly.cap.item-update.description"],
+  "jelly.item.discard": ["jelly.cap.item-discard.title", "jelly.cap.item-discard.description"],
   "jelly.item.delete": ["jelly.cap.item-delete.title", "jelly.cap.item-delete.description"],
   "jelly.series.create": ["jelly.cap.series-create.title", "jelly.cap.series-create.description"],
   "jelly.series.update": ["jelly.cap.series-update.title", "jelly.cap.series-update.description"],

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import { pagesActions, PAGES_SUBJECT_KIND } from "./actions.js";
-import { nodeFromUnknown } from "./schema.js";
+import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 
@@ -35,7 +35,7 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
       const source = input.url && !input.body.includes(input.url) ? `\n来源：${input.source ?? ""} ${input.url}`.replace("： ", "：") : "";
       const markdown = [input.body, source].filter(Boolean).join("\n");
       const blocks = blocksFromMarkdown(markdown);
-      const body = { type: "doc", content: blocks ? blocks.map(block => block.toJSON())
+      const body = { type: "doc", content: blocks ? blocks.map(pagesNodeJSON)
         : markdown.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] })) };
       // One delivery is one document: a retried handoff returns the original page and keeps later edits.
       // A long headline is cut to the 80 characters a title holds; refused, the same hand-over could never be delivered.

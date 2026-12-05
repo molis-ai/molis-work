@@ -36,7 +36,6 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     treePane.toggleAttribute("inert", narrow() && !drawerOpen);
     stage.toggleAttribute("inert", drawerOpen);
     header.removeAttribute("inert");
-    host.pagePresence?.();
   };
   const retitle = () => {
     const surface = getSurface(), titles = readTitles(document), label = Object.hasOwn(titles, surface) ? titles[surface] : undefined;
@@ -45,7 +44,6 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     const title = document.querySelector("[data-immersive-plugin-title]");
     if (title) { title.hidden = true; title.textContent = label || labels[surface] || surface; }
   };
-  document.addEventListener("molis-work:language-changed", retitle);
   const sync = () => {
     const plugin = currentPlugin();
     if (heading) heading.hidden = false;
@@ -158,7 +156,6 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
       if ((event.shiftKey && document.activeElement === controls[0]) || (!event.shiftKey && document.activeElement === controls.at(-1))) { event.preventDefault(); next?.focus(); }
     }
   });
-  document.addEventListener("molis-work:record-panel-presence", syncPresence);
   window.addEventListener("resize", sync);
   return { sync, syncPresence, hideDirectory, showDirectory };
 }`;

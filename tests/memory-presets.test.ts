@@ -37,7 +37,7 @@ async function memoryHome(t: TestContext) {
     const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
     const backend = prologueMemoryBackend(async () => agents.agentHost.adapter("prologue").memory!).withCaller(person);
     const service = new MemoryService({ ledger, backend });
-    const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+    const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
     return { host, ledger, backend, service, actions, close: async () => { ledger.close(); await host.close(); } };
   };
   let current = await open();
@@ -131,7 +131,7 @@ test("manual allows personal saving and acceptance while task reads and learning
 // MEM-32: under the manual preset task recall is off and only the person's explicit entry reads.
 test("manual recall is explicit only at the protected memory HTTP entry and not from action arguments or MCP identity", async t => {
   const web = await serveHomeRuntime(t);
-  const actions = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, permissions: [...MEMORY_PERMISSIONS] }));
+  const actions = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   await actions.invoke(memoryActions.write, { scope: "personal", text: "周报先写风险" });
   await actions.invoke(memoryActions.savePrefs, { scope: "personal", preset: "manual" });
   const task = await actions.invoke(memoryActions.recall, { query: "周报", scopes: ["personal"] });
@@ -142,7 +142,7 @@ test("manual recall is explicit only at the protected memory HTTP entry and not 
     assert.deepEqual([recalled.state, recalled.items.length], ["off", 0], JSON.stringify(extra));
   }
   await actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { mcp: true } } as never });
-  const mcp = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: "runtime:codex", project_id: null, audience: "mcp" as const, permissions: [...MEMORY_PERMISSIONS] }));
+  const mcp = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: "runtime:codex", project_id: null, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [...MEMORY_PERMISSIONS] }));
   assert.equal((await mcp.invoke(memoryActions.recall, { query: "周报", scopes: ["personal"] })).state, "off");
   const response = await web.request("/api/memory/recall", { method: "POST", body: { query: "周报", scopes: ["personal"] } });
   assert.equal(response.status, 200); assert.equal((await response.json()).items[0].text, "周报先写风险");
@@ -204,7 +204,7 @@ test("off preserves removal undo and prevents upkeep from changing disabled scop
   service.savePrefs(person, "personal", "off"); service.savePrefs(person, "project", "off");
   const before = await backend.list("personal", person.actor_id);
   const report = await service.upkeep(person, { projects: [person.project_id!], objectState: async () => { throw new Error("closed scope must not be inspected"); } });
-  assert.deepEqual([report.expired, report.unused, report.merged, report.paused, report.resumed], [0, 0, 0, 0, 0]);
+  assert.deepEqual([report.expired, report.unused, report.merged, report.basis_gone, report.resumed], [0, 0, 0, 0, 0]);
   assert.deepEqual(await backend.list("personal", person.actor_id), before);
   await service.undo(person, auto.change_id);
   assert.equal((await backend.list("personal", person.actor_id)).length, 0);

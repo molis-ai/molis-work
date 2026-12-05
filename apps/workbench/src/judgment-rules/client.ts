@@ -1,11 +1,11 @@
 import { FUNCTIONS_CLIENT_RENDER_PART } from "./client-render.js";
 import { FUNCTIONS_CLIENT_RECORDS_PART } from "./client-records.js";
 import { FUNCTIONS_CLIENT_EVENTS_PART } from "./client-events.js";
-import { FUNCTIONS_CLIENT_KEEP_PART } from "./client-keep.js";
 
 /**
- * Functions workbench: purpose, rules, then preview and activation. The factory body is one scope: this file holds the setup and the
- * readers, the four sibling files hold the rest as parts joined in place, in order.
+ * Functions workbench: purpose, rules, then preview and where the rule is used. A rule is live once saved; a trial run is optional
+ * (D-16). The factory body is one scope: this file holds the setup and the readers, the three sibling files hold the rest as parts
+ * joined in place, in order.
  */
 export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, api, root, page } = host;
@@ -16,8 +16,8 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   const empty = bench.querySelector("[data-functions-empty]");
   const workspace = bench.querySelector("[data-functions-stage-workspace]");
   const titleEl = bench.querySelector("[data-functions-editor-title]");
-  const statusEl = bench.querySelector("[data-functions-editor-status]");
   const deleteBtn = bench.querySelector("[data-functions-delete]");
+  const copyBtn = bench.querySelector("[data-functions-copy]");
   const form = bench.querySelector("[data-functions-editor]");
   const nameInput = bench.querySelector("[data-functions-name]");
   const keyInput = bench.querySelector("[data-functions-key]");
@@ -32,8 +32,6 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   const mapEl = bench.querySelector("[data-functions-map]");
   const samplesEl = bench.querySelector("[data-functions-samples]");
   const sampleText = bench.querySelector("[data-functions-preview-input]");
-  const pubBtn = bench.querySelector("[data-functions-publish]");
-  const pubActivateBtn = bench.querySelector("[data-functions-publish-activate]");
   const releaseFactsEl = bench.querySelector("[data-functions-release-facts]");
   const note = bench.querySelector("[data-functions-note]");
   const lastPreview = bench.querySelector("[data-functions-last-preview]");
@@ -45,7 +43,8 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   const paletteFind = bench.querySelector("[data-functions-palette-search]");
   const paletteInfo = bench.querySelector("[data-functions-palette-details]");
   const destinationHint = bench.querySelector("[data-functions-destination-hint]");
-  const releaseHint = bench.querySelector("[data-functions-release-hint]");
+  const trialHint = bench.querySelector("[data-functions-trial-hint]");
+  const undoEl = bench.querySelector("[data-functions-undo]");
   let activeStep = "look";
   const stepOrder = ["look", "fn", "use"];
   const setStep = (step, focus = false) => {
@@ -59,11 +58,11 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     const next = bench.querySelector("[data-functions-next]");
     prev.hidden = step === "look";
     next.hidden = step === "use";
-    next.textContent = step === "look" ? globalThis.t.text("workbench.judgment-rules-client.next-judgment-rules") : globalThis.t.text("workbench.judgment-rules-client.next-test-activate");
+    next.textContent = step === "look" ? globalThis.t.text("workbench.judgment-rules-client.next-judgment-rules") : globalThis.t.text("workbench.judgment-rules-client.next-try-and-use");
     bench.querySelector("[data-functions-columns]").scrollTop = 0;
-    // What waits on another step is marked there, and a kept row drawn while its step was hidden is measured now.
-    paintDots(); fitFolds();
     if (focus) bench.querySelector('[data-functions-col="' + step + '"] h2')?.focus();
+    // A use stopped or moved elsewhere since the last save shows when the person comes back to the step that lists them.
+    if (step === "use" && sel) void paintUses(sel);
   };
   bench.querySelectorAll("[data-functions-step]").forEach((node) => node.addEventListener("click", () => setStep(node.dataset.functionsStep, true)));
   bench.querySelector("[data-functions-prev]").addEventListener("click", () => setStep(stepOrder[Math.max(0, stepOrder.indexOf(activeStep) - 1)], true));
@@ -135,10 +134,15 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     const criterion = Array.isArray(rec.criteria) && rec.criteria.find((row) => row.key === key);
     return criterion?.description || key;
   };
+  const destName = (dest) => dest.title + (dest.scene_version ? " · v" + dest.scene_version : "");
+  // Plugins may offer scenes under the same name (user decision 94): a destination another plugin also offers says which plugin it is from.
+  const destFrom = (dest) => dest?.plugin_title && cat.destinations.some(row => row !== dest && row.provider_id !== dest.provider_id
+    && (row.destination_id === dest.destination_id || row.title === dest.title))
+    ? globalThis.t.text("workbench.scene-choice.from-plugin", { plugin: dest.plugin_title }) : "";
   const destTitle = (recOrId) => {
     const id = recOrId && typeof recOrId === "object" ? recOrId.scene_id : recOrId;
     const dest = destOf(id, typeof recOrId === "object" ? recOrId : sel);
-    if (dest?.title) return dest.title + (dest.scene_version ? " · v" + dest.scene_version : "");
+    if (dest?.title) return destFrom(dest) ? globalThis.t.text("workbench.scene-choice.title-from-plugin", { title: destName(dest), plugin: dest.plugin_title }) : destName(dest);
     // A scene that is not in the catalog any more reads as its id; the catalog's own titles come from each scene's declaration (M9).
     return id === "home.dock" ? globalThis.t.text("workbench.judgment-rules-client.home") : id === "agent.mcp" ? "Agent" : id || globalThis.t.text("workbench.judgment-rules-client.none");
   };
@@ -211,7 +215,7 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
       paintPalette(sel); renderMap(sel);
       return;
     }
-    if (sel.status === "published" || prim(sel) !== "choice") {
+    if (prim(sel) !== "choice") {
       sel = { ...sel, scene_id: dst || null, subject_kinds: kinds };
       syncHint(dst, hinted);
       paintPalette(sel);
@@ -262,9 +266,12 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
 
   const req = (method, path, body) => molisWorkRequest(path, {method, body, fallback: globalThis.t.text("workbench.judgment-rules-client.request-failed")});
+  // Opened from a project, a save or delete goes through that project, like the uses and catalog: the scene bindings a save is
+  // re-checked against are the ones in the space it comes from.
+  const write = (method, path, body) => api ? api(path, method, body) : req(method, path, body);
   const showNote = (text, isError) => {
-    // A refused write the editor already answered in place (client-keep) says nothing more here.
-    if (isError && text?.keepEdits) return;
+    // An edit that would leave a finished rule unfinished is not an error: the note says which part is missing, and the last saved rule stays in effect.
+    if (text?.code === "functions.would_become_incomplete") { text = unfilledNote(); isError = false; }
     const aim = workspace.hidden ? bench.querySelector("[data-functions-list-note]") : note;
     if (!aim) return;
     aim.hidden = !text;
@@ -335,23 +342,6 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     })).filter((row) => row.key);
     return picked;
   };
-  const mappingReady = (rec) => {
-    const dst = rec.scene_id || "";
-    if (!dst || dst === "agent.mcp") return true;
-    const dest = destOf(dst, rec);
-    if (dest?.availability?.available === false) return false;
-    const pool = dest?.option_ids || [];
-    if (!pool.length) return false;
-    const kind = prim(rec);
-    const keys = kind === "noul"
-      ? ["true", "false"]
-      : kind === "choice" && Array.isArray(rec.criteria)
-        ? rec.criteria.map((row) => row.key)
-        : [];
-    if (!keys.length) return false;
-    const map = rec.scene_map || {};
-    return keys.every((key) => pool.includes(map[key] || key) && optionOf(map[key] || key).availability?.available !== false);
-  };
   const addScoreRow = (value) => {
     const row = document.createElement("div");
     row.className = "functions-criterion";
@@ -409,4 +399,4 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     row.append(label, advanced, remove);
     critEl.append(row);
   };
-${FUNCTIONS_CLIENT_RENDER_PART}${FUNCTIONS_CLIENT_RECORDS_PART}${FUNCTIONS_CLIENT_KEEP_PART}${FUNCTIONS_CLIENT_EVENTS_PART}`;
+${FUNCTIONS_CLIENT_RENDER_PART}${FUNCTIONS_CLIENT_RECORDS_PART}${FUNCTIONS_CLIENT_EVENTS_PART}`;

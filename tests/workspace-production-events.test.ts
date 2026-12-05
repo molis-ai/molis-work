@@ -10,6 +10,7 @@ import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/
 import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
 
@@ -30,7 +31,7 @@ test("committed SDK receipts notify real project consumers once; history, other 
   const store = new LocalProjectDatabase(file);
   let queue = new AgentReviewQueue();
   queue.observeSettlement(() => { throw new Error("broken unrelated projection"); });
-  const makeAdapter = () => createPrologueNodeAdapter({ app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.events.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => { throw new Error("manual Effects must not request a model"); } });
   let adapter = await makeAdapter();
   const base = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: projectOutput(pluginActions(store, DEMO_PROJECT_ID)), actorId: "web-user" };

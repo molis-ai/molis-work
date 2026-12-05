@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, bindActionHandler, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, bindActionHandler, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -59,6 +59,9 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
   return [...projectEntries, ...homeEntries];
 }
 
+/** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
+export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.values(surfaceCompositionActions);
+
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
   const service = new SurfaceCompositionService();
@@ -117,7 +120,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
   };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", project_id: projectId },
-    definitions: Object.values(surfaceCompositionActions),
+    definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
       bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
@@ -139,7 +142,6 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
     overview: (view, signal, assertCurrent) => read(view, {}, signal, assertCurrent),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
-    ...(sample ? { formOnly: sample.formOnly } : {}),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),
     retainCatalog: plugins => retainCatalog(catalog, plugins, sample),
   };

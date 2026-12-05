@@ -1,0 +1,179 @@
+use super::{
+    access::{self, Access},
+    blobs, changes, history, maintenance, mutation,
+    policy::PolicyUpdate,
+    policy_store,
+    protocol::body,
+    quota, retention, round,
+};
+use crate::error::{ApiResult, Failure, require};
+use crate::http::{Trace, query};
+use crate::validation::fields;
+use serde_json::{Value, json};
+use worker::*;
+
+fn batch_items(input: &Value) -> ApiResult<Option<&[Value]>> {
+    let Some(items) = input.get("changes") else {
+        return Ok(None);
+    };
+    fields(input, &["changes"])?;
+    let items = items
+        .as_array()
+        .ok_or(Failure(400, "INVALID_CHANGE_BATCH"))?;
+    require(!items.is_empty(), 400, "INVALID_CHANGE_BATCH")?;
+    require(items.len() <= 20, 413, "CHANGE_BATCH_TOO_LARGE")?;
+    Ok(Some(items))
+}
+
+pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> ApiResult<Response> {
+    let url = req.url()?;
+    if url.path() == "/health" && req.method() == Method::Get {
+        return Ok(Response::from_json(&json!({"ok":true}))?);
+    }
+    let Access { db, space, cleanup } = access::authorize(&req, &url, &env, trace).await?;
+    if url.path().starts_with("/v1/blobs/") {
+        trace.enter("blobs");
+        return blobs::handle(&mut req, &env, &db, &space).await;
+    }
+    if url.path().starts_with("/v1/history") {
+        trace.enter("history");
+        return history::handle(&mut req, &db, &space, cleanup).await;
+    }
+    trace.enter("dispatch");
+    let value = match (req.method(), url.path()) {
+        (Method::Get, "/v1/round") => round::read(&db, &space, trace).await,
+        (Method::Get, "/v1/policy") => {
+            trace.enter("policy.read");
+            policy_store::read(&db, &space).await
+        }
+        (Method::Get, "/v1/quota") => {
+            trace.enter("quota.read");
+            quota::read(&db, &space).await
+        }
+        (Method::Get, "/v1/quota/breakdown") => {
+            trace.enter("quota.breakdown");
+            quota::breakdown(&db, &space).await
+        }
+        (Method::Get, "/v1/trash") => {
+            trace.enter("trash.list");
+            let mut list = retention::list(&req, &db, &space).await?;
+            if cleanup {
+                list["permanentCleanup"] = json!(true);
+            }
+            Ok(list)
+        }
+        (Method::Post, "/v1/trash/restore") => {
+            trace.enter("trash.restore");
+            retention::restore(&mut req, &db, &space).await
+        }
+        (Method::Post, "/v1/trash/purge") => {
+            trace.enter("trash.purge");
+            retention::purge(&mut req, &db, &space).await
+        }
+        (Method::Post, "/v1/maintenance") => {
+            let value = body(&mut req).await?;
+            fields(&value, &[])?;
+            trace.enter("maintenance.sweep");
+            maintenance::sweep(&env, Some(&space)).await
+        }
+        (Method::Put, "/v1/policy") => {
+            trace.enter("policy.validate");
+            let update = PolicyUpdate::parse(body(&mut req).await?, &space)?;
+            trace.enter("policy.save");
+            policy_store::save(&db, &space, update).await
+        }
+        (Method::Get, "/v1/changes") => {
+            let namespace = query(&url, "namespace");
+            trace.enter("changes.selection");
+            policy_store::validate_namespace(&namespace)?;
+            let Some(after) = query(&url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
+                // Keep the existing selection error precedence for malformed cursors.
+                policy_store::require_enabled(&db, &space, &namespace).await?;
+                return Err(Failure(400, "INVALID_CURSOR"));
+            };
+            trace.enter("changes.page");
+            changes::page(&db, &space, &namespace, after).await
+        }
+        (Method::Post, "/v1/changes") => {
+            trace.enter("changes.body");
+            let input = super::protocol::changes_body(&mut req).await?;
+            trace.enter("changes.validate");
+            if let Some(items) = batch_items(&input)? {
+                require(
+                    req.headers().get("x-molis-sync-after")?.is_none(),
+                    400,
+                    "INVALID_CURSOR",
+                )?;
+                let mut mutations = Vec::with_capacity(items.len());
+                for item in items {
+                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
+                }
+                trace.enter("changes.commit_batch");
+                return Ok(Response::from_json(
+                    &mutation::commit_batch(&db, &space, &mutations).await?,
+                )?);
+            }
+            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            let cursor = req
+                .headers()
+                .get("x-molis-sync-after")?
+                .map(|s| {
+                    s.parse::<i64>()
+                        .ok()
+                        .filter(|n| *n >= 0)
+                        .ok_or(Failure(400, "INVALID_CURSOR"))
+                })
+                .transpose()?;
+            trace.enter("changes.commit");
+            let mut receipt = mutation.commit(&db, &space).await?;
+            if let Some(after) = cursor {
+                trace.enter("changes.followup");
+                match changes::followup(&db, &space, mutation.namespace, after).await {
+                    Ok(snapshot) => receipt["followup"] = snapshot,
+                    // An old receipt can still be replayed after deselection. It
+                    // confers no access to the now-disabled stream.
+                    Err(Failure(403, "COLLECTION_DISABLED")) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(receipt)
+        }
+        _ => Err(Failure(404, "NOT_FOUND")),
+    }?;
+    Ok(Response::from_json(&value)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_envelope_bounds_and_account_fields() {
+        assert_eq!(batch_items(&json!({"mutation": {}})).unwrap(), None);
+        for count in [1, 20] {
+            assert_eq!(
+                batch_items(&json!({"changes": vec![1; count]}))
+                    .unwrap()
+                    .unwrap()
+                    .len(),
+                count
+            );
+        }
+        assert_eq!(
+            batch_items(&json!({"changes": []})),
+            Err(Failure(400, "INVALID_CHANGE_BATCH"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": {}})),
+            Err(Failure(400, "INVALID_CHANGE_BATCH"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": vec![1; 21]})),
+            Err(Failure(413, "CHANGE_BATCH_TOO_LARGE"))
+        );
+        assert_eq!(
+            batch_items(&json!({"changes": [1], "space": "other"})),
+            Err(Failure(400, "INVALID_FIELDS"))
+        );
+    }
+}

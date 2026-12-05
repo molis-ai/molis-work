@@ -6,7 +6,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions, type AutomationPreferences, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { newPublisher } from "./fixtures/sandbox-package.js";
+import { newPublisher } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -49,7 +49,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await attachAutomationWorkspace(fixture, project, own);
   await attachAutomationWorkspace(fixture, project, unrelated, "binding:script");
   await assert.rejects(fixture.web.get(pathFor(project)), { code: "actions.forbidden" });
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   await assert.rejects(fixture.host.projectCatalogActions.passiveClient(project.reference).invoke(caller, automationRecommendationActions.scan, {}), { code: "actions.forbidden" });
   const before = fixture.host.projects().map(row => row.project_id);
   const report = await scan(fixture, project);
@@ -127,7 +127,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await attachAutomationWorkspace(fixture, project, workspace);
   const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
-  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const first = await scan(fixture, project);
   const suggestions = first.groups.find(group => group.category === "skills")?.suggestions ?? [];
   assert.deepEqual(suggestions.map(row => row.title), ["review-tests"], "the installed Skill already named in .claude is omitted");

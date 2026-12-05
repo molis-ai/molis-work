@@ -16,6 +16,8 @@ import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/se
 const actionToolsModule = () => import('../horizontal/agent-host/dist/adapters/prologue-action-tools.js');
 
 import { response, until } from "./fixtures/prologue-reviewed-tool.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 test("APR-08: fixed SDK action reviews keep the original MCP grant generation and ignore unrelated grants", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "review-action-generation-"));
@@ -27,19 +29,19 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const view = (await local.inspectActions(caller, project))[0]!, grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
   const selected = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   let callNext = false;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools: Array<{ name: string; description: string }> };
     if (!callNext) return response(); callNext = false;
     const tool = body.tools.find(tool => tool.description.includes("Write a reviewed note")); assert.ok(tool);
     return response(tool.name, { text: "fixed proposal" });
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
@@ -95,7 +97,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
       db.prepare("INSERT INTO notes VALUES (?, ?, ?)").run(text, context.project_id, context.actor_id); return { saved: text }; } },
     { ...query, handle(_context, input) { assert.deepEqual(input, []); reads++; return Number(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const catalog = await local.inspectActions(caller, project), view = catalog.find(row => row.capability_id === definition.capability_id)!;
   const grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
   await writeMcpActionGrant(home, grant, { host_reason: "fixture" });
@@ -103,7 +105,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const selected: ExactActionReference[] = [{ capability_id: definition.capability_id, version: 1, provider_id: view.provider.provider_id }];
   const queryRef: ExactActionReference = { ...selected[0]!, capability_id: query.capability_id };
   const requests: any[] = []; let callNext = false, readNext = false, toolName = "", characterActive = true;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
     if (callNext) { callNext = false; toolName = body.tools.find((tool: any) => tool.description.includes("Save a note"))?.name;
       assert.ok(toolName, JSON.stringify(body.tools)); return response(toolName, { text: "from the model" }); }
@@ -112,8 +114,8 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     return response();
   });
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   try {
     const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
@@ -215,17 +217,17 @@ test("real SDK binds identical tools to separate callers and cancellation reache
     } }] });
   const selected = [{ capability_id: definition.capability_id, version: 1, provider_id: "unknown" }];
   const requests: any[] = []; let nextCall: string | null = null;
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
     if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read caller")).name, { key }); }
     return response();
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   const host = new AgentHost(); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
-    const caller = { actor_id: actor, audience: "agent" as const, project_id: "p", permissions: [] };
+    const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await writeMcpActionGrant(home, createMcpActionGrant(actor, "p", (await local.inspectActions(caller, project))[0]!, true), { host_reason: "fixture" });
     return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
       actions: async (_runtime, validate) => {
@@ -267,14 +269,14 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
     action: { title: 'tool', description: 'tool', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' },
       ...(timeout_ms === undefined ? {} : { execution: { timeout_ms } }) } }));
   service.registerProvider({ provider: { provider_id: 'fixture', title: 'fixture', kind: 'system' }, definitions, handlers: definitions.map(definition => ({ ...definition, handle: () => ({}) })) });
-  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
+  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const tools = service.discover(context);
   const actions = { tools, client: { discover: () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   const projected = prologueActionTools(actions, 60_000);
   const [checks, declared] = [projected.pack.tools!.filter(tool => tool.afterWriteCheck === true), projected.pack.tools!.filter(tool => tool.afterWriteCheck !== true)];
   assert.deepEqual(declared.map(tool => tool.registration.timeoutMs), [2_000, 60_000, 60_000]);
-  // The pack also carries exactly one after-write check, optional, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
-  assert.deepEqual(checks.map(tool => [tool.registration.name, tool.optional, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, true, "safe-read"]]);
+  // The pack also carries exactly one after-write check, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
+  assert.deepEqual(checks.map(tool => [tool.registration.name, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, "read"]]);
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
   const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'local_write' } };
@@ -282,9 +284,9 @@ test("Agent tool declarations preserve provider deadlines within the Agent ceili
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
   const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, 60_000).pack.tools![0]!.registration.effectKind;
-  assert.equal(kind('arbitrary.tool0'), 'safe-read');
-  assert.equal(kind('arbitrary.writes'), 'mutate-external');
-  assert.equal(kind('arbitrary.command'), 'mutate-external');
+  assert.equal(kind('arbitrary.tool0'), 'read');
+  assert.equal(kind('arbitrary.writes'), 'external_send');
+  assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
 test("a round's action pack id names one declaration: the suggest tool and each provider's title are in it", async () => {
@@ -294,7 +296,7 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const definition: ActionDefinition = { capability_id: 'arbitrary.read', version: 1, operation: 'query',
     action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
-  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, permissions: [] };
+  const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const actions = (title: string) => {
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: 'fixture', title, kind: 'system' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({}) }] });

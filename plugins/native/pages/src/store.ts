@@ -3,6 +3,7 @@ import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
 import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
+import { mergeBody, parseBlockStamps, stampBody, type StampedBody } from "./block-merge.js";
 import { pagesErrors } from "./error.js";
 import { PagesGenerationStore } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
@@ -104,11 +105,12 @@ export class PagesStore extends PagesGenerationStore {
     if (input.template_id && !template) throw pagesErrors.invalid("找不到这份模板");
     const folder_id = normalizeFolderId(input.folder_id, this);
     const rawBody = input.body ?? template?.body ?? { type: "doc", content: [...(EMPTY_PAGES_BODY.content ?? [])] };
+    const written = stampBody(null, parsePagesBody(JSON.parse(JSON.stringify(rawBody))), 1);
     const record: PagesRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
       title: normalizeTitle(input.title ?? template?.title ?? "未命名文档"),
-      body: parsePagesBody(JSON.parse(JSON.stringify(rawBody))),
+      body: written.body,
       folder_id,
       starred: Boolean(input.starred),
       goal_id: normalizeGoalId(input.goal_id),
@@ -119,8 +121,8 @@ export class PagesStore extends PagesGenerationStore {
       version: 1,
     };
     this.db.run(
-      "INSERT INTO pages (id, title, body_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [record.id, record.title, JSON.stringify(record.body),
+      "INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [record.id, record.title, JSON.stringify(record.body), JSON.stringify(written.stamps),
         record.folder_id, record.starred ? 1 : 0, record.goal_id, record.artifact_id, record.artifact_version,
         record.created_at, record.updated_at, record.version],
     );
@@ -167,14 +169,19 @@ export class PagesStore extends PagesGenerationStore {
     goal_id?: string;
     artifact_id?: string;
     artifact_version?: number;
-    expected_version?: number;
+    /** The version the body was read at (roadmap item 75): blocks written elsewhere after it are merged in. Without it, a body is written whole. */
+    read_version?: number;
+    /** The blocks the person added or changed since that read; without it, every sent block that differs from the stored one. */
+    edited_blocks?: readonly string[];
   }): PagesRecord {
     const current = this.get(id);
-    if (patch.expected_version !== undefined && patch.expected_version !== current.version) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
+    const version = current.version + 1;
+    const stored = this.stampedBody(id, current.body);
+    const body = patch.body === undefined ? stored : mergeBody(stored, parsePagesBody(patch.body), patch.read_version, patch.edited_blocks, version);
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
-      body: patch.body !== undefined ? parsePagesBody(patch.body) : current.body,
+      body: body.body,
       folder_id: patch.folder_id !== undefined
         ? normalizeFolderId(patch.folder_id, this)
         : current.folder_id,
@@ -183,16 +190,22 @@ export class PagesStore extends PagesGenerationStore {
       artifact_id: patch.artifact_id !== undefined ? String(patch.artifact_id) : current.artifact_id,
       artifact_version: patch.artifact_version !== undefined ? Number(patch.artifact_version) || 0 : current.artifact_version,
       updated_at: new Date().toISOString(),
-      version: current.version + 1,
+      version,
     };
     const result = this.db.run(
-      "UPDATE pages SET title = ?, body_json = ?, folder_id = ?, starred = ?, goal_id = ?, artifact_id = ?, artifact_version = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
-      [next.title, JSON.stringify(next.body), next.folder_id, next.starred ? 1 : 0,
+      "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, artifact_id = ?, artifact_version = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
+      [next.title, JSON.stringify(next.body), JSON.stringify(body.stamps), next.folder_id, next.starred ? 1 : 0,
         next.goal_id, next.artifact_id, next.artifact_version,
         next.updated_at, next.version, id, current.version],
     );
+    // Two writers on one Home at once (C-12): the later finds the row moved under it.
     if (result.changes !== 1) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
     return next;
+  }
+
+  /** A document's body with when each of its blocks was added and last changed. */
+  private stampedBody(id: string, body: PagesBody): StampedBody {
+    return { body, stamps: parseBlockStamps(this.db.get("SELECT block_stamps_json FROM pages WHERE id = ?", [id])?.block_stamps_json) };
   }
 
   /**
@@ -226,8 +239,9 @@ export class PagesStore extends PagesGenerationStore {
         throw pagesErrors.conflict("目标位置已经有这份文档，而且内容不同；没有覆盖它");
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
-      this.db.run("INSERT INTO pages (id, title, body_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, '', ?, '', '', 0, ?, ?, ?)",
-        [targetId, normalizeTitle(carried.title), JSON.stringify(carried.body), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
+      const written = stampBody(null, carried.body, carried.version);
+      this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', '', 0, ?, ?, ?)",
+        [targetId, normalizeTitle(carried.title), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
           [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
@@ -266,7 +280,7 @@ export class PagesStore extends PagesGenerationStore {
     const current = this.get(String(row.page_id));
     if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${current.title || "未命名"}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
     const before = JSON.parse(String(row.before_json)) as Pick<PagesRecord, "title" | "body" | "folder_id" | "starred" | "goal_id">;
-    const restored = this.update(String(row.page_id), { ...before, expected_version: current.version });
+    const restored = this.update(String(row.page_id), before);
     this.db.run("DELETE FROM page_changes WHERE change_id = ?", [changeId]);
     return restored;
   }
@@ -283,7 +297,7 @@ export class PagesStore extends PagesGenerationStore {
     return this.atomically(() => {
       const current = this.get(id);
       const extracted = extractFromPagesBody(current.title, current.body);
-      const document = this.update(id, { body: extracted.body, expected_version: current.version });
+      const document = this.update(id, { body: extracted.body });
       const created = unpublishedKnowledgePages(this.list().map(page => page.title), extracted.knowledge)
         .map(page => this.create({ ...page, folder_id: current.folder_id }));
       return { document, cards: extracted.cards, created };

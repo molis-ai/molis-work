@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger, PLUGIN_TRUST_SCHEMA_SQL, SqlitePluginConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "@molis-ai/molis-work-app-local-host";
 
 // S-77 (ac-trust T5): an agreement is taken back by the person and only the person. Revoking writes `revoked_at` once and nothing else
@@ -21,7 +21,7 @@ const record = (ledger: PluginConsentLedger, grantedBy: "user" | "host_build" = 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const memory = (): PluginConsentLedger => new MemoryPluginConsentLedger();
-const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory:"); db.exec(PLUGIN_TRUST_SCHEMA_SQL); return new SqlitePluginConsentLedger(db as never); };
+const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory:"); db.exec(PLUGIN_CONSENT_SCHEMA_SQL); return new SqlitePluginConsentLedger(db as never); };
 
 function revokesOnce(ledger: PluginConsentLedger): void {
   const row = record(ledger);
@@ -51,7 +51,7 @@ test("RAC-385 S-77 the sqlite ledger: the host's build does not agree again once
 function service(ledger: PluginConsentLedger) {
   const actions = new ActionService();
   actions.registerProvider(pluginConsentProvider(ledger));
-  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: PLUGIN_CONSENT_PERMISSIONS, ...extra });
+  const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_CONSENT_PERMISSIONS, ...extra });
   const revoke = (consent_id: string, context: ActionCallContext) =>
     actions.invoke(context, { capability_id: pluginConsentActions.revoke.capability_id, version: pluginConsentActions.revoke.version }, { consent_id });
   return { actions, caller, revoke };
@@ -90,7 +90,7 @@ test("RAC-393 S-77 the Host registers the consent actions with its other platfor
   const home = await mkdtemp(join(tmpdir(), "molis-work-consent-providers-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
-    const views = await host.inspectActionMetadata({ actor_id: "local-person", project_id: null, audience: "user", permissions: PLUGIN_CONSENT_PERMISSIONS });
+    const views = await host.inspectActionMetadata({ actor_id: "local-person", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_CONSENT_PERMISSIONS });
     const consents = views.filter(view => view.capability_id.startsWith("plugins.consents."));
     assert.deepEqual(consents.map(view => view.capability_id).sort(),
       [pluginConsentActions.list.capability_id, pluginConsentActions.revoke.capability_id, pluginConsentActions.grantDefaultSource.capability_id].sort());

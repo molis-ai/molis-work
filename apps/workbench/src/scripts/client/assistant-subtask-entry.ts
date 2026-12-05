@@ -21,7 +21,7 @@ export const ASSISTANT_SUBTASK_ENTRY_PART = String.raw`
     const ticket = ++subtaskTicket, base = host.route('/api/assistant'), signal = subtaskLifetime.signal;
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const detail = { base, signal, focus, work_id, ...(child_id ? { parent_run_id, child_id } : {}), interaction: host.interaction,
-      reviews: { mount: mountWorkReview, retitle: retitleReviewText, permission: openSubtaskPermission } };
+      reviews: { mount: mountWorkReview, permission: openSubtaskPermission } };
     try {
       await loadSubtasks();
       if (signal.aborted || ticket !== subtaskTicket || account.preparing || !island.isConnected || base !== host.route('/api/assistant')) return;

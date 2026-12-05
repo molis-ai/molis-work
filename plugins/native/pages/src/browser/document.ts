@@ -178,7 +178,7 @@ export async function publishPage(page: PagesPage, id: string) {
     assertReadable(page, current);
     draft = page.sel?.id === id ? draftOf(page) : null;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/promote"), {
-      goal_id: current.publication_pending?.goal_id ?? current.goal_id ?? "", expected_version: current.version,
+      goal_id: current.publication_pending?.goal_id ?? current.goal_id ?? "",
     });
     if (draft) adoptSaved(page, draft, payload.document); else storeDocument(page, payload.document);
     if (payload.recovered) showNote(page, uiText.text("pages.version.recovered"), false);

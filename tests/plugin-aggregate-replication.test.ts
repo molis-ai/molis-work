@@ -29,16 +29,20 @@ function fixture(t:TestContext){
   return {homes,space,context,open,send,events,nextRevision:()=>++revision,disable:()=>enabled=false,revoke:()=>active=false,ready:(v:boolean)=>ready=v};
 }
 
-test('Form transfers captured questions, idempotent submissions and tombstones; remote writes invalidate editor CAS',t=>{
+test('Form transfers captured questions, idempotent submissions and tombstones; a stale editor save merges into remote writes',t=>{
   const f=fixture(t),a=f.open(openFormStore,0),b=f.open(openFormStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const form=a.create({title:'调查'});
   const edited=a.update(form.id,{questions:[{id:'q',title:'意见',type:'text',required:true}]});
   a.publish(form.id);const answer=a.submit(form.id,{q:'你好'},{requestId:'request-1'});
   f.send(ra,rb);const saved=b.get(form.id);assert.equal(saved.title,'调查');assert.deepEqual(b.listSubmissions(form.id),a.listSubmissions(form.id));
   assert.equal(b.submit(form.id,{q:'你好'},{requestId:'request-1'}).id,answer.id);
-  a.update(form.id,{title:'调查修订'});f.send(ra,rb);assert.ok(b.get(form.id).version>saved.version);
-  assert.throws(()=>b.update(form.id,{title:'过期写入',expected_version:saved.version}),/改变|修改/);
-  assert.equal(rb.next(),null);a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),/找不到/);
+  a.update(form.id,{title:'调查修订',questions:[...edited.questions,{id:'q2',title:'补充',type:'text',required:false}]});f.send(ra,rb);assert.ok(b.get(form.id).version>saved.version);
+  // A save from an editor that read before the synced write lands on it (decision 70): the question added on the other device stays,
+  // and the stamped questions pass the other side's sync check.
+  const merged=b.update(form.id,{title:'过期写入',questions:saved.questions,read_version:saved.version,edited:[]});
+  assert.deepEqual([merged.title,merged.questions.map(q=>q.id)],['过期写入',['q','q2']]);
+  f.send(rb,ra);assert.deepEqual(a.get(form.id).questions,merged.questions);
+  a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),/找不到/);
   assert.ok(edited.questions.length===1);
 });
 
@@ -68,7 +72,7 @@ test('Dataset transfers saved immutable snapshots and permits owner rollback on 
   const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const d=a.create({title:'预算'});a.importCsv(d.id,'项目,金额\n设计,100\n开发,200');const version=a.saveVersion(d.id,'原始版本');a.update(d.id,{title:'最新预算'});
   f.send(ra,rb);assert.deepEqual(b.listVersions(d.id),a.listVersions(d.id));assert.deepEqual(b.get(d.id).rows,a.get(d.id).rows);
-  b.rollback(d.id,version.id,b.get(d.id).version);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
+  b.rollback(d.id,version.id);assert.equal(b.get(d.id).title,'预算');f.send(rb,ra);assert.equal(a.get(d.id).title,'预算');
 });
 
 test('PPT preserves slides, notes and colors; both sides survive conflicts and restart',t=>{
@@ -115,7 +119,7 @@ test('Publication is never transferred or overwritten, and missing fixed artifac
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);const source=f.events[0]!;
-  for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.secret='oops',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
+  for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
     const v=structuredClone(source.value);change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
   }
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
@@ -123,6 +127,20 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   const conflicted=rb.conflicts()[0]!.key;
   const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
   assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
+});
+
+test('SLIM-08: fields this version does not know are ignored on apply, kept out of the library, uploads and held conflicts',t=>{
+  const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
+  const unknown=(value:unknown)=>{const v=structuredClone(value) as TestEnvelope&{extra?:unknown};v.record.secret='oops';v.extra={from:'newer'};return v;};
+  const p=a.create({title:'fresh'}),m=ra.next()!,revision=f.nextRevision();ra.receive({...m,revision});rb.receive({...m,revision,value:unknown(m.value)});
+  assert.equal(rb.counts().conflicts,0);assert.equal(b.get(p.id).title,'fresh');
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project','ppt'));try{const columns=(db.prepare('PRAGMA table_info(presentations)').all() as {name:string}[]).map(c=>c.name);assert.ok(columns.includes('title'));assert.ok(!columns.includes('secret'));}finally{db.close();}
+  b.update(p.id,{title:'本机改动'});const up=rb.next()!;assert.doesNotMatch(JSON.stringify(up.value),/secret|oops|newer/);
+  const held={...up,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:unknown(structuredClone(up.value))};(held.value as TestEnvelope).record.title='远端改动';
+  a.update(p.id,{title:'设备 A'});ra.receive(held);assert.equal(ra.counts().conflicts,1);
+  const stored=(sql:string)=>{const db=new DatabaseSync(partitionLibraryFile(f.homes[0]!,'project','ppt'));try{return JSON.stringify(db.prepare(sql.replace('$',a.namespace)).all());}finally{db.close();}};
+  assert.match(stored('SELECT event FROM $_replica_conflicts'),/远端改动/);assert.doesNotMatch(stored('SELECT event FROM $_replica_conflicts'),/secret|oops|newer/);
+  ra.resolve(ra.conflicts()[0]!.key,'remote');assert.equal(a.get(p.id).title,'远端改动');const resolution=stored('SELECT remote_json FROM $_replica_resolutions');assert.match(resolution,/远端改动/);assert.doesNotMatch(resolution,/secret|oops|newer/);
 });
 
 test('Disabled project and revoked account never yield queued uploads; local Home is not admitted',t=>{
@@ -151,7 +169,8 @@ test('Remote deletion and recreation cannot reset a target editor version',t=>{
   const p=a.create({});f.send(ra,rb);const original=f.events[0]!;
   for(let i=0;i<4;i++){a.update(p.id,{title:'版'+i});f.send(ra,rb);}
   const version=b.get(p.id).version;a.delete(p.id);f.send(ra,rb);rb.receive({...original,operationId:'restore',revision:f.nextRevision()});assert.ok(b.get(p.id).version>version);
-  assert.throws(()=>b.update(p.id,{title:'过期输入',expected_version:version}),/改变|修改/);
+  // An editor that read before the deletion saves on top of the recreated record: its version keeps rising, never back to one an editor already read.
+  const restored=b.get(p.id).version;assert.ok(b.update(p.id,{title:'过期输入',read_version:version}).version>restored);
 });
 
 test('Owner rollback rolls back child and root sync journal entries together',t=>{
@@ -179,30 +198,30 @@ test('Form rejects a tampered captured answer and a child ID owned by another fo
   rb.receive({...source,operationId:'wrong-child-owner',value:collision,revision:f.nextRevision()});assert.equal(b.listSubmissions(other.id)[0]!.id,row.id);assert.equal(b.listSubmissions(d.id)[0]!.answers.rating,'5');
 });
 
-test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and Lingguang full body limit',t=>{
+test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code points and carry a Lingguang body of any length',t=>{
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
-  // F-plugins-rest-01: Form accepts 80-emoji title, 2000-emoji description, 200-emoji question title and 4000-emoji answer.
+  // F-plugins-rest-01: Form has no length bound (B2 F2): an 81-emoji title, 2001-emoji description, 201-emoji question title and 4001-emoji answer sync whole.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
-  const form=fa.create({title:wide(80)});
-  fa.update(form.id,{description:wide(2000),questions:[{id:'q1',title:wide(200),type:'text',required:true}]});
+  const form=fa.create({title:wide(81)});
+  fa.update(form.id,{description:wide(2001),questions:[{id:'q1',title:wide(201),type:'text',required:true}]});
   fa.publish(form.id);
-  fa.submit(form.id,{q1:wide(4000)},{requestId:'emoji-answer'});
+  fa.submit(form.id,{q1:wide(4001)},{requestId:'emoji-answer'});
   f.send(fra,frb);
   assert.equal(frb.counts().conflicts,0);
-  assert.equal(fb.get(form.id).title,wide(80));
-  assert.equal(fb.get(form.id).description,wide(2000));
-  assert.equal(fb.get(form.id).questions[0]!.title,wide(200));
-  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4000));
+  assert.equal(fb.get(form.id).title,wide(81));
+  assert.equal(fb.get(form.id).description,wide(2001));
+  assert.equal(fb.get(form.id).questions[0]!.title,wide(201));
+  assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4001));
 
-  // F-plugins-rest-w2-01: Lingguang accepts 50-emoji title and >8000-character body up to LINGGUANG_BODY_LIMIT.
+  // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
-  const longBody='长'.repeat(12_000),spark=la.create({title:wide(50),body:longBody});
+  const longBody='长'.repeat(250_000),spark=la.create({title:wide(50),body:longBody});
   f.send(lra,lrb);
   assert.equal(lrb.counts().conflicts,0);
   assert.equal(lb.get(spark.id).title,wide(50));
   assert.equal(lb.get(spark.id).body,longBody);
 
-  // F-plugins-rest-w2-01: Dataset accepts 50-emoji title, column name and snapshot note; rejects >80-code-point note.
+  // F-plugins-rest-w2-01: Dataset accepts emoji title, column name and snapshot note; no length bound (B2 D2).
   const da=f.open(openDatasetStore,0),db=f.open(openDatasetStore,1),dra=da.replica(f.context),drb=db.replica(f.context);
   const table=da.create({title:wide(50)});
   da.update(table.id,{description:wide(1200),columns:[{id:'c1',name:wide(50),type:'text'}]});

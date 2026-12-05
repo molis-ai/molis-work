@@ -6,19 +6,14 @@ import { createLookFade } from "../look-fade.js";
 
 const all = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<T>(selector)];
 
-/** Picking a card says which look the specimen shows: one card is pressed, and unless it is the look in use it wears the "in the specimen" badge. */
+/** Picking a card presses it and lets go of the others: on a product page that click is what puts the look to use. */
 function wireCards(): void {
   for (const group of all("[data-look-cards]")) {
     group.addEventListener("click", (event) => {
       const target = event.target as Element;
       const pick = target.closest<HTMLElement>(".mw-look-card__pick");
       if (pick) {
-        for (const other of all(".mw-look-card__pick", group)) {
-          const pressed = other === pick;
-          other.setAttribute("aria-pressed", String(pressed));
-          const trial = other.querySelector<HTMLElement>(".mw-look-card__trial");
-          if (trial) trial.hidden = !pressed || other.hasAttribute("data-look-in-use");
-        }
+        for (const other of all(".mw-look-card__pick", group)) other.setAttribute("aria-pressed", String(other === pick));
         return;
       }
       // Choosing from a card's menu closes it and gives the focus back to the button that opened it.
@@ -64,7 +59,6 @@ function wireFade(): void {
   };
   to.addEventListener("click", () => change(true));
   back.addEventListener("click", () => change(false));
-  document.addEventListener("molis-work:language-changed", label);
 }
 
 export function wireCatalogAppearance(): void {

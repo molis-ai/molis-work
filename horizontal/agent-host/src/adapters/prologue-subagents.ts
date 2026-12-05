@@ -15,6 +15,7 @@ import { applyRunEvent, emptyPrologueStreamState } from "./prologue-stream.js";
 import { subagentConversation } from "./prologue-subagent-conversation.js";
 import { originalRunEvents } from "./prologue-original-inputs.js";
 import type { PrologueRuntimePort } from "./prologue-ports.js";
+import { planPrefix } from "./prologue-plan-steps.js";
 
 export const SUBAGENT_DEFAULT_MAX_ATTEMPTS = 2;
 
@@ -30,7 +31,8 @@ interface PrologueSubagentProvenance {
   roots?: PrologueSubagentRoot[];
   errors?: Record<string, string>;
   child_openings?: ChildOpeningFact[];
-  step_prefix?: string;
+  /** The parent round's plan revision: a child's cell id is shown as the plan's own step id. */
+  plan_revision?: number;
   budgets?: Record<string, { max_attempts: number }>;
   attempt_sources?: Record<string, AgentSubagentRetrySource>;
   attempt_reasons?: Record<string, string>;
@@ -127,9 +129,8 @@ async function projectSubagentView(
   const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
   const rawNode = provenance.nodes?.[child.session.id];
-  const nodeId = rawNode && provenance.step_prefix && rawNode.startsWith(`${provenance.step_prefix}.`)
-    ? rawNode.slice(provenance.step_prefix.length + 1)
-    : rawNode;
+  const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
+  const nodeId = rawNode && prefix && rawNode.startsWith(prefix) ? rawNode.slice(prefix.length) : rawNode;
 
   const view: AgentSubagentView = {
     continuation_task: task === undefined ? { status: "unavailable" } : { status: "available", text: task },

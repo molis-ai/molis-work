@@ -43,6 +43,7 @@ test("S1 W4-1 RAC-136 contextual Todo: real selection → made at once from what
       }
       const response = await original(url, options);
       if (String(url).endsWith('/api/contextual/create')) window.created.push({ asked: JSON.parse(options.body), ...(await response.clone().json()) });
+      if (String(url).endsWith('/api/contextual/undo') && options.method === 'DELETE') window.onUndoDismissed?.(JSON.parse(options.body).undo_token, response.status);
       return response;
     }; })()`);
 
@@ -96,7 +97,7 @@ test("S1 W4-1 RAC-136 contextual Todo: real selection → made at once from what
 
   // Edited elsewhere since: 撤销 is refused by Todo, and the todo stays as edited.
   const owner = openTodoStore(homeDirectory, undefined, projectId!);
-  try { owner.update(item!.id, { title: "改过的待办" }, item!.revision, access); } finally { owner.close(); }
+  try { owner.update(item!.id, { title: "改过的待办" }, access); } finally { owner.close(); }
   await evaluate(`[...${CARD("已记成待办")}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
   await waitFor(`Boolean(${CARD("没能撤销")})`, 10_000);
   assert.deepEqual(todos().map(todo => todo.title), ["改过的待办"], "not removed, not changed");
@@ -118,8 +119,15 @@ test("S1 W4-1 RAC-136 contextual Todo: real selection → made at once from what
   await waitFor(`Boolean(${TODO})`, 10_000);
   await evaluate(`document.querySelectorAll('.placement-toast').forEach(card => card.remove()); ${TODO}.click()`);
   await waitFor(`Boolean(${CARD("已记成待办")})`, 10_000);
-  const opened = (await evaluate<{ subject: { id: string } }>("window.created.at(-1)")).subject.id;
-  await evaluate(`[...${CARD("已记成待办")}.querySelectorAll('button')].find(button => button.textContent === '打开').click()`);
+  const created = await evaluate<{ subject: { id: string }; undo_token: string }>("window.created.at(-1)");
+  const opened = created.subject.id;
+  // SUP-05: opening the result removes the card and releases this token without removing its todo.
+  const dismissal = await evaluate(`new Promise(resolve => {
+    window.onUndoDismissed = (token, status) => { if (token === ${JSON.stringify(created.undo_token)}) resolve(status); };
+    [...${CARD("已记成待办")}.querySelectorAll('button')].find(button => button.textContent === '打开').click();
+  })`);
+  assert.equal(dismissal, 200);
+  assert.ok(todos().some(todo => todo.id === opened));
   await waitFor(`JSON.parse([...document.querySelectorAll('[data-assistant-context]')].map(node => node.getAttribute('data-assistant-context')).find(value => value && value.includes(${JSON.stringify(opened)})) || 'null')?.object?.id === ${JSON.stringify(opened)}`, 15_000)
     .catch(async error => { throw new Error(`${(error as Error).message}\n${await evaluate<string>("location.href + ' | ' + [...document.querySelectorAll('[data-assistant-context]')].map(node => node.getAttribute('data-assistant-context')).join(' || ')")}`); });
 

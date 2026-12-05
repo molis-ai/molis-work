@@ -19,7 +19,7 @@ test("B58-06: subtask board states, local input, recovery, IME and touch targets
   if (shots) await mkdir(shots, { recursive: true });
   for (const lang of ["zh", "en"]) for (const width of [1440, 1024, 390]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=${lang}&width=${width}#subtask-conversation` }, sessionId));
+    await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=${lang}&width=${width}#subtask-conversation` }, sessionId));
     await waitFor(`document.querySelectorAll('${ROOT}').length === 9 && globalThis.molisComposerProgram`, 20_000);
     for (const theme of ["light", "dark"]) {
       await evaluate(`document.documentElement.dataset.theme = '${theme}'; document.documentElement.dataset.resolvedTheme = '${theme}'; ${first}.scrollIntoView({block:'center'})`);
@@ -96,21 +96,15 @@ test("B58-06: subtask board states, local input, recovery, IME and touch targets
   await waitFor(`!${first}.querySelector('[data-subtask-feedback]').textContent`);
   assert.equal(await evaluate(`${first}.querySelector('[data-subtask-messages]').children.length`), 83, "rereading retains already read history");
   assert.equal(await evaluate(`${readingThread}.scrollTop`), 200);
-  // Start in Chinese, copy a translated specimen verbatim, then switch once. A text-equality translator must not rewrite the user's send.
-  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?lang=zh&scenario=translation#subtask-conversation` }, sessionId));
+  // Start in Chinese and switch once from the board's own control: the catalog loads again in the chosen language (总规范第 93 条),
+  // so nothing is translated in place and a person's sent words are never rewritten.
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=zh&scenario=translation#subtask-conversation` }, sessionId));
   await waitFor(`globalThis.molisComposerProgram && ${first}.querySelector('textarea')`);
-  const copied = await evaluate<string>(`${first}.querySelector('[data-role="assistant"] .mw-subtask__words').textContent`);
-  await evaluate(`${first}.querySelector('textarea').focus()`);
-  await command("Input.insertText", { text: copied }, sessionId);
-  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
-  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
-  await waitFor(`${first}.querySelectorAll('[data-subtask-messages] article').length === 3`);
-  await b.click('[data-board-lang="en"]');
-  await waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
-  assert.equal(await evaluate<string>(`${first}.querySelector('[data-subtask-messages] article:last-child').textContent`), copied);
+  await b.navigate(() => evaluate(`setTimeout(() => document.querySelector('[data-board-lang="en"]').click())`));
+  await waitFor(`document.documentElement.dataset.uiLanguageTag === 'en' && globalThis.molisComposerProgram && ${first}.querySelector('[data-subtask-action="stop"]')`);
   await b.click(`${ROOT} [data-subtask-action="stop"]`);
   await waitFor(`${first}.querySelector('[data-subtask-action="continue"]')`);
-  assert.doesNotMatch(await evaluate<string>(`[...${first}.querySelectorAll("[data-subtask-head], [data-subtask-context], [data-subtask-intro], [data-subtask-composer]")].map(el => el.textContent).join(" ")`), /[㐀-鿿]/u, "actions after a live language switch stay in that language");
+  assert.doesNotMatch(await evaluate<string>(`[...${first}.querySelectorAll("[data-subtask-head], [data-subtask-context], [data-subtask-intro], [data-subtask-composer]")].map(el => el.textContent).join(" ")`), /[㐀-鿿]/u, "actions after a language switch stay in that language");
   await b.click('[data-subtask-demo="read-error"]');
   assert.doesNotMatch(await evaluate<string>(`${first}.querySelector('[data-subtask-feedback]').textContent`), /[㐀-鿿]/u);
   const approval = '#subtask-conversation [data-subtask-demo-state="approval"]';

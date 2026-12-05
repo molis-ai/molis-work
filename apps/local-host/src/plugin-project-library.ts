@@ -3,15 +3,13 @@ import { projectReplicationTriggers } from './project-replication-triggers.js';
 import { pluginSyncLibraryManifest, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
-import type { PluginManifest, PluginProjectDatabase, PluginProjectStatements } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginReadCurrent, pluginStatementGuard, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalSqliteStorage, replicaTriggerDefinitions, type LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { pluginDatabaseClient, type PluginDatabaseConnection } from "./plugin-database-client.js";
 import { projectJournalBinding, type ProjectJournalBinding } from "./plugin-project-journal.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isolatedProjectStatements } from "./plugin-project-isolation.js";
 import { openPluginTables } from "./project-plugin-databases.js";
-import { ProjectStatementProcess, type StatementLimits } from "./project-statement-process.js";
 import { freezePluginApprovalOutcome } from "./project-approval-sync-links.js";
 import { commitProjectReview } from "./project-review-commit.js";
 import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
@@ -41,14 +39,13 @@ export interface ProjectLibrary {
  * The client also carries the project's journal (`journal`): the events and idempotency records the storage package owns, which a
  * statement cannot reach. It is asked the same questions as a statement, and the plugin needs `PROJECT_JOURNAL_PERMISSION` for it.
  *
- * A plugin whose code the Host does not run in its own process (a sandboxed one) does not use this client: its statements run in a
- * process of their own that the Host kills when one runs too long or takes too much memory (`statements`). That
- * process opens the library with its own two connections (a different process, so PLIB-08's reason does not apply to it; WAL
- * lets it and the Host's connections share the file) and starts on its first statement.
+ * Every plugin gets this same client, however it is installed: an installed package's code calls it from its worker in the ExtensionHost
+ * (`pluginDatabaseWrites`), and its statements run here on the Host's connection like a built-in plugin's, with no time or memory limit of
+ * their own (user decision 2026-12-03 popup ①).
  */
 export function openPluginProjectLibrary(library: ProjectLibrary, manifest: PluginManifest, authorize: (permission: string) => void, instance: PluginInstance,
-  statementLimits: Partial<StatementLimits> = {}, home?: string): {
-  client: PluginProjectDatabase; sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>; statements: PluginProjectStatements; reader: PluginDatabaseConnection; close(): Promise<void>;
+  home?: string): {
+  client: PluginProjectDatabase; sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>; reader: PluginDatabaseConnection; close(): void;
 } {
   const declaration = manifest.databases?.project;
   if (!declaration) throw new Error(`插件 ${manifest.plugin_uuid} 没有声明项目库`);
@@ -56,7 +53,7 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
   authorize("storage:private");
   const record = openPluginTables(library.db, library.path, manifest);
   const storage = new LocalSqliteStorage(library.path, { readonly: true });
-  let closed = false, closing: Promise<void> | undefined;
+  let closed = false;
   try {
     const reader: PluginDatabaseConnection = storage.db;
     const triggers = new Map([...projectReplicationTriggers(library.db), ...replicaTriggerDefinitions(library.db), ...pluginSyncTriggers(library.db as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, declaration), manifest, declaration.schema)]);
@@ -86,17 +83,13 @@ export function openPluginProjectLibrary(library: ProjectLibrary, manifest: Plug
       freezeProjectOutcome: outcome => freezePluginApprovalOutcome(library.db as SqliteDatabase, manifest, outcome),
       ...(projectId ? { committed: () => attentionChanged(projectId) } : {}),
       check: (connection, sql, parameters, mode) => (connection === reader ? reads : writes)(sql, parameters, mode) }, declaration, authorize, instance, () => closed, journal);
-    const processes = new ProjectStatementProcess(library.path, record, statementLimits);
-    const statements = isolatedProjectStatements(processes, declaration, authorize, instance, () => closed, projectId);
     const assertActive = () => { if (closed) throw new ActionError('actions.plugin_unavailable', '插件数据库已关闭'); authorize('storage:private'); };
-    const sync = home ? pluginSyncForVerifiedLibrary({home, manifest, declaration, db: library.db, projectId, client,
+    const sync = home ? pluginSyncForVerifiedLibrary({home, manifest, declaration, db: library.db, databasePath: library.path, projectId, client,
       inTransaction: () => library.db.inTransaction === true, assertActive, authorize, guard: writes}) : undefined;
-    return { client, ...(sync ? {sync} : {}), statements, reader, close() {
+    return { client, ...(sync ? {sync} : {}), reader, close() {
+      if (closed) return;
       closed = true;
-      return closing ??= (async () => {
-        const exited = processes.close();
-        try { storage.close(); } finally { await exited; }
-      })();
+      storage.close();
     } };
   } catch (error) { storage.close(); throw error; }
 }

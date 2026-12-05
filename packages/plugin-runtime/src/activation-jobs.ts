@@ -18,6 +18,8 @@ export interface ActivationJobGate extends PluginInstance {
   readonly activation?: PluginInstance;
   /** Who the installation acts as in this activation, the Host's word: a job's calls are the installation's, never its caller's. */
   readonly actor_id: string;
+  /** The plugin the installation is (Manifest `plugin_uuid`): a job's calls carry it as their principal (113 W1-e). */
+  readonly plugin_uuid: string;
   /** The activation's project: a project instance's own; none for a Home instance. */
   readonly project_id?: string;
   readonly declarations: readonly PluginJobDeclaration[];
@@ -93,7 +95,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       for (const permission of declaration.permissions) gate.requireGrant(permission);
       gate.assertInstallationCurrent(declaration.permissions);
     }));
-    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", plugin_install_id: gate.install_id,
+    const caller: ActionCallContext = Object.freeze({ actor_id: gate.actor_id, project_id: project, audience: "plugin", principal: Object.freeze({ kind: "plugin" as const, plugin_uuid: gate.plugin_uuid }), plugin_install_id: gate.install_id,
       permissions: Object.freeze([...declaration.permissions]), signal: controller.signal, assert_authority_current: () => check() });
     const control: PluginJobControl = Object.freeze({ job, signal: controller.signal, beforeEffect: async () => check(), assert_authority_current: () => check(),
       ...(project ? { project_id: project } : {}) });

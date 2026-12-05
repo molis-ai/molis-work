@@ -26,7 +26,7 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
   const { database_path: databasePath, project_id: projectId } = project;
   catalog.close();
-  const host = createMolisWorkLocalHost({ homeDirectory: directory });
+  const host = createMolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" });
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   const client = managementGoals(host.actionClient(reference), projectId);
   const runtimeHost = {
@@ -140,7 +140,7 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     const beforeReplay = await snapshot();
     await runtime.close();
     await host.close();
-    const restarted = createMolisWorkLocalHost({ homeDirectory: directory });
+    const restarted = createMolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" });
     try { assert.deepEqual(await managementGoals(restarted.actionClient(reference), projectId).invoke(goalsActions.snapshot, {}), beforeReplay); }
     finally { await restarted.close(); }
   } finally {

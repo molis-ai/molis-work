@@ -80,10 +80,31 @@ export function nativePluginReleaseArtifact<TFactory>(
   };
 }
 
-/** The entry's Runtime definition is the only way to reach its released files. An archived module never looks up current files. */
+/** The definition objects the Host's code registered from its build's plugin registry, by identity (`HOST_CODE_OWNERS.owns`). */
+const registered = new WeakSet<PluginDefinition>();
+
+/** Whether the Host's code registered this very definition object from its registry (a Manifest or a package can never make it so). */
+export const registeredByHost = (definition: PluginDefinition): boolean => registered.has(definition);
+
+/**
+ * The Host's code names a definition object it created as its build's own: the registry's entries (`registeredNativePlugin`), and in the
+ * Host's own tests the stand-ins for them. Only code already in the Host's process can call it; nothing a plugin, a package or a record
+ * says reaches it.
+ */
+export function registerHostCode<Definition extends PluginDefinition>(definition: Definition): Definition {
+  registered.add(definition);
+  return definition;
+}
+
+/**
+ * The entry's Runtime definition is the only way to reach its released files. An archived module never looks up current files. The
+ * definition it creates is the one the Host's build owns (`registeredByHost`); a definition restored from an archive is not. That
+ * never stops a registry entry: owned code always runs as this build (`directlyUsable`) and its code is never captured
+ * (`persistReleaseArtifact`), so the Supervisor never restores it.
+ */
 export function registeredNativePlugin(entry: { create: () => PluginDefinition; package_name: string; factory_export: string },
   afterRestore?: (definition: PluginDefinition) => void) {
-  const definition = entry.create(), manifest = definition.manifest, read = registeredPluginLocaleFiles(entry.package_name, manifest);
+  const definition = registerHostCode(entry.create()), manifest = definition.manifest, read = registeredPluginLocaleFiles(entry.package_name, manifest);
   const readers = new WeakMap<PluginDefinition, PluginLocaleReader | null>([[definition, pluginLocaleReader(manifest, read)]]);
   const releaseArtifact = nativePluginReleaseArtifact<() => PluginDefinition>(entry.package_name, entry.factory_export, (factory, saved) => {
     const restored = factory();

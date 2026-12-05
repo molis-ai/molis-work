@@ -7,7 +7,7 @@ import { ActionError, bindActionClient, type ActionCallContext, type ActionScene
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
-import { functionContextActions, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionContextActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
@@ -21,10 +21,10 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
     return { primitive: record.primitive, choice: "inbox.done", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
   } } };
   let unavailable = false;
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: (_caller, action) => unavailable && action.action.kind === "judgment"
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, actionAvailability: (_caller, action) => unavailable && action.action.kind === "judgment"
     ? { available: false, code: "fixture.disconnected", reason: "判断连接断开" } : { available: true } });
   seedDemoBoard(databasePath);
-  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user",
+  const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...HOME_ACTION_PERMISSIONS, ...GOALS_ACTION_PERMISSIONS, "functions:manage", "functions:invoke", "judgments:write", "attention:write", ...FEED_ACTION_PERMISSIONS, "inbox:read", "inbox:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const rule = (key: string) => withFunctionsService(home, service => service.list().find(row => row.function_key === key)!, functions);
@@ -50,7 +50,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       const request = configure(record.id, target, true);
       if (sceneId === "feed.capture") {
         const noInbox = { ...caller, permissions: caller.permissions.filter(permission => permission !== "inbox:write") };
-        const limited = await host.sceneClient(reference).targets(noInbox, { ...publishedFunctionAction(record), provider_id: "system.functions" });
+        const limited = await host.sceneClient(reference).targets(noInbox, { ...ruleFunctionAction(record), provider_id: "system.functions" });
         const position = limited.find(row => row.binding_id === target.binding_id)!;
         assert.equal(position.configuration_availability.available, true); assert.equal(position.availability.available, false);
         await assert.rejects(host.actionClient(reference).invoke(noInbox, functionContextActions.configure, request), { code: "actions.forbidden" });
@@ -60,7 +60,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       await actions.invoke(functionContextActions.configure, request);
       target = await readTarget();
       assert.equal(target.binding?.function.provider_id, "system.functions");
-      assert.equal(target.binding?.function.capability_id, publishedFunctionAction(record).capability_id);
+      assert.equal(target.binding?.function.capability_id, ruleFunctionAction(record).capability_id);
       await assert.rejects(actions.invoke(functionContextActions.configure, request), { code: "actions.binding_changed" });
       const originalBinding = target.binding!;
       if (sceneId === "feed.capture") assert.equal(feed.outRules.list(reference.project_id).find(row => row.rule_id === original.rule_id)!.judgment?.provider_id, "system.functions");
@@ -84,7 +84,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       // Race after target reads: the owner writes another revision before the shared service attempts its save.
       if (sceneId !== "feed.capture") {
         await assert.rejects(host.actionClient(reference).invoke({ ...caller, validate_authority: async action => {
-          if (action.capability_id === publishedFunctionAction(record).capability_id) {
+          if (action.capability_id === ruleFunctionAction(record).capability_id) {
             if (sceneId === "inbox.next") await actions.invoke(inboxActions.writeJudgment, { function_key: null });
             else withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, { ...originalBinding, enabled: false }), functions);
           }

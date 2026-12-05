@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "workflows", actor_id: "user" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
   catalog.close();
-  const host = createMolisWorkLocalHost({ homeDirectory });
+  const host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });
   t.after(async () => { await host.close(); rmSync(directory, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const authors: string[] = [];
@@ -50,7 +50,7 @@ async function fixture(t: TestContext) {
         { ...sink, handle: () => ({ ok: true }) },
       ] });
   });
-  const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const,
+  const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, "authored:read", "authored:write"] }));
   const step = (await person.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.sink.write")!;
   const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },

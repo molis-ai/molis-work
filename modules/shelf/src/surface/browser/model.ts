@@ -1,4 +1,4 @@
-import type { Child, Clip, ConfirmRecipe, Item, Recipe, RuntimeView, Shortcut, ShelfPage } from "./types.js";
+import type { Child, Clip, ConfirmRecipe, Item, Recipe, Shortcut, ShelfPage } from "./types.js";
 import { shelfRecipeText } from "../recipe-text.js";
 
 const uiText = globalThis.t;
@@ -44,7 +44,6 @@ export const clipById = (page: ShelfPage, id: string): Clip | undefined => (page
 export const stageBusy = (page: ShelfPage): boolean => ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name));
 export const batch = (page: ShelfPage): Item[] => page.selClip ? [] : items(page).filter((item) => page.selection.has(item.item_id));
 
-export const runtime = (page: ShelfPage): RuntimeView => page.snapshot.runtime || { runtime_key: "", title: "Agent", can_run_job: false, isolation: "none", isolation_fact: "" };
 export const ai = (page: ShelfPage) => page.snapshot.ai || { available: false, reason: null, choices: [], selected: null };
 export const agentMissing = (page: ShelfPage): boolean => !ai(page).available;
 export const aiLabel = (page: ShelfPage): string => {

@@ -237,7 +237,7 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required", "the mark is still there after the check");
   // Nor does the account read an Agent or MCP may call (`connectors.account.read@1`): no read with the old access token, nothing written over the mark.
   const accountRead = connectorAccountActionProvider(home, () => {}).handlers.find(handler => handler.capability_id === "connectors.account.read")!;
-  await assert.rejects(Promise.resolve(accountRead.handle({ actor_id: "s70", audience: "agent", permissions: ["connectors:management:read"], beforeEffect: async () => {} } as never,
+  await assert.rejects(Promise.resolve(accountRead.handle({ actor_id: "s70", audience: "agent", principal: { kind: "assistant" }, permissions: ["connectors:management:read"], beforeEffect: async () => {} } as never,
     { connection_id: account!.connection_id })), code("connector.account.needs_auth"));
   assert.deepEqual([seen.length, refreshes.length], [1, 1], "the account read sent nothing");
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required");
@@ -256,7 +256,7 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   const port = createPluginConnectionsPort(home, options), [account] = listConnectorConnectionViews(home, "asana");
   const definition = { capability_id: "example.refresh.sync", version: 1, operation: "command", action: { title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write",
     subject_kinds: [], audiences: ["user"], permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: ["connections:use"], beforeEffect: async () => {},
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {},
     current_action: { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id } } as ActionExecutionContext;
   const send = () => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition, caller }, () => port.request(target, dispatch()));
   const notices = () => {

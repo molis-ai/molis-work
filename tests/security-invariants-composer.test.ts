@@ -118,7 +118,7 @@ test("S-composer-source-call UIC-02 item 2 a source of a kind its provider has n
 test("S-composer-source-call item 1 a call carries only query, limit and the near the page handed over; anything else never reaches the handler", async () => {
   const seen: unknown[] = [];
   const kernel = registered(source(), reader, (_context, input) => { seen.push(input); return { items: [] }; });
-  const person: ActionCallContext = { actor_id: "local-user", project_id: "p1", audience: "user", permissions: [] };
+  const person: ActionCallContext = { actor_id: "local-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const pick = { capability_id: "notes.pick", version: 1 };
   for (const input of [{ query: "x".repeat(201), limit: 5 }, { query: "q", limit: 51 }]) {
     await assert.rejects(kernel.invoke(person, pick, input), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid", JSON.stringify(input).slice(0, 60));

@@ -15,8 +15,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import {
   DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, captureHostLog, createPluginPlatform, homeStores, pluginSyncDatabaseDeclaration, molisWorkHostProjectReference, seedDemoBoard,
-  type HostLogEntry,
-} from "@molis-ai/molis-work-app-local-host";
+  type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withLibrary } from "./fixtures/home-library.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
@@ -40,7 +39,7 @@ const DECLARATION: PluginDatabaseDeclaration = { store_name: LIBRARY, version: 1
 const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** The Home's top-level entries that are not a library, registered or not (docs/system/HOME-DATA.md sections 5 and 6). */
-const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups", "plugin-builder",
+const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups",
   "directory-access", "runtime-integrations", "projects", "sessions", "plugin-files"];
 
 interface ProbeOptions {
@@ -124,7 +123,7 @@ test("a start-list entry that declares a database gives its plugin services.data
   withDirectory(async directory => {
     const item = platformIn(directory), plugin = probe();
     try {
-      assert.deepEqual((await item.platform.start([{ definition: withLibrary(plugin.definition, DECLARATION), trust: { level: "host" } }])).running, [plugin.id]);
+      assert.deepEqual((await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }])).running, [plugin.id]);
       const database = plugin.database();
       assert.equal(existsSync(libraryFile(directory, "dataprobe")), false, "the plugin id's last segment names nothing: the entry does");
       assert.equal(inspect(directory, LIBRARY, db => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 1);
@@ -141,7 +140,7 @@ test("beforeEffect decides the write: a transaction whose beforeEffect refuses w
   withDirectory(async directory => {
     const item = platformIn(directory), plugin = probe();
     try {
-      await item.platform.start([{ definition: withLibrary(plugin.definition, DECLARATION), trust: { level: "host" } }]);
+      await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }]);
       const database = plugin.database();
       await assert.rejects(database.transaction(async () => { throw new Error("这一次调用已被取消"); }, tx => tx.run("INSERT INTO notes (text) VALUES ('cancelled')")),
         /已被取消/);
@@ -157,7 +156,7 @@ test("SQLD-02 BL-home-library-second-statement services.database takes one state
   withDirectory(async directory => {
     const item = platformIn(directory), plugin = probe();
     try {
-      await item.platform.start([{ definition: withLibrary(plugin.definition, DECLARATION), trust: { level: "host" } }]);
+      await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }]);
       const database = plugin.database(), TWO = /more than one statement/u;
       await noteInto(database, "kept");
       for (const sql of ["INSERT INTO notes (text) VALUES ('first'); DELETE FROM notes", "INSERT INTO notes (text) VALUES ('first');\n-- then\nDELETE FROM notes",
@@ -187,8 +186,8 @@ test("RAC-304 only a definition the Host's start list holds is given a library: 
   withDirectory(async directory => {
     const first = platformIn(directory), declared = probe(), undeclared = probe({ name: "plainprobe" }), lookalike = probe({ version: "1.1.0" });
     try {
-      assert.deepEqual((await first.platform.start([{ definition: withLibrary(declared.definition, DECLARATION), trust: { level: "host" } },
-        { definition: undeclared.definition, trust: { level: "host" } }])).running.sort(), [declared.id, undeclared.id].sort());
+      assert.deepEqual((await first.platform.start([{ definition: registerHostCode(withLibrary(declared.definition, DECLARATION)) },
+        { definition: registerHostCode(undeclared.definition) }])).running.sort(), [declared.id, undeclared.id].sort());
       assert.ok(declared.started.at(-1)?.database);
       assert.equal(undeclared.started.at(-1)?.database, undefined, "storage:private and the two permissions are in its Manifest, and no entry declared a library");
       // A Manifest that asks for the library does not make the lookalike the plugin the list holds: it is refused, not given a library.
@@ -201,7 +200,7 @@ test("RAC-304 only a definition the Host's start list holds is given a library: 
       // ledger refuses (installed-plugin-libraries.test.ts has the installed plugin that asks for a free name), and the Runtime's
       // record says why under the refusal's own code.
       const installed = probe({ name: "askprobe" });
-      const { install } = first.platform.runtime.install({ trust: { level: "unsigned" }, definition: withLibrary(installed.definition, DECLARATION), deployment: "local",
+      const { install } = first.platform.runtime.install({ definition: withLibrary(installed.definition, DECLARATION), deployment: "local",
         grants: [STORAGE.permission, READ.permission, WRITE.permission] });
       await assert.rejects(first.platform.runtime.start(install.install_id), /启动失败/u);
       assert.equal(installed.started.length, 0, "the installed plugin's code never ran");
@@ -233,27 +232,27 @@ test("a start list that declares a library wrongly does not start at all, and no
     };
     const beside = probe({ name: "besideprobe" });
     await refuse("sandboxed", [{ definition: withLibrary(probe({ name: "sandboxed", execution: "sandbox" }).definition, DECLARATION), grants: [STORAGE.permission, READ.permission, WRITE.permission] },
-      { definition: beside.definition }], /沙箱/);
+      { definition: beside.definition }], /代码包 \S+ 不能声明 Home 库/);
     // PG094-CLI-02: sandboxed code without a Home gets no in-process Home library either.
     await refuse("sandboxed without Home", [{ definition: withLibrary(probe({ name: "sandboxnohome", execution: "sandbox" }).definition, DECLARATION) },
-      { definition: beside.definition }], /沙箱/, null);
-    await refuse("no Home", [{ definition: withLibrary(probe().definition, DECLARATION), trust: { level: "host" } }, { definition: beside.definition }], /Home/, null);
-    await refuse("permissions not listed", [{ definition: withLibrary(probe({ permissions: [STORAGE] }).definition, DECLARATION), trust: { level: "host" } }, { definition: beside.definition }], /权限/);
-    await refuse("another probe's", [{ definition: withLibrary(probe({ name: "first" }).definition, DECLARATION), trust: { level: "host" } },
-      { definition: withLibrary(probe({ name: "second" }).definition, DECLARATION), trust: { level: "host" } }], /主人/, directory, { [LIBRARY]: idOf("first") });
+      { definition: beside.definition }], /代码包 \S+ 不能声明 Home 库/, null);
+    await refuse("no Home", [{ definition: registerHostCode(withLibrary(probe().definition, DECLARATION)) }, { definition: beside.definition }], /Home/, null);
+    await refuse("permissions not listed", [{ definition: registerHostCode(withLibrary(probe({ permissions: [STORAGE] }).definition, DECLARATION)) }, { definition: beside.definition }], /权限/);
+    await refuse("another probe's", [{ definition: registerHostCode(withLibrary(probe({ name: "first" }).definition, DECLARATION)) },
+      { definition: registerHostCode(withLibrary(probe({ name: "second" }).definition, DECLARATION)) }], /主人/, directory, { [LIBRARY]: idOf("first") });
     const libraries = homeStores().stores.filter(store => store.library).map(store => store.path);
     assert.ok(["assistant", "memory", "functions", "characters", "server", "evidence"].every(name => libraries.includes(name)));
     for (const name of libraries) {
-      await refuse(`library ${name}`, [{ definition: withLibrary(probe().definition, { ...DECLARATION, store_name: name }), trust: { level: "host" } }], /主人/);
+      await refuse(`library ${name}`, [{ definition: registerHostCode(withLibrary(probe().definition, { ...DECLARATION, store_name: name })) }], /主人/);
     }
     for (const name of HOME_DIRECTORIES) {
-      await refuse(`directory ${name}`, [{ definition: withLibrary(probe().definition, { ...DECLARATION, store_name: name }), trust: { level: "host" } }], /不是库|没有登记/);
+      await refuse(`directory ${name}`, [{ definition: registerHostCode(withLibrary(probe().definition, { ...DECLARATION, store_name: name })) }], /不是库|没有登记/);
     }
     assert.equal(homeStores().get("unlisted"), undefined);
-    await refuse("not registered", [{ definition: withLibrary(probe().definition, { ...DECLARATION, store_name: "unlisted" }), trust: { level: "host" } }], /没有登记/);
-    await refuse("another baseline", [{ definition: withLibrary(probe().definition, { ...DECLARATION, version: 2 }), trust: { level: "host" } }], /基线不同/);
+    await refuse("not registered", [{ definition: registerHostCode(withLibrary(probe().definition, { ...DECLARATION, store_name: "unlisted" })) }], /没有登记/);
+    await refuse("another baseline", [{ definition: registerHostCode(withLibrary(probe().definition, { ...DECLARATION, version: 2 })) }], /基线不同/);
     for (const name of ["Dataset", "../data", "a/b", ""]) {
-      await refuse(`name ${JSON.stringify(name)}`, [{ definition: withLibrary(probe().definition, { ...DECLARATION, store_name: name }), trust: { level: "host" } }], /库名|目录名/);
+      await refuse(`name ${JSON.stringify(name)}`, [{ definition: registerHostCode(withLibrary(probe().definition, { ...DECLARATION, store_name: name })) }], /库名|目录名/);
     }
     for (const name of [LIBRARY, "unlisted", "Dataset", "a", "data", ...libraries, ...HOME_DIRECTORIES]) {
       assert.equal(existsSync(join(directory, name)), false, `${name}: nothing was made`);
@@ -268,7 +267,7 @@ test("a library at another version is refused when its plugin starts and left as
       const older = new DatabaseSync(libraryFile(directory, LIBRARY));
       older.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL); INSERT INTO notes (text) VALUES ('older'); PRAGMA user_version = 7;");
       older.close();
-      const report = await item.platform.start([{ definition: withLibrary(declared.definition, DECLARATION), trust: { level: "host" } }, { definition: beside.definition, trust: { level: "host" } }]);
+      const report = await item.platform.start([{ definition: registerHostCode(withLibrary(declared.definition, DECLARATION)) }, { definition: registerHostCode(beside.definition) }]);
       assert.deepEqual(report.running, [beside.id]);
       assert.deepEqual(report.failed.map(entry => entry.plugin_id), [declared.id]);
       assert.equal(declared.started.length, 0, "the plugin was never given the chance to start without its library");
@@ -279,12 +278,12 @@ test("a library at another version is refused when its plugin starts and left as
     const keptLibrary = { "kept-notes": idOf("keepprobe") };
     const first = platformIn(directory, directory, keptLibrary), kept = probe({ name: "keepprobe" });
     try {
-      await first.platform.start([{ definition: withLibrary(kept.definition, { ...DECLARATION, store_name: "kept-notes" }), trust: { level: "host" } }]);
+      await first.platform.start([{ definition: registerHostCode(withLibrary(kept.definition, { ...DECLARATION, store_name: "kept-notes" })) }]);
       await noteInto(kept.database(), "kept");
     } finally { first.store.close(); }
     const second = platformIn(directory, directory, keptLibrary), same = probe({ name: "keepprobe" });
     try {
-      await second.platform.start([{ definition: withLibrary(same.definition, { ...DECLARATION, store_name: "kept-notes" }), trust: { level: "host" } }]);
+      await second.platform.start([{ definition: registerHostCode(withLibrary(same.definition, { ...DECLARATION, store_name: "kept-notes" })) }]);
       assert.deepEqual(plain(same.database().all("SELECT text FROM notes")), [{ text: "kept" }], "the same version opens the library again with its rows");
     } finally { second.store.close(); }
   }));
@@ -298,7 +297,7 @@ test("a library is the plugin's only while the plugin runs: after stop, after a 
     } });
     const item = platformIn(directory, directory, { [LIBRARY]: idOf("lifeprobe") });
     try {
-      await item.platform.start([{ definition: withLibrary(plugin.definition, DECLARATION), trust: { level: "host" } }]);
+      await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }]);
       const first = plugin.database();
       await noteInto(first, "before");
       const installId = item.installId(plugin.id);
@@ -381,7 +380,7 @@ test("the library needs the grants the entry's declaration names: without storag
 test("the upgrade preflight is read-only: it is given no database", withDirectory(async directory => {
   const item = platformIn(directory), plugin = probe({ version: "1.0.0" });
   try {
-    await item.platform.start([{ definition: withLibrary(plugin.definition, DECLARATION), trust: { level: "host" } }]);
+    await item.platform.start([{ definition: registerHostCode(withLibrary(plugin.definition, DECLARATION)) }]);
     const next = probe({ version: "1.1.0" });
     await item.platform.runtime.upgrade({ install_id: item.installId(plugin.id), definition: next.definition,
       grants: [STORAGE.permission, READ.permission, WRITE.permission] });
@@ -390,7 +389,7 @@ test("the upgrade preflight is read-only: it is given no database", withDirector
   } finally { item.store.close(); }
 }));
 
-const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] });
+const asUser = (projectId: string): ActionCallContext => ({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
 test("production path: a fixture the Host is given with a declaration reaches its Home library from an action called through the Host's action client, in every project's own platform, and the library is the Home's, not one project's",
   withDirectory(async directory => {

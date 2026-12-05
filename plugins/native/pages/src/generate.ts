@@ -7,6 +7,7 @@ import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/
 import type { PagesStores } from "./store.js";
 import { pagesErrors } from "./error.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
+import { pagesNodeJSON } from "./schema.js";
 
 function isConfigurationChanged(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
@@ -67,7 +68,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     const markdown = `${output}\n\n---\n\n## 采用材料与原始边界\n\n以下为本次采用的材料快照，正文整理不改变其证据等级。\n\n${appendix}`;
     const blocks = blocksFromMarkdown(markdown);
     body = { type: "doc", content: blocks
-      ? blocks.map((block) => block.toJSON())
+      ? blocks.map(pagesNodeJSON)
       : markdown.split(/\n\n+/).map((text) => ({ type: "paragraph", content: [{ type: "text", text }] })) };
   } catch (error) { return fail(error); }
   // A rejected guard must not be caught as a model/storage failure and retried as another write.

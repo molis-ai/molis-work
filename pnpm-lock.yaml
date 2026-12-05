@@ -49,15 +49,6 @@ importers:
       '@molis-ai/molis-work-integration-catalog':
         specifier: workspace:*
         version: link:plugins/official-integrations/catalog
-      '@molis-ai/molis-work-integration-github':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/github
-      '@molis-ai/molis-work-integration-gmail':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/gmail
-      '@molis-ai/molis-work-integration-rss':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/rss
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -145,9 +136,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:plugins/native/schedule
@@ -345,15 +333,6 @@ importers:
       '@molis-ai/molis-work-integration-catalog':
         specifier: workspace:*
         version: link:../../plugins/official-integrations/catalog
-      '@molis-ai/molis-work-integration-github':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/github
-      '@molis-ai/molis-work-integration-gmail':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/gmail
-      '@molis-ai/molis-work-integration-rss':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/rss
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -375,6 +354,9 @@ importers:
       '@molis-ai/molis-work-module-judgment-rules':
         specifier: workspace:*
         version: link:../../modules/judgment-rules
+      '@molis-ai/molis-work-module-local-collab':
+        specifier: workspace:*
+        version: link:../../modules/local-collab
       '@molis-ai/molis-work-module-private-work-context':
         specifier: workspace:*
         version: link:../../modules/private-work-context
@@ -438,9 +420,6 @@ importers:
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-sandbox':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sandbox
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:../../plugins/native/schedule
@@ -459,9 +438,6 @@ importers:
       '@molis-ai/molis-work-plugin-workflows':
         specifier: workspace:*
         version: link:../../plugins/native/workflows
-      '@molis-ai/molis-work-module-local-collab':
-        specifier: workspace:*
-        version: link:../../modules/local-collab
       '@molis-ai/molis-work-service-account':
         specifier: workspace:*
         version: link:../../horizontal/account
@@ -860,6 +836,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -1051,6 +1030,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -1105,18 +1087,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../plugin-sdk
-
-  packages/plugin-sandbox:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@molis-ai/molis-work-kernel':
-        specifier: workspace:*
-        version: link:../kernel
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -1483,33 +1453,6 @@ importers:
 
   plugins/official-integrations/catalog:
     dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/github:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/gmail:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../packages/plugin-sdk
-
-  plugins/official-integrations/rss:
-    dependencies:
       '@adeptify/search-evidence-layer':
         specifier: file:../../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
         version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
@@ -1865,7 +1808,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-AN+zUioZdV4uRbjJDoVB75NNALddVtHbuCExe6fI984QPefN/zbyCc7mUwsVF5CjopWJZ+oX/zeYvphsrdXlAg==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-lN36gBoXggGpzt33T0RZrD5FEbvK89Y9JRPGiETtr4z6JHuhdMe2f5sSw616547NBl712siLmJcJkGHBb1Yi6w==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

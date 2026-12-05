@@ -3,6 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CLOCK_ENTRY } from "./observation-host.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLifecycleEvent } from "./partition-plugin-assembly.js";
+import type { PluginStartNotice } from "@molis-ai/molis-work-plugin-runtime";
 
 /**
  * The work records of per-partition plugins (docs/horizontal/observation.md「平台服务的 sink」, batch 108): each start and stop of a
@@ -17,6 +18,16 @@ export function partitionLifecycleRecords(home: string): (event: PartitionPlugin
       subjects: [{ kind: "plugin", id: scope.plugin_id }],
       detail: { reason: event.reason, duration_ms: event.duration_ms, ...(event.code ? { code: event.code } : {}) } });
   };
+}
+
+/**
+ * What a plugin's start let through but the Host keeps on record (D-07): today, a Manifest that declares state machines its code never
+ * returned. The start goes on; the record holds only the code and how many, never the machines or the plugin's data.
+ */
+export function pluginStartNotices(home: string, projectId: string | null): (notice: PluginStartNotice) => void {
+  return notice => liveObservation(home)?.sink("home").bind({ kind: "background", entry: "host", actor_id: `plugin:${notice.plugin_id}`,
+    project_id: projectId, install_id: notice.install_id }).record({ fact: "home.plugin_start_notice", outcome: "succeeded", stage: notice.code,
+    occurred_at: new Date().toISOString(), subjects: [{ kind: "plugin", id: notice.plugin_id }], detail: { code: notice.code, machines: notice.machines } });
 }
 
 /** What became of one fallen-due entry: handed over and a reminder told (`succeeded`), handed over with nothing to tell (`no_action`), or not. */

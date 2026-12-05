@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  COPY_DONE_HOLD_MS, COPY_FEEDBACK_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, MICRO_INTERACTION_STYLES, SHOW_MORE_CLIENT_SCRIPT, renderCollapsible, renderToggleGroup,
+  COPY_DONE_HOLD_MS, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, MICRO_INTERACTION_STYLES, SHOW_MORE_CLIENT_SCRIPT, renderCollapsible, renderToggleGroup,
 } from "@molis-ai/molis-work-design-system";
 import type { ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
@@ -29,7 +29,7 @@ async function openPage(t: test.TestContext, body: string): Promise<ChromePage |
     style.textContent = ":root{--ease-quint:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--motion-fast:130ms;--motion-normal:250ms;--dur-press:130ms;--dur-hover:130ms;--dur-move:250ms;--dur-arrive:420ms}" + ${JSON.stringify(MICRO_INTERACTION_STYLES)} + "body{font:14px system-ui}";
     document.head.append(style);
     document.body.innerHTML = ${JSON.stringify(body)};
-    for (const code of [${JSON.stringify(MICRO_INTERACTION_CLIENT_SCRIPT)}, ${JSON.stringify(COPY_FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(SHOW_MORE_CLIENT_SCRIPT)}, ${JSON.stringify(MEDIA_ZOOM_CLIENT_SCRIPT)}]) { const s = document.createElement("script"); s.textContent = code; document.body.append(s); }
+    for (const code of [${JSON.stringify(MICRO_INTERACTION_CLIENT_SCRIPT)}, ${JSON.stringify(COPY_FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(FEEDBACK_CLIENT_SCRIPT)}, ${JSON.stringify(SHOW_MORE_CLIENT_SCRIPT)}, ${JSON.stringify(MEDIA_ZOOM_CLIENT_SCRIPT)}]) { const s = document.createElement("script"); s.textContent = code; document.body.append(s); }
   })()`);
   // Establish the initial painted state before testing its transition; do not open a fold in its insertion frame.
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -56,7 +56,7 @@ test("VUX-19 copy feedback: done only after the clipboard took it, same width, r
   await page.evaluate(`window.writes[0].resolve()`);
   await page.wait(`document.getElementById("copy").dataset.copy === "done"`);
   assert.equal(await width(), idleWidth, "the success label takes no more room than the reserved width");
-  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "已复制"`);
+  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "已复制"`);
 
   // A newer press renews the hold: still done after the first hold would have ended.
   await sleep(COPY_DONE_HOLD_MS - 1000);
@@ -92,15 +92,32 @@ test("VUX-19 an icon-only copy button answers with a check or a cross in its own
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("#copy > [data-copy-face]")].map((n) => [n.dataset.copyFace, n.textContent.trim(), n.querySelector("use")?.getAttribute("href") ?? ""])`),
     [["idle", "", "#icon-copy"], ["done", "", "#icon-check"], ["failed", "", "#icon-x"]], "no words inside an icon button: a check for done, a cross for failed");
   assert.deepEqual(await box(), before, "the icon button keeps its size");
-  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "已复制"`);
+  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "已复制"`);
   await page.evaluate(`void window.molisCopy(document.getElementById("copy"), "坏", { done: "已复制", failed: "复制失败" })`);
   await page.wait(`document.getElementById("copy").dataset.copy === "failed"`);
-  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "复制失败"`);
+  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "复制失败"`);
   // AC-21: the standalone script sees a reader installed after loading and falls back when it echoes a key.
   await page.evaluate(`window.t = { text: key => key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
-  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "Copied"`);
+  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "Copied"`);
   await page.evaluate(`window.t = { text: key => key === "common.request-client.copied" ? "コピーしました" : key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
-  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "コピーしました"`);
+  await page.wait(`document.querySelector("[data-mw-announce=polite]")?.textContent === "コピーしました"`);
+});
+
+test("VUX-19 a copy button on a page without an announcer still copies and answers on the button, without an error", { timeout: 60_000 }, async t => {
+  const page = await openPage(t, `<p><button id="copy">复制</button></p>`);
+  if (!page) return;
+  // The copy program says its result through `window.molisAnnounce`, which the feedback program installs; with none on the page
+  // the press still completes and only the reading is skipped.
+  await page.evaluate(`(() => {
+    delete window.molisAnnounce;
+    window.errors = [];
+    addEventListener("error", event => window.errors.push(String(event.message)));
+    addEventListener("unhandledrejection", event => window.errors.push(String(event.reason)));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+  })()`);
+  assert.equal(await page.evaluate(`window.molisCopy(document.getElementById("copy"), "正文", { done: "已复制", failed: "复制失败" })`), true, "the text reached the clipboard");
+  await page.wait(`document.getElementById("copy").dataset.copy === "done"`);
+  assert.deepEqual(await page.evaluate(`window.errors`), [], "no error is thrown for the missing announcer");
 });
 
 test("VUX-08 show more: one over the limit is shown, drawn again it keeps one button, and the press reveals and focuses by keyboard", { timeout: 60_000 }, async t => {

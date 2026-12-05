@@ -50,7 +50,7 @@ test("S-39 RAC-26 a plugin's material request never carries the Host's helper, p
       readDocuments: () => Promise.reject(new Error("not read here")),
     }, { install_id: context.install_id, installation_generation: context.installation_generation, project_id: null, assertActive: () => { context.services!.storage!.get("authority"); }, requireGrant: permission => context.requireGrant(permission) });
     // One real option rides along with the untrusted keys, so the request is a plausible caller value (and type-checks as one).
-    const request = { timeoutMs: 30_000, allowModelDownload: true, onProgress: () => {}, audience: "user", helperPath: "/untrusted", platform: "darwin" };
+    const request = { timeoutMs: 30_000, allowModelDownload: true, onProgress: () => {}, audience: "user", principal: { kind: "human", entry: "workbench" }, helperPath: "/untrusted", platform: "darwin" };
     await service.extract!({ file_name: "a.txt", bytes: Buffer.from("authorized") }, request);
     return service.readSource!("https://example.com", request);
   };
@@ -91,7 +91,7 @@ test("PG-050 / W5-01-PAGES-01 a document batch is read by the Host under materia
   await assert.rejects(probe.contexts.at(-1)!.services!.materials!.readDocuments!([upload("outside.md", "x")]), { code: "plugin.materials_action_required" });
 });
 
-test("RAC-25 S-60 RAC-235 a sandboxed definition receives the Host's readers of bytes, public pages, a page on this machine and the saved original files", async t => {
+test("RAC-25 S-60 RAC-235 an installed code package receives the Host's readers of bytes, public pages, a page on this machine and the saved original files", async t => {
   const { home } = await serveHomeRuntime(t);
   const file = join(mkdtempSync(join(home, "project-")), "project.db"); seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), shared = pluginActions(store, DEMO_PROJECT_ID);
@@ -106,11 +106,11 @@ test("RAC-25 S-60 RAC-235 a sandboxed definition receives the Host's readers of 
     assert.equal(reads.contexts.length, 1);
     const materials = reads.contexts[0]!.services!.materials!;
     assert.deepEqual(Object.keys(materials).sort(), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments"]);
-    // A page on this machine and the saved original files are given (S-65): the Host's client has the methods that are declared, the broker forwards them.
+    // A page on this machine and the saved original files are given (S-65): the Host's client has the methods that are declared.
     const local = materialsProbe("boxedlocal", { execution: "sandbox", permissions: ["materials:read", "materials:fetch_local", "materials:original"] });
     await platform.start([{ definition: local.definition, grants: local.permissions }]);
     assert.deepEqual(Object.keys(local.contexts[0]!.services!.materials!).sort(), ["attach", "claimOriginal", "extract", "imageTextAvailable", "readAttachment", "readDocuments", "readLocalPage", "readOriginal", "readOriginalRange", "releaseOriginal"]);
-    // A package that asks to read a public page is started too: its client has the page reader, the broker the host check (S-93).
+    // A package that asks to read a public page is started too: its client has the page reader (S-93).
     const pages = materialsProbe("boxedpages", { execution: "sandbox", permissions: ["materials:read", "materials:fetch"] });
     await platform.start([{ definition: pages.definition, grants: pages.permissions }]);
     assert.deepEqual(Object.keys(pages.contexts[0]!.services!.materials!).sort(), ["attach", "extract", "imageTextAvailable", "readAttachment", "readDocuments", "readSource"]);

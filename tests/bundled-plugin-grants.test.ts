@@ -1,4 +1,3 @@
-import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,8 +6,8 @@ import test from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { HOST_BUILD_TRUST, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
@@ -39,7 +38,7 @@ function build(version: string, permissions: PluginManifest["permissions"]): Plu
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */
 function bundled(definition: PluginDefinition, grants?: string[]) {
-  return { definition, trust: HOST_BUILD_TRUST, ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.version}`, restore: () => definition } };
+  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.version}`, restore: () => definition } };
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */
@@ -57,7 +56,7 @@ function hostProcess(directory: string) {
   const grants = () => platform.runtime.list().find(record => record.plugin_id === PLUGIN_ID)!.grants;
   const installId = () => platform.runtime.list().find(record => record.plugin_id === PLUGIN_ID)!.install_id;
   /** Whether the action that needs EXTRA can be called, as the person's page would see it. */
-  const availability = async () => (await actions.client.discover({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", permissions: CALLER_PERMISSIONS }))
+  const availability = async () => (await actions.client.discover({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: CALLER_PERMISSIONS }))
     .find(row => row.capability_id === USE_EXTRA.capability_id)?.availability;
   return { store, platform, grants, installId, availability };
 }
@@ -73,7 +72,7 @@ test("a plugin is installed with every permission its Manifest declares, bundled
   withDirectory(async directory => {
     const bundled = hostProcess(directory);
     try {
-      const report = await bundled.platform.start([{ definition: build("1.0.0", [CORE, EXTRA]), trust: { level: "host" } }]);
+      const report = await bundled.platform.start([{ definition: registerHostCode(build("1.0.0", [CORE, EXTRA])) }]);
       assert.deepEqual(report.running, [PLUGIN_ID]);
       assert.deepEqual(bundled.grants(), [CORE.permission, EXTRA.permission]);
       assert.deepEqual(await bundled.availability(), { available: true });
@@ -158,7 +157,7 @@ test("a permission a newer bundled build no longer declares is dropped, and the 
 test("a bundled entry that names fewer grants than its Manifest declares is installed with every declared permission", withDirectory(async directory => {
   const first = hostProcess(directory);
   try {
-    const report = await first.platform.start([{ definition: build("1.0.0", [CORE, EXTRA]), trust: { level: "host" }, grants: [CORE.permission] }]);
+    const report = await first.platform.start([{ definition: registerHostCode(build("1.0.0", [CORE, EXTRA])), grants: [CORE.permission] }]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.running, [PLUGIN_ID]);
     assert.deepEqual(first.grants(), [CORE.permission, EXTRA.permission], "the entry's own list narrows nothing for a plugin that ships with the Host");
@@ -171,7 +170,7 @@ test("a bundled entry that names fewer grants than its Manifest declares starts 
   for (let start = 1; start <= 5; start++) {
     const host = hostProcess(directory);
     try {
-      const report = await host.platform.start([{ definition: build("1.0.0", [CORE, EXTRA]), trust: { level: "host" }, grants: [CORE.permission] }]);
+      const report = await host.platform.start([{ definition: registerHostCode(build("1.0.0", [CORE, EXTRA])), grants: [CORE.permission] }]);
       outcomes.push({ failed: report.failed.map(failure => failure.code), running: report.running, grants: host.grants() });
     } finally { host.store.close(); }
   }
@@ -183,60 +182,62 @@ test("PluginRuntime.install with host trust records every declared permission wh
   () => {
     const declared = [CORE.permission, EXTRA.permission];
     for (const given of [undefined, [], [CORE.permission], declared]) {
-      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
       const definition = build("1.0.0", [CORE, EXTRA]);
       const label = JSON.stringify(given);
-      const installed = runtime.install({ definition, deployment: "local", trust: { level: "host" }, ...(given ? { grants: given } : {}) });
+      const installed = runtime.install({ definition: registerHostCode(definition), deployment: "local", ...(given ? { grants: given } : {}) });
       assert.deepEqual(installed.install.grants, declared, `grants ${label}: a plugin that ships with the Host holds what its Manifest declares`);
       for (const again of [undefined, [CORE.permission], declared]) {
-        const repeated = runtime.install({ definition, deployment: "local", trust: { level: "host" }, ...(again ? { grants: again } : {}) });
+        const repeated = runtime.install({ definition: registerHostCode(definition), deployment: "local", ...(again ? { grants: again } : {}) });
         assert.equal(repeated.replayed, true, `grants ${label}, then ${JSON.stringify(again)}: the same build again changes nothing`);
         assert.deepEqual(repeated.install.grants, declared);
       }
     }
 
-    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     const definition = build("1.0.0", [CORE, EXTRA]);
-    assert.deepEqual(other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission], "any other plugin gets what it was given");
-    assert.throws(() => other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: declared }),
+    assert.deepEqual(other.install({ definition, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission], "any other plugin gets what it was given");
+    assert.throws(() => other.install({ definition, deployment: "local", grants: declared }),
       (error: unknown) => (error as { code?: string }).code === "plugin.state_invalid", "and a repeated install that names other grants is still a silent grant change");
-    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
-    assert.deepEqual(plain.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.grants, declared, "given none, it holds every declared permission");
+    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
+    assert.deepEqual(plain.install({ definition, deployment: "local" }).install.grants, declared, "given none, it holds every declared permission");
   });
 
 test("PluginRuntime.install with host trust gives a narrowed record every declared permission back, and following a build adds what the new build declares",
   () => {
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     const definition = build("1.0.0", [CORE, EXTRA]);
-    const installId = runtime.install({ definition, deployment: "local", trust: { level: "host" } }).install.install_id;
+    const installId = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install.install_id;
     runtime.grant(installId, [CORE.permission]);
-    const again = runtime.install({ definition, deployment: "local", trust: { level: "host" } });
+    const again = runtime.install({ definition: registerHostCode(definition), deployment: "local" });
     assert.equal(again.install.install_id, installId);
     assert.deepEqual(again.install.grants, [CORE.permission, EXTRA.permission]);
 
-    const followed = runtime.install({ definition: build("1.1.0", [CORE, EXTRA, NEWER]), deployment: "local", trust: { level: "host" } });
+    const followed = runtime.install({ definition: registerHostCode(build("1.1.0", [CORE, EXTRA, NEWER])), deployment: "local" });
     assert.equal(followed.install.install_id, installId);
     assert.deepEqual(followed.install.grants, [CORE.permission, EXTRA.permission, NEWER.permission]);
   });
 
 // Every permission without asking is for code the Host ships. Sandboxed code is generated or installed from outside and runs in
-// isolation: what it may do is what the person consented to at install, never a grant of everything by trust level. A start list that marks such a
-// definition `host` (a mistake in the Host's own composition) is refused rather than honoured as a grant of everything.
-test("a sandboxed definition is never granted everything because an entry gives it host trust: the install is refused, with grants or without, and the supervisor records nothing",
+// isolation: what it may do is what the person consented to at install, never a grant of everything by ownership. A sandboxed definition the
+// Host registered as its own code (a mistake in the Host's own composition) is refused rather than honoured as a grant of everything.
+test("a sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
     const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
+    // Ownership is of the very object the Host registered: the registered one is a copy, so `sandboxed` itself stays unowned.
+    const registered = registerHostCode({ ...sandboxed });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
-      assert.throws(() => runtime.install({ definition: sandboxed, deployment: "local", trust: { level: "host" }, ...(grants ? { grants } : {}) }),
+      assert.throws(() => runtime.install({ definition: registered, deployment: "local", ...(grants ? { grants } : {}) }),
         (error: unknown) => (error as { code?: string }).code === "plugin.grant_denied", `grants ${JSON.stringify(grants)}`);
     }
     assert.deepEqual(runtime.list(), []);
-    // Not host trust, with the grants the person confirmed: unchanged, and it holds exactly those.
-    assert.deepEqual(runtime.install({ trust: { level: "unsigned" }, definition: sandboxed, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
+    // Not registered as the Host's, with the grants the person confirmed: unchanged, and it holds exactly those.
+    assert.deepEqual(runtime.install({ definition: sandboxed, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
 
     const host = hostProcess(directory);
     try {
-      const report = await host.platform.start([{ definition: sandboxed, trust: { level: "host" }, grants: [CORE.permission] }]);
+      const report = await host.platform.start([{ definition: registered, grants: [CORE.permission] }]);
       assert.deepEqual(report.running, []);
       assert.deepEqual(report.failed.map(failure => failure.code), ["plugin.grant_denied"]);
       assert.deepEqual(host.platform.runtime.list(), [], "nothing was installed, so nothing holds a permission");

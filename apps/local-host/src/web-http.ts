@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp } from "./web-sessions.js";
+import { webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,6 +104,15 @@ export function respondLocalWebRefusal(exit: { respond(status: number, body: unk
   if (!(error instanceof ActionError)) throw error;
   const answer = localizeActionErrorResponse(error);
   exit.respond(answer.status, answer.body);
+}
+
+/**
+ * The same refusal written as it is: `respondLocalWebRefusal` has already put it in the page's language, including the text the
+ * refusal names itself. Going through `sendLocalWebJson` would localize it a second time and replace that text with the generic
+ * word for its code (every `account.*` code is replaced there).
+ */
+export function sendLocalWebRefusal(response: ServerResponse, error: unknown): void {
+  respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, body) }, error);
 }
 
 /** One part of a request path, decoded. A part that is not valid percent-encoding is the caller's mistake, so it is refused as invalid. */
@@ -265,8 +274,10 @@ export function authorizeLocalWebRequest(
   if (request.headers["x-molis-work-page-session"] !== undefined && !webRequestAuthenticated(request, controlToken)) return refuse(response, locale);
   if (!request.method || ["GET", "HEAD"].includes(request.method)) {
     if (request.headers["sec-fetch-site"] !== undefined && isGuardedMutationPath(url.pathname) && !webBrowserReadAuthenticated(request, controlToken)) return refuse(response, locale);
-    return url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
+    const allowed = url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
       ? authorizeAccountRead(request, response, host, controlToken) : true;
+    if (allowed) renewWebSession(request, response);
+    return allowed;
   }
   if (!isGuardedMutationPath(url.pathname)) {
     if (SELF_GUARDED_MOUNT.test(url.pathname)) return true;
@@ -335,10 +346,23 @@ export function authorizeLocalWebRequest(
     response.end = function (this: ServerResponse, ...args: Parameters<ServerResponse["end"]>) { const result = end.apply(this, args); settle(false); return result; } as ServerResponse["end"];
   });
   if (handleWebSessionHttp(request, response, url)) return false;
+  // Every check above passed: this is the page in use, and its session's end moves on (S-web-sessions, WAS-05).
+  renewWebSession(request, response);
   return true;
 }
 
-export function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_000): Promise<Record<string, unknown>> {
+/**
+ * A platform route's JSON body: an object, or `{}` when empty. Anything else (`null`, an array, a number, a string) is an input error,
+ * refused like JSON that does not parse, before the route's handler reads a field of it.
+ */
+export async function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_000): Promise<Record<string, unknown>> {
+  const body = await readLocalWebJson(request, maximumBytes);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
+  return body as Record<string, unknown>;
+}
+
+/** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
+export function readLocalWebJson(request: IncomingMessage, maximumBytes = 256_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = "", bytes = 0, rejected = false;
     request.setEncoding("utf8");
@@ -351,7 +375,7 @@ export function readLocalWebBody(request: IncomingMessage, maximumBytes = 256_00
     request.on("end", () => {
       if (rejected) return;
       try {
-        resolve(body ? (JSON.parse(body) as Record<string, unknown>) : {});
+        resolve(body ? JSON.parse(body) as unknown : {});
       } catch {
         reject(new ActionError("actions.input_invalid", "请求不是有效 JSON", { kind: "invalid" }));
       }

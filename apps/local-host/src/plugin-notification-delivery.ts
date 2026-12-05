@@ -35,7 +35,7 @@ export function declaredNotificationReceivers(manifests: Iterable<PluginManifest
   const receivers: NotificationReceiver[] = [];
   for (const manifest of manifests) {
     const definition = manifest.actions?.find(item => intakeMaterial(item.action.intake, "notification"));
-    if (definition) receivers.push({ plugin_id: manifest.plugin_uuid, reference: { capability_id: definition.capability_id, version: definition.version }, permissions: definition.action.permissions });
+    if (definition) receivers.push({ plugin_id: manifest.plugin_uuid, reference: { capability_id: definition.capability_id, version: definition.version, provider_id: manifest.plugin_uuid }, permissions: definition.action.permissions });
   }
   return receivers;
 }
@@ -68,7 +68,7 @@ export function createNotificationDelivery(ports: NotificationDeliveryPorts) {
       sender_install_id: row.sender_install_id, sender_generation: row.sender_generation, key: row.key, title: row.title, summary: row.summary, body: row.body,
       open_plugin_id: row.open_plugin_id, created_at: row.created_at };
     for (const receiver of ports.receivers()) {
-      const caller: ActionCallContext = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, project_id: ports.project_id, audience: "workflow",
+      const caller: ActionCallContext = { actor_id: PLUGIN_NOTIFICATION_DELIVERY_ACTOR, project_id: ports.project_id, audience: "workflow", principal: { kind: "system" },
         permissions: [...receiver.permissions], ...(ports.signal ? { signal: ports.signal } : {}) };
       try {
         const receipt = await ports.client.invoke(caller, receiver.reference, delivery) as PluginNotificationDeliveryReceipt;

@@ -1,5 +1,5 @@
-use super::protocol::{ApiResult, Failure, require};
 use crate::auth::{Credentials, space_id};
+use crate::error::{ApiResult, Failure, require};
 use sha2::{Digest, Sha256};
 use worker::*;
 
@@ -19,11 +19,13 @@ pub(crate) async fn identity(req: &Request, env: &Env) -> ApiResult<String> {
         503,
         "INVALID_AUTH_CONFIG",
     )?;
-    // Only polling and incremental reads use a 30-second proof. History, file reads and mutations
-    // still check live Auth state. Request bodies cannot pick an account or reuse a proof.
+    // All writes use live Auth. Both paths derive space from the authenticated subject.
     if signed_reads.as_deref() == Some("signed")
         && req.method() == Method::Get
-        && matches!(req.path().as_str(), "/v1/round" | "/v1/changes")
+        && matches!(
+            req.path().as_str(),
+            "/v1/round" | "/v1/changes" | "/v1/quota" | "/v1/blobs/status" | "/v1/blobs/chunk"
+        )
     {
         let token_hash = hex::encode(Sha256::digest(&authorization.as_bytes()[7..]));
         let user = super::signed_identity::sync_read_identity(

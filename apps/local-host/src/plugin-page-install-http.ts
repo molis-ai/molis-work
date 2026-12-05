@@ -7,12 +7,11 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import type { PackageInstallSecret } from "./installed-release.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import { withPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
-import { stageInstallSecrets, type PluginInstallConfirmResult } from "./plugin-install-service.js";
+import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
@@ -26,23 +25,17 @@ export const PAGE_INSTALL_MAX_BYTES = 24 * 1024 * 1024;
 
 export const pageInstallErrors = defineErrorCodes("host.package_install", {
   preview_unknown: "not_found",
-  publisher_untrusted: "forbidden",
 });
 
-/** How this Home's own publisher identity is named when the sheet's confirmation is the first to pin it, as an import from this computer names it. */
-const LOCAL_PIN_LABEL = "这台电脑";
 const PREVIEW_TTL_MS = 15 * 60_000,
   MAX_SHEETS = 64;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
-/** What the route remembers of a preview it made: the page whose sheet asked, and how its publisher is to be pinned by the confirmation. */
+/** What the route remembers of a preview it made: the page and project whose sheet asked, and when it lapses. */
 interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
-  pin: string | null;
-  trusted: boolean;
-  refs: readonly string[];
   expires: number;
 }
 const sheets = new Map<string, Sheet>();
@@ -65,12 +58,10 @@ export interface PageInstallView {
   /** The version installed here from the same publisher, which confirming upgrades; null for a first installation. */
   from_version: string | null;
   runtime_scope: "home" | "project";
-  /** `trusted`: the person pinned this publisher, or the package was signed with this Home's own identity. Anything else is not installed from a page. */
-  publisher: { label: string | null; local: boolean; trusted: boolean };
+  /** `label`: the publisher the Manifest names; `local`: signed with this Home's own identity. */
+  publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
-  secrets: Array<{ name: string; saved: boolean }>;
-  network: string[];
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -88,24 +79,6 @@ const sheetClient = (
       message_ref: `web:request:${randomUUID()}`,
     },
   });
-
-function secretsOf(value: unknown, refs: readonly string[]): PackageInstallSecret[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 64) throw invalid("密钥的格式不对");
-  return value.map((item): PackageInstallSecret => {
-    const entry = (item && typeof item === "object" && !Array.isArray(item) ? item : {}) as Record<string, unknown>;
-    const { name, header, value: secret } = entry;
-    if (
-      Object.keys(entry).length !== 3 ||
-      typeof name !== "string" ||
-      typeof header !== "string" ||
-      typeof secret !== "string" ||
-      !refs.includes(name)
-    )
-      throw invalid("密钥的格式不对");
-    return { name, header: header.trim(), value: secret };
-  });
-}
 
 /** `POST /api/host/plugin-page-install`: preview the package a page handed the shell, or install the one the person just confirmed in the sheet. */
 export async function pagePackageInstall(
@@ -138,16 +111,12 @@ export async function pagePackageInstall(
         row.publisher_signature === shown.preview.publisher_signature &&
         row.state !== "uninstalled",
     );
-    const local = shown.publisher.local === true,
-      trusted = shown.publisher.pinned_label !== null || local;
+    const local = shown.publisher.local === true;
     if (sheets.size >= MAX_SHEETS) sheets.delete(sheets.keys().next().value!);
     sheets.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
-      trusted,
-      pin: shown.publisher.pinned_label === null && local ? LOCAL_PIN_LABEL : null,
-      refs: (shown.secrets ?? []).map((item) => item.name),
       expires: now + PREVIEW_TTL_MS,
     });
     return {
@@ -158,7 +127,7 @@ export async function pagePackageInstall(
       version: shown.preview.version,
       from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
       runtime_scope: shown.runtime_scope,
-      publisher: { label: shown.publisher.pinned_label, local, trusted },
+      publisher: { label: shown.publisher.publisher_id, local },
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
@@ -166,32 +135,25 @@ export async function pagePackageInstall(
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
-      secrets: shown.secrets ?? [],
-      network: [...(shown.effects.networkDomains ?? [])],
     };
   }
   if (
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
     (body.discard_kept_data === undefined || typeof body.discard_kept_data === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "secrets", "discard_kept_data"].includes(key))
+    keys.every((key) => ["operation", "preview_id", "discard_kept_data"].includes(key))
   ) {
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
     sheets.delete(body.preview_id);
-    if (!sheet.trusted)
-      throw pageInstallErrors.publisher_untrusted("这个发布者还没有被你信任：请到 设置 › 插件 里导入这个安装包并确认");
-    const secrets = secretsOf(body.secrets, sheet.refs);
     const preview_id = body.preview_id;
     const confirm = async (action?: ActionUserAction) => {
       const client = await sheetClient(context, project, page, action);
       await page.beforeEffect();
-      if (secrets.length) stageInstallSecrets(preview_id, secrets);
       return client.invoke(pluginInstallActions.confirm, {
         preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
-        ...(sheet.pin ? { pin_label: sheet.pin } : {}),
       });
     };
     const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();
@@ -205,7 +167,7 @@ export async function pagePackageInstall(
           .catch(() => undefined);
     return {
       ...done,
-      ...(release ? { open_surface: sheet.home ? release.pluginId : installedStageSurface(release) } : {}),
+      ...(release ? { open_surface: installedStageSurface(release) } : {}),
     };
   }
   throw invalid("安装单请求无效");

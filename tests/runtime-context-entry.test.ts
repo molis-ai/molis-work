@@ -82,7 +82,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     assert.throws(() => scoped!.listProjects(), /closed|not open/);
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     // The resume reader the MCP server composes: the Goals directory through the connected client's own actions.
-    const actions = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: "runtime:context-entry", audience: "mcp" as const,
+    const actions = bindActionClient(localHost.actionClient(reference), () => ({ actor_id: "runtime:context-entry", audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:context-entry" },
       project_id: project.project_id, permissions: ["goals:read", "projects:guidance-read"] }));
     let failGuidance = true;
     const calls: string[] = [];
@@ -96,10 +96,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
         return guidance;
       },
       // Each plugin's own resume summary (batch 44 C7); Goals is the one in this project that declares one.
-      readResumeSections: async (_connection, focus) => {
+      readResumeSections: async () => {
         calls.push("resume");
         assert.equal(connection.connection?.projectId, project.project_id, "the resolved connection is accepted before its optional content reads");
-        return [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, focus ? { focus } : {}) }];
+        return [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, summary: await actions.invoke(goalsActions.resumeSummary, {}) }];
       },
     });
     const actual = createMcpRuntimeContextHandlers({

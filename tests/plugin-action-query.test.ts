@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID, pagesActions as pagesPluginActions, pagesContentActions as pagesPluginContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+
+// W1-f: an allow-list entry without a provider admits only platform providers, so every plugin ref here names its plugin.
+const pinPages = <T extends object>(actions: T) =>
+  Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, { ...action, provider_id: PAGES_PLUGIN_ID }])) as { readonly [K in keyof T]: T[K] & { readonly provider_id: string } };
+const pagesActions = pinPages(pagesPluginActions), pagesContentActions = pinPages(pagesPluginContentActions);
 
 /**
  * The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), installed holding what it declares;
@@ -16,7 +21,7 @@ async function setup(t: TestContext, probe = queryProbe(undefined, "project"), g
   const { platform, install } = await grantPartitionFixture(served.host, project, probe.id,
     grant ? probe.definition.manifest.permissions.map(row => row.permission) : ["storage:private"]);
   const client = served.host.actionClient(project.reference);
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["storage:private", "pages:read", "pages:write"] };
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["storage:private", "pages:read", "pages:write"] };
   const page = await client.invoke(caller, pagesActions.create, { title: "Original material", markdown: "Actual Pages body" }) as { document: { id: string } };
   return { ...served, project, platform, install, client, caller, page: page.document, probe,
     read: (current: ActionCallContext = caller) => client.invoke(current, probe.action, { item_id: page.document.id }) };
@@ -24,14 +29,14 @@ async function setup(t: TestContext, probe = queryProbe(undefined, "project"), g
 
 test("AQD-01/AQD-06 real Runtime delegation reads Pages content and nested get/list with the original actor, project and audience", async t => {
   const s = await setup(t);
-  const refs = [s.probe.action, pagesContentActions.read, pagesActions.get, pagesContentActions.list, pagesActions.list];
+  const refs = [{ ...s.probe.action, provider_id: s.probe.id }, pagesContentActions.read, pagesActions.get, pagesContentActions.list, pagesActions.list];
   const result = await s.read({ ...s.caller, actor_id: "runtime:query", audience: "agent", allowed_actions: refs }) as { body: string };
   assert.match(result.body, /Actual Pages body/);
   assert.equal(s.probe.seen.at(-1)!.actor_id, "runtime:query"); assert.equal(s.probe.seen.at(-1)!.project_id, s.project.project_id); assert.equal(s.probe.seen.at(-1)!.audience, "agent");
   s.probe.target.current = pagesContentActions.list;
   const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as Array<{ item_id: string }>;
   assert.ok(listed.some(row => row.item_id === s.page.id));
-  const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [s.probe.action] };
+  const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [{ ...s.probe.action, provider_id: s.probe.id }] };
   assert.equal(await s.client.invoke(noPages, s.probe.action, { text: "Direct input" }), "Direct input");
 });
 
@@ -60,13 +65,18 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
   }
 });
 
-for (const missing of ["caller-permission", "direct-ref", "nested-ref", "source-grant", "source-declaration", "consumes"] as const) {
+// Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
+// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep or
+// did not declare consuming is forbidden.
+const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
+  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing", consumes: "actions.forbidden" } as const;
+for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
     const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
-      allowed_actions: [probe.action, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
-    await assert.rejects(s.read(caller));
+      allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
+    await assert.rejects(s.read(caller), { code: QUERY_REFUSALS[missing] });
     assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
   });
 }
@@ -77,7 +87,7 @@ test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different
   const project = await served.createProject("Query scope", ["pages"]), client = served.host.actionClient(project.reference);
   for (const id of [probe.id, other.id]) await grantPartitionFixture(served.host, project, id);
   await assert.rejects(probe.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {}), { code: "actions.forbidden" });
-  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: project.project_id, permissions: ["storage:private"] };
+  const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["storage:private"] };
   probe.behavior.handle = async () => other.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {});
   await assert.rejects(client.invoke(caller, probe.action, {}), { code: "actions.forbidden" });
   const release = Promise.withResolvers<void>(); let late: Promise<unknown> | undefined;
@@ -137,7 +147,7 @@ test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query auth
   const probe = queryProbe("queryautonomous", "project");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Autonomous query", ["pages"]);
-  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] },
+  const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] },
     pagesActions.create, { title: "Available material", markdown: "Must not borrow the owner" }) as { document: { id: string } };
   const context = probe.contexts.at(-1)!;
   assert.ok(context.grants.includes("pages:read")); assert.equal(probe.action.action.required_actions, undefined);

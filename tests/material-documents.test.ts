@@ -66,7 +66,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
         },
       }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))] });
     let dispose = register(), pending: Promise<unknown> | undefined;
-    const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
+    const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
       validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销"); } });
     const files = [{ name: "source.docx", data: Buffer.from(docx()).toString("base64") }];
     const input = { files, selected_keys: ["document-1"], request_id: randomUUID() };
@@ -88,7 +88,8 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
       const replay = await service.invoke(caller(), pagesActions.import, input) as { documents: { id: string; title: string }[] };
       assert.equal(replay.documents[0]!.id, id); assert.equal(replay.documents[0]!.title, "用户后续编辑");
       assert.equal(store.list().length, 1); assert.equal(other.list().length, 0);
-      await assert.rejects(service.invoke({ ...caller(), project_id: "b" }, pagesActions.import, input), { code: "actions.scope_mismatch" });
+      // Registered for project a only: a caller in b gets the same refusal as for an id registered nowhere (#2563).
+      await assert.rejects(service.invoke({ ...caller(), project_id: "b" }, pagesActions.import, input), { code: "actions.missing" });
     } finally { release.resolve(); await pending?.catch(() => {}); dispose(); store.close(); other.close(); await rm(home, { recursive: true, force: true }); }
   });
 }

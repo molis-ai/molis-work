@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // HOST-CLOSE-01: closing the Host while a project is still opening. The open fails (it sees the Host closed, as
 // registerProvider does) and tells its own caller; the Host still closes, and closes the projects that did open.
@@ -85,6 +86,39 @@ test("B103-01 an idle project is put to sleep only when nothing of it runs; a ca
     assert.deepEqual(closed, ["p1"]);
   } finally {
     releaseClose();
+    await host.close();
+  }
+});
+
+// HOST-CLOSE-03 (#2585 security review follow-up): a project open that fails part-way, after some of its platform providers registered
+// (`project-host` registers them one by one), leaves none of them behind: the project's line releases every provider registered into the
+// opening project, so the failed open's actions are not listed or callable, and the next open registers the same providers again.
+test("HOST-CLOSE-03 a project open that fails after some providers registered leaves none of them registered", async () => {
+  const empty = { type: "object", properties: {} };
+  const read: ActionDefinition = { capability_id: "fixture.platform.read", version: 1, operation: "query", action: {
+    title: "Read", description: "Read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
+  let fail = true;
+  const host: LocalHost<{ id: string }> = new LocalHost<{ id: string }>({
+    instanceId: "test-local-host-open-failure",
+    runtimeFactory: {
+      open: reference => {
+        host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture-platform", title: "Platform", kind: "system" },
+          definitions: [read], handlers: [{ ...read, handle: () => ({}) }] });
+        if (fail) throw new Error("the second provider failed to register");
+        return { id: reference.project_id };
+      },
+      close: () => undefined,
+    },
+  });
+  const reference = { project_id: "p1", storage_key: "memory:p1" };
+  const listed = () => host.status().capabilities.some(capability => capability.capability_id === read.capability_id);
+  try {
+    await assert.rejects(host.withRuntime(reference, runtime => runtime.id), /the second provider failed to register/);
+    assert.equal(listed(), false, "the provider registered before the failure is released");
+    fail = false;
+    assert.equal(await host.withRuntime(reference, runtime => runtime.id), "p1", "the next open registers the same provider again");
+    assert.equal(listed(), true);
+  } finally {
     await host.close();
   }
 });

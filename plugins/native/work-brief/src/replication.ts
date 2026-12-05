@@ -3,7 +3,6 @@ import type { PluginStartContext, PluginSyncBinding, PluginSyncDeclaration } fro
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
-import { BRIEF_LIMITS } from "./model.js";
 import { writeBriefOverview } from "./store.js";
 import { checkProducer, id, list, object, parse, portableBody, requireBriefSync, stamp, text, version } from "./replication-content.js";
 
@@ -40,7 +39,7 @@ const inScope = (row: Record<string, unknown>): boolean => row.scope === "topic"
 
 function portableRoot(value: unknown, key: BriefKey) {
   const row = object(value, root, []);
-  requireBriefSync(row.id === key.briefId && inScope(row) && text(row.title, BRIEF_LIMITS.title)
+  requireBriefSync(row.id === key.briefId && inScope(row) && text(row.title)
     && version(row.current_version, 0) && stamp(row.created_at) && stamp(row.updated_at)
     && (row.artifact_id === "" || id(row.artifact_id)) && version(row.artifact_version, 0)
     && (row.artifact_id === "") === (row.artifact_version === 0));
@@ -54,30 +53,30 @@ function portableRoot(value: unknown, key: BriefKey) {
 
 function portableChildren(value: unknown, fromLocal: boolean) {
   const data = object(value, childTables, []);
-  const versions = list(data.brief_versions, 10_000).map(value => {
+  const versions = list(data.brief_versions).map(value => {
     const row = object(value, children.brief_versions, []);
     requireBriefSync(version(row.version) && (row.base_version === null || (version(row.base_version) && Number(row.base_version) < Number(row.version)))
       && stamp(row.created_at) && stamp(row.as_of));
     checkProducer(parse(row.produced_by_json));
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
   });
-  const edits = list(data.brief_edits, 10_000).map(value => {
+  const edits = list(data.brief_edits).map(value => {
     const row = object(value, children.brief_edits, []);
     requireBriefSync(id(row.id) && id(row.claim_id) && id(row.actor_id) && stamp(row.at) && version(row.base_version)
-      && (row.text === null || text(row.text, BRIEF_LIMITS.claim_text)));
+      && (row.text === null || text(row.text)));
     return row as SyncPortableRow;
   });
   const proposals = list(data.brief_proposals, 1).map(value => {
     const row = object(value, children.brief_proposals, []);
     requireBriefSync(id(row.id) && version(row.base_version) && stamp(row.created_at));
     checkProducer(parse(row.produced_by_json));
-    for (const value of list(parse(row.conflicts_json), 10_000)) {
+    for (const value of list(parse(row.conflicts_json))) {
       const { claim_id, mine, theirs } = object(value, ["claim_id", "mine", "theirs"], []);
-      requireBriefSync(id(claim_id) && (mine === null || text(mine, BRIEF_LIMITS.claim_text)) && (theirs === null || text(theirs, BRIEF_LIMITS.claim_text)));
+      requireBriefSync(id(claim_id) && (mine === null || text(mine)) && (theirs === null || text(theirs)));
     }
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
   });
-  const marks = list(data.brief_next_marks, 10_000).map(value => {
+  const marks = list(data.brief_next_marks).map(value => {
     const row = object(value, children.brief_next_marks, []);
     requireBriefSync(id(row.option_id) && id(row.actor_id) && stamp(row.at) && ["later", "handed", "done", "failed", "stale"].includes(String(row.state)));
     return row as SyncPortableRow;
@@ -97,7 +96,7 @@ function portable(value: unknown, key: BriefKey, spaceId: string, fromLocal = fa
 }
 
 /** The briefs of one partition's library: a key naming another partition is refused before anything is read or written. */
-export const briefCollection = (partition: string): PluginSyncCollectionDefinition => ({ tracking, create(db, context) {
+export const briefCollection = (partition: string): PluginSyncCollectionDefinition => ({ statusScope: "library", tracking, create(db, context) {
   const decode = (key: string): BriefKey => {
     const selected = decodeKey(key);
     requireBriefSync(selected.projectId === partition);

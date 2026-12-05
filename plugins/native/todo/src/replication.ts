@@ -3,7 +3,7 @@ import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { TODO_STATUSES } from "./contract.js";
 import { removeTodoOverview, writeTodoOverview } from "./overview.js";
-import { fromRow, itemRows } from "./store-support.js";
+import { fromRow, isTodoMarks, itemRows } from "./store-support.js";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 
@@ -14,14 +14,13 @@ const itemColumns = [
   "id", "title", "notes", "status", "due_date", "due_time",
   "planned_date", "remind_at", "important", "waiting_json", "sources_json", "links_json",
   "edited_fields_json", "archived_at", "completed_at", "created_at", "updated_at", "revision",
-  "reminder_acknowledged_at",
+  "reminder_acknowledged_at", "other_title", "notes_marks_json",
 ] as const;
 const changeColumns = [
   "change_id", "item_id", "batch_id", "kind", "actor", "at", "before_json",
   "after_json", "revision_after", "reverted_by",
 ] as const;
 const requestColumns = ["request_id", "item_id", "created_at"] as const;
-const LIMIT = 100000000;
 
 const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"todo_items",key:[{scope:"projectId"},{literal:"todo"},{column:"id"}],
   revision:{table:"todo_editor_versions",key:[{column:"id",rowColumn:"id"}],column:"revision",rowColumn:"revision"}}];
@@ -32,7 +31,8 @@ const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"todo_i
  */
 export function todoCollection(projectId: string): PluginSyncCollectionDefinition {
  return {
- tracking:todoTracking,
+ statusScope: "library",
+  tracking:todoTracking,
  create(db,context){
   const decode = (key: string): string => {
     let parts: unknown;
@@ -66,7 +66,6 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       const requests = db.prepare("SELECT * FROM todo_requests WHERE item_id=? ORDER BY request_id").all(id) as Row[];
       const value = { format: 1, spaceId: context.spaceId, item, changes, requests };
       validate(value, id, context.spaceId);
-      size(value);
       return value;
     },
     apply(key, value) {
@@ -78,7 +77,6 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
         removeTodoOverview(overview, id);
         return;
       }
-      size(value);
       const wire = validate(value, id, context.spaceId);
       const old = db.prepare("SELECT revision FROM todo_items WHERE id=?").get(id) as { revision: number } | undefined;
       const high = db.prepare("SELECT revision FROM todo_editor_versions WHERE id=?").get(id) as { revision: number } | undefined;
@@ -113,13 +111,15 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
     !optionalDate(item.due_date) || !optionalDate(item.planned_date) ||
     !optionalTime(item.due_time) || !optionalInstant(item.remind_at) ||
     !optionalInstant(item.reminder_acknowledged_at) || !optionalInstant(item.archived_at) ||
-    !optionalInstant(item.completed_at)) invalid();
+    !optionalInstant(item.completed_at) ||
+    (item.other_title !== null && (typeof item.other_title !== "string" || exceedsCharacters(item.other_title, 200)))) invalid();
   if (item.due_time && !item.due_date) invalid();
   const waiting = item.waiting_json === null ? null : parse(item.waiting_json);
   if (waiting !== null && (!waiting || typeof waiting !== "object" || Array.isArray(waiting))) invalid();
   for (const field of ["sources_json", "links_json", "edited_fields_json"] as const) {
     if (!Array.isArray(parse(item[field]))) invalid();
   }
+  if (!isTodoMarks(parse(item.notes_marks_json))) invalid();
   if (!Array.isArray(wire.changes) || !Array.isArray(wire.requests)) invalid();
   const changes = wire.changes.map(row => object(row) as Row);
   const requests = wire.requests.map(row => object(row) as Row);
@@ -175,9 +175,6 @@ function stamp(value: unknown): boolean { return typeof value === "string" && Nu
 function optionalInstant(value: unknown): boolean { return value === null || typeof value === "string" && isTodoInstant(value); }
 function optionalDate(value: unknown): boolean { return value === null || typeof value === "string" && isTodoDate(value); }
 function optionalTime(value: unknown): boolean { return value === null || typeof value === "string" && isTodoTime(value); }
-function size(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("待办及历史超过账号容量上限（100 MB），原数据仍保留在本机", "limit");
-}
 function invalid(message = "待办同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
   throw syncError(code, message);
 }

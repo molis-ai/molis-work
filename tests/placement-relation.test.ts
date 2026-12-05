@@ -20,7 +20,7 @@ import { pageText } from "./fixtures/page-text.js";
  */
 
 const NOTE = { kind: "note", id: "n1", project_id: "q4" };
-const caller: ActionCallContext = { actor_id: "web-user", project_id: "q4", audience: "user", permissions: [] };
+const caller: ActionCallContext = { actor_id: "web-user", project_id: "q4", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const PART_ACTION: Record<PlacementRelationRole, string> = { list: "attached", bind: "attach", release: "detach", candidates: "pick", create: "make" };
 const keyOf = (target: string) => JSON.stringify(["attached", "q4", "topic", target, "note", "n1"]);
 

@@ -7,7 +7,7 @@ import { boardSnapshot } from "./fixtures/goal-application.js";
 test("Goals relation UI preserves incoming direction, historical reading and reload", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, origin, before, sessionId, command, evaluate, waitFor, click, reloadPage } = browser;
+  const { store, origin, before, sessionId, command, evaluate, waitFor, click, reloadPage, openGoalWork } = browser;
   const relationId = "legacy-inactive-extends-v1";
   const creationReason = 'historical incoming "extends" <preserved>';
   const deactivationReason = "Result no longer needs this relation";
@@ -47,7 +47,7 @@ test("Goals relation UI preserves incoming direction, historical reading and rel
   const record = "#relation-" + relationId;
   async function openRelations() {
     await waitFor("document.readyState === 'complete' && document.querySelector('[data-goal-event-document]')");
-    if (await evaluate("document.querySelector('[data-frame-goal-work]')?.getBoundingClientRect().width > 0")) await click("[data-frame-goal-work]");
+    await openGoalWork();
     if (await evaluate("!document.querySelector('[data-event-panel=description]')?.hidden")) await click('.detail-toolbar [data-event-back]');
     await click('[data-event-reader="description"]');
     await waitFor("document.querySelector('[data-event-panel=\"description\"]') && document.querySelector('[data-event-panel=\"description\"]').hidden === false");

@@ -9,8 +9,8 @@ declare global {
   var molisWorkPublishNativeLanguage: ((document: number) => void) | undefined;
 }
 
-/** The native main document may publish only this finite projection of its committed words. */
-export function nativeLanguagePublisher(language: () => NativeDocumentLanguage) {
+/** The native main document publishes this finite projection of its words when the shell asks, once per page load. */
+export function nativeLanguagePublisher(language: () => NativeDocumentLanguage): void {
   const invoke = (globalThis as typeof globalThis & {
     __TAURI__?: { core?: { invoke(name: string, input: Record<string, unknown>): Promise<void> } };
   }).__TAURI__?.core?.invoke;
@@ -33,7 +33,6 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage) 
       quit_confirm_cancel: t.text("workbench.native-tray.quit-confirm-cancel"),
     }, wheel: {
       shelf: t.text("workbench.native-wheel.shelf"),
-      send: t.text("workbench.native-wheel.send"),
       summarize: t.text("workbench.native-wheel.summarize"),
       extract: t.text("workbench.native-wheel.extract"),
       translate: t.text("workbench.native-wheel.translate"),
@@ -57,5 +56,4 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage) 
     };
     addEventListener("pagehide", () => { sequence += 1; });
   }
-  return publish;
 }

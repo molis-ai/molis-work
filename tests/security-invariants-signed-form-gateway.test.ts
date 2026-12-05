@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
@@ -62,7 +63,6 @@ async function signedPage(t: TestContext) {
   t.after(() => withdraw());
   const bundle = signedPackage(newPublisher(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = HOLDING_CODE;
-    // Only the hold is consumed: the Manifest is the whole account of what the plugin reaches.
     // Its page is its stage: the Manifest declares the stage view the code draws.
     return { ...manifest, capabilities: { ...manifest.capabilities },
       ui: { ...manifest.ui, contributions: [`${manifest.plugin_uuid}.notes`], views: [{ view_id: "notes", slot: "stage", title: "Notes" }] } as typeof manifest.ui };
@@ -144,9 +144,14 @@ test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through 
 
   const fresh = await f.open();
   assert.deepEqual(await f.read(fresh), [], "closing without submitting writes nothing");
+  // PW-4: what the page's plugin reaches is the Host's permission service's to answer for that plugin, not a Manifest list (decision 70 removed
+  // `capabilities.consumes`). The person denies it this one action in this project: refused before the handler, though it is in the same catalog.
+  await f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+    { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: `plugin:${PACKAGE_PLUGIN_ID}`, capability: capability.action(unconsumed.capability_id),
+      origin: "explicit_grant", effect: "deny" });
   const denied = await post(f.endpoint, f.submission("unconsumed"), fresh);
   assert.equal(denied.ok, false, await denied.text());
-  assert.equal(f.unconsumedCalls(), 0, "an action the Manifest does not consume is not reached, though it is in the same catalog");
+  assert.equal(f.unconsumedCalls(), 0, "PW-4 an action the person denied this plugin is not reached, though it is in the same catalog");
   assert.deepEqual(await f.read(fresh), [], "the refused dependency writes no notes");
   const saved = await post(f.endpoint, f.submission("once"), fresh);
   assert.equal(saved.status, 200, await saved.clone().text());

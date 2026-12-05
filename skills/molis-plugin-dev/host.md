@@ -50,9 +50,9 @@ Declare `owner_files: { entries, read_permission, write_permission }` in the Man
 
 ### 本机命令行工具
 
-插件要在这台电脑上找命令行工具（例如终端 Agent），在 Manifest 里声明 `local_tools`（PG-112）：`tools` 写工具 id 和文件名（裸名字，不含路径），`directories` 写 `PATH` 之外也找的目录（`~/…` 或绝对路径），人在设置里自己选的路径要问就加 `custom_executables: true`；再声明 `local-tools:read` 权限。得到 `services.localTools`：`find()` 回每个工具的可执行文件路径（找不到是 null），`isExecutable(path)` 只回是或否，`refresh()` 清缓存。宿主只做文件系统查询，**不起进程**；插件包里不读 `process.env`、不 import `child_process`。所有插件经统一的 `UnifiedPermissionService` 按声明与授权获取能力，无内置 vs 外部特权分叉。隔离试用与测试用 `MOLIS_WORK_LOCAL_TOOLS=off` 或 `MOLIS_WORK_LOCAL_TOOLS_PATH=<目录>` 钉死。
+插件要在这台电脑上找命令行工具（例如终端 Agent），在 Manifest 里声明 `local_tools`（PG-112）：`tools` 写工具 id 和文件名（裸名字，不含路径），`directories` 写 `PATH` 之外也找的目录（`~/…` 或绝对路径），人在设置里自己选的路径要问就加 `custom_executables: true`；再声明 `local-tools:read` 权限。得到 `services.localTools`：`find()` 回每个工具的可执行文件路径（找不到是 null），`isExecutable(path)` 只回是或否，`refresh()` 清缓存。宿主只做文件系统查询，**不起进程**；插件包里不读 `process.env`、不 import `child_process`。所有插件经统一的 `UnifiedPermissionService` 按声明与授权获取能力，无内置 vs 外部特权分叉。隔离试用与测试用 `MOLIS_WORK_LOCAL_TOOLS=off` 或 `MOLIS_WORK_LOCAL_TOOLS_PATH=<目录>` 钉死（后者是 Host 的搜索路径钉子，同时钉住官方 CLI 与外部会话的查找）。
 
-插件不自己起进程（`C-06`）：要跑程序时交给宿主的服务——交互终端用下面的 `services.terminal`，版本管理命令用声明 `vcs:run` 得到的版本管理服务，集成驱动读仓库用 `RepositoryDriver.read` 收到的 `git` 端口。宿主按「谁能决定命令与变量」给进程环境：命令与参数平台写死的去掉 Host 自己的 `MOLIS_WORK_*` 与 `*_SECRET`；受插件、助理或调用方影响的再去掉 C-06 名单的 `launch` 组与相对 `PATH` 段，本人自己的 `redirect` 组设置（Git 全局配置、npm/pnpm 配置等）照传；插件给的变量两组都拒。名单与分组见合同 `@molis-ai/molis-work-contracts/platform/local-process`，各启动处见 [本机运行宿主手册](../../docs/horizontal/runtime-host.md)。
+插件不自己起进程（`C-06`）：要跑程序时交给宿主的服务——交互终端用下面的 `services.terminal`，版本管理命令用声明 `vcs:run` 得到的版本管理服务，集成驱动读仓库用 `RepositoryDriver.read` 收到的 `git` 端口。宿主按「谁能决定命令与变量」给进程环境：命令与参数平台写死的去掉 Host 自己的 `MOLIS_WORK_*`、`*_SECRET` 与 Host 自己读的供应商密钥；受插件、助理或调用方影响的再去掉 C-06 名单的 `launch` 组与相对 `PATH` 段，本人自己的 `redirect` 组设置（Git 全局配置、npm/pnpm 配置、`HOME`/`XDG_CONFIG_HOME` 等主目录与配置目录）照传；插件给的变量两组都拒（所以插件不能给子进程换主目录或配置目录）。名单与分组见合同 `@molis-ai/molis-work-contracts/platform/local-process`，各启动处见 [本机运行宿主手册](../../docs/horizontal/runtime-host.md)。
 
 ### 启动终端与对象工作终端
 

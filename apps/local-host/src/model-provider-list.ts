@@ -3,12 +3,14 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { assertModelKeyMayFollow } from "./model-provider-setup.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
  * "Fetch models" on the settings page (spec assistant-service-connections §13.2): which key may ask the service at the
  * Base URL on the form, then the request itself through agent-host. A typed key goes where the person typed; a saved key
- * only to the address its connection is pinned to, the same rule the check before a save keeps. Nothing is written: no
+ * to the address its connection is pinned to, or to the form's address when a save would move it there
+ * (`assertModelKeyMayFollow`, user decision 108), the same rule the check before a save keeps. Nothing is written: no
  * connection, no pin, no list.
  */
 
@@ -28,7 +30,7 @@ export function readModelListBody(body: Record<string, unknown>): { base_url: st
 
 /**
  * The key to ask with: the typed one, else the chosen connection's, else the saved provider's. Read-only. A connection
- * pinned to another address is refused before its key is read, so the key never leaves for an address it was not given to.
+ * pinned to another address that something else relies on is refused before its key is read.
  */
 export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string,
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
@@ -36,8 +38,7 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
   if (api_key && connection_id) throw new Error(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
   if (api_key) return { base_url, api_format, api_key };
   if (!home) throw new Error(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));
-  let origin: string;
-  try { origin = new URL(base_url).origin; } catch { throw new Error(uiText.text("workbench.model-provider-list.base-url-must-be-full-address")); }
+  try { new URL(base_url); } catch { throw new Error(uiText.text("workbench.model-provider-list.base-url-must-be-full-address")); }
   const saved = catalog.models.get(providerId)?.credential_ref;
   if (!connection_id && !saved) throw new Error(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));
   const key = withConnectorConnections(home, (store) => {
@@ -45,8 +46,7 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
       : saved ? store.list("model-api").find((row) => row.credential_ref === saved) : undefined;
     if (!connection) return "";
     if (store.state(connection) !== "connected") throw new Error(uiText.text("workbench.model-provider-list.chosen-connection-unavailable"));
-    const pinned = store.targetOrigin(connection.connection_id);
-    if (pinned && pinned !== origin) throw new Error(uiText.text("workbench.model-provider-list.connection-bound-pinned-reach-origin-create-new-connection", { pinned, origin }));
+    assertModelKeyMayFollow(catalog, store, connection, providerId, base_url);
     return store.resolveToken(connection.connection_id, "model-api");
   }, "required");
   if (!key.trim()) throw new Error(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));

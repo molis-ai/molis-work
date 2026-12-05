@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { ActionError, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { publishedFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -105,7 +105,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
   });
   const publishedRules = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
     const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
-    const function_key = publishedFunctionKey(reference);
+    const function_key = ruleFunctionKey(reference);
     return function_key ? [{ function_key, name: view.action.title, reference }] : [];
   });
   const handler = createInboxSceneHandler({ projectId, binding: () => bindings.get(), resolve: fromStaged, save: (context, value, saveOptions) => bindings.save(context, value, saveOptions),
@@ -130,7 +130,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const current = bindings.get();
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.version === current.function.version && action.provider.provider_id === current.function.provider_id);
-      return { function_key: current?.enabled ? publishedFunctionKey(current.function) : null,
+      return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
         capabilities, binding: current,
         summary: { name: usage?.function_title ?? selected?.action.title ?? (current ? uiText.text("inbox.judgment.capability-bound") : null), enabled: Boolean(current?.enabled),

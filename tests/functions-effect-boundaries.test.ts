@@ -6,7 +6,7 @@ import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, publishedFunctionProvider, publishedFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, ruleFunctionProvider, ruleFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
@@ -29,7 +29,7 @@ test("AAP-06 Functions discovery reuses its connection, sees external publicatio
     return service.update(record.id, { instructions: "Evaluate", criteria: { true_description: "Yes", false_description: "No" } });
   }, options);
   assert.equal(closed.mock.callCount(), 1, "the independent writer still closes its own connection");
-  assert.ok((await actions.discover(owner)).some(view => view.capability_id === publishedFunctionAction(saved).capability_id),
+  assert.ok((await actions.discover(owner)).some(view => view.capability_id === ruleFunctionAction(saved).capability_id),
     "the Host reads the newly saved rule without restarting or caching an older catalog");
   assert.equal(closed.mock.callCount(), 1);
   await host.close();
@@ -107,18 +107,18 @@ for (const operation of ["preview", "invoke", "published"] as const) {
     try {
       let record = (await actions.invoke(authoring.create, { primitive: "noul" })).function;
       record = (await actions.invoke(authoring.update, { id: record.id, patch: { instructions: "Evaluate", criteria: { true_description: "Yes", false_description: "No" } } })).function;
-      if (operation === "published") { dispose(); dispose = service.registerProvider(publishedFunctionProvider(record, ports)); }
+      if (operation === "published") { dispose(); dispose = service.registerProvider(ruleFunctionProvider(record, ports)); }
       const before = ports.read(value => value.get(record.id));
       const history = ports.read(value => value.listJudgments());
       const controller = new AbortController();
       const caller = { ...owner, signal: controller.signal, validate_authority: async () => { if (!allowed) throw new ActionError("fixture.revoked", "Revoked"); } };
       pause = true;
-      const ref = operation === "preview" ? authoring.preview : operation === "invoke" ? functionsActions.invoke : publishedFunctionAction(record);
+      const ref = operation === "preview" ? authoring.preview : operation === "invoke" ? functionsActions.invoke : ruleFunctionAction(record);
       const input = operation === "preview" ? { id: record.id, input: "Pending" } : operation === "invoke" ? { function_key: record.function_key, input: "Pending" } : { content: "Pending" };
       const pending = service.invoke(caller, ref, input);
       const rejected = assert.rejects(pending);
       await entered.promise;
-      if (reason === "replaced") { dispose(); dispose = service.registerProvider(operation === "published" ? publishedFunctionProvider(record, ports) : functionsActionProvider(ports)); }
+      if (reason === "replaced") { dispose(); dispose = service.registerProvider(operation === "published" ? ruleFunctionProvider(record, ports) : functionsActionProvider(ports)); }
       else if (reason === "revoked") allowed = false;
       else controller.abort();
       release.resolve(); await rejected;

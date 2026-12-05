@@ -56,7 +56,9 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     assert.equal((await response.text()).includes(secret), false);
     response = await mutate({ ...record, display_name: "重新命名" });
     assert.equal(response.status, 200);
-    assert.equal((await mutate({ ...record, base_url: "https://other.example/v1" })).status, 400);
+    // The person moves the address on the page: the saved key follows it, nothing else uses it (user decision 108); moving back takes it back.
+    assert.equal((await mutate({ ...record, display_name: "重新命名", base_url: "https://other.example/v1" })).status, 200);
+    assert.equal((await mutate({ ...record, display_name: "重新命名" })).status, 200);
     const beforeRestart = await (await fetch(origin + "/api/settings/models")).json();
     assert.equal(beforeRestart.health[0].status, "ready");
     assert.equal(beforeRestart.providers[0].models[0].context_tokens, 200000);

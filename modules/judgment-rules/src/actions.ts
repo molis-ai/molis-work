@@ -1,11 +1,11 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, PUBLISHED_FUNCTION_PREFIX, publishedFunctionKey, type JudgmentRuleRecord, JudgmentRuleSummary, JudgmentRuleDescribe, JudgmentRuleInvokeResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import { AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, ruleFunctionKey, type JudgmentRuleRecord, JudgmentRuleSummary, JudgmentRuleDescribe, JudgmentRuleInvokeResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FunctionsService } from "./service.js";
 import { functionAuthoringActions, functionAuthoringHandlers } from "./authoring-actions.js";
 
-export { FUNCTIONS_PROVIDER_ID, publishedFunctionKey };
+export { FUNCTIONS_PROVIDER_ID, ruleFunctionKey };
 
 const text = { type: "string" };
 const primitive = { enum: ["choice", "noul", "score"] };
@@ -47,12 +47,12 @@ export const functionsActions = {
 export const RULE_ACTION_VERSION = 1;
 
 /** Stable identity for a rule's callable action; callers do not need its complete action definition. */
-export function publishedFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ActionReference {
-  return { capability_id: `${PUBLISHED_FUNCTION_PREFIX}${record.function_key}`, version: RULE_ACTION_VERSION, provider_id: provider.provider_id };
+export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ActionReference {
+  return { capability_id: `${RULE_FUNCTION_PREFIX}${record.function_key}`, version: RULE_ACTION_VERSION, provider_id: provider.provider_id };
 }
 
-export function publishedFunctionAction(record: JudgmentRuleRecord): ActionDefinition<{ content: string }, JudgmentRuleInvokeResult> {
-  const reference = publishedFunctionReference(record);
+export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition<{ content: string }, JudgmentRuleInvokeResult> {
+  const reference = ruleFunctionReference(record);
   const value = record.primitive === "choice"
     ? { choice: { enum: [...(record.criteria as readonly { key: string }[]).map(item => item.key), null] } }
     : record.primitive === "noul" ? { noul: { type: "number" } }
@@ -113,7 +113,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
       if (!connection || connection.connection_id !== (input as { connection_id: string }).connection_id) return { usages: [] };
       return { usages: ports.read(service => service.summaries()).map(record => ({ usage_id: record.function_key, title: record.name,
         detail: `判断模型：${record.model}`, enabled: connection.available,
-        actions: [{ action: publishedFunctionReference(record), input: {} }] })) };
+        actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     } },
     { ...functionsActions.list, handle: () => ports.read(service => ({ functions: service.summaries() })) },
     { ...functionsActions.describe, handle: (_caller, input) => ports.read(service => ({ function: service.describe((input as { function_key: string }).function_key) })) },
@@ -128,8 +128,8 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
   ] };
 }
 
-export function publishedFunctionProvider(record: JudgmentRuleRecord, ports: Pick<FunctionsActionPorts, "credentialAvailable" | "run" | "validateRecommendations">): ActionProviderRegistration {
-  const definition = publishedFunctionAction(record);
+export function ruleFunctionProvider(record: JudgmentRuleRecord, ports: Pick<FunctionsActionPorts, "credentialAvailable" | "run" | "validateRecommendations">): ActionProviderRegistration {
+  const definition = ruleFunctionAction(record);
   return { provider, definitions: [definition], handlers: [{ ...definition,
     availability: () => credentialAvailability(ports),
     handle: (caller, input) => ports.run(service => service.invoke(record.function_key, (input as { content: string }).content,

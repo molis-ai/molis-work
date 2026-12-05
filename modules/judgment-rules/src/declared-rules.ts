@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { FUNCTIONS_DEFAULT_MODEL, type JudgmentRuleSceneMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ActionSceneBinding, ActionSceneDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
-import { publishedFunctionKey } from "./actions.js";
+import { ruleFunctionKey } from "./actions.js";
 import { functionsErrors } from "./errors.js";
 import { hashFunctionConfig } from "./hash.js";
 import { declaredRuleId, declaredRuleIdPrefix, declarerOf } from "./keys.js";
@@ -92,7 +92,7 @@ export function forgetDeclaredRules(db: DatabaseSync, declarer: string, projectI
     .filter(row => declarerOf(row.id, row.function_key) === declarer).map(row => row.function_key));
   if (!keys.size) return { removed: [], kept: [], bindings: 0 };
   const bindings = (db.prepare("SELECT scene_id, project_id, action_binding_json FROM function_scene_bindings").all() as Array<{ scene_id: string; project_id: string; action_binding_json: string }>)
-    .flatMap(row => { const key = publishedFunctionKey((JSON.parse(row.action_binding_json) as ActionSceneBinding).function); return key && keys.has(key) ? [{ ...row, key }] : []; });
+    .flatMap(row => { const key = ruleFunctionKey((JSON.parse(row.action_binding_json) as ActionSceneBinding).function); return key && keys.has(key) ? [{ ...row, key }] : []; });
   const mine = bindings.filter(row => projectId === null || row.project_id === projectId);
   for (const row of mine) db.prepare("DELETE FROM function_scene_bindings WHERE scene_id = ? AND project_id = ?").run(row.scene_id, row.project_id);
   const stillUsed = new Set(bindings.filter(row => !mine.includes(row)).map(row => row.key));

@@ -1,4 +1,4 @@
-import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderObjectRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentDisplayModel } from "./settings-view.js";
 import { scriptJson } from "./plugin-directory.js";
 /**
@@ -19,6 +19,9 @@ export function renderPromptSettings({ displayModel }: { displayModel?: AgentDis
       <input class="mw-input prompt-settings-search" type="search" data-prompt-search placeholder="${uiText("workbench.settings-prompts.search-name-purpose-text")}" aria-label="${uiText("workbench.settings-prompts.search-prompts")}">
     </div>
     <div class="prompt-settings-body" data-prompt-body aria-live="polite"><p class="settings-muted mw-loading">${uiText("workbench.settings-prompts.loading")}</p></div>
+    <template data-prompt-row-template>${renderObjectRow({ name: "", icon: "text", className: "prompt-row" })}</template>
+    <template data-prompt-group="system">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-system"), body: "", className: "prompt-group" })}</template>
+    <template data-prompt-group="plugin">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-plugins"), body: "", className: "prompt-group" })}</template>
     <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
   </section>`;
 }
@@ -57,7 +60,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const api = (path, payload) => molisWorkRequest("/api/agent-definitions" + path, payload ? { body: payload } : undefined);
   const board = () => document.querySelector("[data-settings-toast]") || document.querySelector(".toast");
   const toast = (text) => { const node = board(); if (!node) return; node.textContent = text; node.classList.remove("is-error"); node.classList.add("is-visible"); setTimeout(() => node.classList.remove("is-visible"), 2600); };
-  const glyph = (name) => { const node = el("span", "mw-object-row__tile"); node.setAttribute("aria-hidden", "true"); node.innerHTML = '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>'; return node; };
+  // Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
+  const fromTemplate = (selector) => root.querySelector(selector).content.firstElementChild.cloneNode(true);
   const button = (label, variant) => { const node = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", label); node.type = "button"; return node; };
   const matches = (prompt) => {
     const role = focusedRole();
@@ -116,19 +120,14 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     return box;
   };
   const promptRow = (prompt) => {
-    const row = bindDisplay(el("div", "mw-object-row prompt-row"), "prompts", prompt);
+    const row = bindDisplay(fromTemplate("template[data-prompt-row-template]"), "prompts", prompt);
     row.dataset.key = prompt.key;
-    const head = el("div", "mw-object-row__head");
-    const main = el("span", "mw-object-row__main");
-    const copy = el("span", "mw-object-row__copy");
+    const copy = row.querySelector(".mw-object-row__copy");
     const hint = el("span", "prompt-row-hint");
     // Where it is used (a plugin's own name, or what the system prompt is for) · whether it is the default or the person's.
     const where = prompt.source.kind === "plugin" ? el("span", "prompt-row-where", prompt.source.title) : displayField("span", "prompt-row-where", "prompts", prompt, "purpose");
     hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")));
-    copy.append(displayField("strong", "", "prompts", prompt, "title"), hint);
-    main.append(glyph("text"), copy);
-    head.append(main);
-    row.append(head);
+    copy.replaceChildren(displayField("strong", "", "prompts", prompt, "title"), hint);
     if (open === prompt.key) { row.append(editor(prompt)); return row; }
     const action = el("span", "mw-object-row__action");
     if (prompt.effective === "user") {
@@ -163,15 +162,12 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     }
     if (!shown.length) { body.append(el("p", "settings-muted", say(filter === "all" ? "workbench.settings-prompts.no-matching-prompts" : "workbench.settings-prompts.no-prompts-match-filter"))); return; }
     // Two groups, the system's and the plugins'.
-    [["system", "workbench.settings-prompts.group-system"], ["plugin", "workbench.settings-prompts.group-plugins"]].forEach(([kind, title]) => {
+    ["system", "plugin"].forEach((kind) => {
       const rows = shown.filter((prompt) => (prompt.source.kind === "plugin" ? "plugin" : "system") === kind);
       if (!rows.length) return;
-      const section = el("section", "mw-settings-section prompt-group");
-      const head = el("header", "mw-settings-section__head");
-      head.append(el("h2", "", say(title)));
-      const list = el("div", "mw-settings-section__rows");
+      const section = fromTemplate('template[data-prompt-group="' + kind + '"]');
+      const list = section.querySelector(".mw-settings-section__rows");
       rows.forEach((prompt) => list.append(promptRow(prompt)));
-      section.append(head, list);
       body.append(section);
     });
     if (focusKey) root.querySelector('[data-key="' + CSS.escape(focusKey) + '"] [data-prompt-edit]')?.focus();

@@ -232,15 +232,21 @@ const pluginUuidsOf = (files, read) => {
 export const pluginIdsOf = (files, read) => {
   const found = files.map((file) => PLUGIN_PACKAGE_FILE.exec(file)).filter(Boolean);
   const of = (integration) => [...new Set(found.filter((match) => (match[1] === "official-integrations") === integration).map((match) => match[2]))].sort();
-  return { plugins: of(false), integrations: of(true), uuids: read ? pluginUuidsOf(files, read) : [] };
+  return { plugins: of(false), integrations: of(true), uuids: read ? pluginUuidsOf(files, read) : [], hostPermissions: read ? hostPermissionsOf(files, read) : [] };
 };
+
+/** The file that owns the Manifest permission names the Host's own plugin services check (`schedule:read` is the Host scheduler's). */
+const HOST_PERMISSIONS_FILE = "apps/local-host/src/plugin-service-permissions.ts";
+/** Those names, read from the owner's quoted `<namespace>:<name>` strings in the same snapshot: never written down here. */
+const hostPermissionsOf = (files, read) => !files.includes(HOST_PERMISSIONS_FILE) ? []
+  : [...new Set([...(read(HOST_PERMISSIONS_FILE) ?? "").matchAll(/"([a-z][a-z0-9_-]*:[a-z][a-z0-9_]*)"/g)].map((match) => match[1]))].sort();
 
 const namePatterns = new Map();
 /** Counts the plugin names one platform source carries (G1). Exported for tests. */
-export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
+export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [], hostPermissions = [] }) => {
   if (!PLATFORM_SOURCE.test(file) || GENERATED_PLUGIN_REGISTRIES.has(file) || !plugins.length || typeof text !== "string") return 0;
   const either = (ids) => ids.map((id) => id.replace(/[-.]/g, "\\$&")).join("|");
-  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
+  const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")};${hostPermissions.join(",")}`, alternatives = either(plugins), all = either([...plugins, ...integrations]);
   let patterns = namePatterns.get(key);
   if (!patterns) {
     patterns = [
@@ -250,7 +256,9 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
       // A quoted short id in a DOM element-name position (`createElement("form")`, the name after `createElementNS(ns, …)`) names an
       // HTML element, not a plugin (user 2026-12-05, §5.9 item 109); every other position still counts.
       new RegExp(`(?<!\\bcreateElement\\(\\s*|\\bcreateElementNS\\(\\s*[^,()]*,\\s*)(["'\`])(?:${alternatives})\\1`, "g"),
-      new RegExp(`(["'\`])(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
+      // A permission the Host's own plugin service checks (`schedule:read`, the Host scheduler's) is the platform's word, read from its
+      // owner (user 2026-12-05, §5.9 item 109); a plugin's own permission, type or action id still counts (P-08).
+      new RegExp(`(["'\`])${hostPermissions.length ? `(?!(?:${either(hostPermissions)})\\1)` : ""}(?:(?:${alternatives})[.:_](?:[a-z]|\\1)|(?:goal_ids?|feed_item|inbox_entry)\\1)`, "g"),
       /\bUNTRUSTED_FEED_ITEM_DATA\b/g,
       new RegExp(`(?<![\\w.-])\\.(?:${alternatives})-[a-z]`, "g"),
       new RegExp(`\\bdata-(?:${alternatives})-[a-z]`, "g"),

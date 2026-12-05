@@ -19,7 +19,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P2a: a plugin's files in the Home are declared in its
 // Manifest (`owner_files`) and nowhere else.
 
-const FILES = { store_name: "notes", entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: "notes:read", write_permission: "notes:write" };
+const FILES = { entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: "notes:read", write_permission: "notes:write" };
 const manifest = (owner_files: unknown, permissions = ["storage:private", "notes:read", "notes:write"]) => ({
   plugin_uuid: "ba005197-6034-4ec1-8827-22ab8150325d", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -28,14 +28,12 @@ const manifest = (owner_files: unknown, permissions = ["storage:private", "notes
   ...(owner_files === undefined ? {} : { owner_files }),
 });
 
-test("RAC-309 the Manifest's owner_files declare a store name, top-level entries that are single names, and permissions the Manifest holds", () => {
+test("RAC-309 the Manifest's owner_files declare top-level entries that are single names, and permissions the Manifest holds", () => {
   assert.deepEqual(parsePluginManifest(manifest(FILES)).owner_files, FILES);
   assert.equal(parsePluginManifest(manifest(undefined)).owner_files, undefined);
   for (const [declared, mentions, permissions] of [
     [[], /owner_files 必须为对象/u],
     [{ ...FILES, quota: 1 }, /owner_files 不认这些字段：quota/u],
-    [{ ...FILES, store_name: "Notes" }, /owner_files\.store_name/u],
-    [{ ...FILES, store_name: "../notes" }, /owner_files\.store_name/u],
     [{ ...FILES, entries: [] }, /至少要有一个顶层条目/u],
     [{ ...FILES, entries: "documents" }, /至少要有一个顶层条目/u],
     [{ ...FILES, entries: [{ name: "a/b", kind: "file" }] }, /单段名字/u],
@@ -73,8 +71,8 @@ test("RAC-308 a definition that declares owner_files and is not on the Host's st
   await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u);
   assert.equal(beside.contexts.length, 0, "its code never ran");
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", "not the Runtime's generic executor failure");
-  assert.equal(existsSync(join(partitionRoot(f.home, space.project_id), "plugin-files", install.install_id)), false, "no files of its own in the partition");
-  assert.equal(existsSync(join(f.home, beside.owner_files.store_name)), false, "nor in the Home");
+  assert.equal(existsSync(join(partitionRoot(f.home, space.project_id), "plugin-files", beside.definition.manifest.plugin_uuid)), false, "no files of its own in the partition");
+  assert.equal(existsSync(join(f.home, "plugin-files", beside.definition.manifest.plugin_uuid)), false, "nor in the Home");
 });
 
 test("RAC-322 on a project's platform with no Home, a project plugin that declares owner_files is refused", async () => {
@@ -108,7 +106,7 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
 test("RAC-328 Images' generated images are written through ownerFiles under a declared images:files:write: jobs.start and jobs.delete use the reset version 1, both carry it, and no second files service is left", () => {
   const permission = imagesManifest.permissions.find(item => item.permission === "images:files:write");
   assert.ok(permission, "the Manifest declares it, so installing grants it");
-  assert.deepEqual(imagesManifest.owner_files, { store_name: "images", entries: [{ name: "assets", kind: "directory" }], read_permission: "images:read", write_permission: "images:files:write" });
+  assert.deepEqual(imagesManifest.owner_files, { entries: [{ name: "assets", kind: "directory" }], read_permission: "images:read", write_permission: "images:files:write" });
   assert.equal(imagesActions.start.version, 1); assert.equal(imagesActions.delete.version, 1);
   for (const action of [imagesActions.start, imagesActions.delete]) assert.ok(action.action.permissions.includes("images:files:write"), action.capability_id);
   for (const [name, action] of Object.entries(imagesActions)) {

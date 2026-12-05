@@ -1,5 +1,6 @@
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** The Inbox's own action that judges the next step of entries: the Inbox's, not Feed's. */
 export const INBOX_JUDGMENT_EVALUATE = { capability_id: "inbox.judgment.evaluate", version: 1 } as const satisfies ActionReference;
@@ -19,13 +20,13 @@ export interface FeedInboxJudgmentOptions {
  * reach, an entry that moved). The Inbox owns the scene and its history; Feed only reports that the entry arrived.
  */
 export function feedInboxJudgmentTrigger(options: FeedInboxJudgmentOptions) {
-  return async (entry: { project_id: string; entry_id: string }, caller?: ActionCallContext): Promise<void> => {
+  return async (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, caller?: ActionCallContext): Promise<void> => {
     if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "入箱事件不属于当前项目");
     const directory = options.directory(caller);
     const available = async () => (await directory.discover()).some(view => view.capability_id === INBOX_JUDGMENT_EVALUATE.capability_id
       && view.version === INBOX_JUDGMENT_EVALUATE.version && view.availability.available);
     if (!await available()) return;
-    try { await directory.invoke(INBOX_JUDGMENT_EVALUATE, { entry_ids: [entry.entry_id] }); }
+    try { await directory.invoke(INBOX_JUDGMENT_EVALUATE, { entry_keys: [attentionEntryKey(entry)] }); }
     catch (error) {
       if (error instanceof ActionError && TOLERATED_CODES.includes(error.code)) return;
       // A rule taken away, or a grant revoked, while it ran is the person's choice, not Feed's failure.

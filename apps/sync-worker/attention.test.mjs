@@ -11,6 +11,9 @@ import {createPersonalSync,LocalProjectDatabase} from '@molis-ai/molis-work-app-
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {cloudFixture} from './testing.mjs';
 
+// Every entry has an owner (batch 113 item 20); here Feed's, whose items these are.
+const FEED_OWNER='04e96c4f-993a-405f-8b01-d65d1b47ef51';
+
 test('PCSYNC-01/11/15/22 Inbox uses actual Host registry and Rust/D1/R2, retaining references without running them',async t=>{
  const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'molis-attention-cloud-'));
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(h=>ensureStorageSpace(h,space));
@@ -18,7 +21,7 @@ test('PCSYNC-01/11/15/22 Inbox uses actual Host registry and Rust/D1/R2, retaini
  t.after(()=>{for(const [name,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[name];else process.env[name]=value;});t.mock.method(globalThis,'fetch',cloud.transport);
  const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved Inbox',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:'inbox',actor_id:'alice'});return project;});
  const source=new LocalProjectDatabase(p.database_path);t.after(()=>source.close());const owner=new AttentionModule(source.db,{exists:()=>true});
- for(let n=0;n<320;n++){const entry=owner.commands.create({project_id:p.project_id,entry_id:'entry-'+n,subject_type:'feed_item',subject_id:'saved-item-'+n,reason:'manual',detail:{source_id:'source'}}).entry;if(n%2===0)owner.commands.setStatus(p.project_id,entry.entry_id,'done',entry.revision);}
+ for(let n=0;n<320;n++){const entry=owner.commands.create({project_id:p.project_id,owner_plugin_uuid:FEED_OWNER,entry_id:'entry-'+n,subject_type:'feed_item',subject_id:'saved-item-'+n,reason:'manual',detail:{source_id:'source'}}).entry;if(n%2===0)owner.commands.setStatus(p.project_id,entry.entry_id,'done',entry.revision);}
  const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'inbox',actor_id:'alice'});});
  const runtimes=await Promise.all(homes.map(home=>runtimePersonalSync(home,space,check,{accessToken:async()=>'alice',authOrigin:'https://auth.example.test'})));t.after(async()=>{try{for(const runtime of runtimes)await runtime.close();}finally{rmSync(root,{recursive:true,force:true});}});const clients=runtimes.map(runtime=>runtime.sync);t.after(()=>clients.forEach(c=>c.close()));

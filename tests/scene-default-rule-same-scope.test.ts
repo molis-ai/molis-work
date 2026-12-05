@@ -38,7 +38,7 @@ test("RAC-504a a project holding two signatures of one plugin: cleaning one leav
   // Installed by hand into the project's Runtime, which runs unsigned code in its process only for the objects it was told of (S-75 ⑥).
   const testHome = await openTestHome(t, { catalogPolicy: false, host: { functions: OPTIONS, pluginFixtures: { installed: new Set(definitions) } } });
   const entry = await testHome.createProject("同一项目");
-  const project = ownerFilesProject(testHome.home, probe, { file: entry.database_path, projectId: entry.project_id });
+  const project = ownerFilesProject(testHome.home, { file: entry.database_path, projectId: entry.project_id });
   t.after(() => project.close());
   const runtime = project.platform.runtime;
   const install = (index: 0 | 1, discard = false) => runtime.install({ definition: definitions[index], deployment: "local", ...(discard ? { discard_kept_data: true } : {}) }).install;

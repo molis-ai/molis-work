@@ -188,7 +188,7 @@ function settingsPage(overrides: Partial<UiContributionDeclaration> = {}): UiCon
 test("INTEGRATION-FIX72-02: Shelf refuses old missing settings without rewriting; current catalogs keep their defaults", async () => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-plugin-settings-legacy-"));
   try {
-    const root = join(homeDirectory, "shelf");
+    const root = join(homeDirectory, "plugin-files", "system.shelf");
     await mkdir(root, { recursive: true });
     const filename = join(root, "catalog.json");
     const original = JSON.stringify({

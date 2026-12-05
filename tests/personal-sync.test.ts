@@ -24,6 +24,7 @@ import {ArtifactsModule,createArtifactReplication} from '@molis-ai/molis-work-mo
 
 import {newStation} from '@molis-ai/molis-work-plugin-workflows';
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const body=(text:string)=>({type:'doc' as const,content:[{type:'paragraph',content:[{type:'text',text}]}]});
 
@@ -122,7 +123,7 @@ test('logout during a download cannot apply a late response or advance its curso
   const f=fixture(t);const page=f.withStore(0,s=>s.create({title:'late'}));await f.enable();
   f.beforeDownload(f.revoke);await f.clients[1].run();
   assert.equal(f.withStore(1,s=>s.list().some(p=>p.id===page.id)),false);
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1],'project','pages'));
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1],'project', PAGES_PLUGIN_ID));
   try{assert.equal(namespacedReplicaDatabase(db,pluginSyncNamespace(pagesManifest,'documents')).prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor,0);}finally{db.close();}
 });
 
@@ -267,7 +268,7 @@ test('simultaneous same-item edits preserve both versions and explicit resolutio
   await f.clients[1].resolve(syncNamespace(selection),conflict.key,'local');await f.clients[1].run();await f.clients[0].run();
   assert.equal(pinned,true);assert.deepEqual(f.retained,[],'the already-uploaded remote branch is pinned, not duplicated');
   assert.equal(f.withStore(0,s=>s.get(page.id).title),'B');
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[1],'project','pages'));try{assert.equal(namespacedReplicaDatabase(db,pluginSyncNamespace(pagesManifest,'documents')).prepare('SELECT COUNT(*) AS n FROM replica_resolutions').get()!.n,1);}finally{db.close();}
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[1],'project', PAGES_PLUGIN_ID));try{assert.equal(namespacedReplicaDatabase(db,pluginSyncNamespace(pagesManifest,'documents')).prepare('SELECT COUNT(*) AS n FROM replica_resolutions').get()!.n,1);}finally{db.close();}
 });
 
 async function conflictedPages(t:TestContext){
@@ -445,7 +446,7 @@ test('disable retains data; stale policy fails; account revocation blocks late w
 
 test('business SQL rollback rolls back the outbox too',async t=>{
   const f=fixture(t);f.withStore(0,()=>{});
-  const db=new DatabaseSync(partitionLibraryFile(f.homes[0],'project','pages'));
+  const db=new DatabaseSync(partitionLibraryFile(f.homes[0],'project', PAGES_PLUGIN_ID));
   try{db.exec("BEGIN; INSERT INTO folders VALUES ('f','Temp','2026-09-30T00:00:00Z','2026-09-30T00:00:00Z'); ROLLBACK;");assert.equal(namespacedReplicaDatabase(db,pluginSyncNamespace(pagesManifest,'documents')).prepare('SELECT COUNT(*) AS n FROM replica_changes').get()!.n,0);}finally{db.close();}
 });
 

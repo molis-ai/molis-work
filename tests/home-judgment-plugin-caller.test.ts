@@ -11,6 +11,7 @@ import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 type FunctionsHostOptions = NonNullable<NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"]>;
 const WRITE_RULE = { capability_id: "home.judgment.write", version: 1 }, RECOMMENDATIONS = { capability_id: "home.recommendations.read", version: 1 };
@@ -77,7 +78,7 @@ test("RAC-1014: Home's dock judgment is reachable by a plugin only with the gran
   const f = await fixture(t);
   await f.person.invoke(WRITE_RULE, { function_key: "system_pick_home_dock" });
   const judge = await f.start("judge", [...JUDGE, ...OFFERED]), plain = await f.start("plain", JUDGE), nobody = await f.start("nobody", ["actions:invoke", "feed:read", ...OFFERED]);
-  const entry = { kind: "inbox_entry", id: f.entry.entry_id };
+  const entry = { kind: "inbox_entry", id: attentionEntryKey(f.entry) };
   // Without the permission of what the rule may recommend, the dock is not available to the plugin: nothing is read, nothing judged.
   await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.binding_invalid" });
   // Without the scene's model permission, the model is never asked.
@@ -88,14 +89,14 @@ test("RAC-1014: Home's dock judgment is reachable by a plugin only with the gran
   // the directory keeps it that (user decision 2026-10-26): the Feed item is reached with the plugin's own grants, so the judgment is made.
   const made = await judge.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })) as { judgments: JudgmentRecord[] };
   assert.equal(f.judged(), 1, "the call reached the model once");
-  assert.deepEqual(made.judgments.map(row => [row.outcome, row.subject.kind, row.subject.id]), [["ok", "inbox_entry", f.entry.entry_id]]);
+  assert.deepEqual(made.judgments.map(row => [row.outcome, row.subject.kind, row.subject.id]), [["ok", "inbox_entry", attentionEntryKey(f.entry)]]);
   assert.deepEqual((await f.person.invoke(RECOMMENDATIONS, {})).judgments.map(row => row.judgment_id), made.judgments.map(row => row.judgment_id));
 });
 
 test("RAC-1015: Feed's trigger passes over a dock with nothing to judge, judges an entry the dock covers, and does not hide a refusal it cannot get past", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const judge = await f.start("judge", [...JUDGE, ...OFFERED]), plain = await f.start("plain", JUDGE);
-  const entry = { kind: "inbox_entry" as const, id: f.entry.entry_id }, item = { kind: "feed_item" as const, id: f.item.item_id };
+  const entry = { kind: "inbox_entry" as const, id: attentionEntryKey(f.entry) }, item = { kind: "feed_item" as const, id: f.item.item_id };
   const trigger = (who: typeof judge, subject: { kind: "inbox_entry" | "feed_item"; id: string }, subjectProject = f.reference.project_id) => who.run(async directory => {
     await feedHomeJudgmentTrigger({ projectId: f.reference.project_id, directory: () => directory })({ ...subject, project_id: subjectProject });
     return null;

@@ -1,4 +1,3 @@
-import type { HomeStoreDeclaration } from "./plugin-database.js";
 import type { PluginDefinition, PluginManifest } from "./plugin.js";
 import type { UiContribution } from "./ui.js";
 
@@ -149,10 +148,10 @@ export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,Aggregat
 /**
  * A surface of the platform's own that the shell frames like a plugin's page (47-1 C: the plugin studio; 44B: Shelf): its stage, page
  * requests, sheet and program, and the sync collections it owns. One the runtime hosts (Shelf) also names the code its Home instance
- * starts from (`runtime`) and its Home store (`home_store`). It is not a plugin and is in no plugin catalog: nothing installs, switches
+ * starts from (`runtime`). It is not a plugin and is in no plugin catalog: nothing installs, switches
  * off or adds it to a project.
  */
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "home_store" | "observation"> & {
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "observation"> & {
   /**
    * How the Host gets the code of the hosted surface's Home instance (Shelf, 44B). Trusted: the Host reads it from this registration
    * only, never from a Manifest or an installed package. Its library is the Manifest's `databases.home` (PG-022).
@@ -213,10 +212,5 @@ export interface PluginRegistration {
      */
     readonly keys?: string;
   };
-  /**
-   * The Home store this plugin keeps (exported by the plugin, beside the code that opens it), for the Host's one registry of Home
-   * stores. A library is not written here: the registry reads it from the Manifest's `databases.home`.
-   */
-  readonly home_store?: HomeStoreDeclaration;
   readonly workbench: PluginWorkbenchRegistration;
 }

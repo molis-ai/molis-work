@@ -7,6 +7,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openDatasetStore, openJellyStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Frame = Awaited<ReturnType<typeof pluginFrameBrowser>>;
@@ -246,13 +247,13 @@ async function auditFeed(t: TestContext, b: Browser, sourceId: string) {
   assert.equal(await frame.evaluate("document.querySelector('[data-feed-workbench]').dataset.selectedSource"), sourceId);
 }
 
-async function auditInbox(t: TestContext, b: Browser, entryId: string) {
+async function auditInbox(t: TestContext, b: Browser, entryKey: string) {
   const frame = await pluginFrameBrowser(t, b, "inbox");
   const back = "[data-inbox-detail]:not([hidden]) [data-inbox-collapse]";
   const close = "[data-inbox-compose] header [data-inbox-compose-close]";
   await b.setViewport(390, 844);
   await navigate(b, frame, "inbox");
-  await frame.click(`[data-inbox-row][data-inbox-entry-id="${entryId}"]`);
+  await frame.click(`[data-inbox-row][data-inbox-entry-key="${entryKey}"]`);
   await assertNames(frame, [[back, "button", "返回 Inbox 列表"]]);
   await assertNamedButtons(frame);
   await activate(b, frame, "[data-inbox-detail]:not([hidden]) [data-inbox-compose-open]");
@@ -262,7 +263,7 @@ async function auditInbox(t: TestContext, b: Browser, entryId: string) {
   await screenshot(b, "inbox-compose");
   await activate(b, frame, close);
   await frame.waitFor("!document.querySelector('[data-inbox-compose]').open");
-  assert.equal(await frame.evaluate("document.querySelector('[data-inbox-row].is-selected').dataset.inboxEntryId"), entryId);
+  assert.equal(await frame.evaluate("document.querySelector('[data-inbox-row].is-selected').dataset.inboxEntryKey"), entryKey);
   await activate(b, frame, back);
   await frame.waitFor(`!${node(back)} || !${node(back)}.getClientRects().length`);
 }
@@ -319,7 +320,7 @@ test("AEC-01 AEC-02 AEC-03 B27-NAMES-01 · accessible names in the plugin editor
   await t.test("Dataset title, nine table controls and reopening", s => auditDataset(s, b));
   await t.test("Jelly start and end times, notes and recovery", s => auditJelly(s, b));
   await t.test("Feed add-source and source header actions", s => auditFeed(s, b, source.source_id));
-  await t.test("Inbox item and compose actions", s => auditInbox(s, b, entry.entry_id));
+  await t.test("Inbox item and compose actions", s => auditInbox(s, b, attentionEntryKey(entry)));
   await t.test("Project and personal plugin row disclosures in Chinese and English", () => auditProjectPluginRows(b));
   await t.test("Forms title, question and option controls", s => auditForm(s, b));
 });

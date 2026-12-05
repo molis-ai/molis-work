@@ -15,7 +15,7 @@ test("PG-026-S4-03 demo sample warning remains visible until manual refresh and 
   }));
   const shelf = await fetch(origin + "/api/platform/shelf/");
   assert.equal(shelf.status, 200); await shelf.text();
-  const catalog = resolve(homeDirectory, "shelf", "catalog.json"), saved = await readFile(catalog);
+  const catalog = resolve(homeDirectory, "plugin-files", "system.shelf", "catalog.json"), saved = await readFile(catalog);
   await navigate(() => command("Page.navigate", { url: origin + "/settings/projects" }, sessionId));
   await waitFor("document.querySelector('[data-demo-action=create]')?.dataset.bound === '1'");
   await writeFile(catalog, "{broken-shelf-catalog");

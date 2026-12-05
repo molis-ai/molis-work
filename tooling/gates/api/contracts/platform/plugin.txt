@@ -373,6 +373,16 @@ export declare const ARTIFACT_REFERRERS_INPUT_TYPE = "molis.artifacts.referrers.
 
 export declare const ARTIFACT_REFERRERS_OUTPUT_TYPE = "molis.artifacts.referrers.v1";
 
+export declare const ATTENTION_ENTRIES_TABLE = "molis_attention_entries";
+
+export declare const ATTENTION_ENTRY_COLUMNS: readonly ["entry_id", "subject_type", "subject_id", "reason", "status", "detail_json", "revision", "incarnation", "created_at", "updated_at", "completed_at"];
+
+export declare const ATTENTION_SYNC_COLLECTION: PluginSyncCollection;
+
+export declare const ATTENTION_SYNC_COLLECTION_ID = "molis_attention_entries";
+
+export declare const ATTENTION_TABLE_SQL = "CREATE TABLE molis_attention_entries (\n  entry_id TEXT PRIMARY KEY CHECK (length(entry_id) BETWEEN 1 AND 500),\n  subject_type TEXT NOT NULL,\n  subject_id TEXT NOT NULL,\n  reason TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')),\n  detail_json TEXT NOT NULL DEFAULT '{}',\n  revision INTEGER NOT NULL CHECK (revision >= 1),\n  incarnation TEXT NOT NULL CHECK (length(incarnation) BETWEEN 1 AND 500),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  completed_at TEXT,\n  UNIQUE (subject_type, subject_id, reason)\n);\nCREATE INDEX molis_attention_entries_status ON molis_attention_entries(status, entry_id);";
+
 export interface ActionAttach extends DestinationDeclaration {
     readonly attach_id: string;
     readonly item_kind: string;
@@ -1163,6 +1173,17 @@ export interface ArtifactReferrersInput {
 
 export interface ArtifactReferrersResult {
     referrers: ArtifactReferrer[];
+}
+
+export interface AttentionHandling {
+    readonly status: AttentionStatus;
+    readonly seen_revision: number;
+    readonly by: string;
+    readonly at: string;
+}
+
+export interface AttentionPage<T> extends Page<T> {
+    readonly unavailable?: readonly string[];
 }
 
 export declare const BACKGROUND_TASKS_INPUT_TYPE = "molis.background-tasks.query.v1";
@@ -4286,14 +4307,14 @@ export interface PluginArtifactWriter {
 }
 
 export interface PluginAttentionClient {
-    list(): PluginAttentionEntryRecord[];
-    get(entryId: string): PluginAttentionEntryRecord;
-    listWaiting(): AttentionEntryRecord[];
-    getWaiting(entryId: string): AttentionEntryRecord;
+    list(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+    get(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
+    listWaiting(page?: PageRequest): AttentionPage<PluginAttentionEntryRecord>;
+    getWaiting(entry: PluginAttentionEntryReference): PluginAttentionEntryRecord;
     findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
     findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
-    events(entryId?: string): PluginAttentionEvent[];
-    join<T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionWriter) => T): T;
+    setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;
+    readonly join?: <T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T) => T;
 }
 
 export interface PluginAttentionDeclaration {
@@ -4301,20 +4322,35 @@ export interface PluginAttentionDeclaration {
     readonly waiting?: readonly AttentionSubjectType[];
 }
 
-export interface PluginAttentionEntryInput extends PluginAttentionSubjectReference {
+export interface PluginAttentionEntriesWriter<Entry extends PluginAttentionOwnedEntry = PluginAttentionOwnedEntry> {
+    create(input: PluginAttentionEntryInput): {
+        entry: Entry;
+        created: boolean;
+    };
+    setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): Entry;
+    deleteSubject(subjectType: AttentionSubjectType, subjectId: string): number;
+}
+
+export interface PluginAttentionEntryInput {
+    readonly subject_type: AttentionSubjectType;
+    readonly subject_id: string;
     readonly reason: AttentionReason;
     readonly detail?: Record<string, unknown>;
     readonly entry_id?: string;
     readonly at?: string;
 }
 
-export type PluginAttentionEntryRecord = AttentionEntryRecord & {
-    owner_plugin_id: string;
-};
+export interface PluginAttentionEntryRecord extends AttentionEntryRecord {
+    readonly owner_status: AttentionStatus;
+    readonly handling: AttentionHandling | null;
+}
 
-export type PluginAttentionEvent = AttentionEvent & {
-    owner_plugin_id: string;
-};
+export interface PluginAttentionEntryReference {
+    readonly owner_plugin_uuid: string;
+    readonly entry_id: string;
+}
+
+export type PluginAttentionOwnedEntry = AttentionOwnedEntry;
 
 export interface PluginAttentionReasonDeclaration {
     readonly id: AttentionReason;
@@ -4328,18 +4364,9 @@ export interface PluginAttentionSubjectDeclaration {
 }
 
 export interface PluginAttentionSubjectReference {
-    readonly owner_plugin_id: string;
+    readonly owner_plugin_uuid: string;
     readonly subject_type: AttentionSubjectType;
     readonly subject_id: string;
-}
-
-export interface PluginAttentionWriter {
-    create(input: PluginAttentionEntryInput): {
-        entry: PluginAttentionEntryRecord;
-        created: boolean;
-    };
-    setStatus(entryId: string, status: AttentionStatus, expectedRevision?: number): AttentionEntryRecord;
-    deleteSubject(subject: PluginAttentionSubjectReference): number;
 }
 
 export interface PluginBackgroundClient {
@@ -4423,7 +4450,6 @@ export interface PluginDatabase extends PluginDatabaseReader {
 }
 
 export interface PluginDatabaseDeclaration {
-    readonly store_name: string;
     readonly version: number;
     readonly schema: string;
     readonly read_permission: string;
@@ -4740,10 +4766,10 @@ export interface PluginExecutor {
     commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
     capturePrivateData?(installId: string): Promise<unknown> | unknown;
     restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-    uninstalled?(record: PluginInstanceRecord): Promise<void> | void;
+    uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
     prepareReinstall?(record: PluginInstanceRecord): void;
     prepareNewInstall?(installId: string): void;
-    keptDataDiscarded?(record: PluginInstanceRecord): void;
+    keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
 }
 
 export interface PluginExecutorHandle {
@@ -4929,6 +4955,10 @@ export interface PluginInputsClient {
     selectedGroup(): string | undefined;
 }
 
+export interface PluginInstallationCleanup {
+    readonly owner_files: boolean;
+}
+
 export interface PluginInstallationClient {
     list(): readonly PluginInstallationView[];
     get(installId: string): PluginInstallationView | null;
@@ -4970,6 +5000,7 @@ export interface PluginInstanceRecord {
     updated_at: string;
     uninstalled_at: string | null;
     retain_private_data: boolean;
+    holds_owner_files?: boolean;
 }
 
 export interface PluginIntegrationContribution {
@@ -5466,7 +5497,6 @@ export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
 }
 
 export interface PluginOwnerFilesDeclaration {
-    readonly store_name: string;
     readonly entries: readonly PluginOwnerFileEntry[];
     readonly read_permission: string;
     readonly write_permission: string;
@@ -8764,6 +8794,10 @@ export declare function assertDueReminderWindow(window: DueReminderWindow): void
 export declare function assertRunsWindow(window: RunsWindow): void;
 
 export declare function assertWorkEventWindow(window: WorkEventWindow): void;
+
+export declare function attentionEntryKey(entry: PluginAttentionEntryReference): string;
+
+export declare function attentionEntryOfKey(key: string): PluginAttentionEntryReference | undefined;
 
 export declare function bindActionClient(client: ActionClient, context: () => ActionCallContext): BoundActionClient;
 

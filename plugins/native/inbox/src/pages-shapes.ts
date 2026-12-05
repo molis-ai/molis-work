@@ -3,6 +3,7 @@
 
 /** Exact material adopted for one draft; its source stays with its owner. */
 export interface InboxPagesInputSnapshot {
+  /** Pages' own field for the entry the material came from: Inbox's key for it (`attentionEntryKey`). */
   readonly entry_id: string;
   readonly item_id: string;
   readonly revision: number;

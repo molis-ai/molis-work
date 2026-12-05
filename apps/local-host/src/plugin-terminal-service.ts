@@ -51,7 +51,7 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
   if (home === undefined) return undefined;
   /** Each terminal this instance opened or attached: its host, and how to stop hearing its stored allow end. */
   const panels = new Map<string, { readonly host: MolisWorkPtyHost; readonly forget: () => void }>();
-  const forget = (panelId: string) => { panels.get(panelId)?.forget(); panels.delete(panelId); };
+  const forget = (panelId: string) => { const entry = panels.get(panelId); panels.delete(panelId); entry?.forget(); };
   /** The running call, if it may use terminals: this instance's own user action that declares terminal:run; a change only from a command. */
   const invocation = (change: boolean) => {
     const scope = currentPluginInvocation();
@@ -80,32 +80,62 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       const panelId = terminalPanelId(owner, request.key);
       const searchPath = await terminalSearchPath();
       check();
-      const started = await withTerminalCatalog(home, check, projects => projects.commit(() => {
-        // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.
-        check();
-        if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
-        const existing = projects.terminalPanels.get(panelId);
-        // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
-        if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
-        // A running terminal is attached as it is; one started again keeps the program it was recorded with.
-        if (existing && host.alive(panelId)) return false;
-        if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "这个终端记录的是另一个程序，请先关掉它");
-        const launch = terminalLaunch(request.program, existing, searchPath);
-        const record = existing ?? projects.terminalPanels.insert({
-          ...owner, panel_id: panelId, key: request.key, subject: request.subject, runtime: launch.runtime, launch_command: launch.stored,
-          launch_args: [...launch.storedArgs], title: request.title ?? launch.title, host_session_id: launch.session,
-        }, cwd);
-        check();
-        if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
-        host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env: terminalEnvironment({ home, record, webUrl: webUrl() }) });
-        return true;
-      }));
-      // Turning the stored allow off ends this terminal's program at once, not only the next open (C-09).
-      if (!panels.has(panelId)) {
-        panels.set(panelId, { host, forget: whileStoredServiceAllowed(home, manifest.plugin_uuid, owner.project_id, TERMINAL_RUN_PERMISSION, () => {
+      /**
+       * The terminal is held on the person's stored allow from here on (C-09): the allow is asked and the hold registered in one synchronous
+       * step right before the spawn or the attach, so a revocation either refuses this open or ends the terminal, never neither. The hold is
+       * let go when the process is gone (exited on its own, closed, killed) or the instance is disposed.
+       */
+      let claimed = false, attached = false, spawned = false;
+      const hold = () => {
+        if (panels.has(panelId)) { check(); return; }
+        const forgetAllow = whileStoredServiceAllowed(home, manifest.plugin_uuid, owner.project_id, TERMINAL_RUN_PERMISSION, "exec", () => {
           forget(panelId);
           host.kill(panelId);
-        }) });
+        });
+        panels.set(panelId, { host, forget: forgetAllow });
+        claimed = true;
+      };
+      const watchGone = () => {
+        const entry = panels.get(panelId);
+        if (!claimed || !entry) return;
+        const stopWatching = host.whenGone(panelId, () => forget(panelId));
+        // Already gone (the listener ran at once): nothing is left to hold.
+        if (panels.get(panelId) === entry) panels.set(panelId, { host, forget: () => { entry.forget(); stopWatching(); } });
+      };
+      let started: boolean;
+      try {
+        started = await withTerminalCatalog(home, check, projects => projects.commit(() => {
+          // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.
+          check();
+          if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
+          const existing = projects.terminalPanels.get(panelId);
+          // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
+          if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
+          // A running terminal is attached as it is; one started again keeps the program it was recorded with.
+          if (existing && host.alive(panelId)) { hold(); attached = true; watchGone(); return false; }
+          if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "这个终端记录的是另一个程序，请先关掉它");
+          const launch = terminalLaunch(request.program, existing, searchPath);
+          const record = existing ?? projects.terminalPanels.insert({
+            ...owner, panel_id: panelId, key: request.key, subject: request.subject, runtime: launch.runtime, launch_command: launch.stored,
+            launch_args: [...launch.storedArgs], title: request.title ?? launch.title, host_session_id: launch.session,
+          }, cwd);
+          check();
+          if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
+          const env = terminalEnvironment({ home, record, webUrl: webUrl() });
+          hold();
+          host.spawn({ panelId, command: launch.path, args: [...launch.args], cwd, env });
+          spawned = true;
+          // A revocation heard while the program was starting ended a hold with nothing yet to kill: asked again, it refuses this open.
+          check();
+          watchGone();
+          return true;
+        }));
+      } catch (error) {
+        // The open did not land: what this call held is let go, and what it started stops, so no terminal runs without its record (C-09).
+        // A terminal that was already running and only attached keeps its hold: it still runs on that allow.
+        if (claimed && !attached) forget(panelId);
+        if (spawned) host.kill(panelId);
+        throw error;
       }
       return { panelId, started };
     },

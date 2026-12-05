@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { PERMISSION_WORDS, permissionTarget, permissionWords } from "@molis-ai/molis-work-app-workbench";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -113,14 +115,23 @@ test("RAC-959 S-94 the 插件 page, run in a browser, lists every permission a p
   const browser = await openPluginPage(t); if (!browser) return;
   const { page, seen } = browser;
   assert.equal(await page.evaluate<number>("document.querySelectorAll('[data-plugin-trust-settings] input[role=switch]').length"), 0, "no permission has a switch");
-  // Each permission is listed by the platform's own name for it, in the page's language (zh here), with the site a network permission names;
-  // one the platform has no name for (`owner-files:write`) reads as the plugin's own, its reason as the plugin's words. The raw id is never shown.
+  // Each permission is listed by the platform's own name for it and what it lets a plugin do, in the page's language (zh here), with the site
+  // a network permission names; one the platform has no name for (`owner-files:write`) reads as the plugin's own, its reason as the plugin's
+  // words. What it should read is the workbench's own table and text, so the test never restates the wording. The raw id is never shown.
+  const zh = (JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+  const fill = (key: string, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), zh[key]!);
+  const shown = (permission: string, reason: string) => {
+    const words = permissionWords(PERMISSION_WORDS, permission);
+    return [zh[words.name]!, ...(words.meaning ? [fill(words.meaning, { target: permissionTarget(permission), permission })] : []),
+      ...(words.own ? [fill("workbench.permission-words.it-says", { said: reason })] : [])];
+  };
   const project = await page.evaluate<string>("document.querySelector('[data-plugin-trust-list]').innerText");
-  for (const [permission, shown] of [["storage:private", "保存自己的数据"], ["model:read", "查看有哪些模型可用"], ["network:api.example.com", "连外部网站"],
-    ["network:api.example.com", "连接到这个网站：api.example.com"]] as const) assert.ok(project.includes(shown), `the project plugin lists ${permission} as 「${shown}」`);
+  for (const permission of ["storage:private", "model:read", "network:api.example.com"]) {
+    for (const text of shown(permission, "")) assert.ok(text && project.includes(text), `the project plugin lists ${permission} as 「${text}」`);
+  }
   const home = await page.evaluate<string>("document.querySelector('[data-plugin-trust-home]').innerText");
-  for (const [permission, shown] of [["surface:browser", "在侧栏浏览器里打开网站"], ["owner-files:write", "插件自己的权限"], ["owner-files:write", "它说：个人空间的插件 要用它"]] as const) {
-    assert.ok(home.includes(shown), `the Home plugin lists ${permission} as 「${shown}」`);
+  for (const permission of ["surface:browser", "owner-files:write"]) {
+    for (const text of shown(permission, "个人空间的插件 要用它")) assert.ok(text && home.includes(text), `the Home plugin lists ${permission} as 「${text}」`);
   }
   for (const permission of ["storage:private", "model:read", "network:", "surface:browser", "owner-files:write"]) {
     assert.ok(!project.includes(permission) && !home.includes(permission), `the raw id ${permission} is not on the page`);

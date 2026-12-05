@@ -27,9 +27,8 @@ export function assertStoredServiceAllow(home: string | undefined, pluginUuid: s
   let allowed = false;
   if (service) {
     const principal = { kind: "plugin", plugin_uuid: pluginUuid } as CallPrincipal;
-    const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
     try {
-      allowed = service.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: projectId ?? null }, capability: capability.service(permission), effect }).verdict === "allow";
+      allowed = service.check({ scope: callScope(projectId), subject: permissionSubjectOf(principal), caller: { principal, project_id: projectId ?? null }, capability: capability.service(permission), effect }).verdict === "allow";
     } catch {
       allowed = false;
     }
@@ -37,19 +36,25 @@ export function assertStoredServiceAllow(home: string | undefined, pluginUuid: s
   if (!allowed) throw pluginErrors.grant_denied(`插件没有 ${permission} 授权`);
 }
 
+const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+
 /** What keeps running on a stored service allow once a call is done (a terminal's program), by Home, space, plugin and capability. */
 const runningOnAllow = new Map<string, Set<() => void>>();
 const allowKey = (home: string, scopeKey: PermissionScopeKey, subjectKey: string, capabilityName: string) =>
   JSON.stringify([resolve(home), scopeKey, subjectKey, capabilityName]);
 
 /**
- * Something a call started that keeps running on the plugin's stored allow of `permission` in the call's space (C-09): `end` is called when
- * the person turns that allow off or revokes it, so it stops then, not only at the next call. The returned function forgets it (closed,
- * disposed); calling it more than once is harmless.
+ * Something a call is about to start that keeps running on the plugin's stored allow of `permission` in the call's space (C-09): asks for
+ * the allow and, in the same synchronous step, registers `end`, so a revocation either comes first (and this throws `plugin.grant_denied`)
+ * or comes after and calls `end`; none falls in between. Call it right before the side effect (the spawn), with nothing awaited between,
+ * and call the returned function if the effect then fails. `end` is called when the person turns that allow off or revokes it, so the
+ * thing stops then, not only at the next call. The returned function forgets it (closed, exited, disposed, failed); calling it more than
+ * once is harmless.
  */
-export function whileStoredServiceAllowed(home: string, pluginUuid: string, projectId: string | null | undefined, permission: string, end: () => void): () => void {
-  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
-  const key = allowKey(home, permissionScopeKey(scope), pluginSubjectKey(pluginUuid), capability.service(permission));
+export function whileStoredServiceAllowed(home: string, pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass,
+  end: () => void): () => void {
+  assertStoredServiceAllow(home, pluginUuid, projectId, permission, effect);
+  const key = allowKey(home, permissionScopeKey(callScope(projectId)), pluginSubjectKey(pluginUuid), capability.service(permission));
   const ends = runningOnAllow.get(key) ?? new Set();
   ends.add(end);
   runningOnAllow.set(key, ends);

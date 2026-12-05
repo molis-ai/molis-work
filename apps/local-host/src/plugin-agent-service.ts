@@ -38,7 +38,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const check = () => {
         caller.assertActive(); context.requireGrant(permission);
         const current = record();
-        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running" || !current.grants.includes(permission)) {
+        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") {
           throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
         }
         assertCapturedPluginActionCurrent(scope, context);

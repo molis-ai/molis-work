@@ -11,3 +11,31 @@ export const TERMINAL_RUN_PERMISSION = "terminal:run";
 export const DIRECTORY_READ_PERMISSION = "directory:read";
 /** The Manifest permission that gives a plugin `services.actions.directory`. Declared and granted like any other; never implied by who published the plugin. */
 export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";
+
+/** What a platform service does with the work it is asked to do (batch 113 P3): whether the Host's permission service lets a plugin through on its scope's default, or only on what the plugin holds. */
+export type HostServiceEffect = "read" | "local_write" | "exec" | "external_send";
+
+/**
+ * One table of the Host's plugin services, by Manifest permission string (batch 113 P3; the capability is `service:<string>`, no new names).
+ * Reading and ordinary local writes follow the scope's default like any action. Running a command or a local tool, or sending out, passes only
+ * on what the plugin holds: declared in its Manifest and granted at install. A string the table does not list is no platform service.
+ */
+export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> = {
+  "artifact:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
+  [SCHEDULE_READ_PERMISSION]: "read", "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
+  "materials:read": "read", "materials:original": "read",
+  "artifact:write": "local_write", [SCHEDULE_WRITE_PERMISSION]: "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
+  "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
+  "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",
+  "materials:fetch_local": "exec", [TERMINAL_RUN_PERMISSION]: "exec", "vcs:run": "exec", "local-tools:read": "exec",
+  "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
+  "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",
+};
+
+/**
+ * The effect a platform service string is asked with; none for a string the table does not list (one a plugin names itself for its own
+ * actions or slots, such as `goals:read`), which is no platform service and is answered from the installation's grants as before.
+ */
+export function hostServiceEffect(permission: string): HostServiceEffect | undefined {
+  return Object.hasOwn(HOST_SERVICE_EFFECTS, permission) ? HOST_SERVICE_EFFECTS[permission] : undefined;
+}

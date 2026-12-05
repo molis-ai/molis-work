@@ -476,10 +476,11 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
   return client && declaration ? { client, declaration } : undefined;
 }
 
-/** The page's check of a permission: a grant its installation does not hold is the page's authority gone (`actions.forbidden`), not a bad request. */
+/** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
-  if (!context.grants.includes(permission)) throw new ActionError("actions.forbidden", "插件安装已变化或授权已撤销");
-  context.requireGrant(permission);
+  try { context.requireGrant(permission); } catch (error) {
+    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+  }
 }
 
 /** `services.personSettings` when the Manifest declares keys, and `services.due` for a per-partition instance (batch 108). */

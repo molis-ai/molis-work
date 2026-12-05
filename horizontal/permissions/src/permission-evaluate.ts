@@ -59,6 +59,8 @@ function inScope(request: PermissionCheckRequest): boolean {
 /** The subject key of a partition's own settings: its trust tier, its folders' modes and, for the personal space, its cross-space switch. */
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
+const SERVICE_PREFIX = capabilities.service("");
+
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
@@ -148,6 +150,13 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
+  // A platform service that runs a command, sends out or deletes (batch 113 P3) passes only on what the plugin holds: declared in its Manifest
+  // and granted at install, read from the Host's record of its installation (step 1 already refused a disabled one, C-09). It is never the
+  // scope's default and never asked. A service that reads or writes ordinarily goes on to step 3.
+  if (capability.startsWith(SERVICE_PREFIX) && effect !== "read" && effect !== "local_write") {
+    return request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, capability.slice(SERVICE_PREFIX.length))
+      ? { verdict: "allow", via: "install_grant" } : deny("explicit_deny", "service_not_held");
+  }
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");

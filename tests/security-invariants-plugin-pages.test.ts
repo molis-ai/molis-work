@@ -957,7 +957,7 @@ test("X1-04 a page grant identifies its mounted view when several views share th
   assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
 });
 
-test("X1-06 C-09 revocation aborts a running page refresh and refuses its late output and queued calls", async t => {
+test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late output, fallback delivery and queued calls", async t => {
   const home = mkdtempSync(join(tmpdir(), "refresh-revoke-"));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
   const probe = partitionProbe("revokerefresh"), action = probe.state;
@@ -979,11 +979,22 @@ test("X1-06 C-09 revocation aborts a running page refresh and refuses its late o
     project_id: "p", signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect: page.beforeEffect, beforeBackgroundEffect: page.beforeEffect });
   const first = invoke(); await started.promise;
   const next = invoke(), live = pages.refreshOwner(probe.id, "p")!;
+  const proving = deferred();
+  const unavailable = (): never => { throw new Error("reader unavailable"); };
+  t.after(pages.events.bindSubjectReader(frame => {
+    if (frame.revision !== "in-flight") return unavailable();
+    proving.resolve();
+    return release.promise.then(unavailable);
+  }));
+  const subjects = [{ kind: "note", id: "unreadable" }];
   const published = Promise.withResolvers<number>();
   const stopHistory = pages.events.listen(frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
-  pages.events.invalidate(live.owner, { topics: ["view:panel"] });
+  pages.events.invalidate(live.owner, { topics: ["view:panel"], subjects });
   const cursor = await published.promise - 1;
   stopHistory();
+  const delivered: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame[] = [];
+  t.after(pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => delivered.push(frame)));
+  assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
   const frames: string[] = [];
   t.after(pages.events.listen(frame => frames.push(frame.kind)));
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
@@ -991,6 +1002,8 @@ test("X1-06 C-09 revocation aborts a running page refresh and refuses its late o
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
   const { grantId } = await permissions.service.recordGrant(me, { scope: { kind: "partition", partitionId: "p" },
     subjectKey: `plugin:${probe.id}`, capability: "action:" + action.capability_id, origin: "explicit_grant" });
+  pages.events.invalidate(live.owner, { topics: ["self"], subjects, revision: "in-flight" });
+  await proving.promise;
   pages.events.invalidate(live.owner, { topics: ["self"] });
   await permissions.service.revoke(me, grantId);
   assert.equal(signal?.aborted, true);
@@ -998,6 +1011,7 @@ test("X1-06 C-09 revocation aborts a running page refresh and refuses its late o
   await Promise.all([assert.rejects(first, { code: "actions.forbidden" }), assert.rejects(next, { code: "actions.forbidden" })]);
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(calls, 1); assert.equal(writes, 0); assert.ok(!frames.includes("invalidate"));
+  assert.deepEqual(delivered.filter(frame => frame.kind === "invalidate").map(frame => frame.seq), [cursor + 1]);
   const replayed: string[] = [];
   pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => replayed.push(frame.kind))();
   assert.ok(replayed.includes("directory"));

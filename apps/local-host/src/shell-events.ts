@@ -201,27 +201,42 @@ export class ShellEvents {
   }
 
   private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal): void {
-    const commit = (subjects?: InvalidateTarget["subjects"]) => {
-      if (owner && !owner.current() || reader?.aborted) return;
-      const frame = { ...word, seq: ++this.seq };
-      // In-process invalidation still reaches the source's cache when no object can be disclosed to a shell.
+    const current = () => (!owner || owner.current()) && !reader?.aborted;
+    const commit = (first: Word, wholeTopic?: Change) => {
+      if (!current()) return;
+      const seq = ++this.seq;
+      const frame = { ...word, seq };
+      // The local cache sees the original change once, even when the shell needs two notices.
       for (const listener of this.local) {
         try { listener(frame); } catch { /* Other readers still receive their notice. */ }
       }
-      if (subjects && !subjects.length) return;
-      const entry = { frame: subjects ? { ...frame, subjects } : frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
-      this.history.push(entry);
-      if (this.history.length > 256) this.history.shift();
-      for (const listener of this.listeners) {
-        try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
-      }
+      this.deliver({ ...first, seq }, owner, reader);
+      if (wholeTopic && current()) this.deliver({ ...wholeTopic, seq: ++this.seq }, owner, reader);
     };
-    if (word.kind === "invalidate" && word.subjects?.length) {
-      const read = this.subjectReader;
-      if (!read || !owner) { commit([]); return; }
-      const signal = owner.lifetime?.signal ?? new AbortController().signal;
-      // Allocate the transport sequence when the proof completes. Later ready frames can be consumed and resumed independently.
-      void read(word, signal).then(subjects => { if (!signal.aborted && this.subjectReader === read) commit(subjects); }, () => { if (!signal.aborted && this.subjectReader === read) commit([]); });
-    } else commit();
+    if (word.kind !== "invalidate" || !word.subjects?.length) { commit(word); return; }
+
+    const { subjects, ...wholeTopic } = word;
+    const read = this.subjectReader;
+    if (!read || !owner) { commit(wholeTopic); return; }
+    const signal = owner.lifetime?.signal ?? new AbortController().signal;
+    // Allocate each sequence only after the proof settles so independent ready frames can still pass it.
+    const publishChecked = async () => {
+      let readable: NonNullable<InvalidateTarget["subjects"]>;
+      try { readable = await read(word, signal); }
+      catch { readable = []; }
+      if (signal.aborted || this.subjectReader !== read) return;
+      if (!readable.length) commit(wholeTopic);
+      else commit({ ...wholeTopic, subjects: readable }, readable.length < subjects.length ? wholeTopic : undefined);
+    };
+    void publishChecked();
+  }
+
+  private deliver(frame: ShellEventFrame, owner?: RefreshOwner, reader?: AbortSignal): void {
+    const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
+    this.history.push(entry);
+    if (this.history.length > 256) this.history.shift();
+    for (const listener of this.listeners) {
+      try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
+    }
   }
 }

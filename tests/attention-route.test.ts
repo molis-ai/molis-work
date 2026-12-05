@@ -13,12 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT, CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { fixture as withPagesHost } from "./fixtures/pages-action-host.js";
 
 /**
  * W4-10: what waits on the person is one read, `GET /api/attention`, on the Home page and on each project page. It answers
@@ -356,7 +358,18 @@ test("X1-02 C-11 the shell sends only readable partitions on replay and after a 
   assert.deepEqual(seen, [{ seq: replay, partition: first }, { seq: live, partition: second }]);
 });
 
-test("X1-02 C-11 object grants filter the live stream and history through the publishing installation", async t => {
+function subjectPublisher(bus: ReturnType<typeof pluginPagesFor>["events"], owner: Parameters<typeof bus.invalidate>[0]) {
+  return (subjects: readonly ActionSubject[], revision: string) => {
+    const sent = Promise.withResolvers<number>();
+    const stop = bus.listen(frame => {
+      if (frame.kind === "invalidate" && frame.origin_page === "object-read" && frame.revision === revision) { stop(); sent.resolve(frame.seq); }
+    });
+    bus.invalidate(owner, { topics: ["self"], subjects, revision }, "object-read");
+    return sent.promise;
+  };
+}
+
+test("X1-02 X1-11 C-11 object grants filter the live stream and history through the publishing installation", async t => {
   const home = await openTestHome(t);
   const first = await home.createProject("Reader's space", ["ppt"]), other = await home.createProject("Other space", ["ppt"]);
   const uuid = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
@@ -366,12 +379,7 @@ test("X1-02 C-11 object grants filter the live stream and history through the pu
   };
   const visible = await deck(first.project_id), foreign = await deck(other.project_id);
   const pages = pluginPagesFor(home.home), bus = pages.events, { owner } = pages.refreshOwner(uuid, first.project_id)!;
-  const publish = (subjects: typeof visible[], revision: string) => {
-    const sent = Promise.withResolvers<number>();
-    const stop = bus.listen(frame => { if (frame.kind === "invalidate" && frame.revision === revision) { stop(); sent.resolve(frame.seq); } });
-    bus.invalidate(owner, { topics: ["self"], subjects, revision }, "object-read");
-    return sent.promise;
-  };
+  const publish = subjectPublisher(bus, owner);
   const replay = await publish([foreign, visible], "mixed-replay");
   await publish([foreign], "denied-replay");
   const control = new AbortController(); t.after(() => control.abort());
@@ -389,10 +397,40 @@ test("X1-02 C-11 object grants filter the live stream and history through the pu
   const seen = (await shellFramesThrough(response, marker)).flatMap(frame => frame.kind === "invalidate" && frame.origin_page === "object-read"
     ? [[frame.revision, frame.subjects, frame.topics, frame.partition_id]] : []);
   assert.deepEqual(seen, [
-    ["mixed-replay", [visible], ["self"], first.project_id], ["mixed-live", [visible], ["self"], first.project_id],
+    ["mixed-replay", [visible], ["self"], first.project_id], ["mixed-replay", undefined, ["self"], first.project_id],
+    ["denied-replay", undefined, ["self"], first.project_id],
+    ["mixed-live", [visible], ["self"], first.project_id], ["mixed-live", undefined, ["self"], first.project_id],
+    ["missing-live", undefined, ["self"], first.project_id],
     ["unprovable-live", undefined, ["self"], first.project_id], ["empty-live", undefined, ["self"], first.project_id],
   ]);
 });
+
+test("X1-11 deleting an open document or naming a kind with no reader still refreshes its topic", () =>
+  withPagesHost(async ({ home, bound, ref }) => {
+    const { document } = await bound.invoke(pagesActions.create, { title: "Open document" });
+    const { document: other } = await bound.invoke(pagesActions.create, { title: "Remaining document" });
+    const open = { kind: PAGES_SUBJECT_KIND, id: document.id }, kept = { kind: PAGES_SUBJECT_KIND, id: other.id };
+    const pages = pluginPagesFor(home), bus = pages.events;
+    const publish = subjectPublisher(bus, pages.refreshOwner(PAGES_PLUGIN_ID, ref.project_id)!.owner);
+    const frames: Extract<ShellEventFrame, { kind: "invalidate" }>[] = [];
+    const stop = bus.subscribe(bus.cursor, frame => {
+      if (frame.kind === "invalidate" && frame.origin_page === "object-read") frames.push(frame);
+    });
+    try {
+      await publish([open], "before-delete");
+      await bound.invoke(pagesActions.delete, { id: open.id });
+      await publish([open], "deleted");
+      const mixed = await publish([open, kept], "mixed");
+      await publish([{ kind: "no-reader", id: other.id }], "undeclared");
+      assert.deepEqual(frames.map(frame => [frame.revision, frame.subjects]), [
+        ["before-delete", [open]], ["deleted", undefined], ["mixed", [kept]], ["mixed", undefined], ["undeclared", undefined],
+      ]);
+      for (const frame of frames) assert.deepEqual([frame.topics, frame.partition_id, frame.plugin_uuid], [["self"], ref.project_id, PAGES_PLUGIN_ID]);
+      const replay: ShellEventFrame[] = [];
+      bus.subscribe(bus.epoch + ":" + mixed, frame => replay.push(frame))();
+      assert.deepEqual(replay, frames.slice(3), "resuming after the scoped frame still delivers the whole-topic frame");
+    } finally { stop(); }
+  }));
 
 test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechecks each receiver before writing", async t => {
   const home = await mkdtemp(join(tmpdir(), "shell-object-read-"));
@@ -411,7 +449,7 @@ test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechec
   const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   t.after(events.bindSubjectReader(async frame => {
     reads++;
-    if (frame.partition_id === "first") { entered.resolve(); await finish.promise; }
+    if (frame.partition_id === "first") { entered.resolve(); await finish.promise; return frame.subjects!.slice(0, 1); }
     return frame.subjects!;
   }));
   const kept = connect(() => true), revoked = connect(() => allowed), closed = connect(() => true);
@@ -419,7 +457,8 @@ test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechec
   const peer = { ...owner, plugin_uuid: randomUUID(), partition_id: "other" };
   const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
   t.after(events.listen(frame => { if (frame.kind === "invalidate") (frame.plugin_uuid === peer.plugin_uuid ? fast : slow).resolve(); }));
-  events.invalidate(owner, { subjects: [{ kind: "note", id: "private" }] });
+  const readable = { kind: "note", id: "readable" };
+  events.invalidate(owner, { subjects: [readable, { kind: "note", id: "private" }] });
   await entered.promise;
   events.directory("other");
   events.invalidate(peer, { subjects: [{ kind: "note", id: "peer" }] });
@@ -428,7 +467,9 @@ test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechec
   for (const connection of [kept, revoked, closed]) assert.deepEqual(connection.frames.map(f => f.kind), ready);
   allowed = false; closed.close(); finish.resolve();
   await slow.promise;
-  assert.deepEqual(kept.frames.map(f => f.kind), [...ready, "invalidate"]);
+  assert.deepEqual(kept.frames.map(f => f.kind), [...ready, "invalidate", "invalidate"]);
+  assert.deepEqual(kept.frames.slice(ready.length).map(f => f.kind === "invalidate" && [f.partition_id, f.subjects]),
+    [["first", [readable]], ["first", undefined]]);
   assert.deepEqual(revoked.frames.map(f => f.kind), ready);
   assert.deepEqual(closed.frames.map(f => f.kind), ready);
   const replay: ShellEventFrame[] = [];
@@ -448,12 +489,13 @@ test("X1-11 topics, revision and subjects share the replay budget and preserve e
     { topics, revision: "x".repeat(16000), subjects: [{ kind: "private", id: "never published" }] },
     { topics: ["mainline"], revision: "界".repeat(6000) },
     { topics: ["badges"], subjects: [] },
+    { topics: ["view:notes"], subjects: [{ kind: "note", id: "no-bound-reader" }] },
   ]) {
     events.invalidate(owner, target);
     await new Promise<void>(resolve => setImmediate(resolve));
   }
   const notices = frames.filter(f => f.kind === "invalidate");
-  assert.deepEqual(notices.flatMap(frame => frame.topics), [...topics, "mainline", "badges"]);
+  assert.deepEqual(notices.flatMap(frame => frame.topics), [...topics, "mainline", "badges", "view:notes"]);
   for (const { topics, subjects, revision, partition_id } of notices) {
     assert.equal(partition_id, "p"); assert.equal(subjects, undefined);
     assert.ok(Buffer.byteLength(JSON.stringify({ topics, subjects, revision })) <= 16 * 1024);

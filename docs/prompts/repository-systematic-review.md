@@ -103,7 +103,7 @@
 
 For shell delivery, verify live delivery and replay against the receiver’s current session, account and partition grants, and the source activation. Complete a delayed projection under two sessions and check that only its original reader and partition receive the notice.
 
-For live refresh delivery, hold one subject reader pending while a second installation publishes. Check that the second frame arrives, that each source is checked once, and that a revoked session receives nothing on completion or replay. Exercise an oversized object list and a cursor from a previous Host start.
+For live refresh delivery, hold one subject reader pending while a second installation publishes. Check that the second frame arrives, that each source is checked once, and that a revoked session receives nothing on completion or replay. Delete one of two named objects. Check that the stream sends the readable ID and that replay from that frame delivers a whole-topic hint in the same partition with no object IDs. Exercise an oversized object list and a cursor from a previous Host start.
 
 For refresh declarations, trace an unknown topic through author checks, the effective manifest and the packaged JSON. The author should see the exact location, other recognized topics should still work, and the original package should remain installable with the advisory. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 

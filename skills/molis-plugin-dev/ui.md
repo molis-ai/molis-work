@@ -203,7 +203,7 @@ Use `host.onRefresh(async ({ signal, target }) => …)` to read progress under t
 
 Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂载。Host 审查组件接收调用方生命周期和当前可见性 signal，并以自己的容器管理监听与卸载；不要用审查容器因空数据而 hidden 来判断是否该读取，也不要让旧显示世代的决定回调操作重新进入的界面。普通刷新不使同一显示世代的在途决定失效，过期回执只可触发读取当前状态，不能重放命令。
 
-Use a whole-topic invalidation when no object IDs are available. The Host also delivers a whole-topic hint when topics, revision and subjects together exceed 16 KiB. The reader fetches current data under its page grant.
+When a refresh target omits `subjects`, reread the matching topic under the current page grant. The Host sends this hint if object IDs are absent, any named object cannot be read, or topics, revision and subjects together exceed 16 KiB. After a deletion this lets an open view discover that its object is gone.
 
 The shell gives iframe clients and shell-rendered page clients the same SDK refresh lifecycle. A `view:<id>` target matches the exact view in the page grant, including when several views share a contribution. A captured embedded source in the same partition can include its objects’ `kind` and `id` in `target.subjects`. Read their contents under the page’s current permissions. The shell skips the originating page. While hidden or busy, the SDK merges pending topics and subjects and runs one follow-up. A whole-view request covers narrower requests. A replay gap refreshes visible registered handlers with `trigger: "invalidated"` and no target. Choose interval, focus or visibility refresh explicitly in the Manifest. Plugin-owned timers remain available.
 

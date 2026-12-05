@@ -127,7 +127,7 @@ UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` 由 Workbench 或独立页面�
 
 Visible tabs of a Home session elect one reader for `GET /api/events`. Each SSE ID contains the Host startup UUID and its sequence. A restarted Host or expired replay window sends `reset`. A project page resumes from the cursor captured before rendering. The shell forwards matching notifications to registered `host.onRefresh` handlers and queues a hidden view’s work until it becomes visible. Git and Schedule keep pending changes while an edit or review is active. Fixed artifacts retain their selected version.
 
-A running installation publishes changes with `services.ui.invalidate(target)`. Its UUID and partition come from the activation. Commands use their declared invalidations, with `self` as the default. The publisher can address a view or an aggregate directly. Empty subjects or metadata exceeding 16 KiB cause a whole-topic refresh in the same partition. A bounded list is checked against the publishing installation’s read action once, and each receiver checks its authority at delivery. A stopped activation cannot notify current pages.
+A running installation publishes changes with `services.ui.invalidate(target)`. Its UUID and partition come from the activation. Commands use their declared invalidations, with `self` as the default. The publisher can address a view or an aggregate directly. Empty subjects or metadata exceeding 16 KiB cause a whole-topic refresh in the same partition. For a bounded list, the Host sends verified objects together and sends a whole-topic hint if any object cannot be read. A page showing a deleted object can then reread through its grant. Each receiver checks its authority at delivery. A stopped activation cannot notify current pages.
 
 ### 浏览器请求
 

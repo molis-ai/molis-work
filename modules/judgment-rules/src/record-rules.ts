@@ -11,9 +11,7 @@ import {
   type JudgmentRulePrimitive,
   type NoulCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import { functionsErrors, assertOptionKey, isPinnedJevModel } from "./keys.js";
-
-export const FIRST_PUBLISHED_RULE_REVISION = 1;
+import { functionsErrors, assertOptionKey } from "./keys.js";
 
 const DEFAULT_CHOICE: readonly ChoiceCriterion[] = [
   { key: "yes", description: "" },
@@ -22,45 +20,17 @@ const DEFAULT_CHOICE: readonly ChoiceCriterion[] = [
 const DEFAULT_NOUL: NoulCriteria = { true_description: "", false_description: "" };
 const DEFAULT_SCORE: readonly string[] = ["低", "高"];
 
-/** Details carry the id alone; the latest content comes from a read, never from the error. */
-export const staleRule = (id: string) => functionsErrors.draft_stale("这条规则在别处改过，先读取最新内容再提交", { id });
-
-/** Every write names the `updated_at` it read. */
-export function assertRuleVersion(record: JudgmentRuleRecord, expectedUpdatedAt: string): void {
-  if (record.updated_at !== expectedUpdatedAt) throw staleRule(record.id);
-}
-
-/**
- * Whether publishing has nothing left to do. Publishing does not move `updated_at`, so a published record's `updated_at` is the definition
- * that went out: the caller who read that one sees success (a retry, or someone else publishing it), the caller who read an earlier one has
- * not seen what was published and is refused. A draft has to be the version the caller read.
- */
-export function alreadyPublished(record: JudgmentRuleRecord, expectedUpdatedAt: string): boolean {
-  if (record.status !== "published") { assertRuleVersion(record, expectedUpdatedAt); return false; }
-  if (record.updated_at === expectedUpdatedAt) return true;
-  throw functionsErrors.published_immutable("这条规则已在别处发布，发布的内容和你读到的不同", { id: record.id });
-}
-
-export function assertReadyToPublish(record: JudgmentRuleRecord): void {
-  normalizeInstructions(record.instructions);
-  normalizeCriteria(record.primitive, record.criteria, true);
-  if (!record.last_preview) {
-    throw functionsErrors.preview_required("发布前需要用当前配置成功试跑一次");
-  }
-  if (record.last_preview.config_hash !== record.config_hash) {
-    throw functionsErrors.stale_preview("配置改过了，请用当前说明再试跑一次");
-  }
-}
-
 export function assertReadyToEvaluate(record: JudgmentRuleRecord): void {
   normalizeInstructions(record.instructions);
   normalizeCriteria(record.primitive, record.criteria, true);
 }
 
-export function pinModel(record: JudgmentRuleRecord): string {
-  const resolved = record.last_preview?.model?.trim() ?? "";
-  if (isPinnedJevModel(resolved)) return resolved;
-  return record.model;
+/**
+ * D-16: a saved rule takes effect as soon as it says what it decides (instructions and every option described). Until then it is kept
+ * as written and edited like any other, but there is nothing to offer callers yet, so it is not a callable judgment.
+ */
+export function isReadyToEvaluate(record: JudgmentRuleRecord): boolean {
+  try { assertReadyToEvaluate(record); return true; } catch { return false; }
 }
 
 export function defaultName(primitive: JudgmentRulePrimitive): string {

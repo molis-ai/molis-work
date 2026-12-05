@@ -60,7 +60,7 @@ async function setup() {
       invoke: async (ref: { capability_id: string }, input: unknown) => {
         if (ref.capability_id !== RULE.capability_id) throw new Error(state.failTicket);
         state.judged.push((input as { content: string }).content);
-        return { status: "ok", function_key: "worth-handling", version: 1, data: { choice: "handle" }, confidence: 0.9 };
+        return { status: "ok", function_key: "worth-handling", data: { choice: "handle" }, confidence: 0.9 };
       },
     }),
   } as never;

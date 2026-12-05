@@ -14,6 +14,7 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.unauthenticated": "forbidden";
     readonly "actions.missing": "not_found";
     readonly "actions.binding_missing": "not_found";
+    readonly "actions.judgment_deleted": "not_found";
     readonly "actions.scene_missing": "not_found";
     readonly "actions.recommendation_missing": "not_found";
     readonly "actions.subject_unavailable": "not_found";
@@ -52,7 +53,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "actions.gateway_mismatch": "invalid";
     readonly "actions.home_required": "invalid";
     readonly "actions.dependency_cycle": "invalid";
-    readonly "actions.function_unpublished": "invalid";
     readonly "actions.provider_ambiguous": "invalid";
     readonly "actions.input_too_large": "too_large";
     readonly "actions.rate_limited": "rate_limited";
@@ -113,7 +113,7 @@ export declare const ACTION_REFERENCE_SCHEMA: {
     readonly required: readonly ["capability_id", "version"];
 };
 
-export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
+export declare const ACTION_SCENE_MISMATCHES: readonly ["judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema", "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects"];
 
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
     readonly type: "object";
@@ -692,6 +692,7 @@ export interface ActionProviderRegistration {
     readonly scenes?: readonly ActionSceneDefinition[];
     readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
     availability?(context: ActionCallContext): ActionAvailability;
+    deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 export interface ActionReference {
@@ -9109,8 +9110,6 @@ export declare function isSearchEntriesSource(action: {
     input_type?: string;
     output_type?: string;
 }): boolean;
-
-export declare const isSharedRefusalTextKey: (key: string) => boolean;
 
 export declare const isSkillAppliesTo: (value: unknown) => value is SkillAppliesTo;
 

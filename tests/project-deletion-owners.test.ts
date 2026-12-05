@@ -95,8 +95,8 @@ function seed(home: string, projectId: string): void {
   applySqliteBaseline(functions, homeSqlitePath(home, "functions"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
     .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
-  functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_version, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", 1, "todo", "t", projectId, "scene-1", "matched", "[]", null, new Date().toISOString());
+  functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", null, "todo", "t", projectId, "scene-1", "matched", "[]", null, new Date().toISOString());
   functions.close();
 }
 

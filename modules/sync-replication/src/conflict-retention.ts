@@ -26,7 +26,8 @@ export async function retainConflict(options:{home:string;namespace:string;key:s
     if(receipt.accepted!==true||receipt.revision!==inspection.revision)throw syncError('invalid','保留版本回执无效，原件已保留');
   }else{
     pinSyncProtection(home,namespace,()=>channel.assert(),registration.protection);
-    const encoded=registration.content&&inspection.local!==null?registration.content.encode(key,inspection.local):{value:inspection.local,blobs:[]};
+    const encoded=registration.content&&inspection.local!==null?await (registration.content.encodeAsync?.(key,inspection.local) ?? registration.content.encode(key,inspection.local)):{value:inspection.local,blobs:[]};
+    channel.assert();
     const operationId='conflict-'+createHash('sha256').update(JSON.stringify([namespace,key,inspection.revision,inspection.state,choice])).digest('hex');
     const attachments=encoded.blobs.map(blobReference);
     channel.onProgress?.({done:0,total:attachments.reduce((sum,attachment)=>sum+attachment.size,0)});

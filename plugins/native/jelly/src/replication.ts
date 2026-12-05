@@ -18,6 +18,7 @@ function invalid(message = "Jelly 同步数据不合法", code: Parameters<typeo
 
 /** Only the row travels; the platform's tracking observes owner writes. An arriving row is a new revision here: a page that then saves a note or category from the old one merges by line (roadmap item 75), other edits land field by field. */
 export const jellyCollection: PluginSyncCollectionDefinition = {
+  statusScope: "library",
   tracking: jellyTracking,
   create(db, context) {
     const local = (kind: JellyRowKind, id: string) => db.prepare(`SELECT * FROM ${JELLY_TABLES[kind]} WHERE id = ?`).get(id);

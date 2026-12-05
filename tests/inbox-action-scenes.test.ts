@@ -7,7 +7,7 @@ import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { inboxActions, inboxContentActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
-import { createFunctionsService, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -175,7 +175,7 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     const read = async () => await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState & { binding: ActionSceneBinding | null };
     assert.deepEqual(await actions.invoke(caller, inboxActions.writeJudgment, { function_key: target.function_key }), { function_key: "fi1_target" });
     const binding = (await read()).binding;
-    assert.deepEqual(binding?.function, { capability_id: "functions.published.fi1_target", version: 1, provider_id: "system.functions" });
+    assert.deepEqual(binding?.function, { capability_id: "functions.rule.fi1_target", version: 1, provider_id: "system.functions" });
     for (const key of [sceneless.function_key, "fi1_missing"]) {
       await assert.rejects(actions.invoke(caller, inboxActions.writeJudgment, { function_key: key }), { code: "actions.binding_invalid" });
       assert.deepEqual((await read()).binding, binding);
@@ -244,7 +244,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     });
     await host.actionClient(reference).discover(caller); // the project's plugins register their scenes, and a scene's rule is written when it does
     const rule = withFunctionsService(home, service => service.list().find(rule => rule.function_key === "system_pick_inbox_next")!, options);
-    const fn = publishedFunctionAction(rule);
+    const fn = ruleFunctionAction(rule);
     let scenes = host.sceneClient(reference), actions = host.actionClient(reference);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
     assert.equal((await scenes.discoverScenes(caller, fn)).find(scene => scene.definition.scene_id === inboxNextScene.scene_id)?.compatible, true);
@@ -426,7 +426,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
   } finally { gate.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-const functionRef = (key: string): ExactActionReference => ({ capability_id: `functions.published.${key}`, version: 1, provider_id: "system.functions" });
+const functionRef = (key: string): ExactActionReference => ({ capability_id: `functions.rule.${key}`, version: 1, provider_id: "system.functions" });
 const candidateKey = ({ capability_id, version, provider_id }: ExactActionReference) => `${capability_id}@${version}:${provider_id}`;
 
 function assertSceneCandidateBudget(counts: SceneCandidateCounts, isInbox: boolean, candidates: number) {

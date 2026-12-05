@@ -53,6 +53,16 @@ export function isMacOnlyTest(root, file) {
   return /^\/\/ @requires-platform darwin\r?$/u.test(readFileSync(path.resolve(root, file), "utf8").split("\n", 1)[0]);
 }
 
+// A case node:test skips unless on darwin: the skip written out, or the `mac` options a test takes from a fixture. The
+// security-invariants gate reads a darwin-only case by the same two (scripts/gates/security-invariants.mjs).
+export const DARWIN_SKIP_TEXT = /process\.platform\s*!==?\s*["']darwin["']|platform\(\)\s*!==?\s*["']darwin["']/;
+const DARWIN_OPTIONS = /import\s*(?:type\s*)?\{[^}]*\b(?:mac|macOnly|darwinOnly)\b[^}]*\}\s*from\s*["'][^"']*fixtures\//;
+
+/** Whether a test file has a test only macOS runs: the whole file declares darwin, or some of its cases skip anywhere else. */
+export function hasMacOnlyCases(source) {
+  return /^\/\/ @requires-platform darwin\r?$/u.test(source.split("\n", 1)[0]) || DARWIN_SKIP_TEXT.test(source) || DARWIN_OPTIONS.test(source);
+}
+
 // Cache parsing within one selection. A subsequent scan sees edits, including edits to a shared fixture.
 export function createTestReader(root) {
   const testsRoot = path.resolve(root, "tests") + path.sep;

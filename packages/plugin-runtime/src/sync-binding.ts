@@ -42,17 +42,32 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
   check();
   return Object.freeze({ plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature,
     collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
-    available() { try { check(); return true; } catch { return false; /* Directory state, never a replacement authorization. */ } }, ...guardBinding(binding, check) });
+    available() { try { check(); return true; } catch { return false; /* Directory state, never a replacement authorization. */ } }, ...guardBinding(binding, check, () => {
+      check();
+      const record = authority.record(instance.install_id);
+      if (!record) throw new ActionError('actions.forbidden', '同步安装已撤销');
+      return JSON.stringify([record.installation_generation, [...record.grants].sort()]);
+    }) });
 }
 
 function frozenCollection(collection: PluginSyncCollection): PluginSyncCollection {
   return Object.freeze({ ...collection, requires: Object.freeze([...collection.requires]) });
 }
 
-function guardBinding(binding: PluginSyncBinding, check: () => void): Pick<RuntimeSyncCollection, 'replica' | 'content' | 'copy' | 'prepareUploads' | 'hasReference'> {
+function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () => string): Pick<RuntimeSyncCollection, 'replica' | 'content' | 'copy' | 'prepareUploads' | 'hasReference'> {
   const source = binding.replica;
   const invoke = <T>(run: () => T): T => { check(); const result = run(); check(); return result; };
   const replica: SyncReplicaAdapter = {
+    ...(source.conflictWindow ? { conflictWindow: query => invoke(() => {
+      const permissions = grants();
+      const page = source.conflictWindow!({ ...query, permissionRevision: JSON.stringify([permissions, query.permissionRevision]) });
+      if (permissions !== grants()) throw new ActionError('actions.forbidden', '同步读取期间授权已改变');
+      return page;
+    }) } : {}),
+    ...(source.statusRevision ? { statusRevision: () => invoke(() => {
+      const token = source.statusRevision!();
+      return token === null ? null : JSON.stringify([grants(), token]);
+    }) } : {}),
     authorizeKey:(key,value)=>invoke(()=>{if(!source.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');source.authorizeKey(key,value);}),
     next: options => invoke(() => source.next(options)), acknowledge: (key, id, revision) => invoke(() => source.acknowledge(key, id, revision)),
     receive: (event, options) => invoke(() => source.receive(event, options)), cursor: () => invoke(() => source.cursor()),
@@ -82,6 +97,12 @@ function guardBinding(binding: PluginSyncBinding, check: () => void): Pick<Runti
   }} : {}), ...(binding.prepareUploads ? {async prepareUploads(){check();const result=await binding.prepareUploads!();check();return result;}} : {}), replica: Object.freeze(replica), ...(copy ? {copy} : {}), ...(content ? { content: Object.freeze({
     ...(content.prepare ? {async prepare(key:string,value:unknown) { check(); await content.prepare!(key,value); check(); }} : {}),
     encode: (key, value) => invoke(() => content.encode(key, value)),
+    ...(content.encodeAsync ? {async encodeAsync(key:string,value:unknown) {
+      check();
+      const encoded=await content.encodeAsync!(key,value);
+      check();
+      return encoded;
+    }} : {}),
     async decode(key, value, read) {
       check(); const result = await content.decode(key, value, async reference => { check(); const bytes = await read(reference); check(); return bytes; }); check(); return result;
     },

@@ -252,7 +252,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
       try {
         await saveDraft();
         if (sel?.id !== origin.id) return;
-        const payload = await req("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
+        const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
         remember(payload.function, origin);
       } catch (error) { if (sel?.id === origin.id) showNote(error, true); }
     }
@@ -262,7 +262,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     const origin = { id: sel.id, revision: editRevision }, input = sampleText.value;
     try {
       await saveDraft();
-      const payload = await req("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input });
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input });
       remember(payload.function, origin);
     } catch (error) { if (sel?.id === origin.id) showNote(error, true); }
   });
@@ -279,7 +279,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
     try {
       await saveDraft();
       if (sel?.id !== previewId) return;
-      const payload = await req("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input: sampleText.value });
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input: sampleText.value });
       if (sel?.id !== previewId) return;
       remember(payload.function);
     } catch (error) {

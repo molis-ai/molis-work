@@ -12,7 +12,7 @@ import { ActionError, exactActionView, sceneConfigurationActions, requireSynchro
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
 import { homePageActionHandlers, type HomePagesPorts } from "@molis-ai/molis-work-service-home";
-import { publishedFunctionAction, publishedFunctionKey, publishedFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 
@@ -141,7 +141,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
   const rules = () => read(service => service.list());
   const bindingFor = (rule: JudgmentRuleRecord): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
-    scene_version: 1, project_id: projectId, function: publishedFunctionReference(rule), enabled: true,
+    scene_version: 1, project_id: projectId, function: ruleFunctionReference(rule), enabled: true,
     title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
   const binding = (): ActionSceneBinding | null => read(service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, projectId));
   const resolve = async (subject: HomeSubject, caller: ActionCallContext): Promise<HomeSubjectContext> => {
@@ -199,7 +199,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const fn = directory.find(action => action.capability_id === value.function.capability_id && action.version === value.function.version)!;
     if (subjectOfferMismatch(fn, directory)) throw new ActionError("actions.binding_changed", "规则引用的动作选项已失效，请重新配置");
     for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
-    const judgment = read(service => service.recordSceneJudgment({ function_key: publishedFunctionKey(value.function) ?? value.function.capability_id,
+    const judgment = read(service => service.recordSceneJudgment({ function_key: ruleFunctionKey(value.function) ?? value.function.capability_id,
       subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,
       outcome: result.status, suggested_behavior_ids: result.status === "ok" ? selected : [], error_code: result.error_code ?? null,
       scene_provenance: { binding_id: value.binding_id, binding_revision: value.revision!, function: value.function, subject_revision: state.revision,
@@ -251,8 +251,8 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
           if ((await services.scenes.discoverScenes(caller, action)).some(scene => isHomeDock({ scene_id: scene.definition.scene_id, scene_provider_id: scene.provider.provider_id }) && scene.compatible)) capabilities.push(action);
         }
         const current = binding();
-        return { function_key: current?.enabled ? publishedFunctionKey(current.function) : null, binding: current, capabilities,
-          functions: rules().filter(rule => capabilities.some(action => action.capability_id === publishedFunctionAction(rule).capability_id && action.version === publishedFunctionAction(rule).version))
+        return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null, binding: current, capabilities,
+          functions: rules().filter(rule => capabilities.some(action => action.capability_id === ruleFunctionAction(rule).capability_id && action.version === ruleFunctionAction(rule).version))
             .map(rule => ({ function_key: rule.function_key, name: rule.name })) };
       }),
       bind(homeActions.writeJudgment, async (input, caller) => {

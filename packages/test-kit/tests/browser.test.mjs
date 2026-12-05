@@ -766,9 +766,11 @@ test("a connection that drops fails what is waiting at once, and closing on purp
 });
 
 /** Runs the script `ChromePage.wait` sends with `document` as the test describes it, like the page would. */
-function pageRuntime(document, globals = {}) {
+function pageRuntime(document, globals = {}, { persistent = false } = {}) {
+  // A persistent page keeps its globals between evaluations, as a real page does (the click's press recorder lives there).
+  const shared = persistent ? vm.createContext({ document, Date, setTimeout, Promise, Error, String, ...globals }) : undefined;
   return async (expression) => {
-    const context = vm.createContext({ document, Date, setTimeout, Promise, Error, String, ...globals });
+    const context = shared ?? vm.createContext({ document, Date, setTimeout, Promise, Error, String, ...globals });
     try { return { result: { result: { value: await vm.runInContext(expression, context) } } }; }
     catch (error) {
       return { result: { result: { type: "object" }, exceptionDetails: { text: "Uncaught (in promise)", exception: { description: String(error.stack || error) } } } };
@@ -832,7 +834,7 @@ test("click and fill wait like a person for the element to be there, enabled and
   // A field that is first missing, then disabled while the page is busy, then usable (the Auth phone editor's 更换号码 does this).
   const field = { disabled: true, scrollIntoView() {}, getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 30 }), contains: (node) => node === field };
   let shown = null, onTop = field;
-  const document = { querySelector: () => shown, elementFromPoint: () => onTop };
+  const document = { querySelector: () => shown, elementFromPoint: () => onTop, addEventListener() {}, removeEventListener() {} };
   const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) });
   const mouse = [], typed = [];
   await withHarness((message, reply) => {
@@ -859,6 +861,69 @@ test("click and fill wait like a person for the element to be there, enabled and
     shown = null;
     await assert.rejects(page.click("#field", { timeoutMs: 80 }), /Missing #field/);
     assert.equal(mouse.length, 2, "a blocked click sends no mouse events");
+  });
+});
+
+test("click measures again when the target moved before the press, names what is there when it keeps moving, and names what a press reached instead; a scale-in, a re-render and a page change are not misses", async () => {
+  // A row that slides down 51px between measuring and pressing (AUT-06 on a loaded runner), then one that never stops moving.
+  let rects = [];
+  const at = (y) => ({ x: 10, y, width: 100, height: 30 });
+  const button = { disabled: false, isConnected: true, scrollIntoView() {}, getBoundingClientRect: () => (rects.length > 1 ? rects.shift() : rects[0]), contains: (node) => node === button };
+  const toast = { tagName: "DIV", id: "", className: "toast is-shown", outerHTML: '<div class="toast is-shown">Saved</div>', closest: () => null };
+  const listeners = new Set();
+  let reached = button;
+  const document = { querySelector: () => button, elementFromPoint: () => button,
+    addEventListener: (type, listener) => { if (type === "pointerdown") listeners.add(listener); }, removeEventListener: (type, listener) => listeners.delete(listener) };
+  const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
+  const mouse = [];
+  let contextLost = false;
+  await withHarness((message, reply) => {
+    if (message.method === "Target.attachToTarget") reply({ result: { sessionId: "s" } });
+    else if (message.method === "Runtime.evaluate" && contextLost && message.params.expression.includes("const press = globalThis.__testKitPress"))
+      reply({ error: { code: -32000, message: "Execution context was destroyed." } });
+    else if (message.method === "Runtime.evaluate") void run(message.params.expression).then(reply);
+    else {
+      if (message.method === "Input.dispatchMouseEvent") {
+        mouse.push([message.params.type, message.params.x, message.params.y]);
+        if (message.params.type === "mousePressed") for (const listener of listeners) listener({ isTrusted: true, target: reached });
+      }
+      reply({ result: {} });
+    }
+  }, {}, async (harness) => {
+    const page = await harness.page("t");
+    // Measured at 20, found at 71 right before pressing: measured again there, and pressed there.
+    rects = [at(20), at(71), at(71)];
+    await page.click("#save", { timeoutMs: 500 });
+    assert.deepEqual(mouse, [["mousePressed", 60, 86], ["mouseReleased", 60, 86]]);
+    assert.equal(listeners.size, 0, "the press recorder is removed after the press");
+    // Moving on every look: no press at all, and the error says where it went.
+    let y = 20;
+    rects = []; button.getBoundingClientRect = () => at(y += 51);
+    await assert.rejects(page.click("#save", { timeoutMs: 500 }), /Click target #save kept moving away from where it was measured: the target moved from 10,(\d+),100,30 to 10,\d+,100,30/);
+    assert.equal(mouse.length, 2, "a target that keeps moving gets no mouse events");
+    // Still in place, but the press reached a toast that appeared over it: fail now, naming the toast, not at a later wait.
+    button.getBoundingClientRect = () => at(20);
+    reached = toast;
+    await assert.rejects(page.click("#save", { timeoutMs: 500 }), /Click on #save at \(60, 35\) landed on div\.toast\.is-shown <div class="toast is-shown">Saved<\/div>/);
+    assert.equal(listeners.size, 0);
+    // Another element matching the selector while the target is still there is a miss too.
+    const twin = { ...toast, className: "save twin", outerHTML: '<button class="save twin"></button>', closest: () => twin };
+    reached = twin;
+    await assert.rejects(page.click("#save", { timeoutMs: 500 }), /landed on div\.save\.twin/);
+    // The target re-rendered between the check and the press: what replaced it counts.
+    button.isConnected = false;
+    await page.click("#save", { timeoutMs: 500 });
+    button.isConnected = true;
+    // Scaling in about the same centre is not moving: pressed at once.
+    mouse.length = 0;
+    rects = [at(20), { x: 15, y: 22, width: 90, height: 26 }];
+    reached = button;
+    await page.click("#save", { timeoutMs: 500 });
+    assert.deepEqual(mouse, [["mousePressed", 60, 35], ["mouseReleased", 60, 35]]);
+    // The press opened another page before the landing was read: nothing was recorded there, as for a press into a frame.
+    contextLost = true;
+    await page.click("#save", { timeoutMs: 500 });
+    contextLost = false;
   });
 });
 

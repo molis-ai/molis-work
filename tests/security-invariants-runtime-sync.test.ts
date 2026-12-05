@@ -2,6 +2,11 @@ import {ActionService} from '@molis-ai/molis-work-kernel';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import type { SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
+import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
+import { syncRoundResponse } from './fixtures/sync-round.js';
 import { createHash } from 'node:crypto';
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, bindRuntimeSyncCollection, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginAppContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -10,22 +15,25 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, personalRuntimeSyncAuthority, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeProbe } from './fixtures/home-runtime.js';
 import { ISOLATED_OWNERS } from './fixtures/isolated-host.js';
 
-async function fixture(t: import('node:test').TestContext,maintain?:()=>void) {
+async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spaceId='personal:alice') {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL); t.after(() => db.close()); const storage = new SqlitePluginPrivateStorage(db);
+  let ownerContent:SyncContentCodec|undefined;
   let account = true, starts = 0;
   const sample = createPersonalNotesSample(), manifest = sample.definition.manifest;
   const executor: PluginExecutor = {
     async start(definition, context) {
       starts++;
-      const hosted = { ...context, sync: { spaceId: 'personal:alice', assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
+      const hosted = { ...context, sync: { spaceId, assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
         services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {} } } };
-      const contribution=await definition.start(hosted);return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
+      const contribution=await definition.start(hosted);
+      if(contribution.kind==='app')ownerContent=contribution.sync?.[0]?.content;
+      return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
     },
     async stop(definition, context) { await definition.stop?.(context); },
   };
@@ -35,7 +43,7 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void) {
   t.after(async () => { for (const installed of runtime.list()) if (installed.state === 'running') await runtime.stop(installed.install_id); });
   const authority = { authorize() { if (!account) throw new Error('ACCOUNT_REVOKED'); }, record: (id: string) => runtime.get(id) };
   const bind = () => bindRuntimeSyncCollection(supervisor, manifest.plugin_uuid, 'notes', authority);
-  return { sample, manifest, runtime, supervisor, bind, starts: () => starts, revoke: () => { account = false; } };
+  return { sample, manifest, runtime, supervisor, bind, ownerContent:()=>ownerContent!, starts: () => starts, revoke: () => { account = false; } };
 }
 
 test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact attachment bytes and never echoes remote content', async t => {
@@ -133,3 +141,98 @@ test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownershi
 test('Runtime maintenance retains the same activation and account fences as replica writes',async t=>{
  let calls=0;const f=await fixture(t,()=>{calls++;}),binding=(await f.bind())!;assert.ok(binding.replica.maintain);binding.replica.maintain();assert.equal(calls,1);f.supervisor.revoke(f.manifest.plugin_uuid);assert.throws(()=>binding.replica.maintain!(),{code:'actions.forbidden'});assert.equal(calls,1);
 });
+
+for (const scenario of ['upload','policy-revoked','instance-stopped','account-changed','aborted'] as const) {
+  test('T5 plugin upload through host and Runtime guards · '+scenario, async t => {
+    const {space,homes}=personalSyncFixture(t);
+    const home=homes[0]!;
+    const f=await fixture(t,undefined,space.spaceId);
+    const binding=await f.bind();
+    assert.ok(binding);
+    const lease=new AbortController();
+    let user='alice';
+    const authorize=()=>{
+      lease.signal.throwIfAborted();
+      if(user!==space.ownerUserId)throw new Error('ACCOUNT_CHANGED');
+    };
+    const registration=runtimeSyncRegistration(home,space.spaceId,[{projectId:null,binding}],authorize);
+    const policy={spaceId:space.spaceId,revision:1,selections:[registration.selection]};
+    const guarded=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize,policy:()=>policy,
+      withCatalog:withMolisWorkProjectCatalog,hasArtifact:()=>false,hasReference:()=>false}).bind(registration);
+    const writes:string[]=[],chunks=new Map<string,Buffer>();
+    let published:unknown;
+    const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+      authority:{signal:lease.signal,assertCurrent:authorize,accessToken:async()=>'synthetic'},
+      registrations:[guarded],async fetch(input,init){
+        const url=new URL(String(input)),path=url.pathname;
+        if(init?.method==='GET'){
+          if(path==='/v1/round')return syncRoundResponse(policy,0);
+          if(path==='/v1/quota')return Response.json({usedBytes:0,limitBytes:100000000});
+          assert.equal(path,'/v1/changes');
+          return Response.json({events:[],more:false});
+        }
+        writes.push(path);
+        if(path==='/v1/blobs/chunk'){
+          chunks.set(url.searchParams.get('digest')!,Buffer.from(init!.body as Uint8Array));
+          return new Response(null);
+        }
+        const body=JSON.parse(String(init?.body));
+        if(path==='/v1/blobs/reserve')return Response.json({...body,ready:false,parts:[]});
+        if(path==='/v1/blobs/complete')return Response.json({});
+        assert.equal(path,'/v1/changes');
+        published=body.mutation.value;
+        return Response.json({accepted:true,revision:1});
+      }});
+    t.after(()=>client.close());
+    f.sample.edit('note',{text:'正文'.repeat(scenario==='upload'?1_000_000:32_000),attachment:null});
+    const frozen=guarded.withReplica(r=>r.next())!;
+    const legacy=guarded.content!.encode(frozen.key,frozen.value);
+
+    // Observe the actual SDK encoder under the production wrappers. The plugin finishes its
+    // projection even in the stale-result cases, so the caller must independently revalidate.
+    const codec=f.ownerContent();
+    assert.ok(codec.encodeAsync);
+    const encode=codec.encodeAsync.bind(codec);
+    let replies=0,ownerCompletions=0;
+    const asyncCall=t.mock.method(codec,'encodeAsync',async(key:string,value:unknown)=>{
+      const pending=encode(key,value);
+      if(scenario==='upload'){
+        let encoding=true;
+        const serve=async()=>{
+          for(let i=0;i<3;i++){
+            await nextTurn();
+            if(encoding && binding.available())replies++;
+          }
+        };
+        const requests=serve();
+        const result=await pending;
+        encoding=false;
+        await requests;
+        ownerCompletions++;
+        return result;
+      }
+      if(scenario==='policy-revoked')policy.revision++;
+      if(scenario==='account-changed')user='bob';
+      if(scenario==='aborted')lease.abort(new Error('LEASE_ABORTED'));
+      const result=await pending;
+      ownerCompletions++;
+      if(scenario==='instance-stopped')f.supervisor.revoke(f.manifest.plugin_uuid);
+      return result;
+    }, {}); // The mock overload for optional methods takes explicit options.
+    await client.run();
+    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
+    assert.equal(ownerCompletions,1);
+    if(scenario==='upload'){
+      assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');
+      assert.equal(client.status().error,null);
+      assert.deepEqual(published,legacy.value);
+      assert.ok(legacy.blobs.length>0);
+      assert.deepEqual(chunks,new Map(legacy.blobs.map(blob=>[blob.digest,Buffer.from(blob.bytes)])));
+      assert.equal(binding.replica.counts().pending,0);
+    }else{
+      assert.deepEqual(writes,[],'no blob reservation, chunk, completion or mutation may leave the host');
+      assert.equal(published,undefined);
+      if(scenario!=='instance-stopped')assert.equal(binding.replica.next()?.operationId,frozen.operationId);
+    }
+  });
+}

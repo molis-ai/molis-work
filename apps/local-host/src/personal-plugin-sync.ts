@@ -1,3 +1,7 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
+import { CHARACTERS_HOME_STORE } from '@molis-ai/molis-work-module-characters';
+import { join } from 'node:path';
 import { PLATFORM_SYNC_COLLECTIONS } from "./platform-sync-catalog.js";
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-storage';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
@@ -14,20 +18,31 @@ export function createPersonalPluginRegistrations(home:string,spaceId:string,use
   return builtinSyncBindings().flatMap<SyncRegistration>(({entry,collection,binding:sync,selection,dependencies})=>{
     if(sync.scope==='project-database'||sync.scope==='project-library'||sync.scope==='project-sections'||sync.scope==='project-fixed-versions')return [];
     if(sync.scope==='home-document'){
-      let replica:ReturnType<typeof sync.open>|undefined;
-      return {locate:sync.locate,selection,dependencies,title:collection.title,content:sync.content?.({spaceId,authorize:check}),async refresh(){check();},async prepare(){check();},
-        withReplica(run){check();if(!replica){const context=personalDocumentOptions(home,sync.path,check,entry.manifest.owner_files?{declaration:entry.manifest.owner_files,read:check,write:check}:undefined);if(!context||context.spaceId!==spaceId)throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');replica=sync.open(home,context);}check();return run(replica);}};
+      const context = personalDocumentOptions(home, sync.path, check, entry.manifest.owner_files
+        ? { declaration: entry.manifest.owner_files, read: check, write: check } : undefined);
+      if (!context || context.spaceId !== spaceId) throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
+      let replica: ReturnType<typeof sync.open> | undefined;
+      const registration: SyncRegistration & { settingsRevision(): string | null } = {
+        locate: sync.locate, selection, dependencies, title: collection.title, content: sync.content?.({ spaceId, authorize: check }),
+        async refresh() { check(); }, async prepare() { check(); },
+        settingsRevision() { check(); return replica?.statusRevision?.() ?? null; },
+        withReplica(run) { check(); replica ??= sync.open(home, context); check(); return run(replica); },
+      };
+      return sync.statusScope === 'document'
+        ? versionedSyncRegistration(registration, context.storage.revision, context.authorize)
+        : registration;
     }
     const ownerStore=sync.scope==='home-store'?homeStores().get(sync.path):undefined;
     if(sync.scope==='home-store'&&(!ownerStore?.replication||ownerStore.owner!==sync.owner))throw new Error('同步存储主人未注册');
     const resolved=sync.scope==='home-store'?{...sync,scope:'home' as const,open:ownerStore!.replication!}:sync;
     const binding={id:entry.project_plugin_id,manifest:entry.manifest,...resolved};
+    const borrow = syncOwnerConnection<ReturnType<typeof binding.open>>();
     let projects=new Map<string,{title:string;enabled:boolean}>();
     return {
       title:collection.title, content: binding.content?.({spaceId,authorize:check}),
       selection,dependencies,locate:binding.locate,
       async refresh(){check();if(binding.scope==='home')return;projects=await withCatalog({homeDirectory:home},c=>new Map(c.listPartitions().map(p=>[p.project_id,{title:p.display_name,enabled:binding.scope==='home-with-projects'||availableProjectPluginIds(c.listProjectPlugins(p.project_id)).has(binding.id)}])));check();},
-      withReplica(run){check();const store=binding.open(home,userId);try{return run(store.replica({spaceId,authorize:check,conflictState:createSyncConflictState,hasArtifact,hasReference,canUploadProject:id=>projects.get(id)?.enabled===true,project(id){const p=projects.get(id);if(!p||!p.enabled)throw new Error('同步项目不存在或插件已停用');return {title:p.title};}}));}finally{store.close();}},
+      withReplica(run){check();const {db:store, release}=borrow(home,()=>binding.open(home,userId));try{return run(store.replica({spaceId,authorize:check,conflictState:createSyncConflictState,hasArtifact,hasReference,canUploadProject:id=>projects.get(id)?.enabled===true,project(id){const p=projects.get(id);if(!p||!p.enabled)throw new Error('同步项目不存在或插件已停用');return {title:p.title};}}));}finally{release();}},
       async prepare(event){
         check();if(binding.scope==='home'||event.value===null)return;
         if(binding.scope==='home-with-projects'){
@@ -54,9 +69,10 @@ export function createPersonalCharacterRegistration(home:string,spaceId:string,u
   const declaration=PLATFORM_SYNC_COLLECTIONS.find(row=>row.owner==='characters')!;
   const store=homeStores().get('characters');
   if(store?.owner!=='modules/characters'||!store.replication)throw new Error('同步存储主人未注册');
-  return {selection:declaration.selection,dependencies:[],title:declaration.title,
+  const borrow = syncOwnerConnection<ReturnType<NonNullable<typeof store.replication>>>();
+  return versionedSyncRegistration({selection:declaration.selection,dependencies:[],title:declaration.title,
     content:createSyncJsonContent({spaceId,authorize:check}),locate:()=>'/settings/characters/',
     async refresh(){check();},async prepare(){check();},
-    withReplica(run){check();const opened=store.replication!(home,userId);try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{opened.close();}}
-  };
+    withReplica(run){check();const {db:opened,release}=borrow(home,()=>store.replication!(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
+  }, () => { check(); return JSON.stringify(databaseStamp(join(home, CHARACTERS_HOME_STORE.path, CHARACTERS_HOME_STORE.library.file))); }, check);
 }

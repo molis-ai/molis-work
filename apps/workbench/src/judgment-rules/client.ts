@@ -61,6 +61,8 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     next.textContent = step === "look" ? globalThis.t.text("workbench.judgment-rules-client.next-judgment-rules") : globalThis.t.text("workbench.judgment-rules-client.next-try-and-use");
     bench.querySelector("[data-functions-columns]").scrollTop = 0;
     if (focus) bench.querySelector('[data-functions-col="' + step + '"] h2')?.focus();
+    // A use stopped or moved elsewhere since the last save shows when the person comes back to the step that lists them.
+    if (step === "use" && sel) void paintUses(sel);
   };
   bench.querySelectorAll("[data-functions-step]").forEach((node) => node.addEventListener("click", () => setStep(node.dataset.functionsStep, true)));
   bench.querySelector("[data-functions-prev]").addEventListener("click", () => setStep(stepOrder[Math.max(0, stepOrder.indexOf(activeStep) - 1)], true));

@@ -7,9 +7,13 @@ import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform
 import { createPluginSyncService } from '@molis-ai/molis-work-plugin-runtime';
 import { createAggregateReplica, createAggregateCopy, createSqliteReplica, createCollectionCopy, readDatabaseSpace } from '@molis-ai/molis-work-storage';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
+import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
+import { databaseStamp, passiveSyncRevisions } from './sync-status-revision.js';
 
 /** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
 export interface PluginSyncLibraryPort {
+  readonly databasePath?: string;
+  inTransaction?(): boolean;
   readonly home: string;
   readonly manifest: PluginManifest;
   readonly tables: ReadonlyMap<string, ReadonlySet<string>>;
@@ -26,7 +30,7 @@ export interface PluginSyncLibraryPort {
 
 /** Retaining this service or an adapter never retains a login lease. Every operation reads its current authority scope. */
 export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient {
-  const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => T, write = false): T => {
+  const authority = (collectionId: string, write = false) => {
     port.assertActive();
     const collection = port.manifest.sync?.collections.find(row => row.id === collectionId);
     if (!collection) throw new ActionError('actions.forbidden', '当前插件未声明这个同步集合');
@@ -36,23 +40,54 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     const authorize = context.authorize;
     context.authorize = () => { port.assertActive(); port.authorize(port.readPermission); if (write) port.authorize(port.writePermission); authorize(); port.assertActive(); };
     context.authorize();
+    return context;
+  };
+  const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => T, write = false): T => {
+    const context = authority(collectionId, write);
     const db = port.database(collectionId);
     if (readDatabaseSpace(db)?.spaceId !== context.spaceId) throw new ActionError('actions.forbidden', '同步操作与当前库的空间归属不符');
     const result = run(db, context);
     context.authorize();
     return result;
   };
-  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => SyncReplicaAdapter): SyncReplicaAdapter => {
+  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
     const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => run(create(db, context)), write);
-    return {
+    const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
+    const { databasePath, readPermission } = port;
+    const required = [readPermission];
+    if (metadata?.sections?.journal) required.push('journal:project');
+    if (metadata?.sections?.platform.includes('relation-edges')) required.push('context-ledger:read', 'context-ledger:write');
+    const sample = (check: (permission: string) => void) => {
+      required.forEach(check);
+      // Aggregate/section visibility is implemented by the Host and depends on project
+      // membership + this physical library. Tracking owners may consult additional grants.
+      const token = revision?.() ?? null;
+      const result = token === null || !databasePath ? null : JSON.stringify([token, databaseStamp(databasePath)]);
+      required.forEach(check);
+      return result;
+    };
+    const statusRevision = () => {
+      port.assertActive();
+      return port.inTransaction?.() ? null : sample(perm => port.authorize(perm));
+    };
+    const visible = () => call(a => a.conflicts());
+    const window = createSyncConflictIndex(() => {
+      const scope = authority(collectionId).permissionRevision?.();
+      const token = statusRevision();
+      return scope == null || token === null ? null : JSON.stringify([scope, token]);
+    });
+    const replica: SyncReplicaAdapter = {
+      statusRevision, conflictWindow: query => window(query, visible),
       authorizeKey:(key,value)=>call(a=>{if(!a.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');a.authorizeKey(key,value);}),
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
       receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
-      conflicts: () => call(a => a.conflicts()), resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
+      conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
       retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
       inspectConflict: key => call(a => a.inspectConflict!(key)), recoveries: () => call(a => a.recoveries!()),
       inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),
     };
+    passiveSyncRevisions.set(replica, sample);
+    return replica;
   };
   const businessReader = (authorize: () => void) => {
     const business = port.businessDatabase(authorize);
@@ -61,12 +96,12 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
   const dependencies = (definitions: readonly SyncAggregateDefinition[], authorize: () => void): readonly SyncAggregateDefinition[] => definitions.map<SyncAggregateDefinition>(definition => ({...definition,
     ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
   }));
-  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context));
-  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, adapter); }, collection(collectionId, definition) {
+  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
+  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context) => {
       const owner = definition.create(port.businessDatabase(context.authorize), { ...context, actorId: port.actorId() });
       return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });
-    });
+    }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;
     if (!strategy) throw new ActionError('actions.input_invalid', '此集合没有声明本机复制内容');

@@ -29,7 +29,7 @@ export async function connectLocalMcp(home: string, input: { displayName: string
     if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("原连接在验证期间已变化，请重新准备接入");
   };
   try {
-    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
+    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
     await current();
     const reference = connectorProtocolSecrets(home, id).reference("environment");
     const completion: ConnectorActivation = { kind: "mcp", target: { connectionId: id, expectedRevision: previous?.updated_at }, protocol: config,

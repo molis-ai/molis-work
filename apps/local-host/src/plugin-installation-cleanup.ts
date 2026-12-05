@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { observationPluginDataCleared } from "./observation-host.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
-import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
 import { forgetInstallationBindings, forgetInstallationProjectBindings, installationIdsWithBindings } from "./connector-plugin-requests.js";
 import { forgetInstallationOriginalFiles } from "./material-original-files.js";
@@ -158,20 +158,20 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
 }
 
 /**
- * What a plugin keeps in the Home that every partition it is enabled in shares: its image slots (by plugin UUID, RAC-2631) and its Home-level
- * files. An uninstall that keeps no data takes them once the installation is installed nowhere (a Home that cannot be read keeps them); the
- * person's accounts and models stay. `holders` is the uninstall's one read.
+ * What a plugin keeps in the Home that every partition it is enabled in shares: its image slots (by plugin UUID, RAC-2631). An uninstall that
+ * keeps no data takes them once the installation is installed nowhere (a Home that cannot be read keeps them); the person's accounts and models
+ * stay. `holders` is the uninstall's one read. True when they went: the caller's Home-level files (S-64) go then too.
  */
-export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">, holders: InstallHolders): void {
-  if (!scope.home) return;
+export function forgetHomeChoicesOf(scope: PluginOwnerFilesScope, record: Pick<PluginInstanceRecord, "install_id" | "plugin_id">, holders: InstallHolders): boolean {
+  if (!scope.home) return false;
   if (scope.project_id !== null && (holders === null || installedIn(holders).has(record.install_id))) {
     // Kept because the Home could not be read: said to the person taking it off when there is an image slot to keep (user 2026-12-02). Another place
     // that still has it installed shares them; that is not said.
     if (holders === null && hasImageSlots(scope.home.directory, record)) noteRetained(scope.project_id, record.install_id, { kind: "image_slot", reason: "inventory_unavailable" });
-    return;
+    return false;
   }
   forgetPluginImageBindings(scope.home.directory, record.plugin_id);
-  removePluginOwnerFiles(scope.home.directory, null, record.plugin_id);
+  return true;
 }
 
 /** Whether the plugin has an image slot bound. A check that cannot tell counts as having one: what is kept is said. */
@@ -185,13 +185,14 @@ function hasImageSlots(home: string, record: Pick<PluginInstanceRecord, "install
 }
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
-export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, deleteInstallationData?: (installId: string) => void): void {
+export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, cleanup: PluginInstallationCleanup, deleteInstallationData?: (installId: string) => void): void {
   if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Plugin 的宿主没有本安装的 KV 数据清理能力，暂不能重装");
   if (scope.home) {
-    removePluginOwnerFiles(scope.home.directory, scope.project_id, record.plugin_id);
+    // The folder named for its UUID only when it is this installation's (S-64, `cleanup.owner_files`).
+    if (cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, scope.project_id, record.plugin_id);
     // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots in the Home go in any scope.
     forgetPluginImageBindings(scope.home.directory, record.plugin_id);
-    if (scope.project_id !== null) removePluginOwnerFiles(scope.home.directory, null, record.plugin_id);
+    if (scope.project_id !== null && cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, null, record.plugin_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
   // This discard's one read of the Home, for every decision its clean-up makes (B27-UN-02).

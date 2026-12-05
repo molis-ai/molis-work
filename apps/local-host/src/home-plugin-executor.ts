@@ -4,7 +4,7 @@ import { isInstalledDefinition } from "./installed-plugin-definition.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { pluginPageFiles } from "./plugin-page-files.js";
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { pluginHostActions } from "./plugin-actions-client.js";
@@ -203,12 +203,13 @@ export class HomePluginExecutor implements PluginExecutor {
   }
 
   capturePrivateData(installId: string): unknown { return this.options.storage.snapshotInstallationData(installId); }
-  async uninstalled(record: PluginInstanceRecord): Promise<void> {
+  async uninstalled(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> {
     forgetPluginAgentDefinitions(pluginHomeFor(this.options.home), record.install_id);
     // A Home-level installation's directory grants, in every project, go with it (PG-049); kept data does not keep them.
     directoryForHome(this.options.home).forgetInstallation(record.install_id, null);
     if (!record.retain_private_data) {
-      removePluginOwnerFiles(this.options.home, null, record.plugin_id);
+      // The folder named for its UUID only when its own Manifest declares files (S-64): another publisher's package may hold it beside one that declares none.
+      if (cleanup.owner_files) removePluginOwnerFiles(this.options.home, null, record.plugin_id);
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
       const manifest = new PluginPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
@@ -227,8 +228,8 @@ export class HomePluginExecutor implements PluginExecutor {
   prepareNewInstall(installId: string): void {
     forgetLeftoverInstallationBindings(this.options.home, installId, { kind: "home" }, () => readHolders(this.options.home, installId));
   }
-  keptDataDiscarded(record: PluginInstanceRecord): void {
-    discardInstallationOwnerData({ home: { directory: this.options.home }, project_id: null }, record, id => this.options.storage.deleteInstallationData(id));
+  keptDataDiscarded(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {
+    discardInstallationOwnerData({ home: { directory: this.options.home }, project_id: null }, record, cleanup, id => this.options.storage.deleteInstallationData(id));
   }
   restorePrivateData(installId: string, snapshot: unknown): void {
     this.options.storage.restoreInstallationData(installId, snapshot as ReturnType<SqlitePluginPrivateStorage["snapshotInstallationData"]>);

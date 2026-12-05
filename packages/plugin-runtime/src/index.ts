@@ -34,6 +34,7 @@ import type {
   PluginDefinition,
   PluginDeployment,
   PluginExecutor,
+  PluginInstallationCleanup,
   PluginInstanceRecord,
   PluginLifecycleReceipt,
   PluginManifest,
@@ -115,7 +116,41 @@ export class PluginRuntime implements PluginRuntimeApi {
     this.definitions.set(key, definition);
   }
 
-  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
+  /**
+   * The stores a plugin declares are named for its UUID alone (its libraries `libraries/<uuid>.db`, its files `plugin-files/<uuid>/`), so a
+   * package or version that declares any is refused, before anything is written, while another publisher's package under this UUID is installed
+   * or kept its data at uninstall (S-46, S-64, S-75, S-91). Two signatures that declare no store still run side by side, as two installations.
+   */
+  private assertUuidStoresFree(manifest: PluginManifest): void {
+    const keepsByUuid = manifest.owner_files !== undefined || manifest.databases?.home !== undefined || manifest.databases?.partition !== undefined;
+    const other = keepsByUuid ? this.repository.list().find(record => record.plugin_id === manifest.plugin_uuid
+      && record.publisher_signature !== manifest.publisher.signature && (record.state !== "uninstalled" || record.retain_private_data)) : undefined;
+    if (other?.state === "uninstalled") throw pluginErrors.definition_conflict("这个插件 ID 下还留着另一个发布者的插件卸载时保留的数据，不能交给这个插件：先装回原来的插件、卸载时不保留数据，再安装这一个");
+    if (other) throw pluginErrors.definition_conflict("这个插件 ID 已经由另一个发布者装上了，两边不能互相替换：先卸载，再装");
+  }
+
+  /** The Manifest an installation was made from, while this Runtime holds that exact edition's definition. */
+  private heldManifest(record: PluginInstanceRecord): PluginManifest | undefined {
+    const manifest = this.definitions.get(definitionKey(record))?.manifest;
+    return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? manifest : undefined;
+  }
+
+  /**
+   * What a cleanup of `record` may take of what is named for its UUID (S-64): the folder `plugin-files/<uuid>/` is its own when the Manifest
+   * it was made from declares owner files, and never when that Manifest declares none, since another publisher's package that does may hold
+   * the folder beside it. When this Runtime no longer holds that Manifest (an uninstalled edition, a package that cannot be read), the folder
+   * is its own unless another publisher's installation under the UUID that is installed or kept its data declares files, or cannot be read.
+   */
+  private installationCleanup(record: PluginInstanceRecord): PluginInstallationCleanup {
+    const own = this.heldManifest(record);
+    if (own) return { owner_files: own.owner_files !== undefined };
+    const holds = (other: PluginInstanceRecord) => other.plugin_id === record.plugin_id && other.publisher_signature !== record.publisher_signature
+      && (other.state !== "uninstalled" || other.retain_private_data);
+    const mayKeepFiles = (other: PluginInstanceRecord) => { const manifest = this.heldManifest(other); return !manifest || manifest.owner_files !== undefined; };
+    return { owner_files: !this.repository.list().some(other => holds(other) && mayKeepFiles(other)) };
+  }
+
+  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertOwnedNames(input.definition.manifest, this.options.owners);
     const receipt = this.installRecord(input, owner, stageDiscard);
@@ -123,7 +158,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
+  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
@@ -133,14 +168,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.repository.get(installId);
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
     if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
-    // The stores a plugin declares are named for its UUID alone (its libraries `libraries/<uuid>.db`, its files `plugin-files/<uuid>/`), so a
-    // package that declares any is refused, before anything is written, while another publisher's package under this UUID is installed or kept
-    // its data at uninstall (S-46, S-64, S-75). Two signatures that declare no store still run side by side, as two installations.
-    const keepsByUuid = manifest.owner_files !== undefined || manifest.databases?.home !== undefined || manifest.databases?.partition !== undefined;
-    const other = keepsByUuid ? this.repository.list().find(record => record.plugin_id === manifest.plugin_uuid
-      && record.publisher_signature !== manifest.publisher.signature && (record.state !== "uninstalled" || record.retain_private_data)) : undefined;
-    if (other?.state === "uninstalled") throw pluginErrors.definition_conflict("这个插件 ID 下还留着另一个发布者的插件卸载时保留的数据，不能交给这个插件：先装回原来的插件、卸载时不保留数据，再安装这一个");
-    if (other) throw pluginErrors.definition_conflict("这个插件 ID 已经由另一个发布者装上了，两边不能互相替换：先卸载，再装");
+    this.assertUuidStoresFree(manifest);
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
     const follow = recordToFollow(current, manifest, digest, owner);
@@ -173,7 +201,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(current, owner ? manifest : input.definition.manifest, owner, input.grants);
-    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true);
+    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
     this.register(input.definition);
     if (current && current.version !== manifest.version && current.state !== "uninstalled") {
       if (!(manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version)) {
@@ -226,7 +254,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       uninstalled_at: null,
       retain_private_data: input.retain_private_data ?? current?.retain_private_data ?? true,
     };
-    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, stageDiscard);
+    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, kept => this.installationCleanup(kept), stageDiscard);
     return this.receipt("install", record, false);
   }
 
@@ -261,6 +289,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
+      // A version that starts declaring a store is held to the same rule as a package installed with one (S-64, S-91).
+      this.assertUuidStoresFree(target);
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
@@ -660,7 +690,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     };
     if (!replayed && !pending) this.repository.save(updated);
     try {
-      await this.executor.uninstalled?.(updated);
+      await this.executor.uninstalled?.(updated, this.installationCleanup(updated));
       if (!restore) { options.assertCurrent?.(); await options.cleanup?.(updated); }
     } finally {
       forgetUninstalledDefinitions(this.definitions, current);

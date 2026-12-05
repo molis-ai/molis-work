@@ -9,11 +9,12 @@ import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
 // (`ownerFilesBase`), with the plugin's UUID as the owner and the declared entries directly inside. In a partition the root is the partition
-// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. A root holds
-// one install record per UUID, so the folder is that installation's. An uninstall that keeps no data removes the folder (`removeOwnerFiles`, from
-// the executors' `uninstalled`); one that keeps it leaves the folder to the same UUID and publisher, which a reinstall reuses, as it does the
-// private data. Another publisher's package with that UUID is refused at install while the kept data is there (the Plugin Runtime's `install`),
-// so it never opens the folder.
+// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. Only one
+// publisher under a UUID can declare files while another's installation of it is installed or kept its data: Plugin Runtime refuses the package,
+// at install and at a version change, that declares a store then. A package that declares none may run beside it and never opens the folder.
+// An uninstall that keeps no data removes the folder only when the installation's own Manifest declares files (`cleanup.owner_files`, from the
+// executors' `uninstalled` and `keptDataDiscarded`); one that keeps it leaves the folder to the same UUID and publisher, which a reinstall
+// reuses, as it does the private data.
 
 /** Where an installation runs: a partition, or the Home (`project_id: null`). */
 export interface PluginOwnerFilesScope {

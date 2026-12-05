@@ -4738,10 +4738,10 @@ export interface PluginExecutor {
     commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
     capturePrivateData?(installId: string): Promise<unknown> | unknown;
     restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-    uninstalled?(record: PluginInstanceRecord): Promise<void> | void;
+    uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
     prepareReinstall?(record: PluginInstanceRecord): void;
     prepareNewInstall?(installId: string): void;
-    keptDataDiscarded?(record: PluginInstanceRecord): void;
+    keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
 }
 
 export interface PluginExecutorHandle {
@@ -4925,6 +4925,10 @@ export interface PluginInputsClient {
     read(port: string): ArtifactVersionRecord | ProcessItemRecord | null;
     reference(port: string): ArtifactReference | null;
     selectedGroup(): string | undefined;
+}
+
+export interface PluginInstallationCleanup {
+    readonly owner_files: boolean;
 }
 
 export interface PluginInstallationClient {

@@ -1,20 +1,20 @@
 import { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
 /**
  * One owner's files in a partition (or in the Home, for the Home Runtime): `<root>/plugin-files/<owner>/`, the one path rule for them, beside
- * `<root>/libraries/<name>.db`. The caller resolves the root (`partitionRoot` in `modules/projects`, or the Home) and passes it canonical;
+ * `<root>/libraries/<plugin_uuid>.db`. The caller resolves the root (`partitionRoot` in `modules/projects`, or the Home) and passes it canonical;
  * nothing here knows what a partition is.
  *
  * The owner is one directory name, and nobody picks it freely:
- * - a plugin installation's is its install id, which the Host derives and the plugin never writes: `installIdentity` in
- *   `packages/plugin-runtime` makes it `plugin-install-` followed by 32 lowercase hex digits of SHA-256 over the plugin's UUID and its
- *   publisher's signature;
+ * - a plugin's is its UUID, taken from the install record the Host holds, never from what the plugin writes; one root has one install record
+ *   per UUID, so the folder is that installation's;
  * - a platform package's is its own short name, a constant in its source (the Plugin Studio's drafts use `plugin-studio`).
- * The two never meet: every install id has that one derived form, and no platform package's name takes it. A plugin cannot steer its id into
+ * The two never meet: a plugin's name always has the UUID form, and no platform package's name takes it. A plugin cannot steer its owner into
  * a platform package's folder, and a platform package's constant is reviewed with its code. A platform package opens its
- * folder through `ensurePlatformOwnerFilesBase`, which checks the name by its form, not by a list: one in the install-id form is refused.
+ * folder through `ensurePlatformOwnerFilesBase`, which checks the name by its form, not by a list: one in the UUID form is refused.
  */
 /** The folder under a root that holds every owner's folder. */
 export const OWNER_FILES_DIRECTORY = "plugin-files";
@@ -79,13 +79,21 @@ export function ensureOwnerFilesBase(root: string, owner: string): string {
   return base;
 }
 
-/** The form only an installation's owner name takes (`installIdentity` in `packages/plugin-runtime`). */
-const INSTALL_ID_FORM = /^plugin-install-[0-9a-f]{32}$/u;
+/**
+ * The owner's folder for a writer that makes it on its first write: the root's `plugin-files/` is made if missing (owner-only) and the
+ * owner's path checked, but the owner's own folder is left alone, so reading or starting leaves nothing on disk.
+ */
+export function preparedOwnerFilesBase(root: string, owner: string): string {
+  const base = checkedOwnerFilesBase(root, owner);
+  mkdirSync(dirname(base), { recursive: true, mode: 0o700 });
+  assertOwnPath(root, base);
+  return base;
+}
 
-/** A platform package's folder, made if missing. Its name is its own constant; one in the install-id form is refused before anything is made. */
+/** A platform package's folder, made if missing. Its name is its own constant; one in a plugin's UUID form is refused before anything is made. */
 export function ensurePlatformOwnerFilesBase(root: string, owner: string): string {
-  if (INSTALL_ID_FORM.test(owner)) {
-    throw new ActionError("actions.input_invalid", "平台包的主人目录名不能用插件安装的形式", { kind: "invalid" });
+  if (isPluginUuid(owner)) {
+    throw new ActionError("actions.input_invalid", "平台包的主人目录名不能用插件 UUID 的形式", { kind: "invalid" });
   }
   return ensureOwnerFilesBase(root, owner);
 }

@@ -186,7 +186,7 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
 }));
 
 function pagesRows(home: string, projectId: string): Record<string, string[]> {
-  const db = new DatabaseSync(partitionLibraryFile(home, projectId, "pages"), { readOnly: true });
+  const db = new DatabaseSync(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readOnly: true });
   try {
     const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name));
     return Object.fromEntries(names.map(name => [name, db.prepare('SELECT * FROM "' + name.replaceAll('"', '""') + '"').all().map(row => JSON.stringify(row)).sort()]));

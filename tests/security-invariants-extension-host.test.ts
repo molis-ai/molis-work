@@ -355,7 +355,7 @@ async function database() {
   writer.exec("PRAGMA journal_mode = WAL; CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
   const reader = new DatabaseSync(path, { readOnly: true });
   const grants = { revoked: false, asked: [] as string[] };
-  const declaration = { store_name: "notes", version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "" } satisfies PluginDatabaseDeclaration;
+  const declaration = { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "" } satisfies PluginDatabaseDeclaration;
   const authorize = (permission: string) => {
     grants.asked.push(permission);
     if (grants.revoked) throw new ActionError("actions.forbidden", "revoked");

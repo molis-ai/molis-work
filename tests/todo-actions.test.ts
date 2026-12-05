@@ -41,7 +41,7 @@ const titles = (result: TodoListResult) => result.items.map(item => item.title).
 test("manifest parses, every action runs in its partition and delete is the only irreversible one", () => {
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(todoManifest)));
   assert.equal(manifest.plugin_uuid, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
-  assert.equal(manifest.databases?.partition?.store_name, TODO_DATABASE.store_name);
+  assert.equal(manifest.databases?.partition?.schema, TODO_DATABASE.schema);
   assert.equal(manifest.databases?.home, undefined);
   assert.deepEqual(manifest.overview_projection, { kinds: ["task"] });
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
@@ -287,7 +287,7 @@ test("ARF-6: a corrupt row of one partition leaves the other partition's list al
   const f = fixture(t);
   await f.me.invoke(actions.create, { title: "个人的事" });
   const { item } = await f.inA.invoke(actions.create, { title: "项目 A 的事" });
-  const db = openSqliteConnection(partitionLibraryFile(f.home, "project-a", TODO_DATABASE.store_name), { fileMustExist: true });
+  const db = openSqliteConnection(partitionLibraryFile(f.home, "project-a", todoManifest.plugin_uuid), { fileMustExist: true });
   try {
     db.prepare("UPDATE todo_items SET sources_json = ? WHERE id = ?").run("{broken", item.id);
   } finally { db.close(); }

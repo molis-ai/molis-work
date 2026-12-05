@@ -16,7 +16,6 @@ export const INBOX_SCENE_BINDINGS_SCHEMA_SQL = `
  * the Functions store (FI-6 P3, 2026-10-25). The platform makes the table the first time a library opens with Inbox.
  */
 export const INBOX_PROJECT_DATABASE: PluginDatabaseDeclaration = {
-  store_name: "inbox",
   version: 1,
   schema: INBOX_SCENE_BINDINGS_SCHEMA_SQL,
   read_permission: "storage:private",

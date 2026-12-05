@@ -29,7 +29,7 @@ export interface AutomationEvidence {
 export type AutomationNext =
   | { readonly kind: "skill"; readonly ref: SkillRef }
   | { readonly kind: "connection"; readonly service_id: string }
-  | { readonly kind: "role"; readonly owner_id: string; readonly role_id: string; readonly install_id: string; readonly plugin_version: string };
+  | { readonly kind: "role"; readonly owner_id: string; readonly role_id: string };
 export interface AutomationSuggestion {
   readonly id: string;
   readonly category: AutomationCategory;

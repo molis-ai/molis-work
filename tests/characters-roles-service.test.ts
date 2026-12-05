@@ -157,7 +157,7 @@ test("ROLE-09: personal work can use roles: the person's default resolves and a 
 });
 
 test("ROLE-12: template adoption creates or reuses once per request, replays its receipt, and reuse ends the creator's release; a release and a reuse race to one", async t => {
-  const service = space(t), origin = { source: { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a", version: "1.2.0" }, part_id: "weekly-writer" } as const;
+  const service = space(t), origin = { source: { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a" }, part_id: "weekly-writer" } as const;
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), references: () => [] },
     { projectId: PROJECT, artifacts: { publish: async () => { throw new Error("unused"); }, read: async () => { throw new Error("unused"); } } as never });
   const create: CharacterTemplateAdoptionInput = { origin, request_id: "adopt-1", layer: "project", selection: { kind: "create" },
@@ -197,7 +197,7 @@ test("B36F-03 ROLE-12: personal reuse rejects a stale preview and still replays 
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), references: () => [] },
     { projectId: PROJECT, artifacts: { publish: async () => { throw new Error("unused"); }, read: async () => { throw new Error("unused"); } } as never });
   t.after(() => handlers.dispose());
-  const reuse = { layer: "personal", origin: { source: { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a", version: "1.2.0" }, part_id: "weekly-writer" },
+  const reuse = { layer: "personal", origin: { source: { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a" }, part_id: "weekly-writer" },
     request_id: "first", selection: { kind: "reuse", role: { kind: "personal", character_id: original.character_id, version: 1 } } } as const;
   const receipt = await handlers.fromTemplate(reuse);
   service.update(original.character_id, original.revision, { ...content, instructions: "新的做事方式" });

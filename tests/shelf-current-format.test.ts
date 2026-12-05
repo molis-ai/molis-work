@@ -11,7 +11,7 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, while 
   try {
     const store = openTestShelfStore(home);
     const item = await store.admitText("Current copy", "current");
-    const filename = join(home, "shelf", "catalog.json"), current = readFileSync(filename, "utf8");
+    const filename = join(home, "plugin-files", "system.shelf", "catalog.json"), current = readFileSync(filename, "utf8");
     assert.equal(JSON.parse(current).version, 1);
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "Current copy");
     const changedVersion = JSON.parse(current); changedVersion.version = 99;

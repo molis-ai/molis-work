@@ -344,9 +344,7 @@ export type AssistantMethod = {
 } | (Extract<AssistantMethodSelection, {
     kind: "role";
 }> & {
-    plugin_id: string;
     plugin_title: string;
-    version: number;
     name: string;
     summary: string;
 });
@@ -356,10 +354,8 @@ export type AssistantMethodSelection = {
     ref: SkillRef;
 } | {
     kind: "role";
-    method_id: string;
-    version?: number;
-    default_ref: SignedAgentReference;
-    installation: SignedAgentInstallation;
+    plugin_id: string;
+    role_id: string;
 };
 
 export interface AssistantNotice {

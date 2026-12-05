@@ -3,7 +3,7 @@ import { objectSchema } from "./object-schema.js";
 
 /** Blueprints owns this source identity. It carries neither installation nor caller authority. */
 export type BlueprintSource =
-  | { kind: "package"; plugin_id: string; version: string }
+  | { kind: "package"; plugin_id: string }
   | { kind: "draft"; draft_id: string; revision: number };
 
 export type BlueprintPartOrigin = { source: BlueprintSource; part_id: string };
@@ -16,7 +16,7 @@ export const blueprintDraftSourceSchema = objectSchema({
 });
 
 export const BLUEPRINT_SOURCE_SCHEMA = { oneOf: [
-  objectSchema({ kind: { const: "package" }, plugin_id: nonEmptyString, version: nonEmptyString }),
+  objectSchema({ kind: { const: "package" }, plugin_id: nonEmptyString }),
   blueprintDraftSourceSchema,
 ] } as const satisfies ActionSchema;
 

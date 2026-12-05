@@ -8,7 +8,8 @@ import { GoalProjectApplication } from './fixtures/goal-application.js';
 import { runtimeGoalSync, goalWire } from './fixtures/runtime-goal-sync.js';
 import { createProjectChunkedContent } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { ensureStorageSpace, personalStorageSpace, validateProjectReplicaRows } from '@molis-ai/molis-work-storage';
+import { DatabaseSync } from 'node:sqlite';
+import { createProjectReplicaSection, emptyProjectReplicaRows, ensureStorageSpace, personalStorageSpace, receiveProjectReplicaRows, receiveProjectSections, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras } from '@molis-ai/molis-work-storage';
 import type { SyncBlobReference, ProjectReplicaDefinition, ProjectReplicaRows, ProjectReplicaRow } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 function fixture(t: TestContext) {
@@ -81,7 +82,7 @@ test('S-115 PCSYNC-01/14 Goal content cannot create a target project or owner, a
   const event={...next,revision:1};
   type Unit={project:{id:string};facts:Record<string,ProjectReplicaRows>;journal:{events:ProjectReplicaRow[];receipts:ProjectReplicaRow[]}};
   const original=goalWire(next.value) as Unit;assert.ok(original.journal.events.length>0);
-  // SLIM-08: a field this version does not know is ignored, so the refusals are a missing column, a cell of the wrong type and another project.
+  // SLIM-08 / decision 105: a field this version does not know is kept, so the refusals are a missing key, a cell of the wrong type and another project.
   const goal=(wire:Unit)=>wire.facts.goals!.goals![0]! as Record<string,unknown>;
   const mutations:((wire:Unit)=>void)[]=[
     wire=>{delete goal(wire)[Object.keys(goal(wire))[0]!];},
@@ -108,7 +109,8 @@ test('S-115 PCSYNC-01/14 Goal content cannot create a target project or owner, a
   const received=await runtimes[1]!.withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects());assert.equal(received.length,1);
   const restored=target!.withReplica(replica=>{assert.deepEqual(replica.conflicts(),[]);return replica.counts();});
   assert.deepEqual(restored,{pending:0,conflicts:0});
-  // SLIM-08 round trip through the journal section: a newer device's extra fields are dropped on read, applied or held.
+  // SLIM-08 / decision 105 round trip through the journal section: a newer device's envelope and row fields are kept, applied or held;
+  // the shared journal is the platform's own format, so a field on one of its events is not.
   const later=()=>{const value=structuredClone(next.value),wire=goalWire(value) as Unit&Record<string,unknown>;wire.added_later={from:'newer'};goal(wire).added_later='newer';wire.journal.events[0]!.added_later='newer';return value;};
   target!.withReplica(replica=>replica.receive({...event,operationId:'later-apply',revision:11,value:later()}));
   assert.deepEqual(target!.withReplica(replica=>replica.counts()),{pending:0,conflicts:0},'extra fields alone are not a refusal');
@@ -116,17 +118,70 @@ test('S-115 PCSYNC-01/14 Goal content cannot create a target project or owner, a
   let local=await targetDatabase();try{new GoalProjectApplication(local).goalEvents.createIntent({project_id:project.project_id,goal_id:'local-goal',title:'Local Goal',actor_id:'runtime:fixture',actor_kind:'runtime',idempotency_key:'local-intent'});}finally{local.close();}
   target!.withReplica(replica=>replica.receive({...event,operationId:'later-conflict',revision:12,value:later()}));
   const held=target!.withReplica(replica=>{assert.equal(replica.conflicts().length,1);return replica.inspectConflict!(event.key);});
-  assert.ok(held);assert.doesNotMatch(JSON.stringify(held.remote),/added_later|newer/,'the held copy is the one this version read');
+  assert.ok(held);const heldWire=goalWire(structuredClone(held.remote)) as Unit&Record<string,unknown>;
+  assert.deepEqual([heldWire.added_later,goal(heldWire).added_later,heldWire.journal.events[0]!.added_later],[{from:'newer'},'newer',undefined],'the held copy keeps what the newer device sent');
   target!.withReplica(replica=>replica.resolve(event.key,'remote'));
   assert.deepEqual(target!.withReplica(replica=>replica.counts()),{pending:0,conflicts:0});
   local=await targetDatabase();try{assert.equal(new GoalProjectApplication(local).goalQueries.getGoal(project.project_id,'goal').title,'Portable Goal');}finally{local.close();}
 });
 
-test('SLIM-08 project replica rows keep the owner refusals and drop the columns and tables the receiver does not know', () => {
-  const definition: ProjectReplicaDefinition = { id: 'notes', assetKind: 'notes', tables: [{ name: 'notes', columns: ['id', 'project_id', 'body'], keys: ['id'] }], journalTypes: [], receiptOperations: [], sequenceFields: [], validate() {} };
-  const rows = validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: 'x', added_later: 1 }], later_table: [] }, definition, 'p');
-  assert.deepEqual(rows, { notes: [{ id: 'n1', project_id: 'p', body: 'x' }] });
-  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p' }] }, definition, 'p'), /replica_columns_invalid/);
-  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p', body: {} }] }, definition, 'p'), /replica_value_invalid/);
-  assert.throws(() => validateProjectReplicaRows({}, definition, 'p'), /replica_tables_invalid/);
+test('SLIM-08 decision 105 project sections: present cells keep the owner refusals, what a copy lacks stays this device\'s, and what it carries beyond the declaration goes back as it came', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE notes (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, body TEXT NOT NULL, tag TEXT NOT NULL DEFAULT 'none', meta_json TEXT);
+    CREATE TABLE marks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, label TEXT NOT NULL);`);
+  const definition: ProjectReplicaDefinition = { id: 'notes', assetKind: 'notes', tables: [{ name: 'notes', columns: ['id', 'project_id', 'body', 'tag', 'meta_json'], keys: ['id'] }, { name: 'marks', columns: ['id', 'project_id', 'label'], keys: ['id'] }], journalTypes: [], receiptOperations: [], sequenceFields: [], validate() {} };
+  const section = createProjectReplicaSection(db, definition, 'p');
+  const rows = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY id`).all().map(row => ({ ...row }));
+  section.write({ notes: [{ id: 'n1', project_id: 'p', body: 'mine', tag: 'local', meta_json: '{"a":1}' }, { id: 'n2', project_id: 'p', body: 'gone', tag: 'local', meta_json: null }], marks: [{ id: 'm1', project_id: 'p', label: 'kept' }] });
+  // The checks on what a copy does carry stay.
+  const note = (fields: Record<string, unknown>) => ({ notes: [{ id: 'n1', project_id: 'p', body: 'x', ...fields }] });
+  for (const [value, refusal] of [
+    [null, /replica_tables_invalid/], [{ notes: {} }, /replica_rows_invalid/], [note({ body: {} }), /replica_value_invalid/],
+    [note({ meta_json: 3 }), /replica_json_invalid/], [note({ project_id: 'other' }), /replica_scope_mismatch/],
+    [{ notes: [{ project_id: 'p', body: 'x' }] }, /replica_identity_invalid/], [note({ id: '' }), /replica_identity_invalid/],
+    [{ notes: [{ id: 'n1', project_id: 'p' }, { id: 'n1', project_id: 'p' }] }, /replica_identity_invalid/],
+  ] as const) assert.throws(() => receiveProjectReplicaRows(value, definition, 'p'), refusal);
+  assert.throws(() => receiveProjectReplicaRows(note({ meta_json: '{' }), definition, 'p'), SyntaxError);
+  assert.throws(() => validateProjectReplicaRows({ notes: [{ id: 'n1', project_id: 'p' }], marks: [] }, definition, 'p'), /replica_columns_invalid/, 'this device\'s own rows are complete');
+  // A newer device's copy, as it arrives off the wire: an extra table, extra row fields (one named __proto__), no `marks`, and rows lacking columns.
+  const wire = JSON.parse('{"notes":[{"id":"n1","project_id":"p","body":"theirs","added_later":1,"__proto__":{"polluted":true}},{"id":"n3","project_id":"p","body":"new"}],"later_table":[{"x":1}]}');
+  const received = receiveProjectReplicaRows(wire, definition, 'p');
+  assert.deepEqual(Object.keys(received.rows), ['notes'], 'a table the copy does not carry is not read');
+  assert.equal(JSON.stringify(received.extras), '{"tables":{"later_table":[{"x":1}]},"rows":{"notes":{"[\\"n1\\"]":{"added_later":1,"__proto__":{"polluted":true}}}}}');
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, 'a key named __proto__ stays data');
+  section.write(section.validate(section.fillFrom(received.rows)));
+  assert.deepEqual(rows('notes'), [
+    { id: 'n1', project_id: 'p', body: 'theirs', tag: 'local', meta_json: '{"a":1}' },
+    { id: 'n3', project_id: 'p', body: 'new', tag: 'none', meta_json: null },
+  ], 'a missing column keeps this device\'s value or takes its default; a row the copy lacks is removed');
+  assert.deepEqual(rows('marks'), [{ id: 'm1', project_id: 'p', label: 'kept' }], 'a table the copy does not carry is left untouched');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name='later_table'").get()!.n, 0);
+  assert.ok(!db.prepare('PRAGMA table_info(notes)').all().some(column => column.name === 'added_later'));
+  // Sent back: the kept fields return on their row, declared fields win, and the unknown table goes back as it came.
+  const sent = withProjectReplicaExtras(definition, section.read(), { ...received.extras, rows: { notes: { '["n1"]': { added_later: 1, body: 'stale' } } } });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), { later_table: [{ x: 1 }], notes: [{ id: 'n1', project_id: 'p', body: 'theirs', tag: 'local', meta_json: '{"a":1}', added_later: 1 }, { id: 'n3', project_id: 'p', body: 'new', tag: 'none', meta_json: null }], marks: [{ id: 'm1', project_id: 'p', label: 'kept' }] });
+  // A new row without a NOT NULL column that has no default cannot be written; inside the apply transaction nothing of it lands.
+  const before = rows('notes');
+  db.exec('BEGIN');
+  assert.throws(() => section.write(section.validate(section.fillFrom({ notes: [{ id: 'n4', project_id: 'p', tag: 'x' }] }))), /NOT NULL/);
+  db.exec('ROLLBACK');
+  assert.deepEqual(rows('notes'), before);
+  // Another device's deletion empties every declared table of this project.
+  section.write(emptyProjectReplicaRows(definition));
+  assert.deepEqual([rows('notes'), rows('marks')], [[], []]);
+});
+
+test('SLIM-08 decision 105 project sections envelope: a part the copy lacks is left for this device; unknown envelope, project and part fields go back as they came; scope stays refused', () => {
+  const definitions: ProjectReplicaDefinition[] = ['first', 'second'].map(id => ({ id, assetKind: 'notes', tables: [{ name: `${id}_rows`, columns: ['id', 'project_id'], keys: ['id'] }], journalTypes: [], receiptOperations: [], sequenceFields: [], validate() {} }));
+  const context = { spaceId: 'space', projectId: 'p' }, refuse = { invalid: (): never => { throw new Error('invalid'); }, mismatch: (): never => { throw new Error('mismatch'); } };
+  const copy = (fields: Record<string, unknown> = {}) => ({ format: 1, spaceId: 'space', project: { id: 'p', title: '项目', colour: 'blue' }, facts: { first: { first_rows: [{ id: 'r1', project_id: 'p' }] }, later_part: { x: 1 } }, added_later: true, ...fields });
+  const received = receiveProjectSections(copy(), definitions, context, refuse);
+  assert.deepEqual(Object.keys(received.facts), ['first'], 'a declared part the copy lacks is not read, so this device keeps it');
+  assert.deepEqual(received.extras, { envelope: { added_later: true }, project: { colour: 'blue' }, facts: { later_part: { x: 1 } } });
+  const back = withProjectSectionsExtras({ format: 1, spaceId: 'space', project: { id: 'p', title: '本机标题' }, facts: { first: { first_rows: [] }, second: { second_rows: [] } } }, definitions, received.extras);
+  assert.deepEqual(back, { added_later: true, format: 1, spaceId: 'space', project: { colour: 'blue', id: 'p', title: '本机标题' }, facts: { later_part: { x: 1 }, first: { first_rows: [] }, second: { second_rows: [] } } });
+  for (const [fields, refusal] of [[{ spaceId: 'other' }, /mismatch/], [{ project: { id: 'other', title: '项目' } }, /mismatch/], [{ format: 2 }, /mismatch/], [{ facts: undefined }, /invalid/]] as const)
+    assert.throws(() => receiveProjectSections(copy(fields), definitions, context, refuse), refusal);
+  const missing = copy(); delete (missing as Record<string, unknown>).facts;
+  assert.throws(() => receiveProjectSections(missing, definitions, context, refuse), /invalid/, 'the envelope itself must be there');
 });

@@ -14,7 +14,8 @@ export function feedContentReplicationDefinition():ProjectReplicaDefinition{
   {name:'feed_materials',columns:materialColumns,keys:['material_id']},
   {name:'feed_item_events',columns:'event_id item_id type payload_json at'.split(' '),keys:['event_id']},
  ],journalTypes:[],receiptOperations:[],sequenceFields:[],validate,
- contentRefs(rows){validate(rows);return [...new Set(rows.feed_materials!.flatMap(r=>r.content_ref===null?[]:[String(r.content_ref)]))].sort();},
+ // A copy may lack the column (decision 105): its rows keep this device's value, whose body is already here.
+ contentRefs(rows){return [...new Set(rows.feed_materials!.flatMap(r=>typeof r.content_ref==='string'?[r.content_ref]:[]))].sort();},
  restore(rows,local){const previous=new Map(local.feed_items!.map(r=>[r.item_id,r]));return {...rows,feed_items:rows.feed_items!.map(r=>{const old=previous.get(r.item_id);if(!old)return r;const revision=Math.max(Number(r.revision),Number(old.revision)+1);if(!Number.isSafeInteger(revision))invalid();return {...r,revision};})};},
  };
 }

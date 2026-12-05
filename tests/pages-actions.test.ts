@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 import { bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -82,7 +82,7 @@ test("extract rolls back both source and new knowledge pages when any insert fai
       { type: "task_list", content: [{ type: "task_item", content: [{ type: "paragraph", content: [{ type: "text", text: "Ship it" }] }] }] },
     ];
     const { document } = await bound.invoke(actions.create, { title: "Source", body: { type: "doc", content } });
-    const db = openPartitionLibraryDatabase(home, ref.project_id, "pages");
+    const db = openPartitionLibraryDatabase(home, ref.project_id, PAGES_PLUGIN_ID);
     try {
       db.exec("CREATE UNIQUE INDEX fail_knowledge ON pages ((1))");
       await assert.rejects(bound.invoke(actions.extract, { id: document.id }), /UNIQUE constraint failed/);

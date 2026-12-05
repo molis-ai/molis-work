@@ -4,9 +4,9 @@ import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts
 export const IMAGES_FILES_WRITE = "images:files:write";
 export const IMAGES_FILES_READ = "images:read";
 
-/** The generated images, one file each, under the installation’s declared `images/assets/` in the owning partition. */
+/** The generated images, one file each, under the plugin’s declared `assets/` in the owning partition (`plugin-files/<plugin_uuid>/assets/`). */
 export const IMAGES_ASSETS = "assets";
 
 export const IMAGES_OWNER_FILES: PluginOwnerFilesDeclaration = {
-  store_name: "images", entries: [{ name: IMAGES_ASSETS, kind: "directory" }], read_permission: IMAGES_FILES_READ, write_permission: IMAGES_FILES_WRITE,
+  entries: [{ name: IMAGES_ASSETS, kind: "directory" }], read_permission: IMAGES_FILES_READ, write_permission: IMAGES_FILES_WRITE,
 };

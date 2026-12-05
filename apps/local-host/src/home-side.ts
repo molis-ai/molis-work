@@ -2,12 +2,10 @@ import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeStoreRegistry, type HomeStore, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
-import { homeStores } from "./home-stores.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
 import type { PluginPlatformEntry } from "./plugin-platform.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
@@ -28,8 +26,6 @@ export interface PluginPlatformHome {
    * Host or from the web path, whichever comes first, and both read the same injection here.
    */
   completeText(): HostCompleteText | null | undefined;
-  /** The Home's stores (W4-11): a plugin is given a library only when the library is registered here as its own. */
-  readonly stores: HomeStoreRegistry;
   /** What a person agreed to for the plugins of this Home: one answer for every project. */
   readonly consents: PluginConsentLedger;
   assertStorageOwner(): StorageOwner;
@@ -79,7 +75,7 @@ export function releaseHomeSide(host: MolisWorkLocalHost): void {
 export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const directory = path.resolve(homeDirectory);
   const side = sides.get(directory);
-  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
+  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText,
     consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory) };
 }
 
@@ -95,25 +91,6 @@ function homeStorageAssertion(directory: string): () => StorageOwner {
 export function pluginAgentRuntime(home: PluginPlatformHome) {
   const side = sides.get(home.directory);
   return side ? ensureSystemAgentService(side.host, home.directory) : undefined;
-}
-
-/**
- * The Home's stores, and the library each test fixture of this Host is given registered as that fixture's own. Only a plain
- * name no one has registered is: one the Host, a module, a shipped plugin or an earlier fixture has stays theirs, and the
- * start list's check (`assertDatabaseEntries`) refuses the fixture with the reason.
- */
-export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]): HomeStoreRegistry {
-  const registry = homeStores(), own = new Map<string, HomeStore>();
-  for (const fixture of fixtures?.project ?? []) {
-    const entry = "manifest" in fixture ? { definition: fixture } : fixture, database = entry.definition.manifest.databases?.home;
-    const names = new Set([database?.store_name, entry.definition.manifest.owner_files?.store_name]);
-    for (const name of names) {
-      if (!name || registry.get(name) || own.has(name) || !PLUGIN_LIBRARY_NAME.test(name)) continue;
-      own.set(name, { path: name, owner: entry.definition.manifest.plugin_uuid,
-        ...(database?.store_name === name ? { library: { baseline: database } } : {}) });
-    }
-  }
-  return own.size ? homeStoreRegistry([...registry.stores, ...own.values()]) : registry;
 }
 
 /**

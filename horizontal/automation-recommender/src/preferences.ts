@@ -22,12 +22,14 @@ function parse(value: unknown): State {
   const rows: Row[] = [];
   for (const row of value.rows) {
     if (!isRecord(row) || !Array.isArray(row.choices) || typeof row.actor !== "string" || typeof row.project !== "string"
-      || typeof row.incarnation !== "string" || typeof row.revision !== "string" || !/^[0-9a-f-]{36}$/.test(row.revision) || row.choices.length > 200) throw unavailable();
+      || typeof row.incarnation !== "string" || typeof row.revision !== "string" || !/^[0-9a-f-]{36}$/.test(row.revision)) throw unavailable();
     const preferences: AutomationPreference[] = [];
+    const seen = new Set<string>();
     for (const choice of row.choices) {
       if (!isRecord(choice) || typeof choice.id !== "string" || !/^[a-f0-9]{64}$/.test(choice.id)
         || typeof choice.title !== "string" || choice.title.length > 200 || typeof choice.choice !== "string" || !choices.has(choice.choice)
-        || preferences.some(item => item.id === choice.id)) throw unavailable();
+        || seen.has(choice.id)) throw unavailable();
+      seen.add(choice.id);
       preferences.push({ id: choice.id, title: choice.title, choice: choice.choice as AutomationPreference["choice"] });
     }
     const current = { actor: row.actor, project: row.project, incarnation: row.incarnation, revision: row.revision, choices: preferences };

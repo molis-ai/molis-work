@@ -4,7 +4,7 @@ import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, homeAgentDefinitions, installedArtifacts, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -37,7 +37,7 @@ import { observed } from "./fixtures/observation-block.js";
 
 const withCatalog = withMolisWorkProjectCatalog;
 const hosts = new Map<string, MolisWorkLocalHost>();
-async function home(t: Parameters<Parameters<typeof test>[1]>[0]) {
+async function home(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-'));
   t.after(async () => { await hosts.get(dir)?.close(); hosts.delete(dir); await rm(dir, {recursive:true,force:true}); });
   // A Home as a real one is before any journey: its catalog made first, so the drafting step can ask which plugins the personal space has (batch 108).
@@ -255,6 +255,37 @@ test('local scope → grounded summary → one real project and editable source 
 
 });
 
+test("SUP-11 adopts a material with a long heading and keeps the whole heading and original file", async t => {
+  const dir = await home(t), id = randomUUID();
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  withContextJourneys(dir, store => store.create(id));
+  const heading = "📚".repeat(108) + " archive catalogue";
+  const body = "The archive opens in October.";
+  const original = `<html><head><title>${heading}</title></head><body><main><p>${body}</p></main></body></html>`;
+  const file = await staged(dir, id, "archive.html", original);
+  selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [file] }] });
+  const ports = { ...pagesPorts(dir), model: async () => ({ completeText: async () => "# Archive\nThe archive opens in October. [S1]" }) };
+  startContextJourney(dir, id, ports);
+  const ready = await waitContextJourney(dir, id);
+  assert.equal(ready.phase, "review", ready.error ?? "");
+  assert.equal(ready.summary!.references[0]!.title, heading);
+  const saved = await adoptContextJourney(dir, id, { title: "Archive", body: ready.summary!.body }, ports);
+  assert.equal(saved.phase, "complete", saved.error ?? "");
+  const actions = await ports.actions(dir, saved.project_id);
+  const stored = await actions.invoke(artifactsActions.read, { reference: saved.artifact_references![0]! });
+  assert.ok(stored.selected);
+  assert.equal(stored.selected.title, "📚".repeat(99) + "…");
+  const material = stored.selected.payload as { content: string; original_file: { data_base64: string } };
+  assert.ok(material.content.includes(heading));
+  assert.ok(material.content.includes(body));
+  assert.equal(Buffer.from(material.original_file.data_base64, "base64").toString(), original);
+  const pages = openPagesStore(dir, saved.project_id!);
+  try {
+    const source = pages.get(saved.summary!.references[0]!.parts![0]!.open.id);
+    assert.ok(JSON.stringify(source.body).includes(heading));
+  } finally { pages.close(); }
+});
+
 test('long source and project titles fit Pages while full titles, original bodies and retry identity survive',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
@@ -278,7 +309,7 @@ test('long source and project titles fit Pages while full titles, original bodie
  * A round over files that read as "# heading" and one line of body, adopted as `project`: the titles of the Pages documents it made (the source
  * documents in label order, [S1], [S2]…; the summary), and the summary's body as JSON, where "项目：" marks the project's name leading it.
  */
-async function adoptedTitles(t: Parameters<Parameters<typeof test>[1]>[0], headings: string[], project: string) {
+async function adoptedTitles(t: TestContext, headings: string[], project: string) {
   const dir = await home(t), id = randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   withContextJourneys(dir, s => s.create(id));

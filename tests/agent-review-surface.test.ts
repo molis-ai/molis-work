@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { projectReviewForTask } from "../apps/local-host/dist/agent-review-http.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -48,6 +49,14 @@ function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
     ...overrides,
   };
 }
+
+test("SUP-09 the task card shows the full target of a pending edit", () => {
+  const pending = row(), document = pending.request.document;
+  assert.ok(document.kind === "text-edit");
+  const target = "project-files/".repeat(80) + "original.md";
+  const decision = projectReviewForTask({ ...pending, request: { ...pending.request, document: { ...document, target_path: target } } });
+  assert.equal(decision?.ask, target);
+});
 
 function receipt(overrides: Partial<AgentReviewRow["receipt"] & object> = {}) {
   return {

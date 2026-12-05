@@ -2,7 +2,7 @@ import { inputSchemaFor } from "./action-input.js";
 import { ACTION_REFERENCE_SCHEMA } from "./action-offers.js";
 import { ACTION_SUBJECT_SCHEMA } from "./action-subjects.js";
 import type { ActionDefinition, ActionReference, ActionSubject } from "./actions.js";
-import { BACKGROUND_TASK_MAX_HELD_REVIEWS, REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "./reviews.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "./reviews.js";
 import { STATE_RING_FAMILIES, type StateRingState } from "./ui-state-rings.js";
 import { OPEN_TARGET_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, type OpenTarget } from "./work-events.js";
 
@@ -48,8 +48,6 @@ export interface BackgroundTaskDecision {
 }
 
 export interface BackgroundTaskExecutor { kind: "assistant" | "character" | "plugin" | "platform"; label: string }
-
-export { BACKGROUND_TASK_MAX_HELD_REVIEWS } from "./reviews.js";
 
 export interface BackgroundTask {
   /** The task itself: what a relation attaches and what opens. */
@@ -99,26 +97,27 @@ export interface BackgroundTaskCollection {
 }
 
 const text = { type: "string" };
-const id = { ...text, minLength: 1, maxLength: 200 };
+const nonemptyText = { ...text, minLength: 1 };
+const id = { ...nonemptyText, maxLength: 200 };
 const instant = { ...id, format: "date-time" };
-const phrase = { type: "object", properties: { text: { ...id, maxLength: 200 } }, required: ["text"] };
-const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { ...text, maxLength: 1000 } },
+const phrase = { type: "object", properties: { text: nonemptyText }, required: ["text"] };
+const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: text },
   required: ["role", "action", "input", "summary"] });
-export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id, reference: REVIEW_REFERENCE_SCHEMA, ask: { ...id, maxLength: 1000 }, why: { ...id, maxLength: 1000 },
-  changes: { type: "array", maxItems: 20, items: { type: "object", properties: { label: { ...id, maxLength: 200 }, value: { ...text, maxLength: 2000 } }, required: ["label", "value"] } },
-  answers: { type: "array", maxItems: 3, items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
+export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id, reference: REVIEW_REFERENCE_SCHEMA, ask: nonemptyText, why: nonemptyText,
+  changes: { type: "array", items: { type: "object", properties: { label: nonemptyText, value: text }, required: ["label", "value"] } },
+  answers: { type: "array", items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
-  subject: ACTION_SUBJECT_SCHEMA, title: { ...text, maxLength: 500 }, state: { enum: BACKGROUND_TASK_STATES }, step: phrase, details: { type: "array", maxItems: 8, items: phrase },
+  subject: ACTION_SUBJECT_SCHEMA, title: text, state: { enum: BACKGROUND_TASK_STATES }, step: phrase, details: { type: "array", items: phrase },
   waiting: { type: "boolean" }, started_at: instant, updated_at: instant,
-  executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: { ...id, maxLength: 120 } }, required: ["kind", "label"] },
-  serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, scope: { enum: ["project", "personal"] },
-  commands: { type: "array", maxItems: 50, items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", maxItems: 10, items: BACKGROUND_TASK_DECISION_SCHEMA },
-  held_reviews: { type: "object", properties: { session_id: { ...id, maxLength: 500 }, ids: { type: "array", minItems: 1, maxItems: BACKGROUND_TASK_MAX_HELD_REVIEWS, items: id } },
+  executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: nonemptyText }, required: ["kind", "label"] },
+  serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, scope: { enum: ["project", "personal"] },
+  commands: { type: "array", items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
+  held_reviews: { type: "object", properties: { session_id: { ...id, maxLength: 500 }, ids: { type: "array", minItems: 1, items: id } },
     required: ["session_id", "ids"] },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] } },
   required: ["subject", "title", "state", "details", "waiting", "updated_at", "executor", "serves", "scope", "commands", "decisions", "open"] };
-export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", maxItems: 500, items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
+export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 
 export function defineBackgroundTasksAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
@@ -139,7 +138,7 @@ export type TaskServesRole = "list" | "bind" | "release" | "create";
 export interface TaskServesInput { task: ActionSubject }
 export interface TaskServesBindInput { task: ActionSubject; event: ActionSubject }
 export interface TaskServesResult { serves: ActionSubject[] }
-const servesResult = { type: "object", properties: { serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"] };
+const servesResult = { type: "object", properties: { serves: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"] };
 const SERVES_WORDS: Record<TaskServesRole, string> = {
   list: "读取一个后台任务此刻为哪些事件办；只读。", bind: "把一个后台任务改为只为给定的事件办；不改任务的授权、预算与数据范围，任务不停、不重做。",
   release: "让一个后台任务不再属于任何事件；任务照常进行。", create: "把一个后台任务登记成线上的一个新事件；任务照常进行。",

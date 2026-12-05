@@ -7,6 +7,9 @@ import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_END
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { pendingReviewsBySession } from "../plugins/native/coding/dist/home-background.js";
 import * as codingPackage from "@molis-ai/molis-work-plugin-coding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { checkOverviewRow, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
@@ -23,6 +26,17 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 
 const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
+
+test("SUP-09 Coding includes held reviews from both ends of a project with more than one batch of waiting sessions", async () => {
+  const sessions = Array.from({ length: PENDING_REVIEW_SESSIONS_PER_QUERY + 1 }, (_, i) => "session-" + i);
+  const first = sessions[0]!, last = sessions.at(-1)!;
+  const held = new Map([[first, ["edit-introduction"]], [last, ["approve-release", "review-notes"]]]);
+  const actual = await pendingReviewsBySession(sessions, async batch => {
+    assertActionInput(agentHostCapabilities.listPendingReviewIds.action.input_schema, [batch]);
+    return batch.flatMap(session_id => held.has(session_id) ? [{ session_id, ids: held.get(session_id)! }] : []);
+  });
+  assert.deepEqual(actual, held);
+});
 
 test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workbench gets the original review from the Host", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);

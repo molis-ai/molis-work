@@ -35,18 +35,13 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
       if (!params.job_id) throw scheduleErrors.job_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return run(scheduleActions.setJobEnabled, { job_id: params.job_id, enabled: value });
     },
-    "schedule.reminder.recover": ({ params, request }) => run(scheduleActions.recoverReminder, {
-      job_id: params.job_id ?? "",
-      expected_installation_id: typeof request.body.expected_installation_id === "string" ? request.body.expected_installation_id : "",
-      expected_generation: typeof request.body.expected_generation === "string" ? request.body.expected_generation : "",
-    }),
+    "schedule.reminder.recover": ({ params }) => run(scheduleActions.recoverReminder, { job_id: params.job_id ?? "" }),
     "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
       job_id: params.job_id ?? "", at: typeof request.body.at === "string" ? request.body.at : "",
     }),
     "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
       operation_id: params.operation_id ?? "", decision: request.body.decision as "resume" | "retry" | "skip",
-      expected_installation_id: request.body.expected_installation_id as string, expected_generation: request.body.expected_generation as string,
       ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),

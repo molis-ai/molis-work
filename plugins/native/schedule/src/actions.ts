@@ -60,7 +60,7 @@ function define<I, O>(name: string, version: number, title: string, description:
 
 /** `define` with the input type read from its schema (`as const` literals), as specs/action-input-contracts §5.4 asks of new actions. */
 const inferred = <O>() => <const S extends ActionSchema>(name: string, version: number, title: string, description: string, operation: ActionShape, input: S,
-  output: ActionSchema, permissions: readonly string[], options: { plugin?: false } = {}) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions, options);
+  output: ActionSchema, permissions: readonly string[]) => define<InferActionInput<S>, O>(name, version, title, description, operation, input, output, permissions);
 
 /** A reminder of this project, without the operations other plugins scheduled or their input (`schedule.reminders.list`). */
 export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; needs_confirmation: boolean; skipped: boolean }
@@ -93,19 +93,20 @@ export const scheduleActions = {
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write),
   setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",
     "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write),
+  // C-11: rebinding gives the receiving installation control of an old reminder, including the right to cancel it.
   recoverReminder: define<RecoverScheduleReminderInput, { job: ScheduleJobView }>("reminders.recover", 1, "确认并恢复旧提醒",
-    "查看提醒内容和当前安装后，明确将旧提醒交给当前安装并恢复原排期；过期时补提醒一次。预期安装 ID 和世代仅用于拒绝过期确认，不能授权任意安装", "local_write",
-    object({ job_id: id, expected_installation_id: id, expected_generation: id }), object({ job }), write, { plugin: false }),
+    "将旧提醒交给所属插件当前运行的安装，恢复原排期。过期时补提醒一次", "local_write",
+    object({ job_id: id }), object({ job }), write, { plugin: false }),
   rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", 1, "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
-    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, { plugin: false }),
+    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write),
   deleteReminder: inferred<{ deleted: true }>()("reminders.delete", 1, "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
-    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { plugin: false }),
+    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write),
+  // C-11: a plugin could rearm another installation's operation to run with Schedule's authority, including a retry with the saved input.
   recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", 1, "核对并恢复定时操作",
-    "先读取原功能、输入、当前安装与执行记录，再决定恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次；只交给页面上看到的那个安装；不会直接执行插件代码，保留原排期与历史", "local_write",
-    object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, expected_installation_id: id, expected_generation: id, occurrence_due_at: text },
-      ["operation_id", "decision", "expected_installation_id", "expected_generation"]),
+    "将原功能和输入交给所属插件当前运行的安装，保留排期和历史。可恢复、重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
+    object({ operation_id: id, decision: { enum: ["resume", "retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
     object({ operation: operationView }), write, { plugin: false }),
   searchEntries: scheduleSearchActions.entries,
   subject: scheduleSearchActions.subject,

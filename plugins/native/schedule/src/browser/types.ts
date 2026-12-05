@@ -32,6 +32,5 @@ export interface TaskReads {
 export interface TaskAnswer { readonly task: { readonly task_id: string } }
 
 /** The task being edited in the dialog ("" while it makes a new one), and the one-at-a-time flags of the three dialogs. */
-export interface Review<Input> { input: Input | null }
-export interface ReminderReview extends Review<{ expected_installation_id: string; expected_generation: string }> { readonly jobId: string }
-export interface OperationReview extends Review<Record<string, string>> { readonly id: string; readonly decision: string }
+export interface ReminderReview { readonly jobId: string; canSubmit: boolean }
+export interface OperationReview { readonly id: string; readonly decision: string; input: { decision: string; occurrence_due_at?: string } | null }

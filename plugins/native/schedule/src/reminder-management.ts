@@ -14,9 +14,7 @@ export interface ScheduleReminderView {
   installation: ReminderRecoveryInstallation | null;
 }
 export interface ScheduleJobView extends ScheduleJobRecord { reminder?: ScheduleReminderView }
-export interface RecoverScheduleReminderInput {
-  job_id: string; expected_installation_id: string; expected_generation: string;
-}
+export interface RecoverScheduleReminderInput { job_id: string }
 /** A new time for a skipped one-time reminder: an instant with its time zone, not past, within a year. */
 export interface RescheduleScheduleReminderInput { job_id: string; at: string }
 
@@ -64,9 +62,6 @@ export function createScheduleReminderManagement(options: {
         if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", undefined, { key: "schedule.error.reminder-missing" });
         const installation = options.currentInstallation(record.pluginId);
         if (!installation) throw scheduleErrors.job_invalid("请先安装并启用对应插件，再刷新查看当前安装", undefined, { key: "schedule.error.plugin-install-first" });
-        if (installation.installation_id !== input.expected_installation_id || installation.generation !== input.expected_generation) {
-          throw scheduleErrors.job_invalid("插件安装已变更，请刷新查看并重新确认", undefined, { key: "schedule.error.plugin-changed" });
-        }
         // A repeated confirmation must not undo a later pause or rearm a consumed one-shot job.
         if (!needsConfirmation(job, record, installation)) return view(job);
         // The reminder being handed over may already count toward this installation: it makes room only for itself, never by deleting itself.

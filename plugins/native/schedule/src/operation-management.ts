@@ -12,13 +12,12 @@ export interface ScheduledOperationView extends ScheduledOperation {
 }
 export interface RecoverScheduledOperationInput {
   operation_id: string; decision: 'resume' | 'retry' | 'skip';
-  expected_installation_id: string; expected_generation: string;
   /** For retry and skip: the due time of the unknown run the person reviewed, when the caller saw one. It names what the decision is about, not a
    * version; left out, the decision is about the run waiting for review now. */
   occurrence_due_at?: string;
 }
 
-/** Recovery is a product decision, taken on the operation as it is now; it is handed only to the installation the person was shown. */
+/** Resolve the original operation's current installation inside the transaction that records the decision. */
 export function createScheduledOperationManagement(options: {
   db: ScheduleTaskDatabase; schedule: ScheduledOperationScheduler;
   currentInstallation(pluginId: string): OperationRecoveryInstallation | null; now?(): Date;
@@ -37,14 +36,11 @@ export function createScheduledOperationManagement(options: {
         const run = getScheduledOperation(db, input.operation_id);
         if (!run) throw scheduleErrors.job_not_found('这条定时操作已不存在，请刷新列表', undefined, { key: "schedule.error.operation-missing" });
         const current = view(run), target = current.installation, job = current.job;
+        if (!target) throw scheduleErrors.job_invalid('请先安装并启用对应插件，再刷新查看当前安装', undefined, { key: "schedule.error.plugin-install-first" });
         // Only an operation waiting for the person is recovered: a repeated or late confirmation leaves a later pause or resume as it is.
         if (run.state === 'enabled' || run.state === 'paused') return current;
         if (!job || job.plugin_id !== run.jobOwner) throw scheduleErrors.job_invalid('原提醒已不存在，历史记录已保留，请新建定时');
         if (schedule.isExecuting(job.job_id)) throw scheduleErrors.job_invalid('本次操作仍在执行，请等待结果后刷新', undefined, { key: "schedule.error.operation-running" });
-        if (!target) throw scheduleErrors.job_invalid('请先安装并启用对应插件，再刷新查看当前安装', undefined, { key: "schedule.error.plugin-install-first" });
-        if (target.installationId !== input.expected_installation_id || target.generation !== input.expected_generation) {
-          throw scheduleErrors.job_invalid('插件安装已变更，请刷新查看并重新确认', undefined, { key: "schedule.error.plugin-changed" });
-        }
         if (!target.operations.some(item => item.id === run.operationId)) throw scheduleErrors.job_invalid('当前安装没有原功能，不能恢复这条定时操作', undefined, { key: "schedule.error.operation-function-gone" });
         if (current.occurrences.some(item => item.state === 'running')) throw scheduleErrors.job_invalid('中断结果尚待核对，请稍后刷新', undefined, { key: "schedule.error.operation-checking" });
         const unknown = current.occurrences.find(item => item.state === 'unknown');

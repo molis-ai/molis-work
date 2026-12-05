@@ -527,7 +527,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     assert.deepEqual(await b.evaluate(effects), before.map(([checked], i) => [checked, (locale === "en" ? ["Read", "Edit"] : ["读取", "修改"])[i], titles[i]]));
   }
   const cases = [
-    ["account.seat.assign", "system.account", "分配席位", "Assign seat"],
+    ["account.tenant.leave", "system.account", "退出租户", "Leave tenant"],
     ["dataset.create", "2c190cf4-acdf-4090-b805-ddfbc6327da3", "新建数据表", "Create data table"],
     ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
     ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],

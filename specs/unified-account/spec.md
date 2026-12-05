@@ -1,6 +1,10 @@
 # Work 统一账号接入
 
-状态：安装登录与 Home 的 V2 账号统一已合入 main（2026-11-11，`ef06fed603`/#2013、`93eb5590ac`/#2021、`4d025ff4c6`/#2025；配套 Auth #5），#2013 与 #2021 的常规 CI、32 分片 Full suite 与合并队列通过；#2025 与最终候选只跑了常规 CI 与合并队列，最终候选的 Full suite 与最终全量回归仍待补验，证据见 [当前回归记录](v2-regression-20261110.md)。余项：未部署、不接真实存量与 V1 兼容（按设计不读取、不迁移）；真实渠道、Tauri 安装包端到端与真实账号验收仍待后续阶段，外部服务保持 mock；下文历史全量和 WORK 记录仅证明对应版本。
+状态：2026-12-05 对齐 Auth 统一后的 v1，冻结合同版本 2.0.0。下文按日期保留此前的交付记录，旧登录、订阅和席位操作已退役。
+
+- **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。见 `tests/security-invariants-account-host.test.ts` 和 `tests/account-entitlements.test.ts`。
+- **WUA-21** 所有权交接和成员移除以 Auth 的成员关系为准。订阅和席位由账号中心接入 Billing。见 `scripts/account-tenants.test.mjs`。
+- **WUA-01 / WUA-03** 用 Auth 同步脚本核验合同与 DTO，Work 使用 `/api/v1/users/me` 同时读取身份和当前会话。见 `tests/account-client.test.ts`。
 
 后续执行按 Auth 仓库 `docs/unified-account/implementation-plan.md` 第 11 节，T-01 至 T-07 状态以其交付台账为准。本仓库仍遵守 [AGENTS.md](../../AGENTS.md)、[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)和[并行开发规范](../../docs/system/PARALLEL-DEVELOPMENT.md)；当前先做集成收尾，代码与合同变化后须核对对应版本的验证证据。
 
@@ -12,7 +16,7 @@ T-01 接续记录见文末；已整理提交并进入远端评审。K-06 及首�
 
 邮箱/手机注册登录、验证重发及找回密码在产品内完成；Google/GitHub 授权通过浏览器回到本机 Host，不开放浏览器安装 Token 的接口。管理操作已有固定合同映射，具体动作随相应功能接入。短信、邮件和第三方提供方继续使用 Auth mock，无支付、真实账号迁移或业务共享。
 
-项目选择器和工作台账号入口使用同一安装级 V2 会话；安装菜单负责有未保存内容时的换号/退出准备，账号设置负责个人资料、安全、租户与订阅。Home 借用安装会话并始终检查自己的原账号租约，不保存第二份中央登录。
+项目选择器和工作台账号入口使用同一安装级 Auth v1 会话；安装菜单负责有未保存内容时的换号/退出准备，账号设置负责个人资料、安全、租户与账号中心入口。Home 借用安装会话并始终检查自己的原账号租约，不保存第二份中央登录。
 
 ## 验收标准
 

@@ -1,14 +1,14 @@
 {
   "source": "auth/contracts/unified-account",
   "sourceDirectory": "contracts/unified-account",
-  "version": "1.3.0",
-  "sourceBaseCommit": "4c80d792cc2b993b5ac660009a8e41ebf487b5b6",
+  "version": "2.0.0",
+  "sourceBaseCommit": "2477f6fcb4b58bcce0b0c0ee23d6714c29ef6d6c",
   "sourceIncludesUncommittedContract": false,
   "sha256": {
-    "schemas.json": "02ae9396da4dee2935027cb88cc3673e29ace4ad611abb6d167e17275f8e1c13",
-    "openapi.json": "b6cf3c6884ff5ea7f6d014d5b0ddbc6a08e354a827471fc1b9dc5a0001b54164",
-    "policy.json": "dbbcc1e739f28f4b16a5019f878d7e860bf890cb7fac2fb76398b00c21a77c87",
-    "fixtures.json": "bbe3c2328af0dbf2232c6119667d07518d167f09b1d8636bea1f7159e49b533d",
+    "schemas.json": "54f7059e95dec596d0631a01e7237e533f7545ef3ef38c01dd14d17469a89cdc",
+    "openapi.json": "0105d25e012ab986a6742e2e79cb74b2ff2ed72367cab5153663cf93a9e4a1d7",
+    "policy.json": "3354caada2424461e05e88f1f1ea3fcb86d1ccc62892fee026e9f53fccf406bb",
+    "fixtures.json": "9730f13bbcc64bcc627175286bb768208cbae9212f41b80f2a0549b42b29acfa",
     "validator-profile.json": "8bd2bb85a58a08d12d8f0ab27dd30d1b29d21123fbde6b39527c64867bb3180c",
     "validate.ts": "aa89b77100cf1844d0b2f2e436764c01bb3d31597f4bff43815a8e22c917a320"
   },

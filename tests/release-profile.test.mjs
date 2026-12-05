@@ -27,7 +27,7 @@ test("26-9 C-1: development keeps its Tauri, Node, ad-hoc and local Auth setting
     providerMode: "LIVE",
     deliveryMode: "LIVE",
     productOrigin: "http://127.0.0.1:4207",
-    policyProfile: "unified-account-v2",
+
     redirectAllowlist: ["http://127.0.0.1:4207/account/callback"],
   });
   assert.throws(() => workEnvironment("constructor", undefined, { publicOnly: true }), /Choose dev, test or prod/u);

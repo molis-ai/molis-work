@@ -1,5 +1,6 @@
 import { ActionError } from "./action-errors.js";
 import type { ActionAudience, ActionDefinition, ActionHandlerBinding, ActionCallContext } from "./actions.js";
+import type { PluginRefreshPolicy } from "./refresh.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 
@@ -19,7 +20,13 @@ export interface SearchSourceKind {
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
 }
-export interface SearchSourceDeclaration { readonly kinds: readonly SearchSourceKind[] }
+export interface SearchSourceDeclaration {
+  readonly kinds: readonly SearchSourceKind[];
+  /** This plugin's index reader and live query, when declared in search.sources. */
+  readonly list_action?: string;
+  readonly query_action?: string;
+  readonly refresh?: PluginRefreshPolicy;
+}
 
 export interface SearchEntriesInput { cursor: string | null; limit: number }
 export interface SearchEntry {

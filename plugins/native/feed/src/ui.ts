@@ -552,7 +552,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
 
 /** A rule whose judgment can no longer serve it (deleted, say) is pointed at another one here; the choices fill in once the catalog is read. */
 function renderRuleRechoose(ruleId: string, p: FeedUiPrimitives): string {
-  return `<div class="feed-capture-rule-rechoose" data-feed-out-rule-rechoose-form hidden><label><span>${uiText("feed.ui.rechoose-rule-label")}</span><select data-feed-out-rule-rechoose-select><option value="">${uiText("feed.ui.choose-a-rule")}</option></select></label><p data-feed-out-rule-rechoose-empty hidden>${uiText("feed.ui.no-rule-to-rechoose")}</p><div class="feed-capture-rule-rechoose-actions"><button class="mw-btn mw-btn--ghost" type="button" data-feed-out-rule-rechoose-cancel>${uiText("feed.ui.cancel")}</button><button class="mw-btn mw-btn--primary" type="button" data-feed-out-rule-rechoose-save="${p.escape(ruleId)}">${uiText("feed.ui.use-this-rule")}</button></div></div>`;
+  return `<div class="feed-capture-rule-rechoose" data-feed-out-rule-rechoose-form hidden><label><span>${uiText("feed.ui.rechoose-rule-label")}</span><select data-feed-out-rule-rechoose-select><option value="">${uiText("feed.ui.choose-a-rule")}</option></select></label><p data-feed-out-rule-rechoose-empty hidden>${uiText("feed.ui.no-rule-to-rechoose")}</p><div class="feed-capture-rule-rechoose-actions"><button class="mw-btn mw-btn--ghost" type="button" data-feed-out-rule-rechoose-cancel>${uiText("feed.ui.cancel")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-out-rule-rechoose-save="${p.escape(ruleId)}">${uiText("feed.ui.use-this-rule")}</button></div></div>`;
 }
 
 function renderAdmissionSelect(_model: FeedUiModel, attr: string): string {

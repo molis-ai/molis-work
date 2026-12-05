@@ -7,7 +7,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -150,8 +150,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPluginUpgradeSteps(manifest);
     const entrypoint = selectedEntrypoint(manifest, input.deployment);
     const current = this.repository.get(installId);
+    if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
+      throw pluginErrors.uninstall_cleanup_pending("上次卸载还没清理完，请先重试卸载");
+    }
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
-    if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
 
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
@@ -177,7 +179,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         this.definitions.set(definitionKey(current), input.definition);
         return this.receipt("install", this.claimedInPlace(current, manifest), true);
       }
-      throw pluginErrors.definition_conflict("同一插件的同一份内容不能对应不同 Manifest；请递增版本");
+      throw pluginErrors.definition_conflict("同一插件的同一份内容不能对应不同 Manifest，请先确认要替换的内容");
     }
     if (follow) {
       this.register(input.definition);
@@ -659,7 +661,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const host = !restore && options.cleanup !== undefined; // see `UninstallOptions`
     const pending = !restore && current.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING;
     const replayed = current.state === "uninstalled" && !pending && (!restore || restore.installation_generation === current.installation_generation);
-    if (replayed && host) return this.receipt("uninstall", current, true);
+    if (replayed && host && !pendingOwnerFiles(current)) return this.receipt("uninstall", current, true);
     if (current.state === "running" && this.hasLiveInstance(installId)) {
       const definition = requireDefinition(this.definitions, current);
       const live = this.liveContext(installId);

@@ -149,6 +149,11 @@ export function abandonRefusal(current: PluginInstanceRecord, installed: PluginI
  */
 export const UNINSTALL_PENDING = "plugin.uninstall_cleanup_pending";
 
+/** Replaying the executor's uninstall releases this persisted ownership only after every folder is clean. */
+export function pendingOwnerFiles(record: PluginInstanceRecord): boolean {
+  return record.state === "uninstalled" && !record.retain_private_data && record.holds_owner_files === true;
+}
+
 /** The installation an uninstall names (BL-915): it must still be the row's, generation, version and digest alike. */
 export interface UninstallExpectation { readonly installation_generation: string; readonly version: string; readonly manifest_digest: string }
 

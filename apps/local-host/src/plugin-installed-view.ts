@@ -2,7 +2,8 @@ import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actio
 import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { platformPermissionMeaning, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
-import { consentSubject, UNINSTALL_PENDING, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
+import { isPendingUninstall } from './installed-release.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
@@ -14,7 +15,7 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
   if (record.execution !== 'sandbox') return {};
   const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version, manifest_digest: record.manifest_digest, package_digest: record.package_digest };
-  return { uninstall_target, ...record.state === 'uninstalled' && record.last_error_code === UNINSTALL_PENDING ? { pending_keep_data: record.retain_private_data } : {} };
+  return { uninstall_target, ...isPendingUninstall(record) ? { pending_keep_data: record.retain_private_data } : {} };
 }
 
 /**

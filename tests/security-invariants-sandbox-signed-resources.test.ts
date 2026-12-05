@@ -12,8 +12,9 @@ import test, { type TestContext } from "node:test";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
@@ -165,7 +166,7 @@ async function partitionRig(t: TestContext) {
   /** The installation as the project's 插件 list shows it. */
   const installation = async (id = ID, index = 0) => {
     const { client, who } = at(index);
-    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; state: string }> };
+    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: ProjectPluginInstalledView[] };
     return plugins.find(plugin => plugin.plugin_id === id)!;
   };
   /** The package's own files in a partition: `<partition root>/plugin-files/<plugin_uuid>/`. */
@@ -211,7 +212,14 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   assert.deepEqual(notesIn(r.library(second)), ["two"]);
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
   assert.equal(existsSync(libraryUnder(r.h.home)), false, "and the Home has none");
-  await assert.rejects(r.install(partitionBundle(packageAuthor())), { code: "plugin.definition_conflict" });
+  const original = await r.installation();
+  const relabeled = partitionBundle(packageAuthor("Another author"));
+  await r.install(relabeled);
+  const replaced = await r.installation();
+  assert.notEqual(replaced.package_digest, original.package_digest);
+  assert.equal(replaced.package_digest, pluginPackageDigest(relabeled.payload));
+  assert.deepEqual([replaced.install_id, replaced.installation_generation], [original.install_id, original.installation_generation], "a confirmed author-label change keeps the installation and its generation");
+  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }], "the same UUID still reads its own library");
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
   // Nor does a package get a library in the Home: its preview refuses a `databases.home` declaration, so one never installs to run nowhere

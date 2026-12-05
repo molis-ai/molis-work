@@ -3,7 +3,7 @@
  * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
@@ -44,9 +44,14 @@ export interface InstalledRelease {
   };
 }
 
-type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest' | 'package_digest'>;
+type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest' | 'package_digest'>;
+
+/** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
+export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
+  record.execution === 'sandbox' && record.state === 'uninstalled'
+    && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {
   return actual?.install_id === expected.install_id && actual.installation_generation === expected.installation_generation
-    && actual.manifest_digest === expected.manifest_digest && actual.package_digest === expected.package_digest;
+    && actual.version === expected.version && actual.manifest_digest === expected.manifest_digest && actual.package_digest === expected.package_digest;
 }

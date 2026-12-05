@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -225,26 +225,18 @@ test("BL623-07 S-84 a plugin that did not come from a signed package is not touc
     }
   } finally { await h.close(); }
 });
-/** The files of one package the Host kept, replaced by another signed build of the same plugin, publisher and version. */
-async function replaceKeptPackage(h: Host, bundle: PluginPackageBundle) {
-  const root = join(h.home, "plugin-packages"), [directory] = await readdir(root), entry = bundle.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.entry)!;
-  // The store keeps its files read-only; the test puts a build that starts the same way and then refuses to start in their place.
-  await chmod(join(root, directory!, "bundle.json"), 0o600);
-  await chmod(join(root, directory!, PLUGIN_PACKAGE_FILES.entry), 0o600);
-  await writeFile(join(root, directory!, "bundle.json"), JSON.stringify(bundle));
-  await writeFile(join(root, directory!, PLUGIN_PACKAGE_FILES.entry), Buffer.from(entry.content_base64, "base64"));
-}
-/** The entrypoint that starts fine when it is first read and refuses to start from then on: how a kept package can fail a later start. */
-const crashesOnStart = (files: PackageFiles) => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('boom');\n"; };
+/** The approved code starts with empty storage and fails on later starts once the person has saved a note. */
+const failsWithSavedNotes = (files: PackageFiles) => {
+  files[PLUGIN_PACKAGE_FILES.entry] = PACKAGE_CODE.replace("const read =", 'if (storage.get("notes")) throw new Error("saved notes");\n    const read =');
+};
 /**
  * One failed start leaves the installation crashed. Its own Runtime's failed recoveries consume the recovery budget and quarantine it.
  * The settings switch cannot recover a crashed installation.
  */
-async function quarantine(h: Host, publisher: ReturnType<typeof packageAuthor>, observed: ReturnType<typeof observePackageLifecycle>) {
-  await h.install(codeBundle(publisher));
+async function quarantine(h: Host, bundle: PluginPackageBundle, observed: ReturnType<typeof observePackageLifecycle>) {
+  await h.install(bundle);
   await add(h, "one");
   assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
-  await replaceKeptPackage(h, codeBundle(publisher, crashesOnStart));
   await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
   await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }));
   const crashed = await only(h), { runtime } = observed();
@@ -256,13 +248,13 @@ async function quarantine(h: Host, publisher: ReturnType<typeof packageAuthor>, 
 }
 
 test("RAC-2298 S-84 installing identical bytes preserves quarantine, data and consents", mac, async t => {
-  const h = await installedPackageHost(), publisher = packageAuthor(), observed = observePackageLifecycle(t);
+  const h = await installedPackageHost(), bundle = codeBundle(packageAuthor(), failsWithSavedNotes), observed = observePackageLifecycle(t);
   try {
-    await quarantine(h, publisher, observed);
+    await quarantine(h, bundle, observed);
     const installed = await only(h), consents = h.ledger.consents(PACKAGE_PLUGIN_ID), data = await h.data(installed.install_id);
     const directories = (await readdir(join(h.home, "plugin-packages"))).sort();
     assert.notDeepEqual(data, [], "the quarantined installation still holds its business data");
-    await h.install(codeBundle(publisher));
+    await h.install(bundle);
     assert.deepEqual(await only(h), installed, "the installation is as it was, still quarantined");
     assert.deepEqual(h.ledger.consents(PACKAGE_PLUGIN_ID), consents, "and its recorded consents");
     assert.deepEqual((await readdir(join(h.home, "plugin-packages"))).sort(), directories, "and the kept package");

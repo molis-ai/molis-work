@@ -59,6 +59,14 @@ test("RAC-395 S-75 BL-586 one UUID identifies one installation regardless of the
   assert.deepEqual(h.runtime.list().map(row => row.install_id), [id]);
 });
 
+test("UUID-05 UPP-21 S-75 an installed package cannot use the in-process default or an explicit host boundary", () => {
+  const h = observed(), value = manifest("5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41", "Example");
+  for (const execution of [undefined, "host"] as const) {
+    const packaged = { ...definition(value), package_digest: "a".repeat(64), execution };
+    h.refused(() => h.runtime.install({ definition: packaged, deployment: "local" }), "plugin.in_process_denied");
+  }
+});
+
 test("RAC-399 S-75 S-reserved-host-prefix a UUID the Host's build ships is not for code it does not own, signed or not", () => {
   const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf([], { ids: [shipped] }), h = observed(owners);
   // Whatever a package says about itself, or whoever signed it, code the Host did not register does not take the id.

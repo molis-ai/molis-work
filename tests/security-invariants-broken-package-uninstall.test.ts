@@ -3,7 +3,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,13 +27,9 @@ import { installedPackageHost, projectInstallation } from "./fixtures/installed-
 
 type Failure = { code?: string; status?: number };
 const failsWith = (code: string) => (error: Failure) => error.code === code;
-const keptPackageDirectory = (home: string) => {
-  const root = join(home, "plugin-packages"), [directory] = readdirSync(root);
-  return join(root, directory!);
-};
-/** Another entrypoint in place of the signed one: the package no longer checks against what was installed. */
+/** Change the entrypoint in the directory selected by the installation's digest. */
 const alterEntrypoint = (home: string) => {
-  const entry = join(keptPackageDirectory(home), PLUGIN_PACKAGE_FILES.entry);
+  const entry = join(new PluginPackageStore(home).load(PACKAGE_PLUGIN_ID).directory, PLUGIN_PACKAGE_FILES.entry);
   chmodSync(entry, 0o600); writeFileSync(entry, "export const operations = {};\n");
 };
 
@@ -287,7 +283,9 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const html = await (await fetch(new URL(prefix + "/", served.origin), { headers: { "accept-language": "zh" } })).text();
     assert.match(html, /装回这一版/);
     assert.ok(html.includes('data-package-repair="' + scope + '"'));
-    const outside = packageAuthor(), other = scope === "home" ? homePackage(outside) : codeBundle(outside, withStage);
+    // UUID-05: even with the very same Manifest, a different entrypoint cannot repair this installation.
+    const other = { payload: { ...bundle.payload, files: bundle.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry
+      ? { ...file, content_base64: Buffer.from("export default {};\n").toString("base64") } : file) } };
     if (scope === "project") await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
     await assert.rejects(repair({ target: { ...target, version: "2.0.0" }, bundle }), failsWith("plugin.install_replaced"));
     await assert.rejects(repair({ bundle: other }), failsWith("plugin.package_invalid"));

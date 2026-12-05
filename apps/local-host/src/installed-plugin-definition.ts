@@ -44,7 +44,6 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
         value = codePackageDefinition(release, { host: ports.extensionHost, hold: ports.holdAgentDefinitions });
       }
-      Object.assign(value, { package_digest: release.digest, local_skill_source: release.localSkillSource });
       installedWords.set(value, release.packaged.localePacks ?? null);
       definitions.set(keyOf(release), { pluginId: release.pluginId, value });
       return value;
@@ -63,6 +62,8 @@ function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefi
   const definition: PluginDefinition = {
     manifest: release.packaged.manifest,
     execution: 'sandbox',
+    package_digest: release.digest,
+    local_skill_source: release.localSkillSource,
     ...packageAgentBodies(release),
     async start(context) {
       held.get(keyOf(context))?.();

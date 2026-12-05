@@ -4,7 +4,7 @@
  * confirmation: a Skill written here is treated exactly as one imported from this machine. Saving one makes the package's next version
  * with every other Skill as it was; taking the last one away takes the package off. Only text: no resources, no scripts.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -13,7 +13,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, typ
   type SkillAuthoredSaveResult, type SkillDraftAdoptRequest, type SkillDraftAdoptResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import { draftCases, untriedCases, type SkillDraftStore } from './agent-definitions/skill-drafts.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
-import { contentPackageDraft, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
+import { contentPackageDraft, mintAssetUuid, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
 import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
@@ -66,16 +66,6 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-/** Use the name's letters and digits when free. A deleted Skill's id still belongs to its drafts and usage history. */
-function newSkillId(name: string, taken: ReadonlySet<string>): string {
-  const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 40).replace(/-+$/u, '');
-  if (slug && /^[a-z0-9]/u.test(slug) && !taken.has(slug)) return slug;
-  for (;;) {
-    const id = `skill-${randomUUID().slice(0, 8)}`;
-    if (!taken.has(id)) return id;
-  }
-}
-
 const declarationOf = (skillId: string, version: number, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, version, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
@@ -102,8 +92,8 @@ export class SkillAuthoringService {
   }
 
   /** The package holding `skills` at the scope's next version, as it will be installed. */
-  private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined,
-    retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope])) {
+  private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined) {
+    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
       version: nextVersion(installed ? [...retained, installed] : retained), skills });
   }
@@ -132,13 +122,9 @@ export class SkillAuthoringService {
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (others.some(skill => skill.declaration.name.trim() === fields.name)) throw skillErrors.authored_name_taken(`你已经有一个叫「${fields.name}」的技能，换个名称`, { field: 'name' });
     if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
-    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope]);
-    const declaration = current ? declarationOf(current.skill_id, current.version + 1, fields)
-      : declarationOf(newSkillId(fields.name, new Set([
-        ...held.map(skill => skill.declaration.skill_id),
-        ...retained.flatMap(pkg => (pkg.manifest.methods ?? []).map(method => method.skill_id)),
-      ])), 1, fields);
-    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed, retained);
+    // Removed Skills can still have drafts and usage records after their package bytes are gone.
+    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), (current?.version ?? 0) + 1, fields);
+    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed);
     const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id, skill_version: declaration.version };

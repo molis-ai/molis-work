@@ -29,7 +29,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
 import { readPartitionMembership, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
-import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
+import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 
 /**

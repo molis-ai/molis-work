@@ -8,20 +8,19 @@ import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, keptDataRefusal, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import type { InstalledRelease, PackageInstallChoices } from './installed-release.js';
+import { isPendingUninstall, type InstalledRelease, type PackageInstallChoices } from './installed-release.js';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
 import type { PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { releasePackagesFor } from './host-plugin-ids.js';
-import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -175,10 +174,8 @@ function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
 
 const scopeOf = (manifest: KeptPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
 
-function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptPackage['manifest'], inHome: boolean): InstalledPluginEntry | undefined {
-  const present = entries.find(item => item.record.plugin_id === manifest.plugin_uuid && (!inHome || item.record.execution === 'sandbox'));
-  if (present && isPendingUninstall(present.record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没有清理完：请先在设置里重试卸载，再安装');
-  return present?.record.state === "uninstalled" ? undefined : present;
+function assertCleanupFinished(record: PluginInstanceRecord | null | undefined): void {
+  if (record && isPendingUninstall(record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没清理完，请先重试卸载');
 }
 
 export class PluginInstallService {
@@ -355,20 +352,20 @@ export class PluginInstallService {
     await this.assertIntegrationsFree(held.pkg.manifest);
     // A personal Skill pack is a member of every partition after the first install.
     const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
-    const homeEntries = inHome ? await (this.ports.homeInstalled?.() ?? []) : [];
-    const projectEntries = !inHome ? await this.ports.installed(held.project_id) : [];
-    const homePresent = inHome ? checkExistingInstall(homeEntries, held.pkg.manifest, true) : undefined;
-    const projectPresent = !inHome ? checkExistingInstall(projectEntries, held.pkg.manifest, false) : undefined;
-    if ((held.kept.home && homePresent) || (held.kept.project && projectPresent))
-      throw pluginErrors.preview_unknown('原来的安装已经变化，请重新查看安装包');
     const id = held.pkg.manifest.plugin_uuid;
-    const upgraded = homePresent ?? projectPresent;
+    const entries = inHome ? await (this.ports.homeInstalled?.() ?? []) : await this.ports.installed(held.project_id);
+    const present = entries.find(item => item.record.plugin_id === id && (!inHome || item.record.execution === 'sandbox'));
     const stored = this.ports.packages.record(id);
+    assertCleanupFinished(stored);
+    assertCleanupFinished(present?.record);
+    const upgraded = present?.record.state === 'uninstalled' ? undefined : present;
+    if (upgraded && (inHome ? held.kept.home : held.kept.project)) throw pluginErrors.preview_unknown('原来的安装已经变化，请重新查看安装包');
     const prior = upgraded?.record ?? (stored?.state !== 'uninstalled' ? stored : null);
     const result = { plugin_id: id, version: held.pkg.manifest.version };
     if (upgraded && prior?.package_digest === held.digest) {
       await caller?.beforeEffect();
       assertInstallAuthority(caller);
+      assertCleanupFinished(this.ports.packages.record(id));
       complete?.();
       return result;
     }
@@ -390,6 +387,7 @@ export class PluginInstallService {
     assertCurrent();
     const keep = async () => {
       assertCurrent();
+      assertCleanupFinished(this.ports.packages.record(id));
       const release = { ...this.ports.packages.save(held.bundle, held.pkg), localSkillSource: held.localSkillSource };
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
       const cleanup: Array<() => Promise<void>> = [];

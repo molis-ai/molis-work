@@ -459,11 +459,10 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   const saved = runtime.get(r.install.install_id);
   assert.equal(saved.state, "uninstalled");
   assert.equal(saved.retain_private_data, false);
-  // The folder is still there, so the installation is still its owner: another publisher's package that declares files is refused, writing nothing.
+  // UUID-06: the previous uninstall still owns the folder. Even the identical definition cannot take it over.
   assert.equal(saved.holds_owner_files, true);
-  const lookalike = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, publisher: { publisher_id: "other-publisher" } } };
   const records = runtime.list();
-  assert.throws(() => runtime.install({ definition: lookalike, deployment: "local", grants: r.probe.permissions }), { code: pluginErrors.definition_conflict("x").code, message: /还没清理完/u });
+  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending", message: /还没清理完/u });
   assert.deepEqual(runtime.list(), records, "the refusal writes no install record");
   // Once a retry removed the folder the installation is no longer its owner (S-64): that one field goes, and nothing else of the row changes.
   const { holds_owner_files: _owner, ...released } = saved;
@@ -537,16 +536,25 @@ test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinst
   };
   const nextDefinition = { ...r.probe.definition };
   if (refuseFirst) {
-    assert.throws(() => install(r.probe.definition, ["outside-manifest"]), { code: "plugin.grant_denied" }, "invalid input must be refused before attempting cleanup");
-    unchanged();
     for (const definition of [r.probe.definition, { ...r.probe.definition }]) {
-      assert.throws(() => install(definition), { code: "plugin.declaration_invalid" }, "the old false choice must clean before the new true choice can be installed");
+      assert.throws(() => install(definition), { code: "plugin.uninstall_cleanup_pending" }, "the old false choice must clean before the new true choice can be installed");
       unchanged();
     }
     assert.doesNotThrow(() => runtime.register(nextDefinition), "the failed installs did not register an implementation");
     unchanged();
   }
   rmSync(holder); renameSync(backup, holder);
+  assert.throws(() => install(nextDefinition), { code: "plugin.uninstall_cleanup_pending" }, "restoring the path alone does not finish the uninstall");
+  await runtime.uninstall(id);
+  const cleaned = runtime.list(), cleanedCursor = r.project.eventCursor?.(), cleanedPrivate = r.project.privateData(id);
+  assert.throws(() => install(r.probe.definition, ["outside-manifest"]), { code: "plugin.grant_denied" }, "invalid input must be refused before reinstalling");
+  assert.deepEqual(runtime.list(), cleaned);
+  assert.equal(r.project.eventCursor?.(), cleanedCursor);
+  assert.deepEqual(r.project.privateData(id), cleanedPrivate);
+  assert.equal(runtime.contribution(id), null);
+  assert.equal(r.probe.contexts.length, 1);
+  assert.equal(existsSync(r.root), false);
+  assert.equal(readFileSync(external, "utf8"), "external data");
   let firstRead: unknown;
   r.probe.behavior.start = context => {
     const bytes = context.services!.ownerFiles!.read("catalog.json");
@@ -575,6 +583,14 @@ test("S-64 RAC-357-U1 a missing project KV owner cleanup port refuses before del
   renameSync(holder, backup); symlinkSync(outside, holder);
   await assert.rejects(runtime.uninstall(id, { retain_private_data: false }), { code: "plugin.declaration_invalid" });
   rmSync(holder); renameSync(backup, holder);
+  const pending = runtime.get(id);
+  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending" });
+  assert.deepEqual(runtime.get(id), pending);
+  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "old file", "a reinstall never deletes files still owned by the unfinished uninstall");
+  await runtime.uninstall(id);
+  // Exercise the reinstall cleanup with an actual leftover, after the explicit uninstall released the folder.
+  mkdirSync(r.root, { recursive: true });
+  writeFileSync(join(r.root, "catalog.json"), "old file");
   const records = runtime.list(), privateBefore = r.project.privateData(id), cursor = r.project.eventCursor?.();
   assert.throws(() => runtime.install({ definition: { ...r.probe.definition }, deployment: "local", grants: r.probe.permissions }), { code: "plugin.state_invalid" });
   assert.deepEqual(runtime.list(), records);
@@ -600,7 +616,10 @@ test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the 
   renameSync(holder, backup); symlinkSync(outside, holder);
   await assert.rejects(runtime.uninstall(id, { retain_private_data: false }), { code: "plugin.declaration_invalid" });
   rmSync(holder); renameSync(backup, holder);
+  await runtime.uninstall(id);
+  assert.equal(existsSync(r.root), false, "the explicit uninstall retry removes the folder before the KV retry");
   const records = runtime.list(), privateBefore = r.project.privateData(id), cursor = r.project.eventCursor?.();
+  assert.deepEqual(privateBefore, [{ item_key: "old", item_value: "private value" }]);
   const definition = { ...r.probe.definition }, registered = { ...definition };
   readOnly(true);
   try {

@@ -1,4 +1,4 @@
-import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
 import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
@@ -17,12 +17,12 @@ import { completeContentPackagePayload, contentPackageDraft, skillFromFolder } f
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { MemoryPluginConsentLedger, parsePluginPackage, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, parsePluginPackage, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, type PackageFiles } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
@@ -134,6 +134,30 @@ test("UUID-01 S-84 an ordinary unsigned package previews before any durable writ
   t.after(h.done);
   assert.equal((await h.service.preview({ bundle: codeBundle() }, who)).preview.plugin_id, PACKAGE_PLUGIN_ID);
   h.nothingWritten();
+});
+
+test("UUID-06 S-64 a pending owner folder in the Home table blocks confirmation even if the project does not list it", async t => {
+  const h = await harness();
+  t.after(h.done);
+  const { db } = openHomePluginStore(h.home);
+  try {
+    const rows = new SqlitePluginRuntimeRepository(db), bundle = codeBundle(packageAuthor(), withOwnerFiles);
+    const manifest = readCodePackage(bundle.payload).manifest;
+    const pending: PluginInstanceRecord = { ...installRecord(manifest), state: "uninstalled", uninstalled_at: AT,
+      holds_owner_files: true, retain_private_data: false, manifest_digest: pluginManifestDigest(manifest), package_digest: pluginPackageDigest(bundle.payload) };
+    const { preview_id } = await h.service.preview({ bundle }, who);
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const confirming = h.service.confirm({ preview_id, consent: true }, who, { ...caller, ...who,
+      beforeEffect: async () => { entered.resolve(); await resume.promise; } });
+    const rejected = assert.rejects(confirming, refused("plugin.uninstall_cleanup_pending"));
+    await entered.promise;
+    try { rows.save(pending); } finally { resume.resolve(); }
+    await rejected;
+    const next = await h.service.preview({ bundle }, who);
+    await assert.rejects(h.service.confirm({ preview_id: next.preview_id, consent: true }, who), refused("plugin.uninstall_cleanup_pending"));
+    assert.deepEqual(rows.list(), [pending]);
+    h.nothingWritten();
+  } finally { db.close(); }
 });
 
 const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginManifest) => void | PluginManifest]> = [

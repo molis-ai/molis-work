@@ -9,6 +9,8 @@
 
 插件按分区运行（第 109 批）：每个启用它的分区一个实例，由 `PartitionPluginHost` 装配；Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`，安装、升级、卸载记一次，各分区的启用与停用在目录库的 `partition_plugins`。`HomePluginHost` 只跑平台自带入口（插件创作台、置物架）。连接技术在 storage，业务 SQL 在插件。每个分区一份的分区独立库（`databases.partition`）按实例所在的分区打开（`plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`），删项目时由 `project-deleted-owners.ts` 的分区主人整个删掉，改动后跑 `tests/security-invariants-partition-isolation.test.ts`、`tests/project-deletion-owners.test.ts`（规则见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)）。详见 [Home Runtime 合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
 
+代码包在 Home 安装表记录 `execution: "sandbox"` 和批准的整包摘要。修复从设置行复核安装身份，只把相同摘要的包写回原处。选择删除主人文件后，清理失败的安装须先重试卸载。原 UUID 在其他项目发起的安装也受这条规则约束。
+
 初始化失败后释放本次资源，普通 `ready()` 保留失败结果，不因页面查询自动重试。用户从错误页点击重试，经受保护的 `POST /api/plugins/<plugin_id>/retry` 调用 `HomePluginHost.retry()`；并发重试共用一次启动，故障库不重建、不迁移。清理失败或 Host 已关闭时不可重启；恢复后仍保留用户停用意图。
 
 Home Runtime 渲染工作台页面时，同时交回每个已画 stage 的 contribution ID（打开 stage 的那个视图指的贡献：`stage` 视图，否则目录入口，`stageContributionId`）；项目装配将它们与项目 stage ID 合并，工作台按 Manifest 画 stage 时只画尚未提供的。插件停用或启动失败时，不可用占位也占据同一个 stage，不能再由静态补位生成可用页面。单一页面与停用后恢复的回归见 `tests/workbench-deferred-clients.e2e.test.ts`、`tests/home-plugin-private-store.test.ts`。项目级 Runtime 实例同样（W5-06 第 3 片）：`project-plugin-stages.ts` 用运行中实例的视图画它们的 stage，模型取渲染器的 `declaredStageModel`；没在运行的画 `data-project-plugin-unavailable` 占位并报同一个 ID。项目平台在启动前就记下自己该跑的插件（`ProjectPluginState.plugins`），整个平台没起来也照样画占位。项目与 Home 的不可用状态经 `unavailable_plugin_stages` 结构化字段交给工作台，和插件 HTML 分开；占位不申请 page grant、不启动客户端，插件不能用 HTML 标记选择宿主渲染。回归见 `tests/runtime-plugin-http-discovery.test.ts` 的 S-47、RAC-79。

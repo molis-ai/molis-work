@@ -62,6 +62,9 @@ export function assertInstallIdentity(
 ): boolean {
   const { definition } = input, manifest = definition.manifest, id = manifest.plugin_uuid;
   assertConsentsDeclared(manifest, input.consents ?? []);
+  if (definition.package_digest !== undefined && definition.execution !== "sandbox") {
+    throw pluginErrors.in_process_denied("安装包只能在隔离的扩展进程里运行");
+  }
   if (ownsDefinition(owners, definition)) {
     // The Host agrees to an owned definition's declarations on its build's behalf: that holds only for code the build runs itself, so a
     // sandboxed definition is never one the Host's code may own (a wiring slip would otherwise agree to a package's default wirings).

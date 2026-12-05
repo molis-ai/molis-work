@@ -108,6 +108,8 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
   const definition: PluginDefinition = {
     manifest,
     execution: 'sandbox',
+    package_digest: release.digest,
+    local_skill_source: release.localSkillSource,
     ...bodies,
     // What the code declares besides its contribution is read from the code last loaded: the Runtime reads it once the instance started.
     get event_types() { return latest?.event_types; },

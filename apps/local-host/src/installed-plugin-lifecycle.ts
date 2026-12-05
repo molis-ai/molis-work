@@ -16,7 +16,7 @@ import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInst
 import { readHolders } from './plugin-holders.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
-import { installIdentity, UNINSTALL_PENDING } from '@molis-ai/molis-work-plugin-runtime';
+import { installIdentity } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 
@@ -26,10 +26,6 @@ export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervis
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import { changeInstalledVersion } from './installed-plugin-version.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
-
-/** A signed sandbox tombstone whose uninstall has not finished its Host clean-up (BL-915): listed in the settings, and retried, until it has. */
-export const isPendingUninstall = (item: PluginInstanceRecord): boolean =>
-  item.execution === 'sandbox' && item.state === 'uninstalled' && item.last_error_code === UNINSTALL_PENDING;
 
 /** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
 export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
@@ -414,7 +410,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
   if (!record || record.execution !== 'sandbox') throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
-  if (target && (target.install_id !== record.install_id || target.installation_generation !== record.installation_generation || target.package_digest !== record.package_digest || target.manifest_digest !== record.manifest_digest)) {
+  if (target && !sameInstalledRelease(target, record)) {
     throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');
   }
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);

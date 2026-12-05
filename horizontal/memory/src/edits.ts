@@ -107,7 +107,7 @@ export class MemoryEdits {
       this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: memoryActor(caller), rule: null, reason: `续期至 ${expiry}`, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
+        text: entry.text, by: memoryActor(caller), rule: null, reason: `续期至 ${expiry}`, undo: null });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }

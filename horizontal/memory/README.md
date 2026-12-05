@@ -134,7 +134,7 @@ recreate 撤销按原 changeId 在现 operation marker 中保留短创建号；�
 
 ### 本人明确续期
 
-沿 spec §13「B3 首片短合同」，到期正式记忆由本人选择新的绝对 UTC 期限，经 `memory.change@1` → `MemoryEdits` → AgentHost 的 SDK `renew` 提交。原 ref、确认版本、操作号与期限固定；不修改正文、分类、出处或 paused/disabled，也不恢复墓碑。App 本片拒绝 Session 续期和混合编辑，不默认延长时间。
+沿 spec §13「B3 首片短合同」，到期正式记忆由本人选择新的绝对 UTC 期限，经 `memory.change@1` → `MemoryEdits` → AgentHost 的 SDK `renew` 提交。续期历史记录本人和新期限。SDK 要求写入的期限晚于当前时刻，续期的变动记录返回 `undoable: false`。原 ref、确认版本、操作号与期限固定；不修改正文、分类、出处或 paused/disabled，也不恢复墓碑。App 本片拒绝 Session 续期和混合编辑，不默认延长时间。
 
 SDK 已提交而历史事务失败时，保留原操作，重试或重开后由 SDK 核原输入再补唯一历史；后继版本不能代替原回执。按 SDK 原 S1 合同，所选新期限已过时原续期请求仍拒绝，不能通过重算期限补账。新期限、当前授权、分类/保留和取消门不可跳过。设置页沿现日期输入、确认和原请求重试；日期与确认由本人决定，没有新库、后台恢复或可替换写主人。直接验证为 `tests/memory-renewal.test.ts`、`tests/memory-renewal-http.test.ts`、`tests/memory-settings-renewal.e2e.test.ts`，使用临时 Home 和真实 SDK/SQLite/HTTP。
 

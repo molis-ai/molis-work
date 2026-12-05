@@ -33,7 +33,7 @@ for (const state of ["active", "disabled"] as const) test(`MEM-15 explicit renew
   assert.deepEqual(stored, { ...original, version: original.version + 1, updated_at_ms: f.now().getTime(),
     meta: { ...original.meta, expires_at_ms: START + DAY } });
   assert.equal(result.memory!.state, state); assert.equal(result.memory!.expires_at, request.expires_at);
-  assert.equal(result.change.kind, "edited"); assert.equal(result.change.undoable, true);
+  assert.equal(result.change.kind, "edited"); assert.equal(result.change.undoable, false);
   assert.equal((await f.service.recall(task, { scopes: ["project"] })).items.length, state === "active" ? 1 : 0);
   await f.close(); const reopened = await f.open();
   assert.deepEqual((await f.raw().list("project", "project-a"))[0], stored);
@@ -41,12 +41,6 @@ for (const state of ["active", "disabled"] as const) test(`MEM-15 explicit renew
   assert.deepEqual((await reopened.history(who, original.memory_id)).revisions.map(row => row.expires_at),
     [f.saved.expires_at, request.expires_at]);
   await assert.rejects(reopened.change(who, renewal(original.memory_id, original.version, START + 2 * DAY)), { code: "memory.conflict" });
-  const undo = await reopened.undo(caller("undo-renewal"), result.change.change_id);
-  assert.equal(undo.change.state, "undone");
-  const previous = (await f.raw().list("project", "project-a"))[0]!;
-  assert.equal(previous.meta.expires_at_ms, original.meta.expires_at_ms);
-  assert.deepEqual(previous.disabled, original.disabled);
-  assert.equal((await reopened.recall(task, { scopes: ["project"] })).items.length, 0);
 });
 
 // MEM-29: reading never renews. Task recall, a Run recipe and the person's own listing leave the deadline, version and

@@ -22,8 +22,8 @@ export function pluginRouteBase(pluginId: string): string {
   return pluginId.startsWith(PLATFORM_ID_PREFIX) ? "/api/platform/" + pluginId.slice(PLATFORM_ID_PREFIX.length) : "/api/plugins/" + pluginId;
 }
 
-/** The view that opens a plugin's stage: its `stage` view, else its directory entry. */
-export function stageOpeningView(manifest: PluginManifest): UiViewDeclaration | undefined {
+/** The first stage, or first navigator, in a Manifest or its directory projection. */
+export function stageOpeningView(manifest: PluginManifest | { readonly ui: { readonly views: readonly UiViewDeclaration[] } }): UiViewDeclaration | undefined {
   const views = manifest.ui?.views ?? [];
   return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
 }

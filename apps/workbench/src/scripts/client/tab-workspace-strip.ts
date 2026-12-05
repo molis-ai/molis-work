@@ -14,13 +14,7 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
     return button;
   };
   const tabLabel = (tab) => tab.kind === "plugin" ? ops.pluginTitle(tab.plugin) : tab.title;
-  const tabIcon = (plugin) => PLUGIN_TAB_ICON[plugin] || "frame";
-  const iconMarkup = (plugin) => {
-    // A status glyph is a state ring drawn by the SDK, with no symbol in the sprite.
-    const ring = document.querySelector('[data-plugin-tile="' + CSS.escape(plugin) + '"] button > .mw-state-ring')?.cloneNode(true);
-    if (ring) { ring.classList.add("tab-item-icon"); return ring.outerHTML; }
-    return '<svg class="tab-item-icon" aria-hidden="true"><use href="#icon-' + tabIcon(plugin) + '"></use></svg>';
-  };
+  const iconMarkup = (plugin) => '<svg class="tab-item-icon" aria-hidden="true"><use href="#icon-' + iconOf(plugin) + '"></use></svg>';
   const appendTab = (parent, pane, tab) => {
     const selected = tab.id === pane.activeTabId || pluginGroups.shows(pane, tab), label = tabLabel(tab);
     const button = document.createElement("div");

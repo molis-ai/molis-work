@@ -1,7 +1,7 @@
 import { SYSTEM_TABS_FACTORY, SCROLL_MEMORY_FACTORY } from "./system-tabs.js";
 import { SIDE_PANE_FACTORY } from "../../side-panel.js";
 import { recordRows, searchRows } from "../../search-rows.js";
-import { pluginManifestIds, pluginNoReopenRecords, pluginSurfaceAliases, pluginTabGlyphs } from "../../plugin-catalog.js";
+import { pluginManifestIds, pluginNoReopenRecords, pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
@@ -31,12 +31,13 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
   const pool = document.querySelector("[data-surface-pool]");
   if (!root || !panesEl || !pool) return { pluginTitle: (plugin) => plugin, homeNavigationFrom: () => () => false, apply() {}, openPlugin() {}, openPluginRecord() {}, openItem() {}, openBeside() {}, setExclusive() {}, restore() {}, isExclusive() { return false; },
     leavePlugin() { return false; }, closeCover() { return false; }, openCover() {}, registerCover() {}, noteCover() {}, coverPlace() { return ""; }, goHistory() { return false; }, shownPlugin() { return null; }, exclusive() { return null; } };
-  const PLUGIN_TAB_ICON = ${JSON.stringify(pluginTabGlyphs())}, PLUGIN_MANIFEST_IDS = ${JSON.stringify(pluginManifestIds())}, RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())}, NO_REOPEN_RECORDS = ${JSON.stringify(pluginNoReopenRecords())};
+  const PLUGIN_MANIFEST_IDS = ${JSON.stringify(pluginManifestIds())}, RECORD_ROWS = ${JSON.stringify(recordRows())}, SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())}, NO_REOPEN_RECORDS = ${JSON.stringify(pluginNoReopenRecords())};
   // The Host's plugin directory on the page: each plugin's group colour (the hue its Manifest declares), what ＋ lists (口径 8) and
   // where opening it lands in the side panel. A plugin added or taken out in place brings the next page, and its directory, with it.
   const readDirectory = ${readClientPluginDirectory.toString()};
   let directory = readDirectory(document);
   const placeOf = (plugin) => directory.find((entry) => entry.id === plugin);
+  const iconOf = (plugin) => placeOf(plugin)?.icon ?? "package";
   // A plugin whose only place is a side view (the directory's \`side\`) opens there: the right side is a pane of this workspace, so
   // it is the side's own open (recall or open, never a second copy), not an event sent before the workspace knows.
   const openInSide = (plugin, item, title) => {
@@ -60,7 +61,6 @@ export const TAB_WORKSPACE_FACTORY_SCRIPT = `(host) => {
     document.querySelectorAll("[data-work-surface]").forEach((surface) => {
       const id = surface.dataset.workSurface;
       if (surface.dataset.workSurfaceLabel) PLUGIN_TAB_TITLES[id] = surface.dataset.workSurfaceLabel;
-      if (!PLUGIN_TAB_ICON[id]) PLUGIN_TAB_ICON[id] = surface.dataset.installedPluginIcon || PLUGIN_TAB_ICON[surface.dataset.pluginClient] || "package";
     });
     Object.assign(PLUGIN_TAB_TITLES, readTitles(document));
   };
@@ -226,7 +226,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     // A side-panel plugin takes the link there (the directory's side place).
     if (requestedPlugin && (openInSide(requestedPlugin, requestedItem || paneParams.get("openRecord"), paneParams.get("openTitle"))
       || openItemInSide(requestedPlugin, requestedItem, paneParams.get("openTitle")))) { dropParams("openPlugin", "openItem", "openTitle", "openRecord"); requestedPlugin = null; }
-    if (requestedPlugin && Object.hasOwn(PLUGIN_TAB_ICON, requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
+    if (requestedPlugin && placeOf(requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
       ops.setExclusive(state, null);
       const opened = !recall(requestedPlugin, requestedItem) && ops.openItem(state, requestedPlugin, requestedItem, paneParams.get("openTitle") || undefined);
       if (opened && paneParams.has("openView")) ops.writeView(state, ops.focused(state).id, paneParams.get("openView"), opened.id);
@@ -235,7 +235,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     // A record in a plugin whose objects open from its own list (Forms, Dataset, PPT…): jump to it once the list is up.
     const requestedRecord = paneParams.get("openRecord");
     // Only the plugin asked for: open its page, if this project offers it (its menu lists the plugins it has on).
-    if (requestedPlugin && !requestedItem && !requestedRecord && (requestedPlugin === "home" || Object.hasOwn(PLUGIN_TAB_ICON, requestedPlugin))) {
+    if (requestedPlugin && !requestedItem && !requestedRecord && placeOf(requestedPlugin)) {
       if (requestedPlugin === "home" || offeredPlugin(requestedPlugin)) {
         if (ops.soloSide(state)) ops.toggleSolo(state);
         column = "main";
@@ -367,7 +367,6 @@ ${TAB_WORKSPACE_DRAG_PART}
   /* Covers (settings, project settings, market, capabilities) are opened by their owners, who register how;
      history and the bar reopen them the same way. */
   const coverOpeners = new Map();
-  const KEPT_PANE_FRAMES = 4;
   // Search keeps owner-specific save/select behavior, including inside a split pane.
   const SEARCH_ROWS = ${JSON.stringify(searchRows())};
   const DIRECTORY_HUES = Object.fromEntries(directory.filter((entry) => entry.hue).map((entry) => [entry.id, entry.hue]));
@@ -727,7 +726,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     if (sourceItem) {
       event.preventDefault();
       const plugin = sourceItem.dataset.workbenchItemPlugin, itemId = sourceItem.dataset.workbenchItemId;
-      if (!Object.hasOwn(PLUGIN_TAB_ICON, plugin) || !itemId) return;
+      if (!placeOf(plugin) || !itemId) return;
       const title = sourceItem.dataset.workbenchItemTitle;
       if (embedded) notifyParent("workbench-pane-open", { plugin, itemId, title });
       else openItem(plugin, itemId, title);

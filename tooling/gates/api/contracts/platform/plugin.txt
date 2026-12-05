@@ -9263,7 +9263,11 @@ export declare function searchText(value: unknown, max?: number): string;
 
 export declare const skillEntriesOf: (appliesTo: SkillAppliesTo, pluginScenes: readonly string[]) => string[];
 
-export declare function stageOpeningView(manifest: PluginManifest): UiViewDeclaration | undefined;
+export declare function stageOpeningView(manifest: PluginManifest | {
+    readonly ui: {
+        readonly views: readonly UiViewDeclaration[];
+    };
+}): UiViewDeclaration | undefined;
 
 export declare const stateMachineActions: {
     readonly list: ActionDefinition<{

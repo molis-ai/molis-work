@@ -474,7 +474,6 @@
     "tests/plugin-artifact-schemas.test.ts": 1,
     "tests/plugin-capability-availability.test.ts": 2,
     "tests/plugin-catalog-companions.test.ts": 2,
-    "tests/plugin-catalog-registry.test.ts": 3,
     "tests/plugin-context-declarations.test.ts": 37,
     "tests/plugin-contract-ownership.test.ts": 1,
     "tests/plugin-directory-marks.test.ts": 1,

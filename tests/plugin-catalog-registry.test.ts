@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  creatableKinds, homeStarts, islandEntries, pluginTabGlyphs, pluginTabTitles, railEntries, settingsEntries, type PluginDirectory,
+  builtinPluginDirectory, clientPluginDirectory, creatableKinds, homeStarts, islandEntries, pluginTabTitles, railEntries, settingsEntries,
 } from "@molis-ai/molis-work-app-workbench";
-import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
+import { UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 
 const sharedId = "io.molis.example.shared";
 const directory: PluginDirectory = [
@@ -75,21 +75,12 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
   assert.equal(titles.island, "岛屿入口");
 });
 
-test("BRC-03 · chooser glyphs use one registry across navigation and islands", t => {
-  const registryInstances = new Set<UiViewRegistry>();
-  const { placements, slot } = UiViewRegistry.prototype;
-  t.mock.method(UiViewRegistry.prototype, "placements", function (this: UiViewRegistry, name: Parameters<typeof placements>[0]) {
-    registryInstances.add(this);
-    return placements.call(this, name);
-  });
-  t.mock.method(UiViewRegistry.prototype, "slot", function (this: UiViewRegistry, name: Parameters<typeof slot>[0]) {
-    registryInstances.add(this);
-    return slot.call(this, name);
-  });
-  const glyphs = pluginTabGlyphs();
-  assert.equal(glyphs.home, "home");
-  assert.equal(glyphs.goals, "target");
-  assert.equal(glyphs.artifacts, "package");
-  assert.equal(glyphs.sessions, "history");
-  assert.equal(registryInstances.size, 1);
+test("BRC-03 U1 the tab directory carries platform icons and uses the plugin's opening view in Manifest order", () => {
+  const glyphs = new Map(clientPluginDirectory([...builtinPluginDirectory(), ...directory]).map(({ id, icon }) => [id, icon]));
+  assert.equal(glyphs.get("home"), "home");
+  assert.equal(glyphs.get("market"), "grid");
+  assert.equal(glyphs.get("artifacts"), "package");
+  assert.equal(glyphs.get("sessions"), "history");
+  assert.equal(glyphs.get("stage-only"), "package", "the first declared stage has no icon, even though the rail places the file view first");
+  assert.equal(railEntries(["goals"]).find(entry => entry.id === "goals")?.glyph, "target", "the navigator keeps its own icon");
 });

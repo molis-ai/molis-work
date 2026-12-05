@@ -82,7 +82,7 @@ export const CHART_STYLES = `
     display: grid; gap: 0; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px;
     li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 44px; gap: 10px; align-items: center; min-block-size: 36px; }
     li + li { box-shadow: inset 0 1px 0 var(--hairline, var(--line)); }
-    li > span:nth-child(2) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    li > span:nth-child(2) { min-inline-size: 0; overflow-wrap: anywhere; }
     li > .mw-num { color: var(--ink); font-weight: var(--weight-control, 500); white-space: nowrap; }
     li > strong { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); text-align: end; white-space: nowrap; }
   }

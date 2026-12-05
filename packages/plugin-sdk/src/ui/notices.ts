@@ -34,7 +34,7 @@ export function renderNotice(options: {
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  return `<li class="${cx("mw-notice", options.className)}"${options.unread ? " data-unread" : ""}${options.dimmed ? " data-dimmed" : ""}${renderAttrs(options.attrs)}>
+  return `<li class="${cx("mw-notice", options.className)}"${options.unread ? " data-unread" : ""}${options.dimmed ? " data-dimmed" : ""}${renderAttrs({ tabindex: 0, ...options.attrs })}>
     <span class="mw-notice__mark" aria-hidden="true">${icon(options.icon ?? "bell")}</span>
     <span class="mw-notice__copy"><strong>${escapeHtml(options.title)}</strong>${options.body ? `<span>${escapeHtml(options.body)}</span>` : ""}<small>${escapeHtml(options.meta)}</small></span>
     ${options.actions ? `<span class="mw-notice__actions">${options.actions}</span>` : ""}

@@ -45,6 +45,7 @@ export const COMPOSITION_STYLES = `
     strong { display: block; overflow: hidden; font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
     small { display: block; margin-block-start: 2px; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
   }
+  .mw-rails .mw-item:focus-within strong, .mw-lead-row:focus-within :is(strong, small) { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .mw-lead-row__action { display: flex; align-self: center; gap: 8px; }
   /* Narrow: a row keeps its one line by letting the fact fall back to its dot; the lead's button drops under its words. */
   @container mw-rails (max-width: 520px) { .mw-rails__meter { display: none; } }

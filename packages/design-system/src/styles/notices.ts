@@ -29,5 +29,6 @@ export const NOTICE_STYLES = `
     > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--ink-soft); font-size: 12px; line-height: 18px; }
     small { color: var(--muted); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
+  .mw-notice:focus-within .mw-notice__copy > * { display: block; overflow: visible; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: unset; line-clamp: unset; }
   .mw-notice__actions { grid-column: 2; display: flex; flex-wrap: nowrap; gap: 8px; margin-block-start: 8px; min-inline-size: 0; }
 `;

@@ -62,14 +62,14 @@ function renderRailRow(row: RailRow): string {
   const ring = renderStateRing({ state: row.state });
   const current = row.current ? ' aria-current="true"' : "";
   if (row.lead) {
-    return `<li class="mw-lead-row" data-state="${escapeHtml(row.state)}"${current}${renderAttrs(row.attrs)}>${ring}<span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.lead.note)}</small></span><span class="mw-lead-row__action">${row.lead.action}</span></li>`;
+    return `<li class="mw-lead-row" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.lead.note)}</small></span><span class="mw-lead-row__action">${row.lead.action}</span></li>`;
   }
   const meter = row.progress === undefined ? "" : `<span class="mw-rails__meter" style="--at:${Math.round(Math.min(Math.max(row.progress, 0), 1) * 100)}%" aria-hidden="true"><i></i></span>`;
   const fact = row.fact || row.agent
     ? `<span class="mw-rails__fact"${row.agent ? ` data-agent="${row.agent}"` : ""}>${row.agent ? renderAgentDot({ working: row.agent === "working" }) : ""}${row.fact ? `<span class="mw-rails__words">${escapeHtml(row.fact)}</span>` : ""}${meter}</span>`
     : "";
   const end = row.end ? `<span class="mw-rails__end mw-num"${row.soon ? ' data-soon="true"' : ""}>${escapeHtml(row.end)}</span>` : "";
-  return `<li class="mw-item" data-state="${escapeHtml(row.state)}"${current}${renderAttrs(row.attrs)}>${ring}<span><strong>${escapeHtml(row.name)}</strong></span><span class="mw-item__end">${fact}${end}</span></li>`;
+  return `<li class="mw-item" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong></span><span class="mw-item__end">${fact}${end}</span></li>`;
 }
 
 /**

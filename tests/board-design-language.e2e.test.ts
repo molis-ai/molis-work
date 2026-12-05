@@ -85,6 +85,33 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
   assert.equal(new Set(heatRows.map(([x]) => x)).size, 1, "weekday labels share one column");
   assert.equal(new Set(heatRows.map(([, y]) => y)).size, 3, "each weekday starts its own row");
 
+  // VUX-05: Tab reveals the entire cut row name. A notice must expose all its cut fields together.
+  const longName = "一条需要完整阅读的事项名称".repeat(8);
+  const nextRow = "#composition .mw-rails .mw-item + .mw-item";
+  assert.equal(await evaluate(`(() => {
+    const row = document.querySelector('${nextRow}');
+    const title = row.querySelector('strong');
+    title.textContent = ${JSON.stringify(longName)};
+    row.previousElementSibling.focus();
+    return title.scrollWidth > title.clientWidth + 1;
+  })()`), true, "the long title starts clipped");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
+  }
+  await waitFor(`(() => {
+    const row = document.querySelector('${nextRow}'), title = row.querySelector('strong');
+    return document.activeElement === row && title.scrollWidth <= title.clientWidth + 1 && title.scrollHeight <= title.clientHeight + 1;
+  })()`);
+  const notice = await evaluate<{ focused: boolean; wasCut: boolean; allVisible: boolean }>(`(() => {
+    const row = document.querySelector('#notifications .mw-notice'), fields = [...row.querySelectorAll('.mw-notice__copy > *')];
+    for (const field of fields) field.textContent = ${JSON.stringify(longName)};
+    const cut = el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    const wasCut = fields.some(cut);
+    row.focus();
+    return { focused: document.activeElement === row, wasCut, allVisible: fields.every(el => !cut(el)) };
+  })()`);
+  assert.deepEqual(notice, { focused: true, wasCut: true, allVisible: true }, "a focused notice shows its full title, detail and source");
+
   // CBC-01, CBC-02, CBC-05: return from the full board, follow an old section link, and keep the count current on resize.
   await waitFor("document.querySelector('.mw-catalog-top h1 a')?.getBoundingClientRect().height >= 44");
   await navigate(() => evaluate("document.querySelector('.mw-catalog-top h1 a').click()"));

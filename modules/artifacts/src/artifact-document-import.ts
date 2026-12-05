@@ -286,9 +286,7 @@ function requiredString(value: unknown, message: string, maxLength: number): str
 
 /** A title the person typed, kept whole; a blank one means "name it for me", so the caller falls back to the file's own name. */
 function givenTitle(value: unknown): string | null {
-  if (value == null) return null;
-  if (typeof value !== "string") throw documentErrors.input_invalid("文档标题无效");
-  return value.trim() || null;
+  return typeof value === "string" ? value.trim() || null : null;
 }
 
 function digest(text: string): string { return createHash("sha256").update(text).digest("hex"); }

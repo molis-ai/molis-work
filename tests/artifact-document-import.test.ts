@@ -149,10 +149,10 @@ test("SLIM-20 file imports keep the full title on text and original-file version
     assert.equal(version.title, title);
     assert.equal((version.payload as Record<string, unknown>).title, title);
   }
-  for (const blank of ["", " \t "]) {
-    const response = await post({ source: "file", filename: "blank-title.md", content: markdown, title: blank });
+  for (const [index, blank] of ["", " \t "].entries()) {
+    const response = await post({ source: "file", filename: `blank-title-${index}.md`, content: `${markdown}\n${index}`, title: blank });
     assert.equal(response.status, 201, "a blank title is named after the file, not refused");
-    assert.equal((await response.json() as ArtifactImportResult).title, "blank-title");
+    assert.equal((await response.json() as ArtifactImportResult).title, `blank-title-${index}`);
   }
 });
 
@@ -264,7 +264,6 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     // R4B-01: production import refusals retain kind and reason under the Artifacts owner.
     { body: { source: "unsupported" }, status: 400, code: "artifacts.document.source_invalid" },
     { body: { source: "file", filename: "empty.md", content: " \n\t" }, status: 400, code: "artifacts.document.empty" },
-    { body: { source: "file", filename: "title.md", content: "body", title: 42 }, status: 400, code: "artifacts.document.input_invalid" },
     { body: { source: "file", filename: "binary.txt", content: "\u0000binary" }, status: 400, code: "artifacts.document.binary" },
     // Any file is accepted (artifact-positioning A3), but one that is not text must come with its original bytes.
     { body: { source: "file", filename: "report.pdf", content: "PDF" }, status: 400, code: "artifacts.document.original_invalid" },

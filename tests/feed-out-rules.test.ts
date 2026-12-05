@@ -474,10 +474,10 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.match(page, /data-feed-rule-instructions/);
   assert.match(page, /data-feed-out-rule-function-key/);
   const directory = await (await webFetch(`${origin}${prefix}${FEED_API}/out-rules/judgments`)).json() as { choices: { reference: { capability_id: string } }[] };
-  assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.published.system_admit_inbox"));
+  assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.rule.system_admit_inbox"));
   assert.doesNotMatch(page, /data-feed-add-out-rule-function-key/);
 
-  const published = (key: string) => ({ capability_id: `functions.published.${key}`, version: 1, provider_id: "system.functions" });
+  const published = (key: string) => ({ capability_id: `functions.rule.${key}`, version: 1, provider_id: "system.functions" });
   const unpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
     method: "POST",
     headers: { "content-type": "application/json" },

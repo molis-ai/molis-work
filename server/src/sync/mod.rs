@@ -17,6 +17,28 @@ mod routes;
 mod schema;
 mod signed_identity;
 
+/// D1 may put the trigger message on either the exception or its cause. A binding
+/// in another JS realm can also return an exception without a local Error prototype.
+fn d1_message(error: &worker::Error) -> String {
+    use wasm_bindgen::JsValue;
+    use worker::js_sys::Reflect;
+    let value: &JsValue = match error {
+        worker::Error::D1(err) => err.as_ref(),
+        worker::Error::Internal(value) => value,
+        _ => return error.to_string(),
+    };
+    let message = |v: &JsValue| {
+        v.as_string()
+            .or_else(|| Reflect::get(v, &"message".into()).ok()?.as_string())
+            .unwrap_or_default()
+    };
+    let cause = Reflect::get(value, &"cause".into())
+        .ok()
+        .map(|v| message(&v))
+        .unwrap_or_default();
+    format!("{} {}", message(value), cause)
+}
+
 use crate::error::{ApiResult, Failure};
 use crate::{http::Trace, write_mode};
 use worker::*;

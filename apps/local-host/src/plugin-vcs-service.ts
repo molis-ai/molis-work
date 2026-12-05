@@ -1129,7 +1129,7 @@ export function pluginVcsFor(options: {
       throw vcsErrors.call_unbound("版本控制只能在这个插件正在运行的动作里调用");
     }
     return {
-      ...(scope.caller.signal ? { signal: scope.caller.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
+      ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
       calling: scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null,
       check: () => assertCapturedPluginActionCurrent(scope, context), beforeEffect: () => scope.caller.beforeEffect(), open: () => pluginInvocationOpen(scope),
     };

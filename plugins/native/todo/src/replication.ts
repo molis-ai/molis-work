@@ -31,7 +31,8 @@ const todoTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"todo_i
  */
 export function todoCollection(projectId: string): PluginSyncCollectionDefinition {
  return {
- tracking:todoTracking,
+ statusScope: "library",
+  tracking:todoTracking,
  create(db,context){
   const decode = (key: string): string => {
     let parts: unknown;

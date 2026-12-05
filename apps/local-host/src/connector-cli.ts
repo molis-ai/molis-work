@@ -8,14 +8,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPath, hostSearchPathNow, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { promisify } from "node:util";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { loadNodePty, type NodePty } from "@molis-ai/molis-work-service-runtime-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 
@@ -44,7 +43,7 @@ function safeValue(value: unknown): unknown {
 }
 function parse(raw: string): unknown { try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); } }
 /**
- * The client on `PATH` gets the Host's inheritable environment (C-06: no `launch`-group start-up variable, `*_SECRET`, relative `PATH`
+ * The client on the Host's search path gets the Host's inheritable environment (C-06: no `launch`-group start-up variable, `*_SECRET`, relative `PATH`
  * entry or the Host's own `MOLIS_WORK_*` settings, its encryption key among them; the person's `redirect` settings are kept). It runs in
  * the person's home directory, as from their own terminal, never in the Home, so nothing there (its `.env`, its keys) is a
  * working-directory file the client might load.
@@ -53,15 +52,16 @@ function cliEnvironment(service: string): NodeJS.ProcessEnv {
   const inherited = inheritableEnvironment(process.env, LOCAL_SEARCH_PATH_SYNTAX);
   return { ...inherited, NO_COLOR: "1", ...definition(service).environment };
 }
-const program = (spec: CliDriver) => resolveLocalExecutable(spec.binary, process.env.PATH ?? "");
+/** The client's program on the Host's search path: waiting for the login environment's read before running it, not for a status read. */
+const program = async (spec: CliDriver) => resolveLocalExecutable(spec.binary, await hostSearchPath());
 const fields = (spec: CliDriver) => ({ setup_available: Boolean(spec.setup), environment_fields: spec.login_environment?.map(field => ({ ...field, label: t.text(field.label) })), note: spec.note === undefined ? undefined : t.text(spec.note) });
 /**
- * What this machine has for the service's client, without running it: the program on `PATH` or not. Pages and status calls read only
+ * What this machine has for the service's client, without running it: the program on the Host's search path or not. Pages and status calls read only
  * this; a client that needs a PowerShell module stays `unchecked` until the person asks for {@link checkCli}. The Host never installs
  * anything: a person installs the client from the driver's `install` page, or the module with `module_command`.
  */
 export function cliAvailability(service: string): CliAvailability {
-  const spec = definition(service), found = Boolean(program(spec));
+  const spec = definition(service), found = Boolean(resolveLocalExecutable(spec.binary, hostSearchPathNow()));
   return { state: !found ? "missing_program" : spec.powershell_module ? "unchecked" : "ready", binary: spec.binary, install_url: spec.install,
     ...(spec.powershell_module ? { powershell_module: spec.powershell_module } : {}), ...fields(spec) };
 }
@@ -84,7 +84,7 @@ function versionCommand(spec: CliDriver): readonly string[] {
  * a timeout or a blocked script is `check_failed`, with no install command. A plain client whose version command fails stays `ready`.
  */
 export async function probeCli(service: string, signal?: AbortSignal): Promise<CliAvailability> {
-  const spec = definition(service), binary = program(spec), base = cliAvailability(service);
+  const spec = definition(service), binary = await program(spec), base = cliAvailability(service);
   if (!binary) return base;
   try {
     const output = clean((await execute(binary, [...versionCommand(spec)], { timeout: 30_000, signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(service) })).stdout);
@@ -98,19 +98,53 @@ export async function probeCli(service: string, signal?: AbortSignal): Promise<C
       : { ...base, state: "check_failed" };
   }
 }
-/** The person's "check this computer": runs {@link probeCli} and keeps a work record of what it found (never the client's output). */
-export async function checkCli(home: string, service: string, signal?: AbortSignal): Promise<CliAvailability> {
-  const result = await probeCli(service, signal), live = liveObservation(home);
+interface CliCheck { readonly result: Promise<CliAvailability>; readonly controller: AbortController; waiting: number; settled: boolean }
+/** The check running for each Home and client: a second "check" while one runs waits for it instead of starting the client again. */
+const cliChecks = new Map<string, CliCheck>();
+
+/**
+ * The person's "check this computer": runs {@link probeCli} once per Home and client at a time and keeps one work record of what it found
+ * (never the client's output), under the caller the entry passes. A caller that leaves stops waiting; the client is stopped, and nothing is
+ * recorded, only when every caller waiting for that check has left.
+ */
+export async function checkCli(home: string, service: string, caller: ActionCallContext): Promise<CliAvailability> {
+  caller.signal?.throwIfAborted();
+  const key = JSON.stringify([resolve(home), service]);
+  let check = cliChecks.get(key);
+  if (!check) {
+    const controller = new AbortController(), started: CliCheck = { result: probeCli(service, controller.signal), controller, waiting: 0, settled: false };
+    started.result.then(result => { if (!controller.signal.aborted) recordCliCheck(home, service, caller, result); }, () => undefined)
+      .finally(() => { started.settled = true; if (cliChecks.get(key) === started) cliChecks.delete(key); });
+    cliChecks.set(key, started);
+    check = started;
+  }
+  const running = check, signal = caller.signal;
+  running.waiting += 1;
+  try {
+    if (!signal) return await running.result;
+    return await new Promise<CliAvailability>((resolveCheck, reject) => {
+      const leave = () => reject(signal.reason);
+      signal.addEventListener("abort", leave, { once: true });
+      running.result.then(resolveCheck, reject).finally(() => signal.removeEventListener("abort", leave));
+    });
+  } finally {
+    running.waiting -= 1;
+    if (running.waiting === 0 && !running.settled) {
+      running.controller.abort();
+      if (cliChecks.get(key) === running) cliChecks.delete(key);
+    }
+  }
+}
+
+function recordCliCheck(home: string, service: string, caller: ActionCallContext, result: CliAvailability): void {
+  const live = liveObservation(home);
   if (live) try {
-    const call_id = currentCallId();
-    live.sink("connections").bind({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [],
-      ...(call_id ? { call_id } : {}) }).record({ fact: "connections.cli_check", outcome: result.state === "check_failed" ? "failed" : "succeeded",
+    live.sink("connections").bind(caller).record({ fact: "connections.cli_check", outcome: result.state === "check_failed" ? "failed" : "succeeded",
       subjects: [{ kind: "service", id: service }], detail: { state: result.state } });
   } catch (error) { hostLog.warn("observation", "connector_cli_check_record_failed", error); }
-  return result;
 }
 async function run(service: string, args: readonly string[], signal?: AbortSignal): Promise<unknown> {
-  const spec = definition(service), binary = program(spec);
+  const spec = definition(service), binary = await program(spec);
   if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
   try {
     const result = await execute(binary, [...args], { timeout: 30_000, signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(service) });
@@ -129,7 +163,7 @@ export function cliApiFetch(service: string): typeof fetch {
     if (url.origin !== api.origin || !api.paths.some(path => path.test(url.pathname)) || (init?.method && init.method !== "GET")) throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
     let output: unknown;
     try {
-      const binary = program(spec);
+      const binary = await program(spec);
       if (binary) output = JSON.parse((await execute(binary, api.args(url), { timeout: 30_000, signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(service) })).stdout);
     } catch { init?.signal?.throwIfAborted(); }
     const { status, body } = api.response(output);
@@ -224,7 +258,7 @@ type LoginJob = { home: string; service: string; configure: boolean; status: "ru
 const jobs = new Map<string, LoginJob>();
 /** Only fixed, official login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
-  const spec = definition(service), binary = program(spec);
+  const spec = definition(service), binary = await program(spec);
   if (!binary) throw new ConnectorCliError(`请先安装 ${spec.binary}`);
   const args = request?.configure ? spec.setup : spec.login;
   if (!args) throw new ConnectorCliError("此客户端没有交互配置操作");

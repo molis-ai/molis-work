@@ -23,7 +23,7 @@ export const workflowsTracking: PluginSyncCollectionDefinition["tracking"] = [
 
 /** The workflows and runs of one partition's library: every key names that partition, and nothing in it names another. */
 export function workflowsCollection(partition: string): PluginSyncCollectionDefinition {
- return {tracking:workflowsTracking,create(db,context){
+ return {statusScope: "library", tracking:workflowsTracking,create(db,context){
   const decode = (key: string): { projectId: string; kind: Kind; id: string } => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { return invalid(); }

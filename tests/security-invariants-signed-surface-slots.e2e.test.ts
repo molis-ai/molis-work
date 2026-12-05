@@ -132,7 +132,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));
   try {
-    await b.waitFor(`${one(area)}?.textContent.includes('已完成') && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 5_000);
+    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out.
+    await b.waitFor(`${one(area)}?.textContent.includes('已完成') && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 15_000);
   } catch (cause) {
     const confirmation = [...requests].findLast(([, event]) => event.mode === "confirm");
     const answer = confirmation && await b.command<{ body: string }>("Network.getResponseBody", { requestId: confirmation[0] }, b.sessionId).catch(() => null);

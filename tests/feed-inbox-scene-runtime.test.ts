@@ -21,7 +21,7 @@ const inboxOwner = registeredBuiltinText(inboxManifest);
 assert.ok(inboxOwner);
 const inInbox = <T>(locale: "zh" | "en", run: () => T): T => runWithLocale(locale, () => runWithRegisteredText(inboxOwner, run));
 const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as never;
-const FUNCTION = { capability_id: "functions.published.rule-a", version: 2, provider_id: "system.functions" } as const;
+const FUNCTION = { capability_id: "functions.rule.rule-a", version: 2, provider_id: "system.functions" } as const;
 
 const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, materials: [] }) as never;
 const judgment = (over: Partial<JudgmentRecord> & { subject: JudgmentRecord["subject"]; provenance: NonNullable<JudgmentRecord["scene_provenance"]> }): JudgmentRecord =>

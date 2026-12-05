@@ -22,7 +22,7 @@ const PLATFORM_PERMISSIONS = [
   { permission: "judgments:read", reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
-  { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取已发布规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
 ] as const;
 
 /**

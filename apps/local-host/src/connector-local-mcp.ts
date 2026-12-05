@@ -29,9 +29,10 @@ const invalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP
 const programMissing = () => connectorErrors["connector.mcp.configuration"](
   "这台电脑上还没有这个程序。请先按它的官方说明自己装好，再回来检查。", { missing: "program" },
   { key: "workbench.settings-connector-local.error.program-missing" });
-// PATH comes from the launch's base environment, and HOME and SHELL are the person's, so a declaration cannot name them. Variables a
-// runtime acts on at start-up are C-06's one block list (`isStartupCodeVariable`) and are refused by name.
-const platformEnvironment = new Set(["PATH", "HOME", "SHELL"]);
+// PATH comes from the launch's base environment and SHELL is the person's, so a declaration cannot name them. Variables a runtime acts
+// on at start-up, and the home and configuration directories (`HOME`, `XDG_CONFIG_HOME`, `APPDATA`…), are C-06's one block list
+// (`isStartupCodeVariable`) and are refused by name.
+const platformEnvironment = new Set(["PATH", "SHELL"]);
 // On top of that list, a runtime's whole family of names is refused by its prefix, not name by name: a runtime reads options, module paths
 // and start-up code from its own family (CLASSPATH, PERL5LIB, NODE_EXTRA_CA_CERTS, PHP_INI_SCAN_DIR…), and new ones appear between
 // releases (the person chose to keep the whole family refused, 2026-12-03).
@@ -109,15 +110,15 @@ export function localMcpEnvironment(launch: LocalMcpLaunch, values: Record<strin
 
 /**
  * Starts the person's own local MCP program and connects to it; the caller closes the client, which ends the program. The operation
- * starting it must still be current, checked before the program is started at all.
+ * starting it must still be current, checked before the program is started at all. The Home's ledger records the program while it runs.
  */
-export async function openLocalMcpClient(config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
+export async function openLocalMcpClient(home: string, config: LocalMcpConfiguration, environment: Record<string, string>, current: () => McpDispatchWatch,
   signal?: AbortSignal): Promise<Client> {
   const launch = validateLocalMcpLaunch(config.launch);
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw invalid();
   const values = localMcpEnvironment(launch, environment);
   const client = new Client({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
-  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" });
+  const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" }, home);
   watchMcpStdioDispatch(transport, current);
   // Child diagnostics may contain credentials. Drain without logging or returning their bytes.
   transport.stderr?.on("data", () => undefined);
@@ -136,11 +137,11 @@ export async function openLocalMcpClient(config: LocalMcpConfiguration, environm
 }
 
 /** One use of a local MCP program, started for it and ended after it (checking a program before it is saved). */
-export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, environment: Record<string, string>,
+export async function useLocalMcpClient<T>(home: string, config: LocalMcpConfiguration, environment: Record<string, string>,
   options: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void; dispatch?: McpDispatch }, run: (client: Client) => Promise<T>): Promise<{ result: T }> {
   await options.beforeDispatch?.();
   options.signal?.throwIfAborted();
-  const client = await openLocalMcpClient(config, environment, () => options, options.signal);
+  const client = await openLocalMcpClient(home, config, environment, () => options, options.signal);
   try {
     await options.beforeDispatch?.(); options.signal?.throwIfAborted();
     const result = await run(client);

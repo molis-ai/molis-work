@@ -19,6 +19,7 @@ CREATE TABLE sync_blobs (
   deleting INTEGER NOT NULL DEFAULT 0 CHECK(deleting IN (0,1)),
   PRIMARY KEY(space,digest),UNIQUE(space,digest,generation)
 );
+CREATE INDEX sync_blobs_gc ON sync_blobs(deleting,created_at);
 CREATE TABLE sync_blob_parts (
   space TEXT NOT NULL,digest TEXT NOT NULL,part INTEGER NOT NULL,checksum TEXT NOT NULL,generation TEXT NOT NULL,
   PRIMARY KEY(space,digest,part),FOREIGN KEY(space,digest,generation) REFERENCES sync_blobs(space,digest,generation)
@@ -35,15 +36,18 @@ CREATE TRIGGER sync_blob_release AFTER DELETE ON sync_blobs BEGIN
 END;
 CREATE TABLE sync_receipts (
   space TEXT NOT NULL,namespace TEXT NOT NULL,operation TEXT NOT NULL,fingerprint TEXT NOT NULL,
-  revision INTEGER NOT NULL,key TEXT NOT NULL,base INTEGER NOT NULL,action TEXT NOT NULL,source_revision INTEGER,PRIMARY KEY(space,namespace,operation)
+  revision INTEGER NOT NULL,key TEXT NOT NULL,base INTEGER NOT NULL,action TEXT NOT NULL,source_revision INTEGER,expires_at INTEGER,PRIMARY KEY(space,namespace,operation)
 );
+CREATE INDEX sync_receipts_expiry ON sync_receipts(expires_at) WHERE expires_at IS NOT NULL;
 CREATE TABLE sync_gc_jobs (
   space TEXT NOT NULL,digest TEXT NOT NULL,generation TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','done')),
   PRIMARY KEY(space,digest,generation)
 );
+CREATE INDEX sync_gc_jobs_queue ON sync_gc_jobs(state,attempts,space,digest);
 CREATE TABLE sync_maintenance_state (id INTEGER PRIMARY KEY CHECK(id=1),cursor TEXT);
 CREATE TABLE sync_rate_windows (bucket TEXT PRIMARY KEY,window INTEGER NOT NULL,hits INTEGER NOT NULL);
+CREATE INDEX sync_rate_windows_expiry ON sync_rate_windows(window);
 CREATE TABLE sync_events (
   revision INTEGER PRIMARY KEY AUTOINCREMENT,
   space TEXT NOT NULL,
@@ -64,12 +68,18 @@ CREATE TABLE sync_events (
   UNIQUE(space,namespace,key,revision)
 );
 CREATE INDEX sync_events_pull ON sync_events(space, namespace, revision);
+CREATE TABLE sync_event_blobs (
+  space TEXT NOT NULL,digest TEXT NOT NULL,revision INTEGER NOT NULL,
+  PRIMARY KEY(space,digest,revision)
+);
+CREATE INDEX sync_event_blobs_revision ON sync_event_blobs(revision);
 CREATE TABLE sync_history_pins (
   space TEXT NOT NULL,namespace TEXT NOT NULL,key TEXT NOT NULL,revision INTEGER NOT NULL,
   retained_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   PRIMARY KEY(space,namespace,revision),
   FOREIGN KEY(space,namespace,key,revision) REFERENCES sync_events(space,namespace,key,revision) ON DELETE CASCADE
 );
+CREATE INDEX sync_history_pins_key ON sync_history_pins(space,namespace,key);
 -- Previous owner-consistent graphs survive for 30 days from replacement, not from their original creation.
 CREATE TABLE sync_version_retention (
   space TEXT NOT NULL,namespace TEXT NOT NULL,key TEXT NOT NULL,revision INTEGER NOT NULL,
@@ -78,13 +88,20 @@ CREATE TABLE sync_version_retention (
   FOREIGN KEY(space,namespace,key,revision) REFERENCES sync_events(space,namespace,key,revision) ON DELETE CASCADE
 );
 CREATE INDEX sync_version_retention_deadline ON sync_version_retention(retained_until);
+CREATE INDEX sync_version_retention_key ON sync_version_retention(space,namespace,key);
 CREATE TABLE sync_heads (
   space TEXT NOT NULL, namespace TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL,
   deleted_at INTEGER,purged_at INTEGER,
   PRIMARY KEY(space, namespace, key)
 );
 CREATE INDEX sync_heads_revision ON sync_heads(space, namespace, revision);
+CREATE INDEX sync_heads_trash ON sync_heads(space,deleted_at,purged_at,revision);
+CREATE INDEX sync_heads_expiry ON sync_heads(deleted_at,purged_at);
+CREATE INDEX sync_heads_purge ON sync_heads(purged_at,revision);
+CREATE INDEX sync_heads_purged_key ON sync_heads(space,key) WHERE purged_at IS NOT NULL;
 CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
+  SELECT CASE WHEN EXISTS(SELECT 1 FROM sync_receipts WHERE space=NEW.space AND namespace=NEW.namespace
+    AND operation=NEW.operation AND fingerprint<>NEW.fingerprint) THEN RAISE(ABORT,'IDEMPOTENCY_CONFLICT') END;
   SELECT CASE WHEN NOT EXISTS (
     SELECT 1 FROM sync_policy p, json_each(p.namespaces) n
     WHERE p.space=NEW.space AND p.revision=NEW.policy_revision AND n.value=NEW.namespace
@@ -107,6 +124,7 @@ CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
     THEN RAISE(ABORT, 'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN
+  INSERT INTO sync_event_blobs SELECT NEW.space,json_extract(ref.value,'$.digest'),NEW.revision FROM json_each(NEW.attachments) ref;
   INSERT INTO sync_version_retention(space,namespace,key,revision,retained_until)
     SELECT h.space,h.namespace,h.key,h.revision,NEW.created_at+2592000000 FROM sync_heads h
     WHERE h.space=NEW.space AND h.namespace=NEW.namespace AND h.key=NEW.key AND NEW.action<>'archive'
@@ -114,14 +132,32 @@ CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN
   INSERT INTO sync_heads SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision,CASE WHEN NEW.value='null' THEN NEW.created_at ELSE NULL END,NULL WHERE NEW.action<>'archive'
     ON CONFLICT(space,namespace,key) DO UPDATE SET revision=excluded.revision,
       deleted_at=CASE WHEN excluded.deleted_at IS NULL THEN NULL ELSE COALESCE(sync_heads.deleted_at,excluded.deleted_at) END;
-  INSERT INTO sync_receipts VALUES (NEW.space,NEW.namespace,NEW.operation,NEW.fingerprint,NEW.revision,NEW.key,NEW.base,NEW.action,NEW.source_revision);
+  INSERT INTO sync_receipts(space,namespace,operation,fingerprint,revision,key,base,action,source_revision) VALUES (NEW.space,NEW.namespace,NEW.operation,NEW.fingerprint,NEW.revision,NEW.key,NEW.base,NEW.action,NEW.source_revision);
   INSERT INTO sync_history_pins(space,namespace,key,revision) SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision WHERE NEW.action='archive';
   INSERT INTO sync_usage VALUES (NEW.space,NEW.content_bytes)
     ON CONFLICT(space) DO UPDATE SET used_bytes=used_bytes+excluded.used_bytes;
+  -- Preserve the first draft in a burst. Fold intermediate writes in the publishing transaction.
+  UPDATE sync_version_retention SET retained_until=MIN(retained_until,(
+      SELECT created_at+86400000 FROM sync_events WHERE revision=NEW.base))
+    WHERE NEW.action='write' AND NEW.value<>'null' AND space=NEW.space AND namespace=NEW.namespace AND revision=NEW.base
+      AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=NEW.space AND p.namespace=NEW.namespace AND p.revision=NEW.base)
+      AND EXISTS(SELECT 1 FROM sync_events e WHERE e.revision=NEW.base AND e.action='write' AND e.value<>'null'
+        AND e.created_at>=unixepoch()*1000-86400000 AND EXISTS(SELECT 1 FROM sync_events older WHERE older.space=NEW.space
+          AND older.namespace=NEW.namespace AND older.key=NEW.key AND older.revision<NEW.base AND older.action='write'
+          AND older.value<>'null' AND older.created_at>=e.created_at-86400000));
+  DELETE FROM sync_events WHERE NEW.action='write' AND NEW.value<>'null' AND revision=NEW.base
+    AND action='write' AND value<>'null' AND created_at>=unixepoch()*1000-300000
+    AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=NEW.space AND p.namespace=NEW.namespace AND p.revision=NEW.base)
+    AND EXISTS(SELECT 1 FROM sync_events older WHERE older.space=NEW.space AND older.namespace=NEW.namespace
+      AND older.key=NEW.key AND older.revision<NEW.base AND older.action='write' AND older.value<>'null'
+      AND older.created_at>=unixepoch()*1000-300000);
 END;
 CREATE TRIGGER sync_events_immutable BEFORE UPDATE ON sync_events BEGIN
   SELECT RAISE(ABORT, 'SYNC_EVENTS_IMMUTABLE');
 END;
 CREATE TRIGGER sync_events_release AFTER DELETE ON sync_events BEGIN
+  DELETE FROM sync_event_blobs WHERE revision=OLD.revision;
+  UPDATE sync_receipts SET expires_at=unixepoch()*1000+2592000000
+    WHERE space=OLD.space AND namespace=OLD.namespace AND operation=OLD.operation;
   UPDATE sync_usage SET used_bytes=used_bytes-OLD.content_bytes WHERE space=OLD.space;
 END;

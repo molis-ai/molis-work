@@ -11,7 +11,7 @@ import { FEED_PLUGIN_ID } from "./identity.js";
 import { feedRunFailure, type FeedRunFailure } from "./run-failure.js";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "./stage-ui.js";
 import type { FeedReaderData, FeedStageData } from "./query-actions.js";
-import { t as uiText, type MwButtonOptions, renderAlert, renderButton, renderKept, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
   UiContributionDeclaration,
@@ -543,11 +543,10 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
     <label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" maxlength="4000" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/capabilities/connections?connector=typesafe">${uiText("feed.ui.manage-ai-connection")}</a></small></label>
-    <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-published-rule-preview-its-results-here")}</p></div>
+    <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-rule-preview-its-results-here")}</p></div>
     ${renderAdmissionSelect(model, "data-feed-out-rule-admission")}
     <div class="feed-rule-preview" data-feed-rule-preview hidden aria-live="polite"></div>
     <div class="feed-rule-actions"><button class="mw-btn mw-btn--secondary" type="button" data-feed-rule-preview-run>${p.icon("play")}${uiText("feed.ui.preview-recent-messages")}</button><button class="mw-btn mw-btn--primary" type="button" data-feed-out-rule-create>${uiText("feed.ui.save-enable")}</button></div>
-    <div class="feed-rule-band" data-feed-rule-band role="status"></div>${renderRuleKeep(p)}
     <p class="feed-rule-note">${uiText("feed.ui.preview-leaves-inbox-unchanged-enabled-rules-apply-new")}</p><p data-feed-rule-status role="status" hidden></p>
   </section>`;
   return `<section class="feed-rules-panel" data-feed-out-rules="${id}"><div class="feed-section-heading"><h3>${uiText("feed.ui.capture-rules-2")}</h3><span>${uiText("feed.ui.count-count-4", { count: rules.length })}</span></div><p>${uiText("feed.ui.matching-messages-saved-exact-versions-choose-whether-add")}</p><div class="feed-source-list">${rows}</div>${form}${rules.length ? `<details class="feed-task-extra mw-disclosure"><summary>${uiText("feed.ui.apply-existing-messages")}</summary><p>${uiText("feed.ui.apply-enabled-rules-latest-20-messages-may-add")}</p><button class="mw-btn mw-btn--secondary" type="button" data-feed-out-rules-evaluate="${id}">${uiText("feed.ui.run-current-rules-latest-20-messages")}</button></details>` : ''}</section>`;
@@ -668,29 +667,4 @@ function destinationCopy(value: string, _p: FeedUiPrimitives): readonly [string,
 
 function sourceIconName(kind: FeedUiSource["ui_kind"]) {
   return kind === "github" ? "tree" : kind === "gmail" ? "mail" : kind === "rss" ? "rss" : kind === "connector" ? "link" : "link";
-}
-
-const keepAct = (name: string, label: string, primary = false): MwButtonOptions => ({ label, variant: primary ? "primary" : undefined, attrs: { "data-feed-keep-act": name } });
-const keepBand = (phase: string, alert: Parameters<typeof renderAlert>[0]): string =>
-  `<template data-feed-keep="${phase}">${renderAlert({ role: null, rise: true, attrs: { tabindex: "-1" }, ...alert })}</template>`;
-
-/**
- * What the rule composer shows when its draft changed elsewhere (docs/design/rule-stale-reload, plan A): one alert per state for the
- * slot under the buttons, and the kept row, drawn by the SDK's parts and cloned by the page. The draft is only a carrier here, so a
- * deleted one is rebuilt by the next preview, and starting fresh needs no other place to go.
- */
-function renderRuleKeep(_p: FeedUiModel["primitives"]): string {
-  const reload = keepAct("reload", uiText.text("feed.ui.load-latest"), true), fresh = (primary: boolean) => keepAct("fresh", uiText.text("feed.ui.start-fresh-what-i-wrote"), primary);
-  return [
-    keepBand("conflict", { tone: "warning", title: uiText.text("feed.ui.rule-changed-elsewhere"), body: uiText.text("feed.ui.what-wrote-still-here-not-saved-yet"), actions: [reload] }),
-    keepBand("offline", { tone: "warning", title: uiText.text("feed.ui.couldn-t-load-latest-version"), body: uiText.text("feed.ui.connection-seems-down-what-wrote-still-here-try"), actions: [keepAct("reload", uiText.text("feed.ui.try-again"), true)] }),
-    keepBand("second", { tone: "warning", title: uiText.text("feed.ui.rule-changed-again"), body: uiText.text("feed.ui.someone-may-still-be-working-what-wrote-still"), actions: [fresh(false), reload] }),
-    keepBand("deleted", { tone: "warning", title: uiText.text("feed.ui.rule-s-draft-was-deleted"), body: uiText.text("feed.ui.what-wrote-still-here-preview-again-draft-rebuilt"), actions: [keepAct("preview", uiText.text("feed.ui.preview-again"), true)] }),
-    keepBand("published", { tone: "warning", title: uiText.text("feed.ui.rule-was-published-elsewhere-version", { version: "{version}" }), body: uiText.text("feed.ui.published-rule-can-t-change-what-wrote-still"), actions: [fresh(true)] }),
-    keepBand("clean", { title: uiText.text("feed.ui.rule-just-changed-elsewhere-so-re-latest-now"), body: uiText.text("feed.ui.preview-once-more-see-whether-results-changed") }),
-    keepBand("loaded", { tone: "success", state: "done", title: uiText.text("feed.ui.latest-version-loaded"), body: " ", actions: [keepAct("dismiss", uiText.text("feed.rule.dismiss"))] }),
-    keepBand("saved-new", { tone: "success", state: "done", title: uiText.text("feed.ui.started-fresh-what-wrote"), body: uiText.text("feed.ui.preview-again-before-enabling"), actions: [keepAct("dismiss", uiText.text("feed.rule.dismiss"))] }),
-    `<template data-feed-keep="busy">${renderButton({ label: "", loading: true })}</template>`,
-    `<template data-feed-keep="kept">${renderKept({ who: uiText.text("feed.ui.wrote"), text: "", rise: true, action: { label: uiText.text("feed.ui.put-back"), attrs: { "data-feed-kept-swap": "" } }, more: { label: uiText.text("feed.ui.show-all-2"), attrs: { hidden: true, "data-feed-kept-more": "" } } })}</template>`,
-  ].join("");
 }

@@ -235,6 +235,17 @@ const popoversScript = (floor: number) => `(async () => {
   return out;
 })()`;
 
+/** The page's account status with the login expired: the Host's own answer plus the person and `expired` (personal-menu's BLIND-10 probe
+ * answers the same way). Only this page's later status reads are changed; nothing is sent to the Host. */
+const EXPIRED_STATUS = `(() => {
+  const real = window.fetch;
+  window.fetch = (input, init) => new URL(String(input?.url ?? input), location.href).pathname === "/api/personal/status"
+    ? real(input, init).then(response => response.json()).then(body => Response.json({ ...body, configured: true, expired: true,
+      identity: body.identity ?? { userId: "test-alice", displayName: "测试用户", email: "alice@example.test" } }))
+    : real(input, init);
+  const channel = new BroadcastChannel("molis-work-account"); channel.postMessage("changed"); channel.close();
+})()`;
+
 /** The composer as a person sees it around typing: where it ends, and whether its controls are folded. */
 const TYPING = `(() => {
   const composer = document.querySelector("[data-assistant-composer]"), pill = composer.querySelector(".mw-composer__box").getBoundingClientRect(), send = composer.querySelector("[data-composer-send]").getBoundingClientRect();
@@ -619,6 +630,20 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     await settle();
     return evaluate<Record<string, { shown: boolean; missing: string[]; items: Array<{ pin: string; h: number }>; small: Array<{ cls: string; label: string; w: number; h: number }> } | null>>(popoversScript(floor));
   };
+  /** The account menu once the login has expired (BLIND-10): 重新登录 becomes the menu's bounded primary button (`mw-btn--md`), whose own
+   * size rule must not undercut the coarse-pointer floor. The Host's real status answer is kept (its generation too, so the page stays)
+   * with the person and `expired` added, and the page is told the way another tab's check tells it. */
+  const expiredLogin = async () => {
+    await evaluate(EXPIRED_STATUS);
+    await waitFor("document.querySelector('.bar-account [data-personal-status]')?.textContent === globalThis.t.text('workbench.account-menu.login-expired')", 10_000);
+    await evaluate(`document.querySelector(".bar-account [data-account-link]").click()`);
+    await waitFor("!document.querySelector('#mw-account-menu').hidden");
+    await settle();
+    return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number }>(`(() => {
+      const button = document.querySelector("#mw-account-menu [data-personal-action=login]"), box = button.getBoundingClientRect();
+      return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height) };
+    })()`);
+  };
   /** The switcher's pin and add buttons, as a person with a mouse meets them: they show while a tile is looked at, so the real pointer is put on a
    * tile and what shows is measured, with the room the tile's text gives up for them. */
   const switcherOps = async () => {
@@ -678,7 +703,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     })`);
   };
 
-  return { start, open, short, settle, shellFindings, rowFit, topPins, popovers, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, carriedByCoding, escapeReturns, evaluate, waitFor };
+  return { start, open, short, settle, shellFindings, rowFit, topPins, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, carriedByCoding, escapeReturns, evaluate, waitFor };
 }
 
 /** A new work a plugin carries: who does it and its mode are the composer's controls (K3, UIV-12). */
@@ -770,6 +795,14 @@ export function testTouchTargets(scheme: "light" | "dark") {
         assert.deepEqual(report.small.map(item => `${item.cls} 「${item.label}」 ${item.w}×${item.h}`), [], `${name} · ${width}: every control in ${list} is a 44px target`);
       }
     }
+
+    // BLIND-10: with the login expired, 重新登录 is the account menu's primary button, and on a tablet it is a 44px target like the rows it
+    // replaces (the account bar is drawn from 960px, so the tablet is the touch window that has it).
+    await w.open(1024, 768, "", "true");
+    const renew = await w.expiredLogin();
+    assert.deepEqual([renew.shown, renew.primary, renew.label], [true, true, await w.evaluate<string>("globalThis.t.text('workbench.account.sign-in-again')")],
+      "a tablet · 1024: the expired menu shows 重新登录 as its primary button");
+    assert.ok(Math.min(renew.w, renew.h) >= 44, `a tablet · 1024: 重新登录 is a 44px target (${renew.w}×${renew.h})`);
 
     // The strip's own menus (open a plugin, the layout, a tab, a tab group) are lists too: their rows, the group's name input and its colour
     // swatches are 44px targets on a phone and on a tablet, the swatches drawn small inside their target.

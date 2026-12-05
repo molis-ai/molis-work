@@ -31,10 +31,13 @@ export interface IntegrationBinding {
     readonly source_id: string;
     readonly connection_id: string | null;
     readonly credential_ref: string | null;
+    readonly has_account: boolean;
     readonly config: Readonly<Record<string, unknown>>;
 }
 
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
+
+export type IntegrationSourceBinding = Omit<IntegrationBinding, "has_account">;
 
 export declare const OAUTH_CLIENT_AUTHS: readonly ["basic", "post", "none"];
 

@@ -41,7 +41,6 @@ const FUNCTIONS_HTTP_ROUTES = [
   route("functions.get", "GET", /^\/api\/functions\/([^/]+)$/u, ["id"]),
   route("functions.update", "POST", /^\/api\/functions\/([^/]+)$/u, ["id"]),
   route("functions.preview", "POST", /^\/api\/functions\/([^/]+)\/preview$/u, ["id"]),
-  route("functions.publish", "POST", /^\/api\/functions\/([^/]+)\/publish$/u, ["id"]),
   route("functions.delete", "POST", /^\/api\/functions\/([^/]+)\/delete$/u, ["id"]),
   route("functions.sample.add", "POST", /^\/api\/functions\/([^/]+)\/samples$/u, ["id"]),
   route("functions.sample.delete", "POST", /^\/api\/functions\/([^/]+)\/samples\/delete$/u, ["id"]),

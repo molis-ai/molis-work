@@ -364,7 +364,6 @@ test("P0-08 local Attention writes and personal sync replication share one valid
           rule_name: "评审",
           judgment_id: "jdg-1",
           function_key: "triage",
-          function_version: 2,
           needs_review: true,
         },
       },

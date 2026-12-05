@@ -24,7 +24,16 @@ export interface PluginActionScope extends PluginInstance {
   /** The original activation object, distinct even if two restored Homes have the same stored installation identifiers. */
   readonly activation?: PluginInstance;
   readonly definition: ActionDefinition;
+  /**
+   * The very context the dispatcher handed this call: the Host and the kernel know a call by this object (a trusted decision's
+   * reservation, the dispatch it runs in), so it is never copied here. What the call runs with is `signal`.
+   */
   readonly caller: ActionExecutionContext;
+  /**
+   * The signal this call runs with, taken when it begins: its caller's and, for an action handler or a writable scene callback, its
+   * activation's too (`pluginCallSignal`, C-09). Every service and nested call asks this one, never `caller.signal`.
+   */
+  readonly signal: AbortSignal | undefined;
   /** Where this call stands in the order this process began calls in (`lastBegunPluginInvocation`). */
   readonly begun: number;
   /**
@@ -45,6 +54,8 @@ interface PluginSceneScope extends PluginInstance {
   readonly scene: ActionSceneDefinition;
   readonly read_only: boolean;
   readonly caller: ActionCallContext;
+  /** As `PluginActionScope.signal`; a read-only callback runs with its caller's alone. */
+  readonly signal: AbortSignal | undefined;
   readonly begun: number;
   /**
    * Set only when the `beforeEffect` the callback was handed returned (`pluginSceneBeforeEffect`), never by a service's own check: a
@@ -62,6 +73,8 @@ interface PluginJobScope extends PluginInstance {
   readonly activation?: PluginInstance;
   readonly job: string;
   readonly caller: ActionCallContext;
+  /** The job's own (its caller's). */
+  readonly signal: AbortSignal | undefined;
   readonly begun: number;
   readonly permission_checks?: object;
 }
@@ -104,8 +117,60 @@ export function pluginActivationOpen(activation: PluginInstance): boolean {
   return !ended.has(activation);
 }
 
+/**
+ * What an activation's calls follow besides their caller's own signal (C-09): ended with the activation, so a handler still waiting when the
+ * plugin is switched off, uninstalled or its Home or project closes hears it at once and its later writes are refused; and swapped for a
+ * fresh one when a grant of the plugin is revoked (`abortPluginActivationCalls`), so the calls then under way end and the instance's next
+ * calls are checked against its grants anew. Kept per activation object, and by plugin for the revocation.
+ */
+const activationCalls = new WeakMap<object, AbortController>();
+const activationPlugins = new WeakMap<object, string>();
+const openActivations = new Map<string, Set<PluginInstance>>();
+
+/** Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. */
+export function beginPluginActivation(activation: PluginInstance, pluginId: string): void {
+  activationCalls.set(activation, new AbortController());
+  activationPlugins.set(activation, pluginId);
+  const open = openActivations.get(pluginId);
+  if (open) open.add(activation); else openActivations.set(pluginId, new Set([activation]));
+}
+
+/** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */
 export function endPluginActivation(activation: PluginInstance): void {
   ended.add(activation);
+  const pluginId = activationPlugins.get(activation), open = pluginId === undefined ? undefined : openActivations.get(pluginId);
+  if (open?.delete(activation) && open.size === 0) openActivations.delete(pluginId!);
+  const calls = activationCalls.get(activation);
+  activationCalls.delete(activation);
+  // A listener that throws is reported by the event target itself and does not stop the abort or the end.
+  calls?.abort(new ActionError("actions.plugin_unavailable", "插件实例已停止"));
+}
+
+/**
+ * A grant of the plugin `pluginId` was revoked (C-09): every call its activations have under way ends with `reason`; the activations keep
+ * running, and a call begun after this is checked against the grants as they now are.
+ */
+export function abortPluginActivationCalls(pluginId: string, reason: unknown): void {
+  for (const activation of [...openActivations.get(pluginId) ?? []]) {
+    const calls = activationCalls.get(activation);
+    activationCalls.set(activation, new AbortController());
+    calls?.abort(reason);
+  }
+}
+
+/** The signal a call of `activation` runs with: its caller's, and the activation's own (`beginPluginActivation`). */
+export function pluginCallSignal(activation: PluginInstance | undefined, signal: AbortSignal | undefined): AbortSignal | undefined {
+  const own = activation ? activationCalls.get(activation)?.signal : undefined;
+  return own && signal ? AbortSignal.any([signal, own]) : own ?? signal;
+}
+
+/**
+ * The context a handler of `activation` is shown: the caller with `pluginCallSignal` for its signal, and the very same object when that
+ * is unchanged. Only for the handler's own view: the scope keeps the caller itself (`PluginActionScope.caller`).
+ */
+export function pluginCallCaller<C extends { readonly signal?: AbortSignal }>(activation: PluginInstance | undefined, caller: C): C {
+  const signal = pluginCallSignal(activation, caller.signal);
+  return signal === caller.signal ? caller : { ...caller, signal };
 }
 
 /** Text reads follow the innermost plugin call; an ended call still marks the boundary of an inherited page language. */
@@ -162,10 +227,11 @@ export function insideOpenPluginCall(): boolean {
 
 /**
  * The `beforeEffect` a writable scene callback is given: the kernel's own, and once it returns the callback has passed the recheck
- * its scene's writes need (`pluginSceneEffectPassed`).
+ * its scene's writes need (`pluginSceneEffectPassed`). `signal` is the one the callback runs with (`pluginCallSignal`): its caller's and
+ * its activation's, so a callback whose plugin was stopped or had a grant revoked does not pass (C-09).
  */
-export function pluginSceneBeforeEffect(before: () => Promise<void>, effect: { passed: boolean }): () => Promise<void> {
-  return async () => { await before(); assertHeldPluginResults(effect); effect.passed = true; };
+export function pluginSceneBeforeEffect(before: () => Promise<void>, effect: { passed: boolean }, signal: AbortSignal | undefined): () => Promise<void> {
+  return async () => { signal?.throwIfAborted(); await before(); signal?.throwIfAborted(); assertHeldPluginResults(effect); effect.passed = true; };
 }
 
 /** Whether the callback `scope` runs for is a scene callback whose `beforeEffect` already returned. */
@@ -174,8 +240,8 @@ export function pluginSceneEffectPassed(scope: PluginInvocationScope): boolean {
 }
 
 /** Scene callbacks retain their real declaration and control, never an invented action. */
-export function runInPluginScene<T>(scope: Omit<PluginSceneScope, "begun">, handle: () => T): T {
-  return runOpen(running, { ...scope, begun: place(undefined) }, handle);
+export function runInPluginScene<T>(scope: Omit<PluginSceneScope, "begun" | "signal"> & { readonly signal?: AbortSignal }, handle: () => T): T {
+  return runOpen(running, { ...scope, signal: scope.signal ?? scope.caller.signal, begun: place(undefined) }, handle);
 }
 
 /** Common authority for services and nested calls, whether the caller is an action or a scene callback. */
@@ -195,8 +261,8 @@ export function pluginInvocationReadOnly(scope: PluginInvocationScope | undefine
  * runs). A call begun outside every other one gets the next place in the order; work that carries on an accepted call (a
  * background job) passes that call's `begun` along.
  */
-export function runInPluginAction<T>(scope: Omit<PluginActionScope, "begun"> & { readonly begun?: number }, handle: () => T): T {
-  return runOpen(running, { ...scope, begun: place(scope.begun) }, handle);
+export function runInPluginAction<T>(scope: Omit<PluginActionScope, "begun" | "signal"> & { readonly begun?: number; readonly signal?: AbortSignal }, handle: () => T): T {
+  return runOpen(running, { ...scope, signal: scope.signal ?? scope.caller.signal, begun: place(scope.begun) }, handle);
 }
 
 /**
@@ -209,8 +275,8 @@ export function reservePluginInvocationPlace(): number {
 }
 
 /** Runs a job's work in its own scope: services ask the job's checks, never those of the call that kept it. */
-export function runInPluginJob<T>(scope: Omit<PluginJobScope, "begun"> & { readonly begun?: number }, handle: () => T): T {
-  return runOpen(running, { ...scope, begun: place(scope.begun) }, handle);
+export function runInPluginJob<T>(scope: Omit<PluginJobScope, "begun" | "signal"> & { readonly begun?: number }, handle: () => T): T {
+  return runOpen(running, { ...scope, signal: scope.caller.signal, begun: place(scope.begun) }, handle);
 }
 
 /**
@@ -257,7 +323,7 @@ export function assertPluginReadCurrent(instance: PluginInstance): void {
   // A write still asks everything before every statement.
   const checked = scope ? readCheckedIn.get(scope) : undefined;
   if (scope && checked?.turn === turn && checked.generation === readCheckGeneration && inPluginInstance(scope, instance)) {
-    scope.caller.signal?.throwIfAborted(); return;
+    scope.signal?.throwIfAborted(); return;
   }
   assertCapturedPluginActionCurrent(scope, instance);
   if (scope) readCheckedIn.set(scope, { turn, generation: readCheckGeneration });
@@ -290,9 +356,9 @@ export function currentTurn(): object {
 export function assertCapturedPluginActionCurrent(scope: PluginInvocationScope | undefined, instance: PluginInstance): void {
   if (!scope) return;
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "这次写入属于另一个插件实例，不属于正在运行的动作");
-  scope.caller.signal?.throwIfAborted();
+  scope.signal?.throwIfAborted();
   requireSynchronous(scope.caller.assert_authority_current?.(), "最终授权检查必须同步完成");
-  scope.caller.signal?.throwIfAborted();
+  scope.signal?.throwIfAborted();
   assertHeldPluginResults(heldKey(scope));
 }
 
@@ -377,11 +443,14 @@ function assertHeldPluginResults(key: object): void {
 
 /**
  * The `beforeEffect` a plugin's action handler is given: the call's own, and once it returns, every provider outcome the call holds
- * checked again (`holdPluginResult`). Returning is one way the call passes its last authority check (`checked`).
+ * checked again (`holdPluginResult`). Returning is one way the call passes its last authority check (`checked`). `signal` is the one
+ * the call runs with (`pluginCallSignal`): a call whose plugin was stopped or had a grant revoked does not pass (C-09).
  */
-export function pluginActionBeforeEffect(before: () => Promise<void>, checked: { passed: boolean }): () => Promise<void> {
+export function pluginActionBeforeEffect(before: () => Promise<void>, checked: { passed: boolean }, signal: AbortSignal | undefined): () => Promise<void> {
   return async () => {
+    signal?.throwIfAborted();
     await before();
+    signal?.throwIfAborted();
     assertHeldPluginResults(checked);
     checked.passed = true;
   };

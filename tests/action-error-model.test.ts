@@ -15,7 +15,7 @@ import {
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, MolisWorkLocalHost, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, MolisWorkLocalHost, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, classifyPrologueStopReason, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
@@ -339,9 +339,10 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   }
 });
 
-// Batch 113 B2 (coordinator 12-04, option A): a plugin route's refusal may name the plugin's own words. Who refused is the plugin whose route
-// the Host called, never what the body says; only its declared prefix and its own file for the current language count, else the kind's shared words.
-test("a Runtime route refuses in its plugin's own words in that plugin's languages, and in no other owner's words", { timeout: 60_000 }, async t => {
+// Batch 113 B2 (coordinator 12-04, option A; 12-05 ruling): a plugin's refusal may name the plugin's own words, at its route and at the action
+// exit alike. Who refused is the plugin whose route the Host called, or whose action the runtime's door ran, never what the failure says; only
+// its declared prefix and its own file for the current language count, else the kind's shared words.
+test("a Runtime route and a plugin action refuse in their plugin's own words in that plugin's languages, and in no other owner's words", { timeout: 60_000 }, async t => {
   const ownId = "7d0f3c52-41a6-4f0e-9a0b-2c7f5e1d9a11", otherId = "b8a1e6c4-0f2d-4e37-8c55-91d3a7b2e604";
   const own = "refusing.error.too-late";
   const words: Record<string, Record<string, string>> = {
@@ -367,12 +368,13 @@ test("a Runtime route refuses in its plugin's own words in that plugin's languag
         } }], routes: [bindPluginActionRoute(context, run, request => request.body as { key: string; owner?: string }, "run")] };
       } };
     const files = prefix === "refusing" ? words : { zh: { [`${prefix}.error.other`]: "别的插件" }, en: { [`${prefix}.error.other`]: "Another plugin" } };
-    return { definition, localePacks: () => pluginLocaleReader(manifest, path => {
+    return { definition, run, localePacks: () => pluginLocaleReader(manifest, path => {
       const locale = /locales\/(\w+)\.json$/u.exec(path)?.[1];
       return locale && files[locale] ? JSON.stringify({ format_version: 1, owner: id, locale, messages: files[locale] }) : null;
     }) };
   };
-  const { request, grant } = await servePartition(t, [probe(ownId, "refusing"), probe(otherId, "forging")] as never, {}, "Refusing");
+  const probes = [probe(ownId, "refusing"), probe(otherId, "forging")];
+  const { request, grant, host, space } = await servePartition(t, probes as never, {}, "Refusing");
   await grant({ id: ownId, permissions: ["storage:private", "refusing:write"] });
   await grant({ id: otherId, permissions: ["storage:private", "forging:write"] });
   const refuse = async (id: string, locale: string, body: { key: string; owner?: string }) => {
@@ -404,6 +406,35 @@ test("a Runtime route refuses in its plugin's own words in that plugin's languag
   const forged = await refuse(otherId, "en", { key: own, owner: ownId });
   assert.doesNotMatch(forged, /Pick a time/u, "naming the other plugin in the failure does not make its words this plugin's");
   assert.equal(await refuse(otherId, "en", { key: "forging.error.other" }), "Another plugin", "the forging plugin's own words are its to use");
+
+  // The action exit (a page, the assistant): the same action invoked through the Host action service, its failure answered by the Host's web edge.
+  const person = bindLocalWebActions(host, space.reference, ["storage:private", "refusing:write", "forging:write"]);
+  const edge = await serveNativeHttp(async (incoming, response, url) => {
+    const run = probes[Number(url.searchParams.get("probe"))]!.run;
+    const failure = await person.invoke(run, JSON.parse(String(url.searchParams.get("body")))).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+    runWithLocale(url.searchParams.get("locale") as "zh" | "en" | "ja", () => sendUnhandledWebError(response, failure, incoming));
+    return true;
+  });
+  t.after(() => edge.close());
+  const act = async (index: number, locale: string, body: { key: string; owner?: string }) => {
+    const answer = await edge.post(`/act?probe=${index}&locale=${locale}&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
+    assert.equal(answer.status, 400);
+    assert.equal(answer.body.code, "actions.input_invalid");
+    return String(answer.body.error);
+  };
+  assert.equal(await act(0, "en", { key: own }), "Pick a time later than 9:00", "its own words at the action exit too");
+  assert.equal(await act(0, "zh", { key: own }), "请选一个比 9:00 晚的时间");
+  const actJa = await act(0, "ja", { key: own });
+  assert.doesNotMatch(actJa, /Pick a time|请选一个/u, "a language its files lack falls back to the shared words");
+  assert.match(actJa, /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  assert.doesNotMatch(await act(0, "en", { key: "refusing.error.zh-only" }), han, "a word only its Chinese file has is not shown on an English page");
+  for (const key of ["forging.error.other", "workbench.mainline.error.item-missing", "notdeclared.error.too-late"]) {
+    const answer = await act(0, "en", { key });
+    assert.doesNotMatch(answer, /Another plugin|Pick a time/u, key);
+    assert.doesNotMatch(answer, han, key);
+  }
+  assert.doesNotMatch(await act(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner at the action exit is not the refusing plugin");
+  assert.equal(await act(1, "en", { key: "forging.error.other" }), "Another plugin");
 });
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {

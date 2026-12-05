@@ -227,7 +227,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const instance = await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; });
       return changed({ instance });
     }),
-    // Only the person's own click undoes a step: the owner's undo command is found and checked again now, and the owner decides whether it still applies.
+    // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is found and checked again now, and the owner decides whether it still applies.
     bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
       const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
       const step = current.steps[input.step];

@@ -69,7 +69,7 @@ export interface ScheduleTaskInput { title: string; instructions: string; time?:
 export interface ScheduleTaskReadiness { model: boolean; workspace: boolean }
 export const scheduleActions = {
   list: define<{ subject?: ScheduleTaskSubject }, { jobs: ScheduleJobView[]; tasks: ScheduleConversationTaskView[]; operations: ScheduledOperationView[]; reads?: ScheduleTaskReads[] }>("tasks.list", 1, "定时任务列表",
-    "读取当前项目的对话任务与其他插件登记的闹钟；已归档任务不在列表中。给了 subject 时只列关心这个对象的任务，并带每个任务能读什么（reads；读不到时不带）",
+    "读取当前项目的对话任务与其他插件登记的提醒；已归档任务不在列表中。给了 subject 时只列关心这个对象的任务，并带每个任务能读什么（reads；读不到时不带）",
     "query", object({ subject }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       reads: { type: "array", items: reads } }, ["jobs", "tasks", "operations"]), read),
@@ -91,8 +91,8 @@ export const scheduleActions = {
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write),
-  setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复闹钟",
-    "暂停或恢复其他插件登记的闹钟；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write),
+  setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",
+    "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write),
   recoverReminder: define<RecoverScheduleReminderInput, { job: ScheduleJobView }>("reminders.recover", 1, "确认并恢复旧提醒",
     "查看提醒内容和当前安装后，明确将旧提醒交给当前安装并恢复原排期；过期时补提醒一次。预期安装 ID 和世代仅用于拒绝过期确认，不能授权任意安装", "local_write",
     object({ job_id: id, expected_installation_id: id, expected_generation: id }), object({ job }), write, { plugin: false }),

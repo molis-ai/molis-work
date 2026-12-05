@@ -15,6 +15,7 @@ import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { hostLog } from "./host-log.js";
+import { pluginStopReason } from "./plugin-stop-words.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, projectPluginEnablement, projectPluginEnablementRefresh, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
@@ -84,9 +85,11 @@ export interface ProjectPartitionPlugins {
  * state says why. Every plugin is read the same way; `reason` is null when nothing says why (the project does not run it at all).
  */
 export function projectPluginProblem(state: ProjectPluginState, store: LocalProjectDatabase, pluginId: string): { readonly reason: string | null } | null {
-  const active = projectPluginPlatform(state, pluginId)?.supervisor.state(pluginId);
+  const platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
   if (active?.status === "running") return null;
-  return { reason: projectPluginDatabaseRefusal(store.db, pluginId)?.message ?? active?.message ?? state.partitions?.failure(pluginId)?.reason ?? state.error ?? null };
+  // The platform's words for why it stopped (`pluginStopReason`), never the message its start threw.
+  return { reason: projectPluginDatabaseRefusal(store.db, pluginId)?.message ?? (platform ? pluginStopReason(platform, pluginId) : null)
+    ?? state.partitions?.failure(pluginId)?.reason ?? state.error ?? null };
 }
 
 /**

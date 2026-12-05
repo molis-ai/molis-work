@@ -11,6 +11,8 @@ import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
+import { pluginStopReason } from "./plugin-stop-words.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginLease, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -63,10 +65,10 @@ export interface PartitionPluginInstance {
 export interface PartitionPeer {
   readonly events: PluginPlatform["events"];
   readonly wiring: PluginPlatform["wiring"];
-  readonly supervisor: Pick<PluginPlatform["supervisor"], "manifest" | "enabledPluginIds">;
+  readonly supervisor: Pick<PluginPlatform["supervisor"], "manifest" | "enabledPluginIds" | "observeActivation">;
   /** Reads its input ports again (a peer's output changed, or a peer left), once the partition's library is out of any transaction. */
   inputsChanged(): void;
-  /** Binds its input ports' declared defaults again: a peer that may be one of their sources joined. */
+  /** Binds its input ports' declared defaults again: a plugin of a peer, which may be one of their sources, started. */
   defaultsChanged(): void;
 }
 
@@ -75,7 +77,8 @@ export interface PartitionPeer {
  * across them as within one platform. Events: they share the partition's one event log (its main library), and an event one instance accepts is
  * offered to the others, whose own subscribers hear it from their own cursors. Ports: the partition's main library keeps every binding and output
  * row, so a plugin's output in one instance is a source for an input in another (`PluginInputGraph.joinPeers`), a published value has the others
- * read their inputs again, and an instance that joins has the others bind their declared defaults again. The partition's assembly keeps one for
+ * read their inputs again, and a plugin that starts in one instance (its supervisor's activation, after its installation is resolved) has the
+ * others bind their declared defaults again. The partition's assembly keeps one for
  * each partition it runs and hands it to every instance it starts there, so nothing crosses to another partition (C-11); an instance joins while
  * it runs.
  */
@@ -97,10 +100,10 @@ export class PartitionPeers {
       enabledPluginIds: () => others().flatMap(other => other.supervisor.enabledPluginIds()),
     });
     const stopOutputs = peer.wiring.observeOutputs(() => { for (const other of others()) other.inputsChanged(); });
-    for (const other of others()) other.defaultsChanged();
-    peer.defaultsChanged();
+    // Told once the plugin is a source there (enabled, its installation resolved), not when the instance joins before it starts.
+    const stopActivation = peer.supervisor.observeActivation(() => { for (const other of others()) other.defaultsChanged(); });
     return () => {
-      stopObserving(); stopOutputs(); leaveWiring();
+      stopObserving(); stopOutputs(); stopActivation(); leaveWiring();
       this.#peers.delete(peer);
       for (const other of this.#peers) other.inputsChanged();
     };
@@ -602,13 +605,16 @@ export class PartitionPluginHost {
   /** Why the plugin is not running in this partition, when it was asked to and failed. */
   failure(pluginId: string, partitionId: string): { reason: string; code: string | null } | undefined {
     const recorded = this.failures.get(JSON.stringify([this.entries.has(pluginId) ? pluginId : PARTITION_MAIN_GROUP, partitionId]));
-    if (recorded || !this.entries.has(pluginId)) return recorded;
+    if (!this.entries.has(pluginId)) return recorded;
+    // A plugin's own instance that did not start is said in the platform's words, read in the current language; the code says why.
+    if (recorded) return { reason: uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code };
     // An instance kept in its failed state (`startPartitionPluginInstance`): its supervisor says why, with the Runtime's code for it.
     const platform = this.assembly.started(pluginId, partitionId)?.platform, state = platform?.supervisor.state(pluginId);
     if (!platform || !state || (state.status !== "failed" && state.status !== "blocked")) return undefined;
     let code = state.code;
     try { if (state.install_id) code = platform.runtime.get(state.install_id).last_error_code ?? code; } catch { /* the supervisor's code stands */ }
-    return { reason: state.message ?? "", code };
+    // The platform's words for it (`pluginStopReason`), not the message the start threw.
+    return { reason: pluginStopReason(platform, pluginId) ?? uiText.text("workbench.project-plugin-stages.plugin-not-running"), code };
   }
 
   /** The partition is open: its enabled plugins start and stay up while it does. */
@@ -705,7 +711,7 @@ export class PartitionPluginHost {
           const code = typeof causeCode === "string" ? causeCode : null;
           hostLog.warn("plugins", "partition_plugin_start_failed", error, { plugin_id: pluginId, partition_id: partitionId, code });
           this.failures.set(key, { reason, code });
-          unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason });
+          unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
         }
         continue;
       }

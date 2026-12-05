@@ -1,6 +1,6 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,7 +12,6 @@ import {
   MolisWorkLocalHost,
   PARTITION_MAIN_GROUP,
   PartitionPeers,
-  bindDeclaredDefaults,
   openHomePluginStore,
   openProjectVersionStores,
   partitionPluginScope,
@@ -48,12 +47,15 @@ function capturing(
 /**
  * One partition of a Home as the Host's assembly runs it (batch 113 B1): Coding keeps a library in each partition, so it runs as its own
  * instance, and the other plugins in the partition's main-library group instance; the two join the partition's `PartitionPeers`, as the
- * partition plugin host has every instance it starts there do. `platform` is the group's.
+ * partition plugin host has every instance it starts there do. `platform` is the group's. Called again on the same directory after `close`, it
+ * opens the project again: the group starts first, as the assembly starts it, and Coding joins after.
  */
 async function partition(directory: string, group: readonly PluginDefinition[], coding: PluginDefinition = createCodingPlugin()) {
-  await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
   const file = join(directory, "board.db");
-  seedDemoBoard(file);
+  if (!existsSync(file)) {
+    await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
+    seedDemoBoard(file);
+  }
   const store = new LocalProjectDatabase(file), installs = openHomePluginStore(directory), versions = openProjectVersionStores(store);
   const ports = { store, ...versions, projectId: DEMO_PROJECT_ID, actorId: "tester", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
     actions: pluginActions(store, DEMO_PROJECT_ID) };
@@ -100,13 +102,19 @@ test("Coding fixed output reaches Diff through the production default binding wi
   let coding: PluginStartContext | undefined;
   // As the Host's assembly starts them: Coding in its own instance of the partition, Git and Diff in its main-library group, the two joined
   // as peers (batch 113 B1). Default wiring applies only between plugins that ship with the Host (W4-03), across the partition's instances too.
-  const instances = await partition(directory, [createGitPlugin(), createDiffPlugin()], capturing(createCodingPlugin(), context => { coding = context; }));
-  const { platform } = instances;
+  const open = () => partition(directory, [createGitPlugin(), createDiffPlugin()], capturing(createCodingPlugin(), context => { coding = context; }));
+  let instances = await open();
+  const changesetSource = () => instances.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "changeset")!.source?.source_plugin_id;
   try {
+    // Bound by the assembly itself: Coding's start, after the group's, has the group bind its defaults again.
     await settled();
-    bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
-    assert.equal(platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "changeset")!.source?.source_plugin_id,
-      CODING_PLUGIN_ID, "Diff's change-set input reads Coding's output by default, though Coding runs in another instance of the partition");
+    assert.equal(changesetSource(), CODING_PLUGIN_ID, "Diff's change-set input reads Coding's output by default, though Coding runs in another instance of the partition");
+    // Opened again: the group starts before Coding is there and takes the default off (S-78); Coding's start has it bound again.
+    await instances.close();
+    instances = await open();
+    await settled();
+    assert.equal(changesetSource(), CODING_PLUGIN_ID, "the default is back once its source has started in its own instance");
+    const { platform } = instances;
     assert.equal(platform.wiring.selectedGroup(DIFF_PLUGIN_ID), "snapshots", "publishing must not change the user's comparison group");
     // Coding records its change set as a process item (artifact-positioning A2), then selects it into the port.
     const saved = coding!.services!.processItems!.record({ artifact_id: "fixed-coding", version: 1, artifact_type_id: "coding.changeset.v1", schema_version: 1,
@@ -127,29 +135,31 @@ test("Coding fixed output reaches Diff through the production default binding wi
 
 test("the default wiring leaves a 成果 version the person gave an input in place, on every project open and when another port is put back", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pinned-input-graph-"));
-  const instances = await partition(directory, [createGitPlugin(), createDiffPlugin()]);
-  const { platform, artifacts } = instances;
+  const open = () => partition(directory, [createGitPlugin(), createDiffPlugin()]);
+  let instances = await open();
+  // The project is opened again as the Host opens it: its instances stop, then start again and bind their defaults on their own.
+  const reopen = async () => { await instances.close(); instances = await open(); await settled(); };
   try {
     await settled();
-    const diffPort = (name: string) => platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === name)!;
+    const diffPort = (name: string) => instances.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === name)!;
     const changeset = () => diffPort("changeset");
-    bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
+    const { artifacts } = instances;
     assert.equal(changeset().source?.source_plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "an input that reads nothing follows the default source");
     artifacts.commands.registerVersion({ ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
       artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", diff: "", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
-    platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", artifact_id: "changes-1", version: 2, actor_id: "tester" });
+    instances.platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", artifact_id: "changes-1", version: 2, actor_id: "tester" });
     const pinned = { artifact_id: "changes-1", version: 2 };
     assert.deepEqual(changeset().artifact, pinned);
 
-    bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");                       // the project is opened again
+    await reopen();
     assert.deepEqual(changeset().artifact, pinned, "opening the project does not replace the given version");
     assert.equal(changeset().source, undefined);
     assert.equal(changeset().origin, "user");
 
-    platform.wiring.unbind(DIFF_PLUGIN_ID, "git-changeset");                         // another port is put back to its default
-    bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
+    instances.platform.wiring.unbind(DIFF_PLUGIN_ID, "git-changeset");               // another port is put back to its default
+    await reopen();
     assert.deepEqual(changeset().artifact, pinned, "putting back another port does not replace the given version");
     assert.equal(diffPort("git-changeset").source?.source_plugin_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "the port that was put back follows its default source again");
   } finally { await instances.close(); rmSync(directory, { recursive: true, force: true }); }

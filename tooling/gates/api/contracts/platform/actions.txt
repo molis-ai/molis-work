@@ -4757,7 +4757,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision?: string;
+    collection_revision: string;
 }
 
 export interface SearchEntry {
@@ -4919,9 +4919,6 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
-        revision: {
-            type: string;
-        };
         source: {
             type: string;
             properties: {
@@ -5717,7 +5714,6 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
-    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -6359,6 +6355,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
 
 export declare const isWorkTerminalPromptAction: (action: {
@@ -6407,6 +6405,8 @@ export declare function placementSourceProject(caller: ActionCallContext, to: st
 
 export declare function platformErrorKind(code: string): ActionErrorKind | undefined;
 
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
+
 export declare function presentActionResult(view: ActionResultView | undefined, result: unknown, projectId?: string): ActionResultPresentation | undefined;
 
 export declare function referencesAction(saved: Pick<ActionReference, "capability_id" | "version" | "provider_id">, action: ActionReference): boolean;
@@ -6453,9 +6453,7 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
-    collection_revision: string;
-};
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 

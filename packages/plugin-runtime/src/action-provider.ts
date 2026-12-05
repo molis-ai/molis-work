@@ -3,6 +3,7 @@ import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@
 import { pluginActionAvailability, pluginReadOnlyCallback } from "./action-availability.js";
 import { currentPluginInvocation, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
+import { pluginRefusalDoor } from "./plugin-refusal-door.js";
 import { pluginCallbackContext, withoutIssuedIdentity } from "./callback-context.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -26,11 +27,13 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const words = pluginTextOwner(manifest);
   const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, words);
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
+  // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
+  const refusals = pluginRefusalDoor(words.prefix);
   const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
     (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
-      return own?.(withoutIssuedIdentity(context)) ?? { available: true };
+      return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
     };
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
@@ -62,12 +65,12 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           }));
           return h.handle(view, input);
         };
-        return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: called, signal: context.signal, checked, begun, ...(source ? { source } : {}) }, run);
+        return refusals.guard(() => runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: called, signal: context.signal, checked, begun, ...(source ? { source } : {}) }, run));
       }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;
-      return pluginSceneHandler(declaration, h, instance, grantAvailability);
+      return pluginSceneHandler(declaration, h, instance, grantAvailability, refusals);
     }),
     availability: () => {
       const current = state.record();

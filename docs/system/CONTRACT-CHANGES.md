@@ -706,7 +706,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 仓内消费者（内置插件声明、宿主、测试夹具与 SQL 金样）同批改完；仓外无消费者。插件作者不再给库或文件夹起名，按 `skills/molis-plugin-dev/` 写。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/*`、`plugin-sdk/index` 与 `storage`。
 - **第 113 批 S 线：同步副本按本版本读，不认识的原样保留并回传，缺的沿用本机值**（2026-12-04；[总规范](../../specs/slimming-and-unified-permissions/spec.md) §5.9 第 105 条「照常同步」与其下「旧设备不认识新字段时不再弄丢数据」；开发前阶段原地改，零迁移）
-  - **合同：** `ProjectReplicaSection` 删 `clear`，加 `complete(rows, current?)`；`write(rows)` 改为按键原地比对（删副本里没有的行、更新变了的行、插入新行，全部表为空即删除这个 section）。`ProjectReplicaDefinition.contentRefs` 改在补齐前读收到的副本，行里可能缺列。SDK 加 `splitFields`；Storage 加 `receiveProjectReplicaRows`、`withProjectReplicaExtras`、`receiveProjectSections`、`withProjectSectionsExtras`、`emptyProjectReplicaRows`、`readReplicaExtras`/`writeReplicaExtras`，聚合副本与 section 副本不认识的字段、部分、表与列存进同步控制库的 `replica_extras`、回传时带回。`ReplicaOwner.ownedLocally?(key)` 让 owner 说「这一份只归本机」，对方改动不应用、只回传一次本机那份。
+  - **合同：** `ProjectReplicaSection` 删 `clear`，加 `fillFrom(rows, current?)`；`write(rows)` 改为按键原地比对（删副本里没有的行、更新变了的行、插入新行，全部表为空即删除这个 section）。`ProjectReplicaDefinition.contentRefs` 改在补齐前读收到的副本，行里可能缺列。SDK 加 `splitFields`；Storage 加 `receiveProjectReplicaRows`、`withProjectReplicaExtras`、`receiveProjectSections`、`withProjectSectionsExtras`、`emptyProjectReplicaRows`、`readReplicaExtras`/`writeReplicaExtras`，聚合副本与 section 副本不认识的字段、部分、表与列存进同步控制库的 `replica_extras`、回传时带回。`ReplicaOwner.ownedLocally?(key)` 让 owner 说「这一份只归本机」，对方改动不应用、只回传一次本机那份。
   - **对调用方：** 收到的副本缺已声明的列时沿用本机值，新行取列默认值，`NOT NULL` 又无默认值才成冲突；原来缺列、多列一律判无效。owner 的 `validate` 只在补齐后的行上跑，`contentRefs` 只读在场的单元格（Feed 两处同批改）。在场单元格的类型、`_json`、非空唯一键与项目归属检查不变，副本大小仍计入 100,000,000 字节上限。
   - **快照：** 公开 API 快照随批更新；同步控制库多两张表（`CREATE TABLE IF NOT EXISTS`，不升版）。
 

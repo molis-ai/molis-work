@@ -149,7 +149,7 @@ test('SLIM-08 decision 105 project sections: present cells keep the owner refusa
   assert.deepEqual(Object.keys(received.rows), ['notes'], 'a table the copy does not carry is not read');
   assert.equal(JSON.stringify(received.extras), '{"tables":{"later_table":[{"x":1}]},"rows":{"notes":{"[\\"n1\\"]":{"added_later":1,"__proto__":{"polluted":true}}}}}');
   assert.equal(({} as Record<string, unknown>).polluted, undefined, 'a key named __proto__ stays data');
-  section.write(section.validate(section.complete(received.rows)));
+  section.write(section.validate(section.fillFrom(received.rows)));
   assert.deepEqual(rows('notes'), [
     { id: 'n1', project_id: 'p', body: 'theirs', tag: 'local', meta_json: '{"a":1}' },
     { id: 'n3', project_id: 'p', body: 'new', tag: 'none', meta_json: null },
@@ -163,7 +163,7 @@ test('SLIM-08 decision 105 project sections: present cells keep the owner refusa
   // A new row without a NOT NULL column that has no default cannot be written; inside the apply transaction nothing of it lands.
   const before = rows('notes');
   db.exec('BEGIN');
-  assert.throws(() => section.write(section.validate(section.complete({ notes: [{ id: 'n4', project_id: 'p', tag: 'x' }] }))), /NOT NULL/);
+  assert.throws(() => section.write(section.validate(section.fillFrom({ notes: [{ id: 'n4', project_id: 'p', tag: 'x' }] }))), /NOT NULL/);
   db.exec('ROLLBACK');
   assert.deepEqual(rows('notes'), before);
   // Another device's deletion empties every declared table of this project.

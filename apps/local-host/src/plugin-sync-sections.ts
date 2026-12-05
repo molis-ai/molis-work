@@ -63,7 +63,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
       check(input);db.exec('PRAGMA defer_foreign_keys=ON');
       if(value===null){if(journal)throw replicaError('replica_invalid');for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,key,undefined);return;}
       const {copy,extras}=received(value),own=ownWire();
-      const facts=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.complete(copy.facts[d.id]??{},own[d.id])])) as Record<string,ProjectReplicaRows>;
+      const facts=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.fillFrom(copy.facts[d.id]??{},own[d.id])])) as Record<string,ProjectReplicaRows>;
       // Stable event anchors are decoded before owner validation, then verified again against the committed journal sequence.
       let restored=facts;
       if(journal){const ids=new Map(copy.journal!.events.map((e,i)=>[String(e.event_id),i+1]));
